@@ -8,7 +8,7 @@ Keep the current state here so a new session can resume without chat history. Th
 
 | Milestone | Implementation | Evidence and verification | Next task |
 |---|---|---|---|
-| [M1](#m1-first-community-workflow) | Open | [M1 cases](Acceptance-Criteria.md#m1-first-community-workflow) pending. [M1 record](verification/M1.md) | Create the application, web client, first migration, and fast checks |
+| [M1](#m1-first-community-workflow) | Open | [UI study](../design/concept/README.md) reviewed at desktop, tablet and phone widths. [M1 cases](Acceptance-Criteria.md#m1-first-community-workflow) and nightly coverage pending. [M1 record](verification/M1.md) | Create the application, web client, first migration, and fast checks |
 | [M2](#m2-membership-and-review) | Open | [M2 cases](Acceptance-Criteria.md#m2-membership-and-review) pending. [M2 record](verification/M2.md) | Extend the working review path to concurrent proposals and account changes |
 | [M3](#m3-catalog-lifecycle-and-recovery) | Open | [M3 cases](Acceptance-Criteria.md#m3-catalog-lifecycle-and-recovery) pending. [M3 record](verification/M3.md) | Cover profile changes, archival, restoration, and stored images |
 | [M4](#m4-external-applications) | Open | [M4 cases](Acceptance-Criteria.md#m4-external-applications) pending. [M4 record](verification/M4.md) | Specify the Contribution API and finish source compatibility |
@@ -20,6 +20,8 @@ Use the sequence to prioritize dependencies. Start a milestone only after the pr
 ## M1 First community workflow
 
 **Outcome.** Three people can complete a contribution on a fresh share. Only approved metadata reaches a connected library.
+
+Use the [UI study](../design/concept/README.md) for visual guidance from the first React screen. Keep its sample data and artwork outside the application.
 
 1. Establish ASP.NET Core on .NET 10, React, and PostgreSQL. Add a reproducible build, dependency lock files where applicable, database migrations, test projects, and fast CI. Document the real commands in the [README](../README.md). Provide one documented local command for the extended tests. Add the single nightly job as soon as the first extended tests exist.
 2. Provide Compose services, persistent storage, readiness, and the setup code. Implement [guided and unattended setup](../Vision.md#guided-and-unattended-setup) against the same rules. Create one Administrator with Standard active, then reject setup replay. Make the default invitation-only setup work without SMTP.
