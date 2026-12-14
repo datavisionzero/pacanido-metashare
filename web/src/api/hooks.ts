@@ -1,0 +1,146 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { setCsrfToken } from './client';
+import { api } from './endpoints';
+import { queryKeys } from './queryKeys';
+import type {
+  Bootstrap,
+  CreateApiKeyRequest,
+  CreateInvitationRequest,
+  RegistrationRequest,
+  Session,
+  SetupRequest,
+  SignInRequest,
+} from './types';
+
+// ---- Bootstrap and session ----
+
+export function useBootstrap() {
+  return useQuery({
+    queryKey: queryKeys.bootstrap,
+    queryFn: async ({ signal }) => {
+      const bootstrap = await api.getBootstrap(signal);
+      setCsrfToken(bootstrap.session?.csrfToken ?? null);
+      return bootstrap;
+    },
+    staleTime: Infinity,
+  });
+}
+
+/** Stores a new session in memory and in the bootstrap cache so the shell renders at once. */
+function useApplySession() {
+  const queryClient = useQueryClient();
+  return (session: Session | null) => {
+    setCsrfToken(session?.csrfToken ?? null);
+    queryClient.setQueryData<Bootstrap>(queryKeys.bootstrap, (current) =>
+      current ? { ...current, session } : current,
+    );
+  };
+}
+
+export function useSignIn() {
+  const applySession = useApplySession();
+  return useMutation({
+    mutationFn: (body: SignInRequest) => api.signIn(body),
+    meta: { ignoreUnauthorized: true },
+    onSuccess: (session) => applySession(session),
+  });
+}
+
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  const applySession = useApplySession();
+  return useMutation({
+    mutationFn: () => api.signOut(),
+    meta: { ignoreUnauthorized: true },
+    onSettled: () => {
+      // Drop every cached member resource, keep only the share information.
+      const bootstrap = queryClient.getQueryData<Bootstrap>(queryKeys.bootstrap);
+      queryClient.clear();
+      if (bootstrap) queryClient.setQueryData(queryKeys.bootstrap, bootstrap);
+      applySession(null);
+    },
+  });
+}
+
+export function useSetup() {
+  return useMutation({
+    mutationFn: (body: SetupRequest) => api.completeSetup(body),
+    meta: { ignoreUnauthorized: true },
+    gcTime: 0,
+  });
+}
+
+export function useInvitationInspection(token: string | null) {
+  return useQuery({
+    queryKey: queryKeys.invitationInspection(token ?? ''),
+    queryFn: () => api.inspectInvitation(token ?? ''),
+    enabled: token !== null && token !== '',
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function useRegister() {
+  const applySession = useApplySession();
+  return useMutation({
+    mutationFn: (body: RegistrationRequest) => api.register(body),
+    meta: { ignoreUnauthorized: true },
+    gcTime: 0,
+    onSuccess: (session) => applySession(session),
+  });
+}
+
+// ---- Administration: invitations ----
+
+export function useInvitations() {
+  return useQuery({
+    queryKey: queryKeys.invitations,
+    queryFn: ({ signal }) => api.listInvitations(signal),
+  });
+}
+
+export function useCreateInvitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateInvitationRequest) => api.createInvitation(body),
+    // The link is shown once; do not keep it in the mutation cache longer than the screen needs.
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations }),
+  });
+}
+
+export function useRevokeInvitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.revokeInvitation(id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations }),
+  });
+}
+
+// ---- Account: API keys ----
+
+export function useApiKeys() {
+  return useQuery({
+    queryKey: queryKeys.apiKeys,
+    queryFn: ({ signal }) => api.listApiKeys(signal),
+  });
+}
+
+export function useCreateApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateApiKeyRequest) => api.createApiKey(body),
+    // The secret is shown once; do not keep it in the mutation cache.
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}
+
+export function useRevokeApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.revokeApiKey(id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}

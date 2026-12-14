@@ -1,0 +1,20 @@
+using Metashare.Server.Features.Members;
+using Metashare.Server.Hosting;
+
+namespace Metashare.Server.Features.Access;
+
+public sealed class AccessModule : IFeatureModule
+{
+    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<RequestActor>();
+        services.AddScoped<MemberAccessGate>();
+        services.AddSingleton<IMemberAccessCheck, ActiveAccountCheck>();
+        services.AddSingleton<AttemptThrottle>();
+        services.AddSingleton<MemberPasswords>();
+    }
+
+    public void MapEndpoints(MetashareRoutes routes)
+    {
+    }
+}

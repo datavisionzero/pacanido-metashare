@@ -1,0 +1,181 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: 15px;
+  font-weight: 580;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+.button-small {
+  min-height: var(--control-height-small);
+  padding: 0 11px;
+  font-size: var(--font-size-small);
+}
+
+.button-block {
+  display: flex;
+  width: 100%;
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.button[aria-busy='true'] {
+  opacity: 0.85;
+  cursor: progress;
+}
+
+.button-primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 680;
+}
+
+.button-primary:not(:disabled):hover {
+  background: var(--color-accent-hover);
+  color: var(--color-on-accent);
+}
+
+.button-primary svg.lucide {
+  stroke-width: 2.2;
+}
+
+.button-secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.button-secondary:not(:disabled):hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.button-quiet {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.button-quiet:not(:disabled):hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.button-danger {
+  background: var(--color-danger-tint);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+  color: var(--color-danger);
+}
+
+.button-danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--color-danger) 22%, var(--color-surface));
+  color: var(--color-danger);
+}
+
+/* Icon-only buttons */
+.icon-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.icon-button-small {
+  width: var(--control-height-small);
+  height: var(--control-height-small);
+}
+
+.icon-button:not(:disabled):hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.icon-button[aria-pressed='true'] {
+  background: var(--color-raised);
+  color: var(--color-text);
+}
+
+.icon-button:disabled {
+  opacity: 0.42;
+}
+
+.icon-button-badge {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid var(--color-header);
+  border-radius: 9px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+/* Tooltips appear on hover and keyboard focus on devices with a pointer. */
+.tooltip {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  background: var(--color-raised);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s;
+}
+
+.tooltip-top {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.tooltip-end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+@media (hover: hover) {
+  .icon-button:hover .tooltip,
+  .icon-button:focus-visible .tooltip {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.35s;
+  }
+  .icon-button:focus-visible .tooltip {
+    transition-delay: 0s;
+  }
+}

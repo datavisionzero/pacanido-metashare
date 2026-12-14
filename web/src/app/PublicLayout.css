@@ -1,0 +1,68 @@
+.public {
+  display: grid;
+  min-height: 100vh;
+  padding: 48px 16px;
+  background:
+    radial-gradient(circle at 50% 0%, rgb(242 190 112 / 7%), transparent 55%), var(--color-bg);
+}
+
+.public-column {
+  display: grid;
+  gap: var(--space-6);
+  align-content: center;
+  width: min(420px, 100%);
+  margin: 0 auto;
+}
+
+.public-column-wide {
+  width: min(600px, 100%);
+}
+
+.public-identity {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.public-share-name {
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.public-card {
+  display: grid;
+  gap: var(--space-5);
+  padding: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+
+.public-card h1 {
+  font-size: 24px;
+}
+
+.public-card form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.public-card .form-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 690px) {
+  .public {
+    padding: 28px 12px;
+  }
+  .public-card {
+    padding: 20px 18px;
+  }
+}

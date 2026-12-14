@@ -1,0 +1,337 @@
+import { useState, type SubmitEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Check } from 'lucide-react';
+import { isApiError, queryKeys, useSetup, type SetupRequest } from '../../api';
+import { PublicLayout } from '../../app/PublicLayout';
+import { useDocumentTitle } from '../../app/useSession';
+import { Button, ErrorSummary, Notice, PasswordField, TextField } from '../../components';
+import {
+  looksLikeEmail,
+  splitServerErrors,
+  summarize,
+  withoutError,
+  type FieldErrors,
+} from '../../lib/forms';
+import './SetupWizard.css';
+
+type Step = 'details' | 'review' | 'done';
+
+interface Values {
+  setupCode: string;
+  shareName: string;
+  username: string;
+  password: string;
+  passwordConfirmation: string;
+  email: string;
+}
+
+const EMPTY: Values = {
+  setupCode: '',
+  shareName: '',
+  username: '',
+  password: '',
+  passwordConfirmation: '',
+  email: '',
+};
+
+// Server field paths mapped to control ids, in form order.
+const FIELD_IDS = {
+  setupCode: 'setup-code',
+  shareName: 'setup-share-name',
+  'administrator.username': 'setup-username',
+  'administrator.password': 'setup-password',
+  passwordConfirmation: 'setup-password-confirmation',
+  'administrator.email': 'setup-email',
+};
+
+const VALUE_KEYS: Record<keyof Values, string> = {
+  setupCode: 'setupCode',
+  shareName: 'shareName',
+  username: 'administrator.username',
+  password: 'administrator.password',
+  passwordConfirmation: 'passwordConfirmation',
+  email: 'administrator.email',
+};
+
+function validate(values: Values): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!values.setupCode.trim()) errors.setupCode = 'Enter the setup code from the server log.';
+  if (!values.shareName.trim()) errors.shareName = 'Enter a name for the share.';
+  if (!values.username.trim()) errors['administrator.username'] = 'Enter a username.';
+  if (!values.password) errors['administrator.password'] = 'Enter a password.';
+  if (values.password && values.passwordConfirmation !== values.password) {
+    errors.passwordConfirmation = 'The passwords do not match.';
+  }
+  if (values.email.trim() && !looksLikeEmail(values.email.trim())) {
+    errors['administrator.email'] =
+      'Enter an email address such as name@example.com, or leave it blank.';
+  }
+  return errors;
+}
+
+/** Guided first-run setup: setup code, share name, and the first Administrator. */
+export function SetupWizard() {
+  useDocumentTitle('Set up Metashare');
+  const [step, setStep] = useState<Step>('details');
+  const [values, setValues] = useState<Values>(EMPTY);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [alreadyComplete, setAlreadyComplete] = useState(false);
+  const setup = useSetup();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  const update = (key: keyof Values) => (event: { target: { value: string } }) => {
+    setValues((current) => ({ ...current, [key]: event.target.value }));
+    setErrors((current) => withoutError(current, VALUE_KEYS[key]));
+  };
+
+  const goToSignIn = () => {
+    void navigate('/', { replace: true });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap });
+  };
+
+  const continueToReview = (event: SubmitEvent) => {
+    event.preventDefault();
+    const found = validate(values);
+    setErrors(found);
+    setFormError(null);
+    if (Object.keys(found).length === 0) setStep('review');
+  };
+
+  const finish = () => {
+    const email = values.email.trim();
+    const body: SetupRequest = {
+      setupCode: values.setupCode.trim(),
+      shareName: values.shareName.trim(),
+      administrator: {
+        username: values.username.trim(),
+        password: values.password,
+        ...(email ? { email } : {}),
+      },
+    };
+    setup.mutate(body, {
+      onSuccess: () => {
+        // Drop the password from memory as soon as it is no longer needed.
+        setValues((current) => ({
+          ...current,
+          setupCode: '',
+          password: '',
+          passwordConfirmation: '',
+        }));
+        setStep('done');
+      },
+      onError: (error) => {
+        if (isApiError(error) && error.code === 'setup_complete') {
+          setAlreadyComplete(true);
+          return;
+        }
+        if (isApiError(error) && error.code === 'invalid_setup_code') {
+          setErrors({ setupCode: error.message || 'The setup code is not valid.' });
+          setFormError(null);
+          setStep('details');
+          return;
+        }
+        const { fields, other } = splitServerErrors(error, FIELD_IDS);
+        setErrors(fields);
+        if (Object.keys(fields).length > 0) {
+          setFormError(other.length ? other.join(' ') : null);
+          setStep('details');
+        } else {
+          setFormError(
+            other.length ? other.join(' ') : isApiError(error) ? error.message : 'Setup failed.',
+          );
+        }
+      },
+    });
+  };
+
+  if (alreadyComplete) {
+    return (
+      <PublicLayout>
+        <h1>This share is already set up</h1>
+        <p className="text-secondary">
+          Another setup finished first. Nothing you entered was saved. Sign in with an existing
+          Administrator account.
+        </p>
+        <div className="form-actions">
+          <Button variant="primary" onClick={goToSignIn}>
+            Go to sign in
+          </Button>
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  if (step === 'done') {
+    return (
+      <PublicLayout wide>
+        <div className="setup-done-heading">
+          <span className="setup-done-icon" aria-hidden="true">
+            <Check />
+          </span>
+          <h1>Setup complete</h1>
+        </div>
+        <p className="text-secondary">
+          <strong className="setup-strong">{values.shareName.trim()}</strong> is ready. The catalog
+          starts empty.
+        </p>
+        <h2 className="setup-subheading">Next steps</h2>
+        <ol className="steps">
+          <li>
+            <strong>Sign in</strong> as <strong>{values.username.trim()}</strong>.
+          </li>
+          <li>
+            <strong>Invite members</strong> from Administration → Invitations. Each link assigns a
+            role and works once.
+          </li>
+          <li>
+            <strong>Customize the metadata profile</strong> later in Administration → Metadata
+            profile. Standard works without changes.
+          </li>
+        </ol>
+        <div className="form-actions">
+          <Button variant="primary" onClick={goToSignIn} data-autofocus>
+            Sign in
+          </Button>
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  if (step === 'review') {
+    return (
+      <PublicLayout wide>
+        <div className="setup-step-label">Step 2 of 2</div>
+        <h1>Review the defaults</h1>
+        <p className="text-secondary">
+          These settings apply when you finish. You can change them later in Share settings.
+        </p>
+        <dl className="setup-defaults">
+          <div>
+            <dt>Share name</dt>
+            <dd>{values.shareName.trim()}</dd>
+          </div>
+          <div>
+            <dt>First Administrator</dt>
+            <dd>{values.username.trim()}</dd>
+          </div>
+          <div>
+            <dt>Registration</dt>
+            <dd>Invitation only. Members join through a link from an Administrator.</dd>
+          </div>
+          <div>
+            <dt>Email</dt>
+            <dd>Optional for members. No email server (SMTP) is needed.</dd>
+          </div>
+          <div>
+            <dt>Artwork</dt>
+            <dd>Disabled until object storage is connected.</dd>
+          </div>
+          <div>
+            <dt>Metadata profile</dt>
+            <dd>Standard.</dd>
+          </div>
+        </dl>
+        {formError && <Notice tone="danger">{formError}</Notice>}
+        <div className="form-actions setup-actions">
+          <Button
+            variant="quiet"
+            icon={<ArrowLeft />}
+            onClick={() => setStep('details')}
+            disabled={setup.isPending}
+          >
+            Back
+          </Button>
+          <Button variant="primary" onClick={finish} loading={setup.isPending}>
+            Finish setup
+          </Button>
+        </div>
+      </PublicLayout>
+    );
+  }
+
+  const summary = summarize(errors, FIELD_IDS);
+
+  return (
+    <PublicLayout wide>
+      <div className="setup-step-label">Step 1 of 2</div>
+      <h1>Set up Metashare</h1>
+      <p className="text-secondary">Name the share and create the first Administrator account.</p>
+      <ErrorSummary errors={summary} />
+      {formError && <Notice tone="danger">{formError}</Notice>}
+      <form noValidate onSubmit={continueToReview}>
+        <PasswordField
+          id={FIELD_IDS.setupCode}
+          label="Setup code"
+          hint="The server prints this one-time code in its log when it starts without a configured share."
+          value={values.setupCode}
+          onChange={update('setupCode')}
+          error={errors.setupCode}
+          autoComplete="off"
+          required
+        />
+        <TextField
+          id={FIELD_IDS.shareName}
+          label="Share name"
+          hint="Members see this name in the header and on the sign-in page."
+          value={values.shareName}
+          onChange={update('shareName')}
+          error={errors.shareName}
+          maxLength={80}
+          required
+        />
+        <fieldset className="setup-group">
+          <legend>First Administrator</legend>
+          <TextField
+            id={FIELD_IDS['administrator.username']}
+            label="Username"
+            value={values.username}
+            onChange={update('username')}
+            error={errors['administrator.username']}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+          <PasswordField
+            id={FIELD_IDS['administrator.password']}
+            label="Password"
+            hint="Use a long password that you do not use anywhere else."
+            value={values.password}
+            onChange={update('password')}
+            error={errors['administrator.password']}
+            autoComplete="new-password"
+            required
+          />
+          <PasswordField
+            id={FIELD_IDS.passwordConfirmation}
+            label="Confirm password"
+            value={values.passwordConfirmation}
+            onChange={update('passwordConfirmation')}
+            error={errors.passwordConfirmation}
+            autoComplete="new-password"
+            required
+          />
+          <TextField
+            id={FIELD_IDS['administrator.email']}
+            label="Email"
+            optional
+            type="email"
+            hint="Used only for account messages once email delivery is configured."
+            value={values.email}
+            onChange={update('email')}
+            error={errors['administrator.email']}
+            autoComplete="email"
+          />
+        </fieldset>
+        <div className="form-actions">
+          <Button type="submit" variant="primary">
+            Continue
+          </Button>
+        </div>
+      </form>
+    </PublicLayout>
+  );
+}

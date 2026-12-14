@@ -1,0 +1,140 @@
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 18px;
+}
+
+.record-grid > * {
+  min-width: 0;
+}
+
+.record-card {
+  position: relative;
+  min-width: 0;
+}
+
+.record-card-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.65;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
+  transition: box-shadow 0.15s;
+}
+
+.record-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.record-card-placeholder.lucide {
+  width: 32px;
+  height: 32px;
+  color: var(--color-text-muted);
+}
+
+.record-card:hover .record-card-cover,
+.record-card:focus-within .record-card-cover {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.record-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 1px 3px;
+}
+
+.record-card-title {
+  min-width: 0;
+  font-size: var(--font-size-title);
+  font-weight: 635;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.record-card-link {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* Stretch the title link over the card. */
+.record-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+}
+
+.record-card-link:focus-visible {
+  outline: none;
+}
+
+.record-card-link:focus-visible::after {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.record-card:hover .record-card-link {
+  color: var(--color-accent);
+}
+
+.record-card-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 520;
+}
+
+.record-card-count svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.record-card-meta {
+  margin: 0 1px;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.record-card-dot {
+  margin: 0 6px;
+  color: var(--color-text-muted);
+}
+
+@media (min-width: 1620px) {
+  .record-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1170px) {
+  .record-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 690px) {
+  .record-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+  .record-card-title {
+    font-size: 14px;
+  }
+  .record-card-meta {
+    font-size: 12px;
+  }
+}

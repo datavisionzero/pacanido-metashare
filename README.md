@@ -2,7 +2,7 @@
 
 Metashare is a self-hosted community catalog for video metadata. Members contribute and review records in a web app or submit changes from external editors. A pacanido library can identify files by OSHash and retrieve published metadata. Video files stay with their owners.
 
-**Project status** — The product vision and implementation handoff are ready. This checkout contains documentation, [brand assets](design/share/), and a [clickable UI study](design/concept/README.md). There is no runnable application yet.
+**Project status** — The product vision and implementation handoff are ready. This checkout contains documentation, [brand assets](design/share/), a [clickable UI study](design/concept/README.md), and the first part of the application: the ASP.NET Core server with setup, sign-in, invitations, personal API keys, and Metadata Source discovery, and the React web app in progress. The catalog, contributions, review, and lookup are not built yet.
 
 ## Development handoff
 
@@ -21,6 +21,98 @@ Metashare is a self-hosted community catalog for video metadata. Members contrib
 Use the following assignment when handing the repository to a development agent.
 
 > Implement the complete pacanido Metashare product described in Vision.md. Follow AGENTS.md. Read the implementation plan and acceptance criteria, inspect the current checkout, and resume at the first unfinished task. On a fresh checkout, start with M1 and deliver the working community workflow from an empty share to a Reader's successful remote lookup. Continue through all milestones without waiting for review and apply the milestone gate in AGENTS.md. Make routine engineering decisions independently. Preserve the approved product rules and keep changes to pacanido itself outside this assignment. Keep the progress table current and distinguish completed checks from pending nightly verification. Finish with the evidence for each milestone and any remaining external dependencies.
+
+## Development
+
+### Prerequisites
+
+- .NET SDK 10.0.405 or a later feature band of .NET 10 (pinned in [global.json](global.json))
+- Node.js 24 for the web app in [web/](web/)
+- Docker for PostgreSQL in local development and for every extended test suite
+
+### Layout
+
+| Path | Content |
+|---|---|
+| `src/Metashare.Core/` | Pure rules without I/O: roles and permissions, key scopes, account and password rules, setup validation, share settings |
+| `src/Metashare.Server/` | The `metashare` binary: ASP.NET Core host, SQL migrations, feature modules under `Features/<Area>/`, background worker, and CLI |
+| `tests/Metashare.Core.Tests/`, `tests/Metashare.Server.Tests/` | Fast unit tests |
+| `tests/Metashare.Extended.Tests/` | Extended tests with PostgreSQL and the in-process server. See its [README](tests/Metashare.Extended.Tests/README.md) |
+| `tests/Metashare.TestHost/` | Private fixture host with clock control, never part of the release image ([decision 0006](docs/decisions/0006-test-tiers-and-fixture-host.md)) |
+| `web/` | React web app |
+| `scripts/` | Check, test, development, and reference scripts |
+
+### Fast checks
+
+`scripts/check.sh` runs everything that CI runs on every event. It needs no Docker.
+
+| Step | Command |
+|---|---|
+| Restore with lock files | `dotnet restore Metashare.slnx --locked-mode` |
+| Build and static analysis (analyzers and code style, warnings are errors) | `dotnet build Metashare.slnx -c Release` |
+| Formatting | `dotnet format Metashare.slnx --verify-no-changes` |
+| Unit tests | `dotnet test tests/Metashare.Core.Tests` and `dotnet test tests/Metashare.Server.Tests` |
+| Web app lint, type check, unit tests, formatting | `npm --prefix web run check` |
+
+After changing a package version in `Directory.Packages.props`, refresh the lock files with `dotnet restore Metashare.slnx --force-evaluate` and commit the changed `packages.lock.json` files.
+
+### Extended tests
+
+`scripts/extended-tests.sh [suite ...] [-- arguments]` runs the extended suites locally with Docker alone. Without a suite name it runs every available suite. In CI only the nightly workflow runs them.
+
+| Suite | Content | Status |
+|---|---|---|
+| `integration` | `tests/Metashare.Extended.Tests`: PostgreSQL integration and acceptance cases through the real HTTP surfaces and CLI | Available |
+| `e2e`, `conformance`, `ops`, `load` | Browser flows, pacanido conformance, installation and restore, capacity | Planned |
+
+Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
+
+### Running the server locally
+
+`scripts/dev-server.sh` starts a PostgreSQL container on `127.0.0.1:55432` and the server on `http://localhost:5080`, where the web app's dev server (`npm --prefix web run dev`, port 5173) forwards `/api`. The server applies migrations at startup. Retrieve the generated setup code with `scripts/dev-server.sh setup code` and complete setup in the browser at `http://localhost:5173/` or with `setup init`. `scripts/dev-server.sh --reset` starts over with an empty database.
+
+### Configuration
+
+The server reads environment variables with the prefix `METASHARE_`. Secrets also accept a `_FILE` variant that names a file holding the value.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `METASHARE_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER` | `postgres`, `5432`, `metashare`, `metashare` | PostgreSQL connection |
+| `METASHARE_DATABASE_PASSWORD` or `METASHARE_DATABASE_PASSWORD_FILE` | none | PostgreSQL password |
+| `METASHARE_DATABASE_STARTUP_TIMEOUT_SECONDS` | `60` | How long startup waits for PostgreSQL |
+| `METASHARE_PUBLIC_URL` | `http://localhost:<port>/` | Public root address. Used for invitation links, the API base URL, and secure cookies over HTTPS |
+| `METASHARE_HTTP_PORT` | `8080` | HTTP port of the server |
+| `METASHARE_TRUSTED_PROXIES` | none | Comma-separated proxy addresses or networks (CIDR) whose forwarded headers are trusted |
+| `METASHARE_SETUP_CODE` or `METASHARE_SETUP_CODE_FILE` | generated | One-time setup code. Without it the server generates one, shown only by `setup code` |
+| `METASHARE_WEB_ROOT` | `wwwroot` next to the binary | Directory of the built web app. The server starts without it and serves only the APIs |
+| `METASHARE_WORKER_ENABLED`, `METASHARE_WORKER_POLL_SECONDS` | `true`, `5` | Background worker for scheduled actions |
+| `METASHARE_STATUS_URL` | `http://127.0.0.1:<port>/readyz` | Readiness address that `status` queries |
+
+`/healthz` reports liveness. `/readyz` succeeds only after all migrations are applied and reports whether setup is `pending` or `complete`.
+
+### Command line
+
+The server binary also runs the operator commands, for example `metashare setup code`. Every command has `--help` and `--json`. JSON output never contains secrets. Secrets come only from files or standard input (`-`).
+
+| Command | Purpose | Exit codes besides 0, 1 (failure), and 2 (invalid input) |
+|---|---|---|
+| `setup code [--output-file PATH]` | Show the generated setup code while setup is pending | 3 setup complete, 4 not ready, 5 code comes from configuration |
+| `setup init` | Complete setup with `--input FILE` (same JSON as the web wizard), `--setup-code-file`, `--share-name`, `--admin-username`, `--admin-email`, `--admin-password-file` | 3 already set up (nothing changed), 4 not ready, 5 invalid code |
+| `status` | Report starting, awaiting setup, or ready | 6 awaiting setup, 4 starting or unavailable |
+| `version` | Show the installed version | |
+| `backup create`, `backup verify`, `backup restore`, `admin recover` | Arrive in later milestones | 7 not available in this build |
+
+### pacanido references
+
+`scripts/fetch-pacanido-refs.sh` downloads the [pinned pacanido files](docs/Implementation-Plan.md#pacanido-compatibility) into the git-ignored `.cache/pacanido/<commit>/`, verifies their SHA-256 checksums, and prints the directory. No sibling checkout is needed.
+
+### Extending the server
+
+- **Feature.** Add `src/Metashare.Server/Features/<Area>/` with a class implementing `IFeatureModule`. The host finds it by assembly scan. Endpoints delegate to application services, which check permissions with `Actor.Require(...)`.
+- **Schema change.** Add `src/Metashare.Server/Data/Migrations/YYYYMMDDHHMM_short_name.sql` with a UTC timestamp and map the tables with an `IEntityTypeConfiguration` next to the feature. Never edit a migration after a milestone commit ([decision 0003](docs/decisions/0003-sql-migrations.md)).
+- **Access rule.** Register an `IMemberAccessCheck` for rules that affect sessions, keys, and sign-in, or an `IApiRequestCheck` for rules of the bearer APIs only, such as the daily limit.
+- **Source capability.** Register an `ISourceCapability` so discovery advertises it only once it works.
+- **Deadline.** Schedule with `ScheduledActionScheduler` and register an `IScheduledActionHandler` ([decision 0005](docs/decisions/0005-scheduled-actions-and-clock.md)).
 
 ## License
 

@@ -1,0 +1,305 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
+
+describe('setup wizard', () => {
+  const pending = bootstrap({ setup: 'pending', share: { ...bootstrap().share, name: null } });
+
+  async function fillDetails(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText('Setup code'), 'code-1');
+    await user.type(screen.getByLabelText('Share name'), 'Our Share');
+    await user.type(screen.getByLabelText('Username'), 'admin');
+    await user.type(screen.getByLabelText('Password'), 'a long password');
+    await user.type(screen.getByLabelText('Confirm password'), 'a long password');
+  }
+
+  it('checks required fields and matching passwords before continuing', async () => {
+    mockFetch({ 'GET /api/web/bootstrap': json(200, pending) });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await user.type(await screen.findByLabelText('Password'), 'one');
+    await user.type(screen.getByLabelText('Confirm password'), 'two');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const summary = await screen.findByRole('alert');
+    expect(
+      within(summary).getByRole('link', { name: 'The passwords do not match.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Setup code')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Confirm password')).toHaveAccessibleDescription(
+      'The passwords do not match.',
+    );
+  });
+
+  it('shows the defaults, then places server field errors beside the fields', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, pending),
+      'POST /api/web/setup': json(422, {
+        code: 'validation_failed',
+        message: 'Check the fields.',
+        fields: [
+          {
+            field: 'administrator.username',
+            code: 'invalid',
+            message: 'Use letters and numbers only.',
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await fillDetails(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review the defaults' })).toBeInTheDocument();
+    expect(screen.getByText(/Invitation only/)).toBeInTheDocument();
+    expect(screen.getByText(/No email server \(SMTP\) is needed/)).toBeInTheDocument();
+    expect(screen.getByText('Disabled until object storage is connected.')).toBeInTheDocument();
+    expect(screen.getByText('Standard.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Finish setup' }));
+
+    const username = await screen.findByLabelText('Username');
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+    expect(username).toHaveAccessibleDescription('Use letters and numbers only.');
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toEqual({
+      setupCode: 'code-1',
+      shareName: 'Our Share',
+      administrator: { username: 'admin', password: 'a long password' },
+    });
+    expect(post?.headers['x-metashare-csrf']).toBeUndefined();
+  });
+
+  it('explains next steps after completion', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, pending),
+      'POST /api/web/setup': json(201, {}),
+    });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await fillDetails(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Finish setup' }));
+
+    expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument();
+    expect(screen.getByText('Invite members', { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+});
+
+describe('join page', () => {
+  it('reads the token from the fragment, removes it, and shows the assigned role', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap()),
+      'POST /api/web/invitations/inspect': json(200, {
+        role: 'contributor',
+        expiresAt: '2030-01-01T00:00:00Z',
+        emailRestricted: false,
+      }),
+    });
+    renderApp('/join#secret-token');
+
+    expect(await screen.findByText('Contributor')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Join Test Share' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Email/)).toBeInTheDocument();
+    expect(testLocation().hash).toBe('');
+    const inspect = calls.find((call) => call.path === '/api/web/invitations/inspect');
+    expect(inspect?.body).toEqual({ token: 'secret-token' });
+  });
+
+  it('hides the email field when the share does not collect email', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(
+        200,
+        bootstrap({ share: { ...bootstrap().share, emailPolicy: 'disabled' } }),
+      ),
+      'POST /api/web/invitations/inspect': json(200, {
+        role: 'reader',
+        expiresAt: '2030-01-01T00:00:00Z',
+        emailRestricted: false,
+      }),
+    });
+    renderApp('/join#t');
+    expect(await screen.findByText('Reader')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Email/)).not.toBeInTheDocument();
+  });
+
+  it('registers with the token and opens the shell', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap()),
+      'POST /api/web/invitations/inspect': json(200, {
+        role: 'reader',
+        expiresAt: '2030-01-01T00:00:00Z',
+        emailRestricted: false,
+      }),
+      'POST /api/web/registration': json(201, session('reader', { username: 'newbie' })),
+    });
+    const user = userEvent.setup();
+    renderApp('/join#tok');
+    await user.type(await screen.findByLabelText('Username'), 'newbie');
+    await user.type(screen.getByLabelText('Password'), 'a long password');
+    await user.type(screen.getByLabelText('Confirm password'), 'a long password');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome to Test Share' }),
+    ).toBeInTheDocument();
+    const registration = calls.find((call) => call.path === '/api/web/registration');
+    expect(registration?.body).toEqual({
+      invitationToken: 'tok',
+      username: 'newbie',
+      password: 'a long password',
+    });
+  });
+
+  it('shows one clear message for an unavailable invitation', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap()),
+      'POST /api/web/invitations/inspect': json(404, {
+        code: 'invitation_unavailable',
+        message: 'Unavailable.',
+      }),
+    });
+    renderApp('/join#expired');
+    expect(
+      await screen.findByRole('heading', { name: 'This invitation is not available' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the same message without a token in invitation-only mode', async () => {
+    mockFetch({ 'GET /api/web/bootstrap': json(200, bootstrap()) });
+    renderApp('/join');
+    expect(
+      await screen.findByRole('heading', { name: 'This invitation is not available' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('home', () => {
+  function renderHome(role: Parameters<typeof session>[0]) {
+    mockFetch({ 'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })) });
+    return renderApp('/');
+  }
+
+  it('explains the empty share to a Reader without contribution actions', async () => {
+    renderHome('reader');
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome to Test Share' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/No videos are published yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add the first video' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Invite members' })).not.toBeInTheDocument();
+  });
+
+  it('offers a Contributor the first video', async () => {
+    renderHome('contributor');
+    expect(await screen.findByRole('link', { name: 'Add the first video' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Invite members' })).not.toBeInTheDocument();
+  });
+
+  it('offers an Administrator an invitation shortcut', async () => {
+    renderHome('administrator');
+    expect(await screen.findByRole('link', { name: 'Invite members' })).toHaveAttribute(
+      'href',
+      '/admin/invitations',
+    );
+  });
+});
+
+describe('API access', () => {
+  const activeKey = {
+    id: 'k1',
+    name: 'Living room library',
+    permissions: ['read'],
+    createdAt: '2026-12-01T10:00:00Z',
+    lastUsedAt: null,
+    expiresAt: null,
+    status: 'active',
+  };
+
+  it('creates a key with only Read preselected and shows the secret once', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
+      'GET /api/web/account/api-keys': json(200, {
+        apiBaseUrl: 'https://share.test/api/',
+        items: [],
+      }),
+      'POST /api/web/account/api-keys': json(201, { key: activeKey, secret: 'mshr_k1_s3cr3t' }),
+    });
+    const user = userEvent.setup();
+    renderApp('/account/api-access');
+
+    expect(await screen.findByDisplayValue('https://share.test/api/')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Metadata sources → Add source → Connect an API source/),
+    ).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Create key' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create an API key' });
+    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Confirm' })).not.toBeChecked();
+    // Readers cannot contribute, so those permissions are not offered.
+    expect(within(dialog).queryByRole('checkbox', { name: 'Contribute' })).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Name'), 'Living room library');
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+
+    const secretDialog = await screen.findByRole('dialog', { name: 'Copy your new key' });
+    expect(within(secretDialog).getByDisplayValue('mshr_k1_s3cr3t')).toBeInTheDocument();
+    expect(within(secretDialog).getByText('This secret is shown only once')).toBeInTheDocument();
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toEqual({ name: 'Living room library', permissions: ['read'] });
+    expect(post?.headers['x-metashare-csrf']).toBe('csrf-test-token');
+
+    await user.click(within(secretDialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue('mshr_k1_s3cr3t')).not.toBeInTheDocument(),
+    );
+  });
+
+  it('revokes a key after confirmation', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
+      'GET /api/web/account/api-keys': json(200, { apiBaseUrl: '/api/', items: [activeKey] }),
+      'DELETE /api/web/account/api-keys/k1': json(204),
+    });
+    const user = userEvent.setup();
+    renderApp('/account/api-access');
+
+    await user.click(await screen.findByRole('button', { name: 'Revoke Living room library' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revoke Living room library?' });
+    expect(within(dialog).getByText(/stop working immediately/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Revoke key' }));
+
+    expect(await screen.findByText('Living room library was revoked.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+  });
+});
+
+describe('invitations', () => {
+  it('creates an invitation and shows the link once', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('administrator') })),
+      'GET /api/web/admin/invitations': json(200, { items: [] }),
+      'POST /api/web/admin/invitations': json(201, {
+        id: 'i1',
+        role: 'contributor',
+        expiresAt: '2030-01-08T00:00:00Z',
+        link: 'https://share.test/join#abc',
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/admin/invitations');
+
+    expect(await screen.findByText('No invitations yet')).toBeInTheDocument();
+    expect(screen.getByLabelText('Valid for (days)')).toHaveValue(7);
+    await user.click(screen.getByRole('radio', { name: 'Contributor' }));
+    await user.click(screen.getByRole('button', { name: 'Create invitation' }));
+
+    expect(await screen.findByDisplayValue('https://share.test/join#abc')).toBeInTheDocument();
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toEqual({ role: 'contributor', validDays: 7 });
+  });
+});

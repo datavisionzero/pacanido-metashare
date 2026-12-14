@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Metashare.TestHost</RootNamespace>
+    <AssemblyName>metashare-testhost</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Metashare.Server/Metashare.Server.csproj" />
+  </ItemGroup>
+</Project>

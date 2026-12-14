@@ -1,0 +1,108 @@
+using Metashare.Core.Accounts;
+using Metashare.Core.Errors;
+using Metashare.Core.Security;
+using Metashare.Core.Settings;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Members;
+using Metashare.Server.Features.Sessions;
+using Metashare.Server.Features.Settings;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Invitations;
+
+public sealed record RegistrationRequest(string? InvitationToken, string? Username, string? Password, string? Email, string? DisplayName);
+
+/// <summary>
+/// Registration through an invitation. The member insert and the conditional redemption run in one transaction, so a
+/// link registers exactly one account even when two people redeem it at the same time.
+/// </summary>
+public sealed class RegistrationService(
+    MetashareDbContext db,
+    TimeProvider clock,
+    InvitationService invitations,
+    ShareSettingsStore settings,
+    MemberPasswords passwords,
+    SessionService sessions,
+    AttemptThrottle throttle)
+{
+    public async Task<StartedSession> RegisterAsync(RegistrationRequest request, string clientAddress, CancellationToken cancellationToken)
+    {
+        throttle.EnsureAllowed((AttemptThrottle.RegistrationPerAddress, clientAddress));
+        throttle.Record((AttemptThrottle.RegistrationPerAddress, clientAddress));
+
+        var snapshot = await settings.GetAsync(cancellationToken);
+        // Open registration is not part of this build, so every registration needs a pending invitation.
+        var invitation = await invitations.FindPendingAsync(request.InvitationToken, cancellationToken)
+            ?? throw InvitationService.Unavailable();
+
+        var errors = new FieldErrors();
+        var username = AccountRules.ValidateUsername(request.Username, "username", errors);
+        PasswordPolicy.Validate(request.Password, username ?? request.Username, "password", errors);
+        var displayName = AccountRules.ValidateDisplayName(request.DisplayName, "displayName", errors);
+        var email = AccountRules.ValidateEmail(request.Email, "email", errors);
+        var policy = snapshot.Get(ShareSettings.EmailPolicy);
+        if (policy == EmailPolicy.Disabled && email is not null)
+        {
+            errors.Add("email", "email_disabled", "This share does not collect email addresses. Leave the field empty.");
+        }
+        else if (policy == EmailPolicy.Required && email is null && !errors.Items.Any(e => e.Field == "email"))
+        {
+            errors.Add("email", "required", "Enter an email address.");
+        }
+        if (invitation.EmailNormalized is not null && (email is null || AccountRules.NormalizeEmail(email) != invitation.EmailNormalized))
+        {
+            errors.Add("email", "email_mismatch", "Use the email address this invitation was sent to.");
+        }
+        errors.ThrowIfAny();
+
+        var now = clock.GetUtcNow();
+        var member = new MemberEntity
+        {
+            Id = Guid.CreateVersion7(now),
+            Username = username!,
+            UsernameNormalized = AccountRules.NormalizeUsername(username!),
+            DisplayName = displayName,
+            Email = email,
+            EmailNormalized = email is null ? null : AccountRules.NormalizeEmail(email),
+            PasswordHash = passwords.Hash(request.Password!),
+            Role = invitation.Role,
+            CreatedAt = now,
+            LastSignInAt = now,
+            PasswordChangedAt = now,
+        };
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            db.Add(member);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (DatabaseErrors.IsUniqueViolation(ex, "members_username_normalized_key"))
+            {
+                db.ChangeTracker.Clear();
+                throw new MetashareException(ErrorKind.Conflict, "username_taken", "This username is already taken.",
+                    [new FieldError("username", "username_taken", "This username is already taken.")]);
+            }
+            catch (DbUpdateException ex) when (DatabaseErrors.IsUniqueViolation(ex, "members_email_normalized_key"))
+            {
+                db.ChangeTracker.Clear();
+                throw MetashareException.Validation([new FieldError("email", "email_taken", "Another account already uses this email address.")]);
+            }
+
+            var tokenHash = Secrets.Hash(request.InvitationToken!.Trim());
+            var redeemed = await db.Set<InvitationEntity>()
+                .Where(i => i.TokenHash == tokenHash && i.RedeemedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.RedeemedAt, now).SetProperty(i => i.RedeemedBy, member.Id), cancellationToken);
+            if (redeemed != 1)
+            {
+                db.ChangeTracker.Clear();
+                throw InvitationService.Unavailable();
+            }
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return await sessions.StartAsync(member, cancellationToken);
+    }
+}

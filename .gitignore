@@ -1,2 +1,29 @@
 # Local credentials for optional checks. Never commit them.
 .secrets/
+
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Test results and reports
+TestResults/
+*.trx
+coverage/
+*.coverage
+playwright-report/
+test-results/
+blob-report/
+
+# Web app
+node_modules/
+web/dist/
+
+# Downloaded references and other local caches
+.cache/
+
+# Operating system files
+.DS_Store

@@ -39,3 +39,11 @@ Add each record to this table.
 
 | Record | Status | Summary |
 |---|---|---|
+| [0001](0001-solution-layout-and-libraries.md) | Accepted | Two .NET projects, one server binary with CLI, feature modules, three route prefixes, and the library choices |
+| [0002](0002-record-documents-and-index-tables.md) | Accepted | Catalog records as typed documents in `jsonb` with derived index tables for constraints and queries |
+| [0003](0003-sql-migrations.md) | Accepted | Timestamped SQL migration files applied at startup. EF Core maps and queries only |
+| [0004](0004-accounts-sessions-and-keys.md) | Accepted | Own member store, server-side sessions, hashed key and code verifiers, application keys in the database |
+| [0005](0005-scheduled-actions-and-clock.md) | Accepted | One table and one worker for durable deadlines, with all time read from `TimeProvider` |
+| [0006](0006-test-tiers-and-fixture-host.md) | Accepted | Fast and extended test tiers, and a separate fixture host that never ships in the release image |
+| [0007](0007-setup-accounts-and-discovery-details.md) | Accepted | Setup code storage, derived forgery token, password and username rules, key scope limits, typed settings, access check extension points, interim empty discovery |
+| [0008](0008-startup-cli-and-test-conventions.md) | Accepted | Migrations before listening, one binary for server and CLI, shared exit codes, secrets only from files or standard input, one database per extended test |

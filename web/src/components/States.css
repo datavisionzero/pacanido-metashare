@@ -1,0 +1,20 @@
+.loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: 64px 16px;
+  color: var(--color-text-secondary);
+}
+
+.loading-rows {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.full-page-state {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="246 271 564 564" role="img">
+  <title>pacanido Share</title>
+  <defs>
+    <linearGradient id="share-gold" gradientUnits="userSpaceOnUse" x1="439" y1="883" x2="617" y2="223">
+      <stop stop-color="#ED8C30"/>
+      <stop offset="1" stop-color="#FFDB8C"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#share-gold)" fill-rule="evenodd" d="M384,271 H672 A126,126 0 0 1 798,397 V575 A126,126 0 0 1 672,701 H421.1 L258,835 V397 A126,126 0 0 1 384,271 Z M461.9962 445.095L575.2613 391.6125A54 54 0 1 1 594.0037 431.28L480.7387 484.7625A54 54 0 0 1 480.7387 487.2375L594.0037 540.72A54 54 0 1 1 575.2613 580.3875L461.9962 526.905A54 54 0 1 1 461.9962 445.095Z"/>
+</svg>

@@ -1,0 +1,41 @@
+.badge {
+  --badge-color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--badge-color) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--badge-color) 12%, transparent);
+  color: var(--badge-color);
+  font-size: var(--font-size-meta);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge svg.lucide {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+
+.badge-accent {
+  --badge-color: var(--color-accent);
+}
+
+.badge-success,
+.badge-added {
+  --badge-color: var(--color-success);
+}
+
+.badge-warning,
+.badge-changed {
+  --badge-color: var(--color-warning);
+}
+
+.badge-danger,
+.badge-removed {
+  --badge-color: var(--color-danger);
+}

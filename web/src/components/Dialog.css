@@ -1,0 +1,94 @@
+.dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
+  overflow: auto;
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.dialog::backdrop {
+  background: var(--color-backdrop);
+}
+
+.dialog-small {
+  width: min(440px, calc(100vw - 24px));
+}
+
+.dialog-large {
+  width: min(720px, calc(100vw - 24px));
+}
+
+.dialog-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: 22px 24px 24px;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: -6px -10px -4px 0;
+}
+
+.dialog-description,
+.dialog-text {
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.dialog-text strong {
+  color: var(--color-text);
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Navigation drawer on tablets and phones */
+.dialog-start {
+  margin: 0;
+  width: min(300px, 86vw);
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  background: var(--color-nav);
+}
+
+.dialog-start .dialog-body {
+  padding: 14px 12px 20px;
+  min-height: 100%;
+  align-content: start;
+}
+
+.dialog-start .dialog-header {
+  margin: 0 0 4px;
+  padding-left: 10px;
+}
+
+.dialog-start .dialog-header h2 {
+  font-size: var(--font-size-title);
+}
+
+/* jsdom and browsers without showModal render the dialog in flow. */
+.dialog[open]:not(:modal) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 50;
+}

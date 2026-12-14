@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Metashare.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Accounts/common-passwords.txt" LogicalName="Metashare.Core.Accounts.common-passwords.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Metashare.Core.Tests" />
+  </ItemGroup>
+</Project>

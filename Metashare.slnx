@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Metashare.Core/Metashare.Core.csproj" />
+    <Project Path="src/Metashare.Server/Metashare.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Metashare.Core.Tests/Metashare.Core.Tests.csproj" />
+    <Project Path="tests/Metashare.Extended.Tests/Metashare.Extended.Tests.csproj" />
+    <Project Path="tests/Metashare.Server.Tests/Metashare.Server.Tests.csproj" />
+    <Project Path="tests/Metashare.TestHost/Metashare.TestHost.csproj" />
+  </Folder>
+</Solution>

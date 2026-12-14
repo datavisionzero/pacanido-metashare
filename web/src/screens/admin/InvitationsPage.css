@@ -1,0 +1,13 @@
+.invitation-form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.invitation-days {
+  max-width: 200px;
+}
+
+.invitation-created {
+  gap: var(--space-3);
+  margin-top: 4px;
+}
