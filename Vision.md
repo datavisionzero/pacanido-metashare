@@ -14,17 +14,17 @@ On a new installation, the operator can use a guided web wizard or complete setu
 
 **One-time setup code.** The operator can supply a code through the deployment configuration before the first start. If none is supplied, Metashare generates one and lets the operator retrieve it explicitly from the server console, including through Docker Compose. Both setup paths require the code. Completing setup creates the first Administrator and permanently invalidates the code in a single transaction. Restarting or replacing containers with the same database never reopens setup, even if a configured code is still present.
 
-The wizard also offers registration settings, email policy and SMTP configuration, catalog image storage, moderation rules, and daily API request limits per role. Each optional step shows its defaults and can be skipped. Unattended setup offers the same settings, defaults, and validation rules. With the defaults, registration is invitation only, email addresses are optional, and setup works without SMTP.
+The wizard also offers registration settings, email policy and SMTP configuration, catalog artwork, moderation rules, and daily API request limits per role. Each optional step shows its defaults and can be skipped. Unattended setup offers the same settings, defaults, and validation rules. With the defaults, registration is invitation only, email addresses are optional, and setup works without SMTP.
 
 After setup, administrators can change all share settings in the web app under **Administration**. The usual compatibility checks apply when changing the metadata profile. Completing setup leaves the catalog empty, ready for the first contribution.
 
 ### Deployment by an AI agent
 
-An operator or AI agent with shell access to a VPS must be able to deploy and verify a working share using Docker Compose without browser automation or interactive prompts. The repository's README links to a step-by-step guide covering prerequisites, domain and DNS configuration, required inputs, example configuration, startup, first-time setup, and verification over HTTPS.
+An operator or AI agent with shell access to a VPS must be able to deploy and verify a working share using Docker Compose without browser automation or interactive prompts. The repository's README links to a step-by-step guide covering prerequisites, domain and DNS configuration, object storage, required inputs, example configuration, startup, first-time setup, and verification over HTTPS.
 
 The documented commands accept secrets through protected files or standard input. Setup codes and credentials stay out of command arguments, version control, logs, and routine status output. Commands provide machine-readable status, meaningful exit codes, and actionable errors. An agent can distinguish a service that is still starting, a share awaiting setup, and a configured share ready for sign-in.
 
-Verify the workflow on a fresh VPS using only the repository instructions and the operator's inputs. Repeat it against the configured share and confirm that it reports setup as complete without creating another Administrator, resetting credentials, or overwriting settings or catalog data.
+Verify the workflow in a clean environment using only the repository instructions and the operator's inputs. A disposable local Docker environment with a locally trusted certificate stands in for the VPS, so the check needs no rented server, public domain, or DNS record. Repeat it against the configured share and confirm that it reports setup as complete without creating another Administrator, resetting credentials, or overwriting settings or catalog data.
 
 ### Command-line setup and recovery
 
@@ -36,7 +36,7 @@ Metashare provides eight commands for authorized operators and AI agents. The CL
 | `setup init` | Complete initial setup using the code and supplied settings. Leave an existing share unchanged. |
 | `status` | Report system health, setup status, and readiness for sign-in. |
 | `version` | Show the installed Metashare version. |
-| `backup create` | Create a full backup of the share. |
+| `backup create` | Create a backup of the share's database and logo. |
 | `backup verify` | Check backup integrity without changing the running share. |
 | `backup restore` | Restore the entire share from a backup. |
 | `admin recover` | Restore access to an existing Administrator account in an emergency. |
@@ -47,9 +47,15 @@ Resetting two-factor authentication (2FA) requires an explicit choice during rec
 
 Every successful emergency recovery ends all sessions for the affected account and invalidates all its password recovery codes and 2FA backup codes. The administration log records the time, the affected account, and whether 2FA was reset. Log entries and notifications exclude credentials and recovery codes.
 
-**Manual backups and restoration.** Each backup captures a consistent copy of the PostgreSQL database, including member accounts, share settings, the active profile and catalog, together with the logo and all stored images. Operators start backups and restores explicitly from the command line. They manage scheduling, retention, and off-site storage with external tools. Metashare has no built-in backup scheduler.
+**Manual backups.** `backup create` writes one backup file. It contains a consistent copy of the PostgreSQL database, including member accounts, share settings, the active profile and catalog, together with the logo and a manifest with the Metashare version and checksums. The application's own keys live in the database and are included. These keys protect sign-in cookies and encrypt 2FA secrets and the SMTP password. A restore on a fresh server needs no further key material. Operators start backups and restores explicitly from the command line. They manage scheduling, retention, and off-site storage with external tools. Metashare has no built-in backup scheduler.
 
-**Restoring a share.** Before restoring, warn the operator that accounts deleted and API keys revoked since the backup may reappear. End all restored sessions and block restored API keys by default. Keep normal member access closed while the operator and Administrator review affected accounts and credentials. Allow the Administrator to sign in for these checks using the restored second factor or the emergency recovery procedure.
+**What a backup leaves out.** Images uploaded by members stay in object storage and are not part of the backup. The backup keeps their IDs and record associations. The server configuration also stays outside: the domain, the database password, the proxy mode, and the object storage credentials. The deployment guide tells the operator to keep these files separately.
+
+**Handling the backup file.** `backup create` writes into a dedicated directory mounted at `/data/backups` and reports the file name, size, and checksum. The share stays online while the backup runs. The file is readable only by its owner and is not encrypted. It contains password hashes, 2FA secrets, and email addresses. The guide therefore treats it as a secret and leaves encryption to the operator's off-site tool. `backup verify` checks the checksums and readability of a file.
+
+**Restoring a share.** A restore replaces the entire share and never merges. A target that is not empty needs explicit confirmation. The share serves no web or API requests during the restore. Metashare accepts a backup from the same or an older version and applies pending migrations at the next start. It rejects a backup from a newer version. Before restoring, warn the operator that accounts deleted and API keys revoked since the backup may reappear.
+
+**After a restore.** End all restored sessions and permanently revoke all restored API keys by default. Members create new keys. For a planned server move, the operator can choose to keep the keys. The share starts in a review state in which only Administrators can sign in, using the restored second factor or the emergency recovery procedure. After reviewing affected accounts and credentials, an Administrator reopens the share for all members in the web app.
 
 Verify recovery on a fresh deployment. Check that setup remains closed, the Administrator can complete 2FA, and the active profile ID and publisher revision, catalog, and image associations match the backup. Verify that an old session and a restored key cannot regain access automatically.
 
@@ -67,7 +73,7 @@ The editor provides forms for the profile name and description and groups settin
 
 Administrators can save and resume a draft, discard it, or review its impact before explicitly publishing it. Drafts have no effect on the catalog, member-facing forms, profile downloads, or API responses. A second Administrator cannot silently overwrite a newer draft or publish an outdated preview.
 
-**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains how to select the built-in Standard profile in pacanido or install the downloaded custom profile there. The export excludes share-specific submission requirements.
+**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains that a share on the built-in Standard profile works with every library profile. For a custom profile it explains how to install the downloaded file in pacanido. The export excludes share-specific submission requirements.
 
 ### Catalog records and relationships
 
@@ -101,6 +107,25 @@ People can share a name and videos can share a title. Published studios, genres,
 
 **Values.** Use real calendar dates in `YYYY-MM-DD` format. Unknown dates remain empty. A recording date after the release date prompts a warning and leaves the supplied values intact. Website, social, and source links must be absolute HTTP or HTTPS URLs. Treat links as metadata and never fetch them automatically. Reject unsupported fields, invalid types, and unknown references with field-specific feedback. An explicit `false` or integer `0` counts as a supplied value.
 
+**Text limits.** Count characters after trimming surrounding whitespace. Reject longer input with field-specific feedback and never truncate it. The limits for names, titles, custom strings, and external IDs are stated with those fields.
+
+| Text | Limit |
+|---|---|
+| Description of any catalog record | 5,000 characters |
+| Handle and version label | 100 characters |
+| Website, social, and source links | 2,000 characters |
+| Alternative names or titles per record | 50 entries |
+| Share name | 100 characters, the limit of pacanido's discovery |
+| Reasons, comments, duplicate explanations, and report texts | 2,000 characters |
+| Announcements and administrative messages | 5,000 characters |
+| Community documents | 100,000 characters |
+| Username | 3 to 32 characters |
+| Display name | 64 characters |
+| Member bio | 500 characters |
+| Names of API keys and saved searches | 100 characters |
+
+These limits keep oversized responses rare. The size validation of published documents stays in place as the final check.
+
 **Profile fields.** Use the typed slots supported by pacanido. Expose a custom slot when the profile supplies its label or code table. Enable external ID slots only for mapped sources. Use the profile's code tables for coded selections. Custom strings allow up to 255 characters, integer fields use signed 32-bit values, and boolean fields distinguish an unknown value from false. Social links are standard fields.
 
 | Record type | Custom integers | Custom strings | Custom booleans | External IDs |
@@ -118,7 +143,7 @@ An accepted submission reserves its proposed IDs together with its record locks.
 
 ### Profile changes
 
-**Preview before applying.** Validate the draft against pacanido's profile format and show the old and new IDs, publisher revisions, changed definitions, and affected published records, archives, pending proposals, and share requirements. Explain each blocking conflict and link to affected records where permitted. Warn when connected libraries will need a profile update. Recheck on confirmation and apply the profile and related requirements together. A failed change leaves the previous configuration and catalog intact and keeps the draft available for correction.
+**Preview before applying.** Validate the draft against pacanido's [profile format](docs/Implementation-Plan.md#pacanido-compatibility) and show the old and new IDs, publisher revisions, changed definitions, and affected published records, archives, pending proposals, and share requirements. Explain each blocking conflict and link to affected records where permitted. Warn when connected libraries will need a profile update. Leaving the Standard profile needs a specific warning, because libraries on other profiles can no longer connect until they install the new profile. Recheck on confirmation and apply the profile and related requirements together. A failed change leaves the previous configuration and catalog intact and keeps the draft available for correction.
 
 **Automatic publisher revisions.** Metashare assigns `publisherRevision` 1 on first publication of a custom profile and increments it once per published definition change. Draft saves, previews, downloads, and changes only to the profile name or description leave the revision unchanged. Administrators never enter revision numbers. Allow corrected labels, additional slots, new codes, and deprecation of codes. Existing codes keep their meanings and external ID slots keep their source systems.
 
@@ -126,13 +151,13 @@ An accepted submission reserves its proposed IDs together with its record locks.
 
 **Switching profile IDs.** Block a switch while published or archived records or open proposals depend on the old profile's custom fields, coded values, or external IDs. Resolve those dependencies explicitly first. Standard fields, including social links, can carry over. Do not silently drop a share requirement for a field that the new profile lacks.
 
-**Archived corrections.** Moderators and Administrators can propose removal of obsolete profile values or correction of a mistaken external ID on an archived record without republishing it. Show the affected fields, require a reason and independent manual approval, and apply normal record locks, history retention, and deletion deferral during review. Preserve the archive date, reason, and OSHash reservations. A profile switch alone never changes archived metadata.
+**Archived corrections.** Moderators and Administrators can remove obsolete profile values or correct a mistaken external ID on an archived record without republishing it. Show the affected fields and require a written reason. The correction takes effect directly as a moderation action and respects record locks and history retention. Preserve the archive date, reason, and OSHash reservations. A profile switch alone never changes archived metadata.
 
 **Work in progress.** Preserve the original profile context of private contribution drafts, retained submissions, and historical revisions for their normal retention periods. Contribution drafts remain private and never block a switch. On resume, resubmission, restoration, or reactivation, expose incompatible fields for explicit correction. Revalidate open proposals after a profile update. Apply the existing manual review rule to conflicts and invalidate outdated previews. Never interpret a value under a different profile solely because the slot number matches.
 
 ## Web interface and navigation
 
-**Design for community members.** A first-time Reader should be able to find a video, check a local file, and confirm a match without learning about profiles, API keys, or review queues. A first-time Contributor should be able to suggest a correction from the record they are reading. Keep advanced tools within reach of experienced members. The share's name and logo identify the community. Custom themes are outside the initial scope.
+**Design for community members.** A first-time Reader should be able to find a video, check a local file, and confirm a match without learning about profiles, API keys, or review queues. A first-time Contributor should be able to suggest a correction from the record they are reading. Keep advanced tools within reach of experienced members. The share's name and logo identify the community. Custom themes are outside the initial scope. The interface is English only. Translations and dedicated accessibility work are also outside the initial scope.
 
 ### Device priorities and visual design
 
@@ -144,7 +169,25 @@ An accepted submission reserves its proposed IDs together with its record locks.
 
 These priorities guide layout and testing. Screen size never changes a member's permissions.
 
-**Visual hierarchy.** Use pacanido's dark surfaces, warm accent, and system typography. Let artwork, titles, and names lead. Align columns and controls, use consistent spacing between related elements, and give secondary metadata less visual weight. Reserve the strongest accent for the main action in each area. Keep catalog cards compact and put secondary actions in a single menu instead of filling each card with buttons.
+**Visual hierarchy.** Use pacanido's dark surfaces, warm accent, and system typography, as listed under colors and type below. Let artwork, titles, and names lead. Align columns and controls, use consistent spacing between related elements, and give secondary metadata less visual weight. Reserve the strongest accent for the main action in each area. Keep catalog cards compact and put secondary actions in a single menu instead of filling each card with buttons.
+
+**Colors and type.** These values come from pacanido's theme at the [pinned revision](docs/Implementation-Plan.md#pacanido-compatibility). Use the system font at 16 px with tabular numbers.
+
+| Role | Color |
+|---|---|
+| Page background | `#20222a` |
+| Navigation rail | `#15161c` |
+| Surface | `#292b35` |
+| Raised surface | `#31333e` |
+| Input field | `#191b22` |
+| Text | `#f4eee5` |
+| Secondary text | `#bebbc0` |
+| Border | `#3b3c45` |
+| Accent | `#f2be70` |
+| Text on accent | `#231b12` |
+| Success and added values | `#a9d9a0` |
+| Warning and changed values | `#ffcf8a` |
+| Danger and removed values | `#ffb6ad` |
 
 **Icons and labels.** Use one consistent icon set. Familiar actions such as copying an ID, filtering, switching between grid and table, closing a panel, and moving through a gallery can use icons alone. Give them concise tooltips on desktop and clear hover, selected, and disabled states. Pair an icon with a short label when its meaning depends on context. Keep explicit verbs on decisions such as **Publish now**, **Reject**, and **Archive**.
 
@@ -160,7 +203,7 @@ These priorities guide layout and testing. Screen size never changes a member's 
 | Browse | Videos, People, Studios, and a **More** menu for Categories, Genres, Tags, and Sources | All members |
 | Identify a video | Choose a local file or paste an OSHash | All members |
 | My contributions | Changes requested, Drafts, Pending, History | Contributors and above |
-| Review | Submissions, Hash Reports, Content Reports, Blocked Hashes, Archived Records | Moderators and Administrators |
+| Review | Submissions, Hash Reports, Content Reports, Blocked Hashes, Match Cleanup, Archived Records | Moderators and Administrators |
 | API access | Personal API keys, connection instructions, and daily request usage | All members |
 | Help & community rules | Short task guides, available community documents, and a glossary | All members |
 | Administration | Administration dashboard, audit log, member management, member profile reports, metadata profile editor, and share settings | Administrators |
@@ -207,7 +250,7 @@ Distinguish a new empty catalog, a search with no results, a loading state, a pe
 
 **Help where it is needed.** Offer a short explanation beside unfamiliar terms on demand. For example, a help icon beside **Version** can explain how two files of different resolutions belong to one video. The help page links to short walkthroughs for identifying a file, contributing a correction, responding to feedback, and connecting pacanido. Members can open a guide or the share's rules and return to the same form without losing work.
 
-**Usability checks.** Evaluate the following tasks with first-time desktop users. Look for wrong turns, unclear icons, crowded toolbars, and uncertainty about what will be published. Cover these workflows in the nightly desktop browser suite. On tablets, check browsing and a simple correction. On phones, check sign-in, search, record details, notifications, and submission status.
+**Usability checks.** Walk through the following tasks from the perspective of a first-time desktop user. No recruited test participants are required. Look for wrong turns, unclear icons, crowded toolbars, and uncertainty about what will be published. Cover these workflows in the nightly desktop browser suite. On tablets, check browsing and a simple correction. On phones, check sign-in, search, record details, notifications, and submission status.
 
 - A Reader finds a video by an alternative title, checks a local file, and confirms the correct version.
 - A Contributor corrects one credit, adds a missing person, and responds to a reviewer from a notification.
@@ -262,6 +305,8 @@ The version page shows how many other members have confirmed the match. The memb
 
 **Minimum confirmations for exact matches** is a share-wide setting that administrators can set to any nonnegative integer. The default is **0**, so every published OSHash match starts as `exact`. At each lookup, Metashare returns `confidence: "exact"` when the number of independent confirmations meets or exceeds the current threshold. Below it, the match remains available as `probable`. For example, with a threshold of 2, the first confirmation leaves a match from a regular Contributor at `probable`. The second makes it `exact` on the next lookup.
 
+A share with open registration or a default role of Contributor admits contributors nobody has vetted. Guided setup and the settings page then recommend a threshold of at least 1 so connected libraries do not import unreviewed matches automatically. Unattended setup reports the same recommendation as a warning. The setting itself stays unchanged.
+
 Matches submitted by a Trusted Contributor, Moderator, or Administrator are `exact` as soon as they are published, regardless of the threshold. Metashare uses the submitter's role at submission time. A moderator approving another member's submission does not become its submitter. Confidence affects how pacanido can import a match and leaves Metashare's publication and review rules unchanged.
 
 **Reported matches stay available until a moderator decides.** Any signed-in member can use **Report incorrect match** in the web app or the Contribution API to explain why an OSHash appears to identify the wrong video or version and optionally suggest the correct one. Reviewers see reports for the same match together with the original contributor, the published association, confirmation and report counts, and each member's explanation.
@@ -281,9 +326,11 @@ Before deciding, Metashare checks that the reported association is still current
 
 A block stays in effect until a Moderator or Administrator lifts it. The web app and Contribution API explain why a blocked hash cannot be assigned. Metashare checks the block again at publication so an earlier submission cannot restore a blocked match. The history records each decision, including who lifted a block and when.
 
+**Cleaning up after misuse.** Standalone matches and confirmations take effect without review, so Moderators and Administrators can undo a member's contributions together. In **Review**, a reviewer selects a member and lists the matches that member supplied and the confirmations that member gave since a chosen date. The reviewer selects entries and removes them with one written reason. The preview marks matches that other members have confirmed and videos that would lose their last valid version and be archived. Each removed match follows the rules for **Remove Match**. Each removed confirmation lowers the count for its association. Only Moderators and Administrators can see this list. It stays available until the account's final deletion.
+
 ## Catalog archival and reactivation
 
-**Loss of the last valid version.** Removing, blocking, or reassigning the last valid OSHash of a published video always requires a manual decision by a Moderator or Administrator. This applies to version edits, deletions, and hash reports, including proposals from trusted roles. The preview and decision screen show whether the video will be archived. Recheck the outcome at publication. If the consequence changes, require a fresh decision.
+**Loss of the last valid version.** Removing, blocking, or reassigning the last valid OSHash of a published video always requires a manual decision by a Moderator or Administrator. This applies to version edits, deletions, and hash reports, including proposals from Trusted Contributors. A Moderator or Administrator who carries out the change makes this decision. The preview and decision screen show whether the video will be archived. Recheck the outcome at publication. If the consequence changes, require a fresh decision.
 
 Evaluate the entire operation together. If no valid version remains, archive the affected video in the same transaction. If a valid replacement is approved in that operation, the video stays visible throughout. A video awaiting its first version remains published. Resolving a report on an already archived video leaves its archival reason and date unchanged.
 
@@ -297,7 +344,7 @@ All archival paths remove the record from the published catalog, regular search 
 
 **Reserved OSHashes after manual archival.** Whether a reviewer archives a video directly or approves an archival request, its valid OSHashes stay reserved for their original file versions with their confirmations intact. A single remote lookup returns HTTP 404 and a batch item returns `missing` for these hashes. Reactivation restores lookup visibility for unchanged matches with their existing confirmations.
 
-When a Contributor tries to assign a reserved OSHash to another video, the web app and Contribution API identify the reservation and offer **Request reassignment**. Only a Moderator or Administrator can approve the transfer. Neither direct publication nor automatic approval can move a reserved hash. While the request is pending or if it is rejected, the original reservation and confirmations remain intact.
+When a Contributor tries to assign a reserved OSHash to another video, the web app and Contribution API identify the reservation and offer **Request reassignment**. Only a Moderator or Administrator can approve the transfer or carry it out directly with a written reason. Neither direct publication nor automatic approval can move a reserved hash. While the request is pending or if it is rejected, the original reservation and confirmations remain intact.
 
 On approval, Metashare rechecks the reservation and target, then moves the association in one transaction. The new match starts with zero confirmations. The original video stays archived, and reactivating it later cannot reclaim the transferred hash.
 
@@ -305,11 +352,11 @@ On approval, Metashare rechecks the reservation and target, then moves the assoc
 
 **Archive retention.** Administrators set one retention period in days for all archived catalog records, including videos. The default is **0 (unlimited)**. Archived records remain available for duplicate checks and reactivation while retained. With a positive setting, the deletion deadline is measured from the most recent archival.
 
-**Open archive requests defer deletion.** Cleanup skips any archived record with a reactivation or archived correction request awaiting review or corrections. For videos, the same protection applies to requests to reassign reserved OSHashes. The original deletion deadline stays unchanged. Approved reactivation cancels deletion. Once all requests are resolved, withdrawn, or closed, the next cleanup deletes the record if it is still archived and past its deadline.
+**Open archive requests defer deletion.** Cleanup skips any archived record with a reactivation request awaiting review or corrections. For videos, the same protection applies to requests to reassign reserved OSHashes. The original deletion deadline stays unchanged. Approved reactivation cancels deletion. Once all requests are resolved, withdrawn, or closed, the next cleanup deletes the record if it is still archived and past its deadline.
 
 **Permanent deletion releases reserved OSHashes.** Cleanup removes all reservations still held by the deleted video and their associated confirmations. Contributors can submit the released hashes again under the usual rules, starting with zero confirmations. Explicit moderator blocks remain in effect. Matches already reassigned to other videos and their confirmations remain intact.
 
-The separate 30-day rule for older revisions continues to apply while a record is archived. On permanent deletion, cleanup removes its metadata, remaining revisions, and links to other records. The linked records themselves remain intact. Cleanup deletes image files only when no other references remain.
+The separate 30-day rule for older revisions continues to apply while a record is archived. On permanent deletion, cleanup removes its metadata, remaining revisions, and links to other records. The linked records themselves remain intact. Cleanup releases the record's image references. A stored file is deleted only when no other references remain, after the [delay for stored images](#identity-and-images).
 
 **Archiving closes open edits.** If another submission edits the record and is awaiting review or corrections, Metashare closes the entire submission in the same transaction as archival. It publishes none of the proposed changes, releases all record locks held by the submission, and cancels pending approvals and correction timers. A submission whose approval causes the archival completes as approved. The contributor whose edit was closed receives a notice identifying the archived record and explaining the closure.
 
@@ -322,11 +369,11 @@ The contributor can access the closed submission and its feedback for 30 days fr
 - **Automatic archival after loss of the last valid version.** If removing, reassigning, or blocking the last valid OSHash caused archival, reactivation requires a valid, unblocked OSHash. Lifting a hash block alone leaves the video archived.
 - **Manual archival.** If a Moderator or Administrator archived the video directly or approved a community archival request, the video can be reactivated without an OSHash.
 
-Every reactivation request requires manual approval by a Moderator or Administrator, including requests from Trusted Contributors. The record stays archived until approval. Neither direct publication nor automatic approval can bypass this review. Before republishing the record under its original ID, Metashare validates it against current catalog rules. For videos, it also checks every included OSHash for blocks and conflicts. The history records both archival and reactivation.
+Every reactivation request requires manual approval by a Moderator or Administrator, including requests from Trusted Contributors. A Moderator or Administrator can also reactivate a record directly from the archive with a written reason. The record stays archived until approval. Neither direct publication nor automatic approval can bypass this review. Before republishing the record under its original ID, Metashare validates it against current catalog rules. For videos, it also checks every included OSHash for blocks and conflicts. The history records both archival and reactivation.
 
 **Combine reactivations, new records, and edits.** Contributors can combine these actions in one submission in the web app or the Contribution API. For example, a contributor can propose a new video, reactivate its studio, add a new person, and correct an existing credit together. The preview and review queue label each record as **New**, **Edit**, or **Reactivate**. For reactivations, reviewers see the archived record and any proposed changes. Each record selected for reactivation follows the usual submission lock and archive deletion deferral rules.
 
-Any reactivation requires manual review of the entire submission, even for trusted roles. A Moderator or Administrator makes one decision covering all proposed actions. Metashare validates the resulting records and relationships together and publishes them in one transaction. If any check fails, nothing changes in the published catalog or archive.
+Any reactivation requires manual review of the entire submission, even for Trusted Contributors. A Moderator or Administrator makes one decision covering all proposed actions. Metashare validates the resulting records and relationships together and publishes them in one transaction. If any check fails, nothing changes in the published catalog or archive.
 
 **Resolve archived links explicitly.** Both entry points identify archived references, including those on records added to the proposal later. The author can include a linked record for reactivation, choose a replacement, or remove the link where catalog rules allow. The reviewer can request a different resolution. Every retained link must point to a record that is already published or will be created or reactivated in the same submission. A link alone never triggers reactivation.
 
@@ -372,7 +419,7 @@ Before enabling **Required and verified**, verify that SMTP delivery works. Prev
 | Reader | Browse and search published records, download the profile, use the read-only Metadata Source API, confirm or report existing matches, and report catalog content or member profiles in the web app. Readers can supply missing technical details only when confirming a match. |
 | Contributor | All Reader permissions, plus immediate publication of valid standalone OSHash matches and new file versions on published videos. Contributors can submit catalog changes and request archival or reactivation of catalog records through the web app or the Contribution API. |
 | Trusted Contributor | All Contributor permissions, plus direct publication of their own catalog edits when enabled. Trusted Contributors cannot moderate other members' submissions. |
-| Moderator | All Trusted Contributor permissions, plus review of submissions, review of catalog content reports, resolution of conflicting matches, correction of published mistakes, merging of published duplicates, manual archival, and access to the archive to review and reactivate catalog records. |
+| Moderator | All Trusted Contributor permissions, plus review of submissions, review of catalog content reports, resolution of conflicting matches, cleanup of a member's matches after misuse, correction of published mistakes, merging of published duplicates, manual archival, and access to the archive to review and reactivate catalog records. |
 | Administrator | All Moderator permissions, plus control of membership, member profile reports, roles, registration, community documents, submission requirements, review policy, profile, images, and branding. |
 
 Every member can manage their own API keys. Only an administrator can grant Trusted Contributor, Moderator, or Administrator privileges. Promotion to Trusted Contributor is a manual decision. Contribution counts and approval rates never trigger promotion.
@@ -463,9 +510,13 @@ When members enable 2FA, Metashare issues a separate set of single-use backup co
 
 When registration, a policy change, or a role change makes 2FA mandatory for an unenrolled member, require enrollment and verification before regular access. Apply this to existing sessions and API keys as well as new sign-ins. Keep the enrollment and recovery flows available.
 
+### Staying signed in
+
+A web session lasts across browser restarts so members can return without signing in again. It expires after **30 days** without activity, and each visit extends it. Members can sign out at any time. Changing or resetting a password ends the member's other sessions. The session rules for suspension, deletion, emergency recovery, restored backups, and mandatory 2FA enrollment take precedence.
+
 ### Account suspension
 
-Administrators can suspend an account until a specified time or until they lift the suspension manually. Suspension immediately invalidates the member's sessions and API keys. Published contributions stay in the catalog.
+Administrators can suspend an account until a specified time or until they lift the suspension manually. Suspension immediately ends the member's sessions and blocks their API keys. The keys work again when the suspension ends, and the member signs in again. When suspending, the administrator can also choose to revoke all of the member's keys permanently, for example after an account takeover. This option is never preselected. Published contributions stay in the catalog. The member's matches and confirmations stay in effect and continue to count until a reviewer removes them through the [cleanup after misuse](#videos-and-file-versions).
 
 For each suspension, the administrator chooses how to handle all submissions awaiting review or corrections. The first option is preselected every time.
 
@@ -484,6 +535,8 @@ On confirmation, Metashare immediately deactivates the account, invalidates its 
 
 At the deadline, Metashare deletes the community profile, username, email address, display name, profile picture, bio, personal settings, saved searches, credentials, sessions, API keys, and private drafts. Published metadata and catalog artwork remain available. The change history attributes past contributions to **Deleted User**. Existing OSHash confirmations continue to count without retaining a link to the deleted account. Delete the member's notifications and both copies of private administrative messages involving that account. Remove identifying references from retained moderation records. Notifications and reports must not preserve copies of deleted contributions.
 
+**Data access requests.** Metashare offers no self-service export of a member's personal data. The operator answers such a request directly from the database.
+
 ## Contributing and reviewing
 
 Contributors can create and edit every record type in the catalog, including standalone entries for people and studios. The web editor helps them find existing records before creating new ones. A contributor editing a video can search for a studio, inspect likely matches, and propose a missing studio without losing the video edit. Reviewers see related changes together.
@@ -495,7 +548,7 @@ Metashare attributes each submission to the authenticated member. Both entry poi
 **Allow direct publication for trusted roles** is a single administrator setting shared by Trusted Contributors, Moderators, and Administrators. It applies to their own catalog edits through both the web app and the Contribution API. Standalone OSHash matches, new file versions added by hash, and match confirmations follow the same rules for all roles that can perform them, regardless of this setting.
 
 - **Enabled by default.** All three roles can publish directly. Record locks, validation, duplicate checks, and mandatory review requirements still apply. Promotion cannot bypass an outstanding request for changes.
-- **Disabled.** Every catalog edit by a member of these three roles requires explicit approval by a Moderator or Administrator other than the author. Automatic approval cannot replace this review.
+- **Disabled.** Every catalog edit by a member of these three roles requires explicit approval by a Moderator or Administrator other than the author. Automatic approval cannot replace this review. Moderation actions stay direct.
 
 Contributors can manage their own work through both the web app and the Contribution API.
 
@@ -537,6 +590,17 @@ The author must resolve incompatible changes to the same item, including removal
 
 Metashare checks all affected records together when accepting a submission or revision. If another submission holds any required lock, Metashare identifies the blocked records and leaves the new submission or revision unapplied. The author can still revise the submission that holds the locks. A revision updates the locks to cover exactly the records it changes. Locks remain in place while the submission awaits review or requested corrections. Approval, rejection, withdrawal, or closure releases them.
 
+**Limits on unpublished work.** Each member can hold a limited amount of unpublished work, so one account cannot lock large parts of the catalog or fill the image storage. The limits apply to every role in the web app and the Contribution API.
+
+| Limit per member | Value |
+|---|---|
+| Open submissions awaiting review or corrections, including archival, reactivation, and reassignment requests | **20** by default. Administrators can set any value from 1 upward. |
+| Records created or changed by one submission | 100 |
+| Private drafts | 50 |
+| Optimized images held by the member's drafts and unpublished submissions | 1 GB |
+
+Linking to a record does not count as changing it. A byte-identical image counts once. Directly published edits and standalone OSHash contributions never count as open submissions. When a limit is reached, both entry points name the limit and the current usage and explain how to free capacity, for example by withdrawing a submission or discarding a draft. Existing work stays intact. Capacity returns when the work is published, decided, withdrawn, closed, discarded, or expired. Lowering the limit for open submissions affects new submissions only.
+
 **Administrators set minimum requirements for new records.** For each record type, the administrator can require additional fields and relationships supported by the active profile and catalog model. For example, a share could require a publication date and at least one linked studio for a new video, while accepting a new studio with just its name. These rules supplement pacanido's validation rules and belong to the share. They leave the downloadable profile unchanged.
 
 All additional requirements start disabled. A required multi-value relationship needs at least one valid entry. Prevent impossible settings, such as requiring every category to have a parent or requiring artwork while uploads are disabled. File versions, OSHashes, and technical file details remain outside these settings. The existing OSHash rule for reactivation after loss of the last valid version still applies.
@@ -557,7 +621,9 @@ If a contributor proceeds with a new record, Metashare requires a written explan
 
 For example, if a proposed video already exists, the reviewer can return the submission and point the contributor to the existing video. The proposed studio, people, credits, artwork, and hashes all remain unpublished. The contributor can correct the submission and resubmit it for review.
 
-**Independent review.** Authors cannot decide their own queued submissions, including archival, reactivation, archived correction, and reassignment requests. This also applies to the only Administrator of a share. A sole Administrator can review other members' submissions. Metashare checks the reviewer's current permissions at decision time.
+**Moderation actions are direct.** Moderators and Administrators carry out moderation actions themselves, with a written reason recorded in the history. These actions are manual archival, reactivation from the archive, archived corrections, decisions on hash reports including removal, reassignment, and blocking, transfer of a reserved OSHash, cleanup of a member's matches and confirmations, merging published duplicates, and hiding reported content. Where this vision requires a manual decision, it rules out automatic approval and direct publication by Trusted Contributors. A Moderator or Administrator who carries out the action makes that decision. The direct publication setting governs catalog edits only, including restoration of a revision.
+
+**Independent review.** A second person is needed only to decide a queued submission. Authors cannot decide their own queued submissions, including archival, reactivation, and reassignment requests. This also applies to the only Administrator of a share. A sole Administrator can review other members' submissions. Metashare checks the reviewer's current permissions at decision time.
 
 When mandatory review has no eligible reviewer, warn the author before submission and offer to keep a draft. If submitted, the proposal stays pending and Administrators see a warning. An Administrator can appoint another eligible reviewer by promoting an existing member to Moderator. The author can withdraw the submission. Authorized direct publication and direct moderation actions retain their usual rules.
 
@@ -598,7 +664,7 @@ After closure, the contributor can review the feedback and reuse the work during
 
 **Drafts and unsuccessful submissions have a fixed 30-day retention period.** Metashare deletes a private draft 30 days after its last content change, starting with its first save. Opening the draft or saving unchanged content leaves the deadline intact. For withdrawn, rejected, or closed submissions, the 30 days start at withdrawal, rejection, or closure. This cleanup never removes a submission awaiting review or corrections.
 
-Metashare reminds the author seven days before deletion. A content change to a draft resets both the reminder and deletion dates. At deletion, Metashare removes the expired work and its feedback and deletes any images that have no remaining references.
+Metashare reminds the author seven days before deletion. A content change to a draft resets both the reminder and deletion dates. At deletion, Metashare removes the expired work and its feedback and releases its image references. Stored files follow the [delayed deletion](#identity-and-images) rule.
 
 **Automatic approval is off by default.** Administrators can enable it with a positive waiting period in hours. For example, a contributor submits an eligible edit on Monday at 10:00. With a 24-hour delay, Metashare publishes it automatically on Tuesday at 10:00 if it remains eligible and valid and no reviewer has intervened. The queue shows the deadline for eligible submissions. Rejected submissions, requests for changes, and unresolved conflicts never pass on a timer.
 
@@ -675,6 +741,8 @@ Only Administrators can view the audit log. It covers security events and all ad
 
 Each entry records when the event occurred, the action, its outcome, the affected account or resource, and the authenticated actor when known. A failed sign-in identifies no verified actor. A CLI recovery identifies the server console as the source. When an account is deleted, references to it display **Deleted User** and retain no personal identifiers.
 
+**IP addresses.** Security events record the client's IP address. It is visible only to Administrators and is deleted with the entry. Metashare stores IP addresses nowhere else. Throttling counters are short-lived. API requests, lookups, and catalog activity are never recorded with an address.
+
 **Before and after values.** For each administrative change, record the previous and new values of each changed setting. For example, an entry shows that an Administrator raised the daily API limit for Contributors from 1,000 to 2,000 requests. For community documents and metadata profiles, record only the previous and new revision numbers in place of the content.
 
 For changes to credentials or other secrets, record only the event. Never log passwords, API keys, setup codes, recovery codes, or other secret values. The audit log excludes routine member activity, individual API requests, searches, and lookup hashes. Catalog edits and moderation decisions remain in their respective histories.
@@ -707,19 +775,23 @@ The **API access** page gives members a copyable HTTPS base URL, the active prof
 
 **Recommended permissions.** The page recommends a separate key for each application and shows the permissions it needs. Connecting a pacanido library requires only **Read**. An editor that also submits and manages proposals needs **Contribute** and **Manage submissions** in addition to **Read**. Confirming or reporting matches requires **Confirm**. Members choose those permissions explicitly. Clients can check access and profile compatibility without sending library data or creating a draft.
 
-Metashare implements the [pacanido Metadata Source API v1](https://github.com/datavisionzero/pacanido/blob/main/contracts/metadata-source-v1.md) and its [shared metadata schema](https://github.com/datavisionzero/pacanido/blob/main/contracts/sidecar-v1.schema.json). The compatibility baseline is **1.0.0-draft.8** from pacanido **0.1.0-rc.29**. The following paths are relative to the share's API base URL, for example `https://metashare.example.com/api/`. Clients append these paths directly. API requests never require redirects or a browser session.
+Metashare implements the [pacanido Metadata Source API v1](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.md) and its [shared metadata schema](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json). The compatibility baseline is **1.0.0-draft.8** from pacanido **0.1.0-rc.29**. The following paths are relative to the share's API base URL, for example `https://metashare.example.com/api/`. Clients append these paths directly. API requests never require redirects or a browser session.
 
 | Operation | Endpoint | Member outcome |
 | --- | --- | --- |
-| Discovery | `GET v1/capabilities` | Verify access and see the share name, profile ID, supported operations, and `"hashAlgorithms": ["oshash"]`. |
+| Discovery | `GET v1/capabilities` | Verify access and see the share name, supported profiles, supported operations, and `"hashAlgorithms": ["oshash"]`. |
 | Remote lookup | `POST v1/lookup` | Send one OSHash and receive the matching version, its published metadata, and the current confidence level (`exact` or `probable`). |
 | Batch remote lookup | `POST v1/lookup/batch` | Check multiple OSHashes in one request and receive one response with a result for each submitted item. |
 | Live catalog access | `POST v1/catalog`, `POST v1/search` | Browse and search published records directly on the share from a compatible editor. |
-| Artwork | `GET v1/artwork/{id}` | Retrieve an approved image when local image storage is enabled. |
+| Artwork | `GET v1/artwork/{id}` | Retrieve an approved image when artwork is enabled. |
 
-The Metadata Source API is read-only and requires **Read** on every operation, including discovery and artwork. A lookup never adds a hash to the catalog, creates a submission, or confirms a match. Discovery declares `"apiVersion": "1"`, `"authentication": "bearer"`, the active profile ID, and only enabled source capabilities. The Contribution API has a separate contract.
+The Metadata Source API is read-only and requires **Read** on every operation, including discovery and artwork. A lookup never adds a hash to the catalog, creates a submission, or confirms a match. Discovery declares `"apiVersion": "1"`, `"authentication": "bearer"`, the supported profiles, and only enabled source capabilities. The Contribution API has a separate contract.
+
+**Supported profiles.** While the built-in Standard profile is active, discovery declares `"profiles": ["*"]`. The share then returns only standard fields, which work with every library profile. While a custom profile is active, discovery declares exactly that profile's ID. Documents with custom fields, codes, or external IDs carry the same ID as `profileId`.
 
 **File identification always uses Remote Lookup.** Metashare checks the submitted OSHashes on the server. Clients send no file names, paths, video bytes, or library IDs. Metashare offers no collection synchronization, downloadable hash index, or offline catalog copy. Discovery omits `sync`, `syncCollections`, and `videoFetch`.
+
+This limits the features on offer and leaves reading unrestricted. Every member with **Read** can page through the complete published catalog, including all versions and their OSHashes, within the daily allowance. A community catalog is meant to be readable by its members.
 
 **Lookups leave no hash history.** Metashare uses unknown OSHashes only to answer the current request and then discards them. This applies to single and batch lookups, including failed requests. Logs, caches, and statistics must never retain unknown hashes or track how often a particular unknown hash appears, even anonymously. Administrators cannot enable this tracking. Daily request counters, key usage timestamps, and aggregate hit rates contain no lookup hashes. A member can still explicitly contribute a new match through the web app or Contribution API.
 
@@ -734,7 +806,7 @@ The Metadata Source API is read-only and requires **Read** on every operation, i
 
 Return one result per submitted ID. Clients correlate by ID, regardless of order, and retry only temporary failures. Respect pacanido's 2 MiB single-result and 8 MiB batch response limits. If complete matches would exceed the batch budget, reserve room for all statuses, return the matches that fit, and mark deferred items `retry`. Never report a failure as a miss.
 
-**Large batch limitation in pacanido 0.1.0-rc.29.** The client stops retrying an item after three attempts and cannot reliably finish a batch of large matches within that budget. Keep Metashare's 100-item capability. Pacanido needs to split deferred items into smaller groups so size-related retries can complete. Document the limitation until client support is available. Test with 100 matches containing 500 KiB descriptions and verify that completed results survive and deferred items never become `missing`.
+**Large batch limitation in pacanido 0.1.0-rc.29.** The client stops retrying an item after three attempts and cannot reliably finish a batch of large matches within that budget. Keep Metashare's 100-item capability. Pacanido needs to split deferred items into smaller groups so size-related retries can complete. Document the limitation until client support is available. Test with 100 matches whose documents approach the 2 MiB single-result limit through many linked records, and verify that completed results survive and deferred items never become `missing`.
 
 **Live browsing and search.** Advertise `catalog` and `search` for `people`, `studios`, `categories`, `genres`, `tags`, `sources`, and `videos`. Both accept page sizes of 1–100. Search accepts a nonempty query of up to 200 characters. Support exact record ID searches within a collection. For `v1/catalog`, order videos by release date ascending with undated videos last, then by title and stable ID. Order other collections by name and stable ID. Rank `v1/search` results by relevance with stable IDs breaking ties. The web app can sort independently. Return complete records within the 2 MiB page limit. A shorter page can still have a `nextCursor`. Bind each opaque cursor to the original collection, operation, query, and filters. Reject mismatched cursors and omit the cursor on the last page.
 
@@ -750,7 +822,9 @@ Live catalog search can find a record by an alternative name or title and return
 
 **Videos without a file version** appear in live catalog and search results with an empty `versions` array, supported since pacanido 0.1.0-rc.28. Adding the first version updates the same video ID. Hash lookup always requires a matching file version.
 
-The nightly integration tests must pass the [pacanido conformance suite](https://github.com/datavisionzero/pacanido/blob/main/tests/metadata-source-contract.py) against a test share populated with the matching fixtures. An end-to-end test starts when a Contributor links a known OSHash to a video. A Reader connects a pacanido library using only the base URL and a personal key. With the matching profile selected, pacanido finds the video and offers its published metadata for import. Verify the ordinary catalog ordering with and without a release date filter. The earlier release, *Signal study*, precedes *Relay notes* without special handling for test data.
+With Remote Lookup alone, pacanido asks about each file once and again only on the administrator's request or on a weekly or monthly recheck. A library therefore notices a newly added version at its next recheck. The connection guide recommends the weekly recheck and explains this delay.
+
+The nightly integration tests must pass the [pacanido conformance suite](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/tests/metadata-source-contract.py) against a test share populated with the matching fixtures. The suite compares a fixture video field by field, so responses omit empty optional fields instead of sending null or empty values. An end-to-end test starts when a Contributor links a known OSHash to a video. A Reader connects a pacanido library using only the base URL and a personal key. With the matching profile selected, pacanido finds the video and offers its published metadata for import. Verify the ordinary catalog ordering with and without a release date filter. The earlier release, *Signal study*, precedes *Relay notes* without special handling for test data.
 
 **Standalone live results.** In a fresh pacanido library without a local catalog copy, open a studio with an owner and a child category through separate live searches. Check that the editor can display the owner and parent category. In 0.1.0-rc.29 these dependencies may be unavailable outside a complete video document. Where resolution fails, pacanido needs to retrieve the related record by exact ID and verify its type and ID. This client work leaves Metashare's Remote Lookup policy unchanged.
 
@@ -778,7 +852,9 @@ Pacanido supports `publisherRevision` in profile files from 0.1.0-rc.27. Metasha
 
 The Contribution API uses `contributions/v1/` under the same API base URL. It has its own discovery operation and versioned contract. A pacanido Metadata Source connection continues to work independently. External editors must implement the contribution workflow explicitly. Enabling a source, matching a file, importing metadata, and saving local edits never submit a contribution.
 
-**Connect and check permissions.** A client can check its effective permissions, the active profile and revision, supported actions, required fields and relationships, review policy, and upload limits before editing. Discovery reflects the member's role, key permissions, and current account restrictions. If a document acknowledgment blocks an operation, the error directs the member to the web app. Clients must handle changes to permissions and requirements during editing.
+**Draft status.** The contract starts as **1.0.0-draft.1**, following the convention of pacanido's source protocol. The path stays `contributions/v1/`, and discovery reports the draft version. Incompatible changes are allowed between drafts and are announced in the integration guide and release notes. The contract becomes 1.0.0 once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result. From then on, incompatible changes need a new major path.
+
+**Connect and check permissions.** A client can check its effective permissions, the active profile and revision, supported actions, required fields and relationships, review policy, upload limits, and the member's remaining capacity for unpublished work before editing. Discovery reflects the member's role, key permissions, and current account restrictions. If a document acknowledgment blocks an operation, the error directs the member to the web app. Clients must handle changes to permissions and requirements during editing.
 
 | Member action | Expected behavior |
 |---|---|
@@ -802,20 +878,26 @@ The Contribution API uses `contributions/v1/` under the same API base URL. It ha
 
 Both APIs use HTTP 401 for missing or invalid credentials, 403 for insufficient access, 429 for an exhausted allowance, and 503 for temporary service unavailability. Keep the pacanido response formats intact. Contribution API errors include a stable code, a readable message, and affected record and field references where applicable. Distinguish invalid requests (400), conflicts such as locks or stale revisions (409), oversized uploads (413), and validation failures (422). Report all actionable validation failures together. Never expose another member's private submission or secret in an error.
 
-Publish English OpenAPI 3.1 contracts, examples, and a short integration guide with each release. Document the required key permissions for each action. Include examples for a read-only connection, a batch with mixed results, a video without a hash, a multi-record contribution, a correction, and recovery after a lost response. Keep examples usable with placeholder credentials and test data. API versions evolve independently of application releases. Keep compatible additions optional and introduce incompatible changes under a new major path. Announce deprecations in the guide and release notes.
+Publish English OpenAPI 3.1 contracts, examples, and a short integration guide with each release. Document the required key permissions for each action. Include examples for a read-only connection, a batch with mixed results, a video without a hash, a multi-record contribution, a correction, and recovery after a lost response. Keep examples usable with placeholder credentials and test data. API versions evolve independently of application releases. Keep compatible additions optional and introduce incompatible changes under a new major path. The [draft status](#contribution-api-for-external-applications) of the Contribution API is the only exception. Announce deprecations in the guide and release notes.
 
 Nightly tests cover permissions and revocation, daily quota exhaustion and reset, date filters across pages, archived artwork, reserved hashes, concurrent retries, stale drafts, and a submission started in an external client, corrected in the web app, and tracked through publication by the client.
 
 ## Identity and images
 
-The share's name and optional logo take precedence on the sign-in page and in the application header. Only an administrator can upload, replace, or remove the public logo. These controls and the logo itself remain available even when catalog images are disabled.
+The share's name and optional logo take precedence on the sign-in page and in the application header. Only an administrator can upload, replace, or remove the public logo. These controls and the logo itself remain available even when catalog images are disabled. Metashare stores the optimized logo in the database, so it works without object storage and is part of the backup.
 
-Catalog artwork uses **Local storage** by default in both guided and unattended setup. Administrators can change the policy in the web app.
+Images uploaded by members are stored only in S3-compatible object storage. This covers catalog artwork and member profile pictures. Metashare keeps none of these images on the server's disk. Administrators choose the artwork policy in the web app.
 
 | Policy | Behavior |
 | --- | --- |
 | Disabled | Reject catalog image uploads, hide artwork controls, omit artwork references, and disable artwork delivery and its API capability. |
-| Local storage (default) | Store optimized portraits, covers, and other catalog images on the operator's server. Submissions follow the catalog review process. |
+| Object storage | Store optimized portraits, covers, and other catalog images in the configured bucket. Submissions follow the catalog review process. |
+
+**Object storage connection.** The operator supplies the endpoint, region, bucket, access key, and secret key through the deployment configuration in a protected file, like the database password. The credentials never enter the database, the backup, the web app, or logs. Administration shows the connection status and offers a connection test. Artwork can be enabled only while the connection is verified. Guided and unattended setup enable artwork when a verified connection exists and leave it disabled otherwise. A share runs without object storage as long as artwork stays disabled. Profile pictures are available whenever the connection is verified, independent of the artwork policy.
+
+**Supported provider.** Metashare follows the standard S3 API and needs only basic object operations: upload, read, list, and delete. It requires neither object versioning nor object lock and avoids provider-specific extensions, so any S3-compatible service can work. [Bunny Storage](https://docs.bunny.net/storage/s3) is the reference provider. Metashare is tested against it and the deployment guide documents its setup. Other providers come without a compatibility assurance. The guide recommends replication across at least two regions. Replication is the only safeguard for stored images, because they are not part of the backup.
+
+**Private delivery.** The bucket stays private and Metashare is its only client. The application checks authorization and then passes the image through. There are no public image links, redirects to the storage provider, or CDN delivery. If the storage is unreachable, records stay readable without images, uploads fail with a clear message, and the administration dashboard reports the failure.
 
 **Image uploads and previews.** Contributors can select or drop multiple image files, paste images from the clipboard, and preview them before submission. The web app flags duplicates within the gallery. Contributors can reorder images by dragging them or using arrow icons to move an image earlier or later in the gallery. All image processing is automatic. The web app offers no manual cropping, rotation, mirroring, or color adjustments.
 
@@ -831,20 +913,25 @@ Each person can have one portrait and each studio one logo. Categories, genres, 
 | Person portraits | 1600 × 1600 px |
 | Studio logos | 1024 × 1024 px |
 | Generated thumbnails | 400 × 400 px |
+| Member profile pictures | 400 × 400 px |
 
 Each image fits within its bounding box while preserving the original aspect ratio. Metashare never crops or upscales images during optimization. For example, a 3840 × 2160 px video cover produces a 2560 × 1440 px image and a 400 × 225 px thumbnail.
 
 Metashare discards the original upload after processing. Reviewers see the optimized image that members and API clients will receive upon publication. If processing fails, Metashare rejects the upload, discards temporary files, and leaves the published image unchanged.
 
-The reference deployment stores image files in a dedicated [Docker named volume](https://docs.docker.com/engine/storage/volumes/) mounted at `/data/images` in the application container. Branding and catalog artwork have separate directories and access rules. Operators who use a dedicated disk or host-based backup tools can bind-mount a directory at the same path. PostgreSQL holds image IDs and record associations. Back up and restore the database, logo, and artwork together.
+PostgreSQL holds image IDs and record associations. Object storage holds the optimized files and thumbnails. Profile pictures pass the same checks and optimization as catalog artwork.
 
-The application validates file types, dimensions, and sizes for all uploads. It serves the logo publicly and checks authorization before serving approved catalog artwork. Neither the bundled nor an external reverse proxy has direct access to the image directory. Disabling artwork stops its delivery immediately. A bulk purge of stored artwork requires a separate, explicit decision and leaves the logo untouched.
+The application validates file types, dimensions, and sizes for all uploads. It serves the logo publicly and checks authorization before serving approved catalog artwork and profile pictures. Disabling artwork stops its delivery immediately. A bulk purge of stored artwork requires a separate, explicit decision and leaves the logo untouched.
 
 **Turning off artwork.** Show affected submission requirements and open image changes before applying the switch. Require the Administrator to resolve mandatory artwork rules first. Flag pending image changes for manual resolution and cancel automatic approval for the entire affected submission. Keep stored images under their normal retention rules. Re-enabling delivery respects publication status and all existing restrictions.
 
 **Keep the published image until the change goes live.** A proposed replacement or removal leaves the existing image available throughout review unless a reviewer hides it or artwork delivery is disabled. Rejection, withdrawal, a request for changes, or failed publication leaves it untouched. Successful manual approval, automatic approval, or authorized direct publication updates the displayed artwork. The previous image stays stored while a retained revision references it. Restoration must pass the current visibility checks.
 
-**Store byte-identical optimized images once per share.** Records and revisions share the same file. Each use has its own association and review status. Reusing an image never bypasses review or grants access to unpublished artwork. When a draft is discarded or a revision, draft, or submission expires, Metashare releases its image references. Before deleting a file, cleanup checks all current and archived records, retained revisions, saved drafts, and open or retained submissions. Only files with no remaining references are deleted.
+**Store byte-identical optimized images once per share.** Records and revisions share the same file. Each use has its own association and review status. Reusing an image never bypasses review or grants access to unpublished artwork. When a draft is discarded or a revision, draft, or submission expires, Metashare releases its image references. Before deleting a file, cleanup checks all current and archived records, retained revisions, saved drafts, and open or retained submissions. Only files with no remaining references become eligible for deletion.
+
+**Delayed deletion.** Metashare removes a file from object storage 30 days after its last reference ended. A new reference within that time keeps the file. The delay lets a restore from a backup up to 30 days old find all its images and leaves time to notice a faulty cleanup. Profile pictures are the exception. Metashare removes one from storage as soon as the member replaces or removes it or the account is finally deleted.
+
+**Images after a restore.** With a backup older than 30 days, individual files can be missing. The affected records stay readable, and Administrators see a list of the missing images. Files that the restored database does not know are removed after the same delay.
 
 ## Releases and updates
 
@@ -860,7 +947,13 @@ Every stable release and release candidate ships as a prebuilt application image
 
 **Releasing a version.** A maintainer or authorized agent starts a release by creating and pushing a Git tag such as `v0.1.0-rc.1` or `v0.1.0`. Only tags matching the stable or numbered release candidate format trigger publication. CI runs the fast checks on the tagged commit. Once they pass, CI builds and publishes the versioned AMD64 image to GHCR, then creates a GitHub Release with automatically generated release notes. GitHub Releases for release candidates are marked as pre-releases.
 
-**Extended tests run once per night.** A single scheduled CI run is the only trigger for PostgreSQL integration tests, pacanido API conformance tests, Docker build tests, browser and end-to-end tests, installation and migration tests, and backup and restore tests. Any planned load tests also run within this nightly window. Pushes, pull requests, merges, release candidates, and stable releases never trigger or rerun the extended suite.
+**Extended tests run once per night.** A single scheduled CI run is the only automatic trigger for PostgreSQL integration tests, pacanido API conformance tests, Docker build tests, browser and end-to-end tests, installation and migration tests, and backup and restore tests. Any planned load tests also run within this nightly window. Pushes, pull requests, merges, release candidates, and stable releases never trigger or rerun the extended suite.
+
+**Manual runs on request.** A maintainer can start the nightly workflow manually, for example to check a fix on the CI platform before the next night. An agent starts it only when a maintainer explicitly asks. A manual run never opens, comments on, or closes the nightly failure issue.
+
+**Extended tests also run locally.** Developers and agents can run every extended suite on a development machine with Docker alone. Installation and HTTPS checks use a disposable local environment with a locally trusted certificate. Image tests use an S3-compatible storage container. No required test depends on a VPS, a public domain, an external account, or human test participants.
+
+**Reference provider check.** A small optional check uploads, reads, lists, replaces, and deletes an object in a dedicated Bunny Storage test zone. It runs only when credentials for that zone are present, locally from a file outside version control or in the nightly workflow from a repository secret. Without credentials it is skipped and reported as pending. It never blocks a milestone or a release.
 
 **Nightly failure reporting.** CI maintains at most one open GitHub issue for nightly failures. The first failed run opens the issue. Each subsequent failed run adds one comment to that issue, even if different tests fail. Each report includes the tested commit, a link to the run, the affected jobs or tests, and a concise error summary free of secrets and personal data.
 
@@ -872,7 +965,9 @@ The next fully successful nightly run automatically posts a closing comment with
 
 If a migration fails, Metashare stops startup, exits with a nonzero status, and reports the failed migration and the cause in the container logs without exposing credentials. The application stays unavailable until startup succeeds.
 
-**Rollback requires a backup.** Metashare does not support in-place downgrades, even when the database schema is unchanged. To return to an earlier release, deploy that version and restore a compatible full backup from before the update. The restored share reflects the state at backup time. Changes made afterward are lost. The update guide recommends running `backup create` and `backup verify` before updating and explains that rollback is unavailable without a suitable backup.
+**Rollback requires a backup.** Metashare does not support in-place downgrades, even when the database schema is unchanged. To return to an earlier release, deploy that version and restore a compatible backup from before the update. The restored share reflects the state at backup time. Changes made afterward are lost. The update guide recommends running `backup create` and `backup verify` before updating and explains that rollback is unavailable without a suitable backup.
+
+**PostgreSQL major versions.** The Compose configuration of each release pins the PostgreSQL major version. A release that changes it says so in the release notes. The operator then creates and verifies a backup, starts the new release with a fresh database volume, and restores the backup.
 
 ## Deadlines and recovery after downtime
 
@@ -882,7 +977,7 @@ After an interruption, process outstanding work once per event. Recheck current 
 
 ## Operating a public share
 
-Metashare uses an ASP.NET Core backend on .NET 10, a React web app, and **PostgreSQL** for every share. Docker Compose runs the application and PostgreSQL as separate services on a VPS or dedicated server. PostgreSQL uses its own persistent volume and is reachable only on the private Compose network. The operator controls the domain, persistent storage, updates, and backups.
+Metashare uses an ASP.NET Core backend on .NET 10, a React web app, and **PostgreSQL** for every share. Docker Compose runs the application and PostgreSQL as separate services on a VPS or dedicated server. PostgreSQL uses its own persistent volume and is reachable only on the private Compose network. Images uploaded by members live in [S3-compatible object storage](#identity-and-images) outside the server. The operator controls the domain, persistent storage, object storage, updates, and backups.
 
 **Reverse proxy options.** The deployment guide documents both configurations for operators and AI agents.
 
@@ -898,9 +993,11 @@ Design for communities of 10,000 members with concurrent reads and writes. If tw
 Even an invitation-only share faces the public internet. The security baseline includes the following safeguards.
 
 - Protect first-administrator setup and use expiring, single-use invitations.
-- Support long passphrases and password managers, reject compromised passwords, and use a [salted, adaptive password hash](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Enforce the share's 2FA policy on the server.
+- Reject compromised passwords against a blocklist shipped with the application, without contacting an external service. Support long passphrases and password managers and use a [salted, adaptive password hash](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Enforce the share's 2FA policy on the server.
 - [Throttle sign-in attempts](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html), limit registration, enforce the daily API request limit, protect browser sessions against forgery, and enforce permissions on the server.
-- Store only verifiers for API keys, password recovery codes, and 2FA backup codes. Throttle recovery attempts and invalidate a used code atomically. Keep secrets out of URLs and logs. Disabling an account invalidates its sessions and keys.
+- Take the client address only from the configured reverse proxy and ignore forwarded address headers from any other sender, so throttling cannot be bypassed. The deployment guide explains this for both proxy configurations. The bundled Caddy writes no access log by default.
+- Throttle unusually rapid web actions per member, including writes, lookups, and uploads. This protective limit is separate from the daily API allowance, and normal interactive use never reaches it. A throttled lookup reports a temporary failure and never an unknown hash.
+- Store only verifiers for API keys, password recovery codes, and 2FA backup codes. Throttle recovery attempts and invalidate a used code atomically. Keep secrets out of URLs and logs. Disabling an account ends its sessions and blocks its keys.
 
 ## Implementation sequence and acceptance
 
