@@ -1,5 +1,7 @@
 using System.Net;
 using Metashare.Extended.Tests.Infrastructure;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Metashare.Extended.Tests.Cases;
 
@@ -195,6 +197,41 @@ public sealed class M1CatalogWorkflowTests(PostgresFixture postgres)
         }
         Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM hash_associations"));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM drafts"));
+
+        // The exact current truth behind "the Read key cannot write", for the verification record. The Contribution API
+        // scope checks follow in a later milestone.
+        // (a) No write operation exists under /api/v1/: the route table holds only the five read operations of the
+        //     pinned Metadata Source API, whose POST bodies are queries.
+        var sourceOperations = share.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1", StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"]).Select(m => $"{m} {e.RoutePattern.RawText}"))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(["GET /api/v1/capabilities", "POST /api/v1/catalog", "POST /api/v1/lookup", "POST /api/v1/lookup/batch", "POST /api/v1/search"], sourceOperations);
+
+        // (b) Unsafe methods on the read routes are refused with 405 or 404 and never executed: nothing is stored.
+        var beforeUnsafe = await StateInspection.DumpTablesAsync(share.Database);
+        foreach (var path in new[] { "v1/capabilities", "v1/lookup", "v1/lookup/batch", "v1/catalog", "v1/search" })
+        {
+            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, path == "v1/capabilities" ? HttpMethod.Post : HttpMethod.Get })
+            {
+                using var request = new HttpRequestMessage(method, path);
+                if (method != HttpMethod.Get && method != HttpMethod.Delete)
+                {
+                    request.Content = new StringContent($"{{\"hashes\":{{\"oshash\":\"{PacanidoFixture.KnownOsHash}\"}}}}", System.Text.Encoding.UTF8, "application/json");
+                }
+                using var response = await api.SendAsync(request);
+                Assert.True(response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound, $"{method} {path} returned {(int)response.StatusCode}.");
+            }
+        }
+        var afterUnsafe = await StateInspection.DumpTablesAsync(share.Database);
+        Assert.Equal(beforeUnsafe.Keys, afterUnsafe.Keys);
+        foreach (var table in beforeUnsafe.Keys)
+        {
+            Assert.True(beforeUnsafe[table] == afterUnsafe[table], $"The table {table} changed after an unsafe method on a read route.");
+        }
+
+        // (c) Every /api/web/ write refuses a bearer key with 401 (shown above for versions, drafts, and keys).
 
         // Revoke the key; the next request fails.
         var keys = await world.Reader.GetAsync<ApiKeyListDto>("/api/web/account/api-keys");

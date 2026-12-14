@@ -25,12 +25,20 @@ public sealed record SourcePayload(byte[] Utf8)
 /// <summary>
 /// Remote Lookup. Submitted hashes are used only to answer the current request and are then discarded: they are never
 /// logged, cached, stored, or counted per value. A lookup never adds a hash, creates a submission, or confirms a match.
+/// No collection is indexed by a submitted value, so no lookup exception names one, and <see cref="LookupBoundary"/>
+/// strips the messages of any unexpected exception before it can be logged.
 /// </summary>
 public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally)
 {
     public const int RetryAfterSeconds = 5;
 
-    public async Task<SourcePayload> LookupAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken)
+    public Task<SourcePayload> LookupAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken) =>
+        LookupBoundary.RunAsync(() => LookupCoreAsync(actor, body, cancellationToken));
+
+    public Task<SourcePayload> LookupBatchAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken) =>
+        LookupBoundary.RunAsync(() => LookupBatchCoreAsync(actor, body, cancellationToken));
+
+    private async Task<SourcePayload> LookupCoreAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken)
     {
         actor.RequireScope(ApiKeyScope.Read);
         var request = SourceRequests.ParseLookup(body);
@@ -45,7 +53,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             found = await FindAsync([request.OsHash], cancellationToken);
         }
-        catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+        catch (Exception ex) when (IsTemporary(ex))
         {
             throw new MetashareException(ErrorKind.Unavailable, "temporarily_unavailable", "Lookups are temporarily unavailable. Try again shortly.")
             {
@@ -61,7 +69,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         return SourcePayload.Of(match);
     }
 
-    public async Task<SourcePayload> LookupBatchAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken)
+    private async Task<SourcePayload> LookupBatchCoreAsync(Actor actor, JsonNode? body, CancellationToken cancellationToken)
     {
         actor.RequireScope(ApiKeyScope.Read);
         var items = SourceRequests.ParseBatch(body);
@@ -72,12 +80,14 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             found = await FindAsync(hashes, cancellationToken);
         }
-        catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+        catch (Exception ex) when (IsTemporary(ex))
         {
             // Every item that could have matched is a temporary failure, never a miss.
         }
 
+        // Serialized match documents, shared by items with the same hash and looked up by item ID afterward.
         var serialized = new Dictionary<string, string>(StringComparer.Ordinal);
+        var matchById = new Dictionary<int, string>();
         var candidates = items.Select(item =>
         {
             if (item.Malformed)
@@ -99,13 +109,13 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             if (!serialized.TryGetValue(item.OsHash, out var json))
             {
                 json = SourceDocuments.Serialize(match);
-                serialized[item.OsHash] = json;
+                serialized.Add(item.OsHash, json);
             }
+            matchById.Add(item.Id, json);
             return new BatchCandidate(item.Id, BatchStatus.Match, Encoding.UTF8.GetByteCount(json));
         }).ToList();
 
         var budgeted = BatchBudget.Apply(candidates);
-        var hashById = items.ToDictionary(i => i.Id, i => i.OsHash);
         var builder = new StringBuilder("{\"results\":[");
         for (var i = 0; i < budgeted.Count; i++)
         {
@@ -117,9 +127,9 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             builder.Append("{\"id\":").Append(id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(",\"status\":\"");
             switch (status)
             {
-                case BatchStatus.Match:
+                case BatchStatus.Match when matchById.TryGetValue(id, out var json):
                     tally.Matches += 1;
-                    builder.Append("match\",\"match\":").Append(serialized[hashById[id]!]).Append('}');
+                    builder.Append("match\",\"match\":").Append(json).Append('}');
                     break;
                 case BatchStatus.Missing:
                     tally.Misses += 1;
@@ -156,14 +166,33 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             return new Dictionary<string, JsonObject>();
         }
         var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
-        return rows.ToDictionary(
-            row => row.a.Hash,
-            row => SourceDocuments.Match(
+        // A live hash is unique, so TryAdd never skips a row; unlike ToDictionary it cannot name a hash in an exception.
+        var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            found.TryAdd(row.a.Hash, SourceDocuments.Match(
                 row.r.Id,
                 (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, row.r.Document),
                 CatalogQueries.Published(new LiveVersion(row.v, row.a)),
-                CatalogQueries.ConfidenceOf(row.a, minimum)),
-            StringComparer.Ordinal);
+                CatalogQueries.ConfidenceOf(row.a, minimum)));
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Whether the database failed temporarily. EF Core's Npgsql execution strategy wraps transient errors such as a
+    /// lock or statement timeout in an <see cref="InvalidOperationException"/>, so the whole chain is checked.
+    /// </summary>
+    private static bool IsTemporary(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is NpgsqlException or TimeoutException)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static MetashareException NoMatch() =>

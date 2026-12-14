@@ -16,6 +16,7 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
     public async Task Successful_unknown_and_malformed_lookups_leave_no_private_trace_and_change_only_usage_counters()
     {
         var logs = new LogCapture();
+        using var exceptions = new ExceptionCapture();
         using var metrics = new MetricCapture();
         await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = logs.Install });
         var world = await M1World.CreateAsync(share);
@@ -29,7 +30,8 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         var unknownSingle = PacanidoFixture.NewUnknownOsHash();
         var unknownBatch = PacanidoFixture.NewUnknownOsHash();
         var unknownMalformed = PacanidoFixture.NewUnknownOsHash();
-        var unknowns = new[] { unknownSingle, unknownBatch, unknownMalformed };
+        var unknownSha256 = PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash();
+        var unknowns = new[] { unknownSingle, unknownBatch, unknownMalformed, unknownSha256 };
         var keyId = world.ReaderKey.Split('_')[1];
         var wrongKey = $"mshr_{keyId}_{PacanidoFixture.NewUnknownOsHash()}{PacanidoFixture.NewUnknownOsHash()}";
         var responses = new List<string>();
@@ -48,6 +50,14 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
             ("v1/lookup", $"{{\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}},\"path\":\"{PrivatePath}\"}}"),
             ("v1/lookup/batch", $"{{\"items\":[{{\"id\":3,\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}},{{\"id\":3,\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}}]}}"),
             ("v1/lookup/batch", $"{{\"items\":[{{\"id\":1,\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}},\"fileName\":\"{PrivatePath}\"}}]}}"),
+            // Wrong JSON types around an unknown hash, and a sha256 of the wrong length.
+            ("v1/lookup", $"{{\"hashes\":{{\"oshash\":[\"{unknownMalformed}\"]}}}}"),
+            ("v1/lookup", $"{{\"hashes\":{{\"oshash\":{{\"value\":\"{unknownMalformed}\"}}}}}}"),
+            ("v1/lookup", $"{{\"hashes\":\"{unknownMalformed}\"}}"),
+            ("v1/lookup", $"{{\"hashes\":{{\"sha256\":\"{unknownMalformed}\"}}}}"),
+            ("v1/lookup/batch", $"{{\"items\":[{{\"id\":\"{unknownMalformed}\",\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}}]}}"),
+            ("v1/lookup/batch", $"{{\"items\":{{\"id\":1,\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}}}}"),
+            ("v1/lookup/batch", $"{{\"items\":[{{\"id\":1,\"hashes\":[\"{unknownMalformed}\"]}}]}}"),
         };
         foreach (var (path, body) in malformed)
         {
@@ -55,6 +65,30 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.BadRequest, status);
             responses.Add(text);
         }
+
+        // Batch bodies beyond 64 KiB are refused before parsing, whether or not they declare their length.
+        var oversized = $"{{\"items\":[{{\"id\":0,\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}}]{new string(' ', 70 * 1024)}}}";
+        foreach (var declareLength in new[] { true, false })
+        {
+            using var content = new UnsizedContent(oversized, declareLength);
+            using var response = await api.PostAsync("v1/lookup/batch", content);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.Contains("\"code\":\"request_too_large\"", text, StringComparison.Ordinal);
+            responses.Add(text);
+        }
+
+        // A file identified only by a sha256 is checked but can never match: 404 alone, missing in a batch. An item with
+        // a wrong JSON type is a permanent item error that does not count as a miss.
+        var (shaStatus, shaText) = await SourceApi.PostRawAsync(api, "v1/lookup", $"{{\"hashes\":{{\"sha256\":\"{unknownSha256}\"}}}}");
+        Assert.Equal(HttpStatusCode.NotFound, shaStatus);
+        responses.Add(shaText);
+        var (shaBatchStatus, shaBatchText) = await SourceApi.PostRawAsync(api, "v1/lookup/batch",
+            $"{{\"items\":[{{\"id\":5,\"hashes\":{{\"sha256\":\"{unknownSha256}\"}}}},{{\"id\":6,\"hashes\":{{\"oshash\":12345,\"sha256\":\"{unknownSha256}\"}}}}]}}");
+        Assert.Equal(HttpStatusCode.OK, shaBatchStatus);
+        Assert.Equal("{\"results\":[{\"id\":5,\"status\":\"missing\"},{\"id\":6,\"status\":\"error\"}]}", shaBatchText);
+        responses.Add(shaBatchText);
+
         using (var anonymous = share.NewApiClient(wrongKey))
         {
             var (status, text) = await SourceApi.PostRawAsync(anonymous, "v1/lookup", $"{{\"hashes\":{{\"oshash\":\"{unknownMalformed}\"}}}}");
@@ -63,9 +97,10 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         }
 
         // Only the agreed usage counters changed: one request per authenticated call, one check per submitted item,
-        // and matches and misses only for answered items. Malformed requests count as requests without checks.
+        // and matches and misses only for answered items. Malformed and oversized requests count as requests without
+        // checks; item errors count as checks without a match or miss.
         var usageAfter = await UsageAsync(share);
-        Assert.Equal((3L + malformed.Length, 4L, 2L, 2L), Delta(usageBefore, usageAfter));
+        Assert.Equal((3L + malformed.Length + 2 + 2, 4L + 3, 2L, 2L + 2), Delta(usageBefore, usageAfter));
         var after = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily");
         Assert.Equal(before.Keys, after.Keys);
         foreach (var table in before.Keys)
@@ -77,7 +112,8 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         var secrets = new[] { world.ReaderKey, world.ReaderKey.Split('_')[2], wrongKey, wrongKey.Split('_')[2], PrivatePath, "holiday-2026" };
         var surfaces = new Dictionary<string, string>
         {
-            ["server log"] = logs.Text,
+            ["server log with exception traces"] = logs.Text,
+            ["exceptions raised in the process"] = exceptions.Text,
             ["metrics"] = metrics.Text,
             ["caches"] = string.Join('\n', StateInspection.CacheKeys(share.Services)),
             ["error responses"] = string.Join('\n', responses),
@@ -104,6 +140,28 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         Assert.Contains("hash_associations", logs.Text, StringComparison.Ordinal);
         Assert.True(metrics.Count > 0, "No metric measurement was observed.");
         Assert.Contains("table api_usage_daily", surfaces.Keys);
+    }
+
+    /// <summary>A JSON body that declares its length or, like a chunked upload, does not.</summary>
+    private sealed class UnsizedContent : HttpContent
+    {
+        private readonly byte[] _bytes;
+        private readonly bool _declareLength;
+
+        public UnsizedContent(string json, bool declareLength)
+        {
+            _bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            _declareLength = declareLength;
+            Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(_bytes).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _bytes.Length;
+            return _declareLength;
+        }
     }
 
     private static async Task<(long Requests, long Checks, long Matches, long Misses)> UsageAsync(TestShare share)
