@@ -63,13 +63,18 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 | Suite | Content | Status |
 |---|---|---|
 | `integration` | `tests/Metashare.Extended.Tests`: PostgreSQL integration and acceptance cases through the real HTTP surfaces and CLI | Available |
-| `e2e`, `conformance`, `ops`, `load` | Browser flows, pacanido conformance, installation and restore, capacity | Planned |
+| `ops` | `tests/ops`: builds the release image and installs disposable shares from `deploy/` over HTTPS in both proxy modes. Scenarios: `image`, `cli`, `caddy`, `proxy` (`scripts/extended-tests.sh ops -- caddy`). Needs Docker, curl, jq, openssl and host ports 18443, 18480, 18490, 18491 | Available |
+| `e2e`, `conformance`, `load` | Browser flows, pacanido conformance, capacity | Planned |
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
 
 ### Running the server locally
 
 `scripts/dev-server.sh` starts a PostgreSQL container on `127.0.0.1:55432` and the server on `http://localhost:5080`, where the web app's dev server (`npm --prefix web run dev`, port 5173) forwards `/api`. The server applies migrations at startup. Retrieve the generated setup code with `scripts/dev-server.sh setup code` and complete setup in the browser at `http://localhost:5173/` or with `setup init`. `scripts/dev-server.sh --reset` starts over with an empty database.
+
+### Deployment
+
+The [deployment guide](docs/Deployment.md) installs a share with Docker Compose from [deploy/](deploy/): prerequisites, protected inputs, bundled Caddy or an existing reverse proxy, unattended setup, and verification over HTTPS. Build the application image with `docker build -t metashare:local .` (multi-stage: web app, server, small non-root runtime). The `ops` extended suite verifies the guide.
 
 ### Configuration
 

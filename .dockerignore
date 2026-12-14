@@ -1,0 +1,19 @@
+# Build context allowlist for the Dockerfile. Everything else, including .git, secrets, local caches, test results,
+# and build output, stays out of the context and therefore out of every image layer.
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src/
+!tests/Metashare.TestHost/
+!web/
+
+**/bin/
+**/obj/
+**/node_modules/
+web/dist/
+**/.env
+**/.env.*
+**/*.user
+**/.DS_Store

@@ -6,6 +6,7 @@
 #   scripts/extended-tests.sh                      all available suites
 #   scripts/extended-tests.sh integration          PostgreSQL integration and acceptance tests
 #   scripts/extended-tests.sh integration -- --filter "Case=M1-07"
+#   scripts/extended-tests.sh ops                  release image, Compose deployment, and installation checks
 #
 # To add a suite, write a suite_<name> function below and add the name to AVAILABLE_SUITES.
 set -euo pipefail
@@ -15,8 +16,8 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration)
-PLANNED_SUITES=(e2e conformance ops load)
+AVAILABLE_SUITES=(integration ops)
+PLANNED_SUITES=(e2e conformance load)
 
 usage() {
   echo "Usage: $0 [suite ...] [-- extra arguments]" >&2
@@ -32,6 +33,13 @@ suite_integration() {
     --logger "console;verbosity=normal" \
     "$@"
 }
+
+# ---- ops suite: release image, Compose deployment, installation over HTTPS (tests/ops) ----------------------------
+# Extra arguments select scenarios: image, cli, caddy, proxy. Example: scripts/extended-tests.sh ops -- caddy
+suite_ops() {
+  RESULTS_DIR="$results/ops" tests/ops/run.sh "$@"
+}
+# ---- end of ops suite ----------------------------------------------------------------------------------------------
 
 suites=()
 extra=()

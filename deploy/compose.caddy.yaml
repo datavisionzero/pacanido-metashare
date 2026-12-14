@@ -1,0 +1,42 @@
+# Bundled Caddy (default proxy mode). Caddy is the only service with published ports. It obtains and renews the
+# HTTPS certificate for METASHARE_DOMAIN, forwards requests to the application, and writes no access log.
+# The application trusts forwarded headers only from Caddy's fixed address on the edge network.
+
+services:
+  app:
+    environment:
+      METASHARE_TRUSTED_PROXIES: ${METASHARE_CADDY_ADDRESS:-10.84.84.10}
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      METASHARE_DOMAIN: ${METASHARE_DOMAIN:?Set METASHARE_DOMAIN in .env to the host name of METASHARE_PUBLIC_URL}
+      # acme: public certificate from Let's Encrypt or ZeroSSL. internal: Caddy's local certificate authority, for a
+      # disposable local environment without a public domain.
+      CADDY_TLS: ${CADDY_TLS:-acme}
+    ports:
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:${CADDY_HTTP_PORT:-80}:80"
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:${CADDY_HTTPS_PORT:-443}:443"
+      - "${CADDY_BIND_ADDRESS:-0.0.0.0}:${CADDY_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: ${METASHARE_CADDY_ADDRESS:-10.84.84.10}
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  # Certificates and the ACME account (or the local certificate authority). Keep this volume across updates.
+  caddy_data:
+  caddy_config:

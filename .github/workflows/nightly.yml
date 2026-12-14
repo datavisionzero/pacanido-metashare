@@ -1,0 +1,66 @@
+# The single workflow that runs the extended suites (scripts/extended-tests.sh): PostgreSQL integration and acceptance
+# tests, and the ops suite (release image build, Compose installation over HTTPS, both proxy modes). Later milestones
+# add browser, conformance, and load suites to the same matrix.
+#
+# Triggers: the nightly schedule, and a manual start (workflow_dispatch) when a maintainer asks for one. Never on
+# pushes, pull requests, merges, or release tags. Nightly results do not gate merges or releases.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_UI_LANGUAGE: en
+
+jobs:
+  extended:
+    name: Extended suite ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [integration, ops]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET (version from global.json)
+        if: matrix.suite == 'integration'
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Run the ${{ matrix.suite }} suite
+        run: scripts/extended-tests.sh "${{ matrix.suite }}"
+
+      # Test reports and the ops summary contain no credentials: every suite uses throwaway secrets that never reach
+      # its output.
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extended-${{ matrix.suite }}
+          path: TestResults/extended/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # LATER STEP (milestone M6): the nightly failure issue lifecycle. A job that needs `extended`, runs only for the
+  # scheduled event (never for workflow_dispatch), and keeps at most one open issue: the first failed run opens it,
+  # each further failed run adds one comment, and the next fully successful run comments and closes it. It will need
+  # `issues: write` on that job only, and its decision logic will be tested against fixtures before it is added here.

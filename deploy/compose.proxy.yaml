@@ -1,0 +1,11 @@
+# Existing reverse proxy mode. No Caddy and no public HTTP or HTTPS ports: the application listens on a private
+# address (127.0.0.1 by default) where the operator's proxy forwards requests over plain HTTP. The proxy terminates
+# HTTPS and must set X-Forwarded-For and X-Forwarded-Proto. The application trusts those headers only from the
+# addresses in METASHARE_TRUSTED_PROXIES and ignores them from every other sender.
+
+services:
+  app:
+    environment:
+      METASHARE_TRUSTED_PROXIES: ${METASHARE_TRUSTED_PROXIES:?Set METASHARE_TRUSTED_PROXIES in .env to the address the application sees for your proxy (see docs/Deployment.md)}
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"

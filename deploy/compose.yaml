@@ -1,0 +1,94 @@
+# pacanido Metashare: application and PostgreSQL. Combine it with exactly one proxy file:
+#
+#   compose.caddy.yaml   bundled Caddy terminates HTTPS (default)
+#   compose.proxy.yaml   an existing reverse proxy terminates HTTPS
+#
+# Select the combination once with COMPOSE_FILE in .env (see example.env). docs/Deployment.md explains every input.
+
+name: ${COMPOSE_PROJECT_NAME:-metashare}
+
+services:
+  app:
+    # The release process pins this default to the exact version of each release (marker: metashare-image-pin).
+    # Override METASHARE_IMAGE in .env to select another version or a locally built image.
+    image: ${METASHARE_IMAGE:-ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.1} # metashare-image-pin
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      METASHARE_PUBLIC_URL: ${METASHARE_PUBLIC_URL:?Set METASHARE_PUBLIC_URL in .env, for example https://metashare.example.com/}
+      METASHARE_DATABASE_HOST: postgres
+      METASHARE_DATABASE_NAME: metashare
+      METASHARE_DATABASE_USER: metashare
+      METASHARE_DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      # An empty setup_code file means the server generates the code; retrieve it with `metashare setup code`.
+      METASHARE_SETUP_CODE_FILE: /run/secrets/setup_code
+      METASHARE_HTTP_PORT: "8080"
+    secrets:
+      - db_password
+      - setup_code
+    volumes:
+      - ${METASHARE_BACKUP_DIR:-./backups}:/data/backups
+    networks:
+      - backend
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    stop_grace_period: 30s
+
+  postgres:
+    # The PostgreSQL major version is pinned. A release that changes it says so in its release notes.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: metashare
+      POSTGRES_DB: metashare
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - pgdata:/var/lib/postgresql
+    # Only on the internal network: no published port and no route to the outside.
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U metashare -d metashare"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    stop_grace_period: 30s
+
+networks:
+  # Private network between the application and PostgreSQL. `internal` blocks outside access in both directions.
+  backend:
+    internal: true
+  # Network of the application and the reverse proxy. Its subnet is fixed so the proxy has a known address that the
+  # application trusts for forwarded headers. Change it only if it overlaps a network on the host.
+  edge:
+    ipam:
+      config:
+        - subnet: ${METASHARE_EDGE_SUBNET:-10.84.84.0/24}
+
+volumes:
+  pgdata:
+
+secrets:
+  db_password:
+    file: ${METASHARE_SECRETS_DIR:-./secrets}/db_password
+  setup_code:
+    file: ${METASHARE_SECRETS_DIR:-./secrets}/setup_code
