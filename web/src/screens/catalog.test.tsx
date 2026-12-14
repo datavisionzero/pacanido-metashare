@@ -86,13 +86,48 @@ describe('browse', () => {
 
     const request = calls.find((call) => call.path === '/api/web/catalog/videos');
     expect(new URLSearchParams(request?.query).get('pageSize')).toBe('50');
-    expect(new URLSearchParams(request?.query).get('sort')).toBe('title');
+    // Without a choice the server's default applies: name A–Z, or best match while searching.
+    expect(new URLSearchParams(request?.query).get('sort')).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(testLocation().search).toBe('?page=2'));
     await waitFor(() =>
       expect(calls.some((call) => new URLSearchParams(call.query).get('page') === '2')).toBe(true),
     );
+  });
+
+  it('sends the server sort values and offers best match only while searching', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+    });
+    renderApp('/browse/videos');
+    const sort = await screen.findByLabelText('Sort videos');
+    expect(within(sort).queryByRole('option', { name: 'Best match' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(sort, 'Release date');
+    await waitFor(() => expect(testLocation().search).toBe('?sort=releaseDate'));
+    await waitFor(() =>
+      expect(
+        calls.some((call) => new URLSearchParams(call.query).get('sort') === 'releaseDate'),
+      ).toBe(true),
+    );
+    await userEvent.selectOptions(sort, 'Recently added');
+    await waitFor(() => expect(testLocation().search).toBe('?sort=recent'));
+  });
+
+  it('offers a reset when the server rejects the list options', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(400, {
+        code: 'invalid_page_size',
+        message: 'Choose a page size of 25, 50, or 100.',
+      }),
+    });
+    renderApp('/browse/videos');
+    expect(
+      await screen.findByText('This list cannot be shown with these options'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset sorting and paging' })).toBeInTheDocument();
   });
 
   it('remembers the page size for the member', async () => {

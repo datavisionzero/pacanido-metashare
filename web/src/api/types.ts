@@ -135,6 +135,8 @@ export interface ErrorBody {
   code: string;
   message: string;
   fields?: FieldError[];
+  /** Extra facts about some conflicts, for example `draftId` for `draft_exists`. */
+  details?: Record<string, unknown>;
 }
 
 // ---- Catalog ----
@@ -160,8 +162,13 @@ export interface VideoSummary {
 /** People, studios, and the classification types share this summary. */
 export type NamedSummary = RecordLink;
 
-/** Video sort orders: by title A–Z, or by release date with the newest first. */
-export type CatalogSort = 'title' | 'released';
+/**
+ * Catalog sort orders. `name` sorts by title or name A–Z, `recent` by publication with the newest
+ * first, `releaseDate` (videos only) by release date with the oldest first and undated videos last,
+ * and `relevance` by search rank. Without a sort the server uses `relevance` while searching and
+ * `name` otherwise.
+ */
+export type CatalogSort = 'name' | 'recent' | 'relevance' | 'releaseDate';
 
 export interface CatalogQuery {
   q?: string;
@@ -205,6 +212,10 @@ export type RecordDocument = Record<string, unknown>;
 
 export type AttributionKind = 'direct' | 'manual' | 'automatic';
 
+export interface MemberRef {
+  username: string;
+}
+
 export interface RecordView {
   id: string;
   type: RecordType;
@@ -215,7 +226,9 @@ export interface RecordView {
   attribution: {
     publishedAt: string;
     kind: AttributionKind;
-    author?: { username: string } | null;
+    author?: MemberRef | null;
+    /** The reviewer who approved the current revision, for revisions published after review. */
+    reviewer?: MemberRef | null;
   };
 }
 
@@ -309,9 +322,10 @@ export interface Preview {
   errors: PreviewMessage[];
 }
 
+/** Direct publication creates no submission; it returns the published record ID per reference. */
 export type SubmitResult =
-  | { outcome: 'submitted'; submissionId: string }
-  | { outcome: 'published'; recordIds: Record<string, string> };
+  | { outcome: 'submitted'; submissionId: string; recordIds?: null }
+  | { outcome: 'published'; recordIds: Record<string, string>; submissionId?: null };
 
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 
@@ -320,8 +334,13 @@ export interface SubmissionRecord extends DraftRecordSummary {
 }
 
 export interface SubmissionDecision {
+  /** How the submission was decided: `manual` by a reviewer, later also `automatic`. */
   kind: string;
+  reviewer?: MemberRef | null;
+  /** The rejection reason. */
   reason?: string | null;
+  /** The reviewer's optional comment on an approval. */
+  comment?: string | null;
 }
 
 export interface Submission {
@@ -346,7 +365,7 @@ export interface SubmissionDetail extends Submission {
 
 export interface ReviewQueueItem {
   id: string;
-  author: { username: string };
+  author: MemberRef;
   submittedAt: string;
   revision: number;
   records: SubmissionRecord[];
@@ -359,13 +378,15 @@ export interface ReviewQueue {
 
 export interface ReviewSubmission {
   id: string;
-  author: { username: string };
+  author: MemberRef;
   status: SubmissionStatus;
   revision: number;
   submittedAt: string;
+  records: SubmissionRecord[];
   comparison: ComparedRecord[];
   canDecide: boolean;
   cannotDecideReason?: 'own_submission' | null;
+  decision?: SubmissionDecision | null;
 }
 
 export interface ApproveResult {

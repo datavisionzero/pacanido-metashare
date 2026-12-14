@@ -69,3 +69,11 @@
   flex: 1 1 320px;
   color: var(--color-text-secondary);
 }
+
+.decision-consequence {
+  flex: 1 1 320px;
+}
+
+.decision-consequence p {
+  color: var(--color-text-secondary);
+}

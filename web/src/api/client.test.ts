@@ -94,6 +94,20 @@ describe('apiRequest', () => {
     expect(error.retryAfter).toBe(90);
   });
 
+  it('keeps the details of a conflict', async () => {
+    mockFetch({
+      'POST /api/web/contributions/drafts': json(409, {
+        code: 'draft_exists',
+        message: 'You already have a draft.',
+        details: { draftId: 'd-1' },
+      }),
+    });
+    const error = (await api.createDraft([]).catch((e: unknown) => e)) as ApiError;
+    expect(error.code).toBe('draft_exists');
+    expect(error.detail('draftId')).toBe('d-1');
+    expect(error.detail('missing')).toBeNull();
+  });
+
   it('maps a response without an error body to a stable code', async () => {
     mockFetch({ 'GET /api/web/bootstrap': { status: 502, body: undefined } });
     const error = (await api.getBootstrap().catch((e: unknown) => e)) as ApiError;

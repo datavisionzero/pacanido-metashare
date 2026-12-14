@@ -109,7 +109,7 @@ export function AddVersionDialog({ open, recordId, title, onClose }: AddVersionD
         close();
       },
       onError: (error) => {
-        if (isApiError(error) && error.code === 'hash_conflict') {
+        if (isApiError(error) && ['hash_conflict', 'version_limit_reached'].includes(error.code)) {
           setFormError(error.message);
           return;
         }

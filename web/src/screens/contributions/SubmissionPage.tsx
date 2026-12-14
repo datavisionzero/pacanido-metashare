@@ -57,6 +57,7 @@ export function SubmissionPage() {
 
   const data = submission.data;
   const status = SUBMISSION_STATUS[data.status];
+  const reviewer = data.decision?.reviewer?.username;
   const recordIds = new Map(
     data.records.filter((record) => record.recordId).map((record) => [record.ref, record.recordId]),
   );
@@ -80,17 +81,17 @@ export function SubmissionPage() {
       </div>
 
       {data.status === 'rejected' ? (
-        <Notice tone="danger" title="Rejected">
+        <Notice tone="danger" title={`Rejected${reviewer ? ` by ${reviewer}` : ''}`}>
           {data.decision?.reason ? `Reason: ${data.decision.reason}` : 'No reason was given.'}{' '}
           {NEXT_STEP.rejected}
         </Notice>
-      ) : (
-        <Notice tone={data.status === 'approved' ? 'success' : 'info'}>
-          {NEXT_STEP[data.status]}
-          {data.status === 'approved' && data.decision?.reason && (
-            <> Reviewer comment: {data.decision.reason}</>
-          )}
+      ) : data.status === 'approved' ? (
+        <Notice tone="success" title={`Approved${reviewer ? ` by ${reviewer}` : ''}`}>
+          {NEXT_STEP.approved}
+          {data.decision?.comment && <> Comment: {data.decision.comment}</>}
         </Notice>
+      ) : (
+        <Notice tone="info">{NEXT_STEP.pending}</Notice>
       )}
 
       <ProposalComparison

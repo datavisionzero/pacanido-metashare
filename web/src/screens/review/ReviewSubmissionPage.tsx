@@ -21,7 +21,7 @@ import {
   TextArea,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
-import { reviewPath } from '../../lib/records';
+import { recordPath, reviewPath } from '../../lib/records';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { ProposalComparison } from '../contributions/comparison';
 import '../contributions/Contributions.css';
@@ -35,7 +35,7 @@ export function ReviewSubmissionPage() {
   const submission = useReviewSubmission(submissionId);
   const queue = useReviewQueue();
   const [decided, setDecided] = useState<Decided | null>(null);
-  const [stale, setStale] = useState(false);
+  const [stale, setStale] = useState<string | null>(null);
   useDocumentTitle('Review submission');
 
   if (submission.isPending) return <LoadingState label="Loading the submission" />;
@@ -69,7 +69,12 @@ export function ReviewSubmissionPage() {
   const data = submission.data;
   const next = queue.data?.items.find((item) => item.id !== data.id);
   const status = SUBMISSION_STATUS[decided?.status ?? data.status];
-  const title = data.comparison[0]?.title ?? 'Submission';
+  const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
+  const published = new Map(
+    data.records.flatMap((record) =>
+      record.recordId ? [[record.ref, { type: record.type, id: record.recordId }] as const] : [],
+    ),
+  );
 
   return (
     <div className="page page-narrow">
@@ -86,7 +91,15 @@ export function ReviewSubmissionPage() {
         </p>
       </div>
 
-      <ProposalComparison records={data.comparison} />
+      <ProposalComparison
+        records={data.comparison}
+        link={(record) => {
+          const target = published.get(record.ref);
+          return target && (decided?.status ?? data.status) === 'approved' ? (
+            <Link to={recordPath(target.type, target.id)}>Open the published record</Link>
+          ) : null;
+        }}
+      />
 
       {decided ? (
         <div className="decision-done" role="status">
@@ -111,8 +124,8 @@ export function ReviewSubmissionPage() {
           submission={data}
           stale={stale}
           onDecided={setDecided}
-          onStale={() => {
-            setStale(true);
+          onStale={(message) => {
+            setStale(message);
             void submission.refetch();
           }}
         />
@@ -123,9 +136,10 @@ export function ReviewSubmissionPage() {
 
 interface DecisionPanelProps {
   submission: ReviewSubmission;
-  stale: boolean;
+  /** The server's explanation after a decision lost against a newer one, or null. */
+  stale: string | null;
   onDecided: (decided: Decided) => void;
-  onStale: () => void;
+  onStale: (message: string) => void;
 }
 
 function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelProps) {
@@ -138,20 +152,31 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
 
   if (submission.status !== 'pending') {
     const status = SUBMISSION_STATUS[submission.status];
+    const decision = submission.decision;
+    const reviewer = decision?.reviewer?.username;
     return (
-      <Notice tone="info" title={stale ? 'This submission was already decided' : status.label}>
-        {stale
-          ? `Its latest status is ${status.label.toLowerCase()}. Your decision was not applied.`
-          : 'This submission is no longer waiting for a decision.'}
+      <Notice
+        tone={stale ? 'warning' : 'info'}
+        title={
+          stale
+            ? 'Your decision was not applied'
+            : `${status.label}${reviewer ? ` by ${reviewer}` : ''}`
+        }
+      >
+        {stale ?? 'This submission is no longer waiting for a decision.'}
+        {stale && reviewer && ` It was ${submission.status} by ${reviewer}.`}
+        {submission.status === 'rejected' && decision?.reason && <> Reason: {decision.reason}</>}
+        {submission.status === 'approved' && decision?.comment && <> Comment: {decision.comment}</>}
       </Notice>
     );
   }
 
   if (!submission.canDecide || ownSubmission) {
+    const own = submission.cannotDecideReason === 'own_submission' || ownSubmission;
     return (
-      <Notice tone="info" title="You cannot decide this submission">
-        {submission.cannotDecideReason === 'own_submission' || ownSubmission
-          ? 'You submitted it. Another Moderator or Administrator has to approve or reject it.'
+      <Notice tone="info" title="You cannot decide your own submission">
+        {own
+          ? 'Authors never approve or reject their own proposals, so every change is checked by a second person. It stays in the queue until another Moderator or Administrator decides it.'
           : 'Your role cannot decide submissions.'}
       </Notice>
     );
@@ -189,7 +214,7 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
       onError: (error) => {
         if (isApiError(error) && error.code === 'stale_decision') {
           setDialog(null);
-          onStale();
+          onStale(error.message);
           return;
         }
         if (isApiError(error) && error.code === 'own_submission') {
@@ -210,7 +235,7 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
     <>
       {stale && (
         <Notice tone="warning" title="The submission changed while you reviewed it">
-          The page now shows its latest revision. Check the changes again before deciding.
+          {stale} The page now shows the latest revision.
         </Notice>
       )}
       <div className="decision-bar">

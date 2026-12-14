@@ -247,7 +247,9 @@ describe('preview', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
     expect(
-      await screen.findByText(/changed since this preview\. Check the updated preview/),
+      await screen.findByText(
+        /changed since this preview\. Nothing was sent\. Check the updated preview/,
+      ),
     ).toBeInTheDocument();
     await waitFor(() => expect(previews).toBe(2));
     expect(screen.getByRole('button', { name: 'Submit for review' })).toBeInTheDocument();
@@ -318,7 +320,12 @@ describe('my contributions', () => {
             submittedAt: '2026-12-01T10:00:00Z',
             decidedAt: '2026-12-02T10:00:00Z',
             records: [{ ref: 'new-1', type: 'video', action: 'create', title: 'Harbor Lights' }],
-            decision: { kind: 'reject', reason: 'This video is already in the catalog.' },
+            decision: {
+              kind: 'manual',
+              reviewer: { username: 'mia' },
+              reason: 'This video is already in the catalog.',
+              comment: null,
+            },
           },
         ],
       }),
@@ -326,6 +333,43 @@ describe('my contributions', () => {
     renderApp('/contributions?tab=history');
     expect(await screen.findByText('This video is already in the catalog.')).toBeInTheDocument();
     expect(screen.getByText('Rejected')).toBeInTheDocument();
+    expect(screen.getByText(/By mia/)).toBeInTheDocument();
+  });
+
+  it('shows the reviewer and comment of an approval', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/submissions/sub-4': json(200, {
+        id: 'sub-4',
+        status: 'approved',
+        revision: 1,
+        submittedAt: '2026-12-01T10:00:00Z',
+        decidedAt: '2026-12-02T10:00:00Z',
+        records: [
+          {
+            ref: 'new-1',
+            type: 'video',
+            action: 'create',
+            title: 'Harbor Lights',
+            recordId: 'abcdefghijklmnop',
+          },
+        ],
+        decision: {
+          kind: 'manual',
+          reviewer: { username: 'mia' },
+          reason: null,
+          comment: 'Thanks!',
+        },
+        comparison: preview().records,
+      }),
+    });
+    renderApp('/contributions/submissions/sub-4');
+    expect(await screen.findByText('Approved by mia')).toBeInTheDocument();
+    expect(screen.getByText(/Comment: Thanks!/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the published record' })).toHaveAttribute(
+      'href',
+      '/videos/abcdefghijklmnop',
+    );
   });
 });
 
@@ -336,8 +380,11 @@ describe('review', () => {
     status: 'pending',
     revision: 2,
     submittedAt: '2026-12-01T10:00:00Z',
+    records: [{ ref: 'new-1', type: 'video', action: 'create', title: 'Harbor Lights' }],
     comparison: preview().records,
     canDecide: true,
+    cannotDecideReason: null,
+    decision: null,
   };
 
   function renderReview(detail: ReviewSubmission, extra: Parameters<typeof mockFetch>[0] = {}) {
@@ -430,7 +477,11 @@ describe('review', () => {
 
   it('explains why a reviewer cannot decide their own submission', async () => {
     renderReview({ ...pending, canDecide: false, cannotDecideReason: 'own_submission' });
-    expect(await screen.findByText('You cannot decide this submission')).toBeInTheDocument();
+    // A sole reviewer who is also the author sees why the decision is not theirs to make.
+    expect(await screen.findByText('You cannot decide your own submission')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Authors never approve or reject their own proposals/),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
   });
 
@@ -438,10 +489,24 @@ describe('review', () => {
     let decided = false;
     renderReview(pending, {
       'GET /api/web/review/submissions/sub-1': () =>
-        json(200, decided ? { ...pending, status: 'approved', canDecide: false } : pending),
+        json(
+          200,
+          decided
+            ? {
+                ...pending,
+                status: 'approved',
+                canDecide: false,
+                decision: { kind: 'manual', reviewer: { username: 'mia' } },
+              }
+            : pending,
+        ),
       'POST /api/web/review/submissions/sub-1/reject': () => {
         decided = true;
-        return json(409, { code: 'stale_decision', message: 'Already decided.' });
+        return json(409, {
+          code: 'stale_decision',
+          message: 'This submission was already approved. No further decision is possible.',
+          details: { status: 'approved', revision: 2 },
+        });
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Reject' }));
@@ -449,9 +514,10 @@ describe('review', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Duplicate.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
 
-    expect(await screen.findByText('This submission was already decided')).toBeInTheDocument();
+    expect(await screen.findByText('Your decision was not applied')).toBeInTheDocument();
     expect(
-      screen.getByText('Its latest status is approved. Your decision was not applied.'),
+      screen.getByText(/This submission was already approved\. No further decision is possible\./),
     ).toBeInTheDocument();
+    expect(screen.getByText(/It was approved by mia\./)).toBeInTheDocument();
   });
 });

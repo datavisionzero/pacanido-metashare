@@ -251,15 +251,18 @@ function MoreDetails({
 }
 
 function Attribution({ record }: { record: RecordView }) {
-  const { publishedAt, kind, author } = record.attribution;
+  const { publishedAt, kind, author, reviewer } = record.attribution;
   const when = formatDateTime(publishedAt);
   let line: string;
   if (kind === 'direct') {
     line = author ? `Published directly by ${author.username} on ${when}` : `Published on ${when}`;
   } else if (kind === 'manual') {
-    line = author
-      ? `Proposed by ${author.username} and published after review on ${when}`
-      : `Published after review on ${when}`;
+    const proposed = author ? `Proposed by ${author.username}` : 'Published after review';
+    line = reviewer
+      ? `${proposed}${author ? ', approved' : ','} by ${reviewer.username} on ${when}`
+      : author
+        ? `${proposed} and published after review on ${when}`
+        : `${proposed} on ${when}`;
   } else {
     line = author
       ? `Proposed by ${author.username} and published automatically on ${when}`
