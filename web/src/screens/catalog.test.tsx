@@ -337,6 +337,24 @@ describe('add version', () => {
     ).toBeInTheDocument();
   });
 
+  it('explains that the video has reached the version limit', async () => {
+    const { dialog } = await openDialog([
+      409,
+      {
+        code: 'version_limit_reached',
+        message: 'This video already has 100 file versions, the most a video can have.',
+        details: { videoId: 'v-1' },
+      },
+    ]);
+    await userEvent.type(within(dialog).getByLabelText('OSHash'), '0123456789abcdef');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
+    expect(
+      await within(dialog).findByText(
+        'This video already has 100 file versions, the most a video can have.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('explains a hash conflict', async () => {
     const { dialog } = await openDialog([
       409,

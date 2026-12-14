@@ -148,6 +148,23 @@ describe('video editor', () => {
     expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('Mine');
   });
 
+  it('points to the existing draft when the record already has one', async () => {
+    renderDraft({
+      'PUT /api/web/contributions/drafts/d-1': json(409, {
+        code: 'draft_exists',
+        message: 'You already have a draft for one of these records.',
+        details: { draftId: 'd-7' },
+      }),
+    });
+    await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Save as Draft' }));
+    expect(await screen.findByText('You already have a draft for this video')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open that draft' })).toHaveAttribute(
+      'href',
+      '/contributions/drafts/d-7',
+    );
+  });
+
   it('saves before opening the preview', async () => {
     const calls = renderDraft({
       'POST /api/web/contributions/drafts/d-1/preview': json(200, preview()),
@@ -253,6 +270,60 @@ describe('preview', () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(previews).toBe(2));
     expect(screen.getByRole('button', { name: 'Submit for review' })).toBeInTheDocument();
+  });
+
+  it('offers the latest version when the draft changed before the preview', async () => {
+    let version = 1;
+    renderPreview(preview(), {
+      'GET /api/web/contributions/drafts/d-1': () => json(200, draft({ version })),
+      'POST /api/web/contributions/drafts/d-1/preview': (call) =>
+        (call.body as { version: number }).version === 2
+          ? json(200, preview())
+          : json(409, {
+              code: 'draft_conflict',
+              message: 'This draft changed in the meantime.',
+              details: { currentVersion: 2 },
+            }),
+    });
+    expect(
+      await screen.findByText('This draft changed in another tab or on another device'),
+    ).toBeInTheDocument();
+    version = 2;
+    await userEvent.click(screen.getByRole('button', { name: 'Preview the latest version' }));
+    expect(await screen.findByRole('button', { name: 'Submit for review' })).toBeInTheDocument();
+  });
+
+  it('names the record when it changed since the proposal started', async () => {
+    renderPreview(
+      preview({
+        previewToken: null,
+        records: [
+          {
+            ref: 'abcdefghijklmnop',
+            type: 'video',
+            action: 'edit',
+            label: 'Edit',
+            title: 'Harbor Lights',
+            changes: [{ field: 'description', kind: 'added', after: 'New text' }],
+          },
+        ],
+        errors: [
+          {
+            code: 'base_revision_outdated',
+            message: 'This record changed after the proposal started.',
+            ref: 'abcdefghijklmnop',
+          },
+        ],
+      }),
+    );
+    const summary = await screen.findByRole('alert');
+    expect(
+      within(summary).getByText(/This record changed after the proposal started/),
+    ).toBeInTheDocument();
+    expect(
+      within(summary).getByRole('link', { name: 'Open the published record' }),
+    ).toHaveAttribute('href', '/videos/abcdefghijklmnop');
+    expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
   });
 
   it('keeps the draft when the records are locked', async () => {
