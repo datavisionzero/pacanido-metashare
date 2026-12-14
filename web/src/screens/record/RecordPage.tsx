@@ -153,32 +153,32 @@ function VideoRecord({ record }: { record: RecordView }) {
 
       {description && <p className="record-description">{description}</p>}
 
-      {(versions.length > 0 || canContribute) && (
-        <section className="section" aria-labelledby="versions-heading">
-          <div className="section-heading">
-            <div className="row">
-              <h2 id="versions-heading">File versions ({versions.length})</h2>
-              <HelpTip label="File versions">
-                Each distinct file of this video is a version, for example a 1080p and a 2160p
-                encode. A version is identified by its OSHash, a fingerprint calculated from the
-                file.
-              </HelpTip>
-            </div>
-            {canContribute && (
-              <Button icon={<Plus />} onClick={() => setAdding(true)}>
-                {versions.length === 0 ? 'Add first version' : 'Add version'}
-              </Button>
-            )}
+      <section className="section" aria-labelledby="versions-heading">
+        <div className="section-heading">
+          <div className="row">
+            <h2 id="versions-heading">File versions ({versions.length})</h2>
+            <HelpTip label="File versions">
+              Each distinct file of this video is a version, for example a 1080p and a 2160p encode.
+              A version is identified by its OSHash, a fingerprint calculated from the file.
+            </HelpTip>
           </div>
-          {versions.length > 0 ? (
-            <VersionList versions={versions} />
-          ) : (
-            <p className="text-secondary">
-              No file versions yet. Add one when you have a file of this video.
-            </p>
+          {canContribute && (
+            <Button icon={<Plus />} onClick={() => setAdding(true)}>
+              {versions.length === 0 ? 'Add first version' : 'Add version'}
+            </Button>
           )}
-        </section>
-      )}
+        </div>
+        {versions.length > 0 ? (
+          <VersionList versions={versions} />
+        ) : (
+          <p className="text-secondary">
+            No file versions yet.
+            {canContribute
+              ? ' Add one when you have a file of this video.'
+              : ' Connected libraries cannot match a file to this video until one is added.'}
+          </p>
+        )}
+      </section>
 
       <MoreDetails
         record={record}

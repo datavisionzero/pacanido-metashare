@@ -7,6 +7,8 @@ export function useReviewQueue() {
   return useQuery({
     queryKey: queryKeys.reviewQueue,
     queryFn: ({ signal }) => api.getReviewQueue(signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }
 
@@ -14,6 +16,8 @@ export function useReviewSubmission(id: string) {
   return useQuery({
     queryKey: queryKeys.reviewSubmission(id),
     queryFn: ({ signal }) => api.getReviewSubmission(id, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }
 

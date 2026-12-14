@@ -102,7 +102,7 @@ export function ReviewSubmissionPage() {
       />
 
       {decided ? (
-        <div className="decision-done" role="status">
+        <div className="decision-done">
           <Notice tone="success" title={decided.status === 'approved' ? 'Approved' : 'Rejected'}>
             {decided.status === 'approved'
               ? 'The changes are published and the contributor sees the approval.'

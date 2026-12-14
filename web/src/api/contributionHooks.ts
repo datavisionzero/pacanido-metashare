@@ -103,6 +103,8 @@ export function useSubmissions() {
   return useQuery({
     queryKey: queryKeys.submissions,
     queryFn: ({ signal }) => api.listSubmissions(undefined, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }
 
@@ -110,5 +112,7 @@ export function useSubmission(id: string) {
   return useQuery({
     queryKey: queryKeys.submission(id),
     queryFn: ({ signal }) => api.getSubmission(id, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }

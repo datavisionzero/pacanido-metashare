@@ -10,9 +10,11 @@ const results = process.env.E2E_RESULTS_DIR ?? path.resolve('test-results');
 
 export default defineConfig({
   testDir: './specs',
-  // The specs share one share: M1-01 sets it up and the later specs build on it, so they run in order.
+  // The setup, membership, phone, and clock specs share the runner's share: M1-01 sets it up and the later specs
+  // build on it, so their projects depend on each other and run in order. Specs under specs/fresh/ start a fresh
+  // share per file (support/freshShare.ts) and run in parallel workers. Tests within a file run in order.
   fullyParallel: false,
-  workers: 1,
+  workers: Number(process.env.E2E_WORKERS ?? 3),
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   timeout: 60_000,
@@ -32,6 +34,12 @@ export default defineConfig({
     viewport: { width: 1360, height: 900 },
   },
   projects: [
+    {
+      // Each file starts its own share, so these run beside the shared-stack chain below.
+      name: 'fresh',
+      testMatch: /fresh\/.*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } },
+    },
     {
       name: 'setup',
       testMatch: /m1-01-.*\.spec\.ts/,

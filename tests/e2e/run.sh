@@ -7,6 +7,10 @@
 #   3. starts the fixture host on a free port with a known setup code read from a file,
 #   4. runs the specs against it with Chromium.
 #
+# The setup, membership, phone, and clock specs share that stack in order. Every other spec file starts its own fresh
+# share: a new database in the same PostgreSQL container and its own fixture host process (support/freshShare.ts).
+# Those files run in parallel workers, each worker on its own slice of the port range.
+#
 # Usage:
 #   tests/e2e/run.sh [playwright arguments]   for example: tests/e2e/run.sh --grep M1-02
 #   tests/e2e/run.sh --serve                  start the stack and keep it running until Ctrl+C (manual checks)
@@ -15,6 +19,7 @@
 #   E2E_PORT_RANGE   ports to choose from for PostgreSQL and the server (default 5180-5199)
 #   E2E_WEB_ROOT     use an existing web build instead of building web/ (directory with index.html)
 #   E2E_KEEP=1       keep the temporary directory (logs, build output) after the run
+#   E2E_WORKERS      parallel Playwright workers for the fresh-share specs (default 3)
 #   RESULTS_DIR      where the HTML report and failure traces go (default TestResults/extended/e2e)
 set -euo pipefail
 
@@ -155,6 +160,16 @@ fi
 
 export E2E_BASE_URL="$base_url"
 export E2E_SETUP_CODE_FILE="$setup_code_file"
+# What support/freshShare.ts needs to start further shares next to this one.
+export E2E_HOST_DLL="$host_dll"
+export E2E_WEB_ROOT_DIR="$web_root"
+export E2E_WORK_DIR="$work"
+export E2E_PG_CONTAINER="$container"
+export E2E_PG_PORT="$pg_port"
+(umask 077 && printf '%s' "$db_password" >"$work/db-password")
+export E2E_PG_PASSWORD_FILE="$work/db-password"
+export E2E_PORT_RANGE="$range"
+export E2E_RESERVED_PORTS="$pg_port $http_port"
 
 if [[ $serve -eq 1 ]]; then
   echo "Serving $base_url. The setup code is in $setup_code_file. Press Ctrl+C to stop."
