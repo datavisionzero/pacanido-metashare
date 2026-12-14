@@ -2,7 +2,7 @@
 
 Metashare is a self-hosted community catalog for video metadata. Members contribute and review records in a web app or submit changes from external editors. A pacanido library can identify files by OSHash and retrieve published metadata. Video files stay with their owners.
 
-**Project status** — The product vision and implementation handoff are ready. This checkout contains documentation, [brand assets](design/share/), a [clickable UI study](design/concept/README.md), and the first part of the application: the ASP.NET Core server with setup, sign-in, invitations, personal API keys, and Metadata Source discovery, and the React web app in progress. The catalog, contributions, review, and lookup are not built yet.
+**Project status** — Milestone M1 of the [implementation plan](docs/Implementation-Plan.md#progress) is complete and M2 is in progress. A fresh share can be installed with Docker Compose and set up through the web wizard or the command line. Members sign in, join by invitation, and create personal API keys. A Contributor drafts a video, previews it, and submits it for review. A reviewer approves it. Contributors add file versions by OSHash, and a pacanido library retrieves published metadata through the Metadata Source API with single and batch remote lookup, live catalog browsing, and search. Still missing are the remaining record types and relationships, the full membership and review rules, artwork, archival, backups, the Contribution API, and most administration pages. The [progress table](docs/Implementation-Plan.md#progress) and the [verification records](docs/verification/README.md) show what has been verified.
 
 ## Development handoff
 

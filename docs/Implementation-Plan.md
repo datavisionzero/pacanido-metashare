@@ -8,8 +8,8 @@ Keep the current state here so a new session can resume without chat history. Th
 
 | Milestone | Implementation | Evidence and verification | Next task |
 |---|---|---|---|
-| [M1](#m1-first-community-workflow) | Open | [UI study](../design/concept/README.md) reviewed at desktop, tablet and phone widths. [M1 cases](Acceptance-Criteria.md#m1-first-community-workflow) and nightly coverage pending. [M1 record](verification/M1.md) | Create the application, web client, first migration, and fast checks |
-| [M2](#m2-membership-and-review) | Open | [M2 cases](Acceptance-Criteria.md#m2-membership-and-review) pending. [M2 record](verification/M2.md) | Extend the working review path to concurrent proposals and account changes |
+| [M1](#m1-first-community-workflow) | Complete | 8 of 8 cases passed locally on 2026-12-14 (53 integration tests, 17 browser specs, 112 ops checks, fast checks). Nightly evidence pending: the workflow has not run on GitHub. [M1 record](verification/M1.md) with open findings from the backend review | Close the review findings with the M2 work |
+| [M2](#m2-membership-and-review) | In progress | [M2 cases](Acceptance-Criteria.md#m2-membership-and-review) pending. [M2 record](verification/M2.md) | Merge registration, email, documents, settings, and audit log with related-record proposals, merge rules, duplicate checks, locks, and limits. Then build 2FA, recovery, suspension, deletion, and the review policy with deadlines |
 | [M3](#m3-catalog-lifecycle-and-recovery) | Open | [M3 cases](Acceptance-Criteria.md#m3-catalog-lifecycle-and-recovery) pending. [M3 record](verification/M3.md) | Cover profile changes, archival, restoration, and stored images |
 | [M4](#m4-external-applications) | Open | [M4 cases](Acceptance-Criteria.md#m4-external-applications) pending. [M4 record](verification/M4.md) | Specify the Contribution API and finish source compatibility |
 | [M5](#m5-community-experience) | Open | [M5 cases](Acceptance-Criteria.md#m5-community-experience) pending. [M5 record](verification/M5.md) | Complete discovery, work queues, notifications, and administration |
