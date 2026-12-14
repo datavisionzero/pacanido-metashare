@@ -35,7 +35,8 @@ export function AddPage() {
   );
 }
 
-const SEARCH_PAGE_SIZE = 10;
+// The smallest page size the server accepts.
+const SEARCH_PAGE_SIZE = 25;
 
 /** Add → Video: search for an existing video first, then create one with the search text. */
 export function AddVideoPage() {
@@ -85,10 +86,7 @@ function ExistingVideoSearch({ onCreate }: { onCreate: (title: string) => void }
   }, [text]);
 
   const searching = query !== '';
-  const results = useVideoList(
-    { q: query, page: 1, pageSize: SEARCH_PAGE_SIZE, sort: 'title' },
-    searching,
-  );
+  const results = useVideoList({ q: query, page: 1, pageSize: SEARCH_PAGE_SIZE }, searching);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();

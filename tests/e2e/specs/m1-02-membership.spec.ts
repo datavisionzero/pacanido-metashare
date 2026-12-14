@@ -1,5 +1,5 @@
 import { type Browser, type Page } from '@playwright/test';
-import { expect, prepareContext, test } from '../support/test';
+import { expect, test } from '../support/test';
 import {
   ADMINISTRATOR,
   CONTRIBUTOR,
@@ -23,7 +23,7 @@ async function createInvitation(admin: Page, roleLabel: string): Promise<string>
 
 /** Opens the invitation in a fresh browser context, as the invited person would, and creates the account. */
 async function join(browser: Browser, link: string, member: TestMember): Promise<Page> {
-  const context = await prepareContext(await browser.newContext());
+  const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(link);
   await expect(page.getByRole('heading', { name: `Join ${SHARE_NAME}`, level: 1 })).toBeVisible();
@@ -45,7 +45,7 @@ test('M1-02 invitations assign roles once and a Reader key can call discovery', 
   browser,
   playwright,
 }) => {
-  const adminContext = await prepareContext(await browser.newContext());
+  const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
   await signIn(admin, ADMINISTRATOR, '/admin/invitations');
   await expect(admin.getByRole('heading', { name: 'Invitations', level: 1 })).toBeVisible();
@@ -67,7 +67,7 @@ test('M1-02 invitations assign roles once and a Reader key can call discovery', 
   await expect(reader.getByRole('link', { name: 'Add', exact: true })).toHaveCount(0);
 
   // A used link cannot be redeemed a second time.
-  const replayContext = await prepareContext(await browser.newContext());
+  const replayContext = await browser.newContext();
   const replay = await replayContext.newPage();
   await replay.goto(readerLink);
   await expect(

@@ -9,6 +9,8 @@ export function useHome() {
   return useQuery({
     queryKey: queryKeys.home,
     queryFn: ({ signal }) => api.getHome(signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }
 
@@ -19,6 +21,8 @@ export function useVideoList(query: CatalogQuery, enabled = true) {
   return useQuery({
     queryKey: queryKeys.catalogList('videos', query),
     queryFn: ({ signal }) => api.listVideos(query, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
     placeholderData: keepPreviousData,
     enabled,
   });
@@ -32,6 +36,8 @@ export function useNamedList(
   return useQuery({
     queryKey: queryKeys.catalogList(collection, query),
     queryFn: ({ signal }) => api.listNamed(collection, query, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
     placeholderData: keepPreviousData,
   });
 }
@@ -40,6 +46,8 @@ export function useRecord(id: string) {
   return useQuery({
     queryKey: queryKeys.record(id),
     queryFn: ({ signal }) => api.getRecord(id, signal),
+    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
+    staleTime: 0,
   });
 }
 

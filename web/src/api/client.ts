@@ -13,6 +13,8 @@ export class ApiError extends Error {
   readonly fields: FieldError[];
   /** Seconds from the Retry-After header, when the server sent one. */
   readonly retryAfter: number | null;
+  /** Extra facts the server attached to some errors, for example `draftId` or `currentVersion`. */
+  readonly details: Record<string, unknown>;
 
   constructor(
     status: number,
@@ -20,6 +22,7 @@ export class ApiError extends Error {
     message: string,
     fields: FieldError[] = [],
     retryAfter: number | null = null,
+    details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -27,6 +30,13 @@ export class ApiError extends Error {
     this.code = code;
     this.fields = fields;
     this.retryAfter = retryAfter;
+    this.details = details;
+  }
+
+  /** A string detail, or null when the server did not send it as text. */
+  detail(key: string): string | null {
+    const value = this.details[key];
+    return typeof value === 'string' ? value : null;
   }
 }
 
@@ -115,7 +125,19 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
     if (isErrorBody(data)) {
-      throw new ApiError(response.status, data.code, data.message, data.fields ?? [], retryAfter);
+      const raw: unknown = data.details;
+      const details =
+        typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : {};
+      throw new ApiError(
+        response.status,
+        data.code,
+        data.message,
+        data.fields ?? [],
+        retryAfter,
+        details,
+      );
     }
     throw new ApiError(
       response.status,

@@ -29,15 +29,21 @@ const OUTCOME = {
   submit_for_review: {
     label: 'Submit for review',
     icon: <Send />,
+    title: 'Nothing is published yet',
     explanation:
-      'A Moderator or Administrator reviews the proposal before anything is published. Until then only you and reviewers can see it.',
+      'A Moderator or Administrator reviews the proposal first. Until then the catalog stays unchanged and only you and reviewers can see it.',
   },
   publish_now: {
     label: 'Publish now',
     icon: <Upload />,
-    explanation: 'The changes are published immediately and every member sees them at once.',
+    title: 'This publishes without review',
+    explanation:
+      'The changes go live at once for every member and for connected libraries on their next update.',
   },
 } as const;
+
+// Preview errors about the published record rather than a field. The editor cannot fix them.
+const RECORD_ISSUES = new Set(['record_locked', 'base_revision_outdated', 'record_not_found']);
 
 /**
  * The required preview before a proposal is submitted or published. It always shows a fresh
@@ -85,6 +91,31 @@ export function PreviewPage() {
   }
   if (preview.isPending) return <LoadingState label="Preparing the preview" />;
   if (preview.isError) {
+    if (isApiError(preview.error) && preview.error.code === 'draft_conflict') {
+      return (
+        <div className="page page-narrow">
+          <div className="page-heading">
+            <h1>Preview changes</h1>
+          </div>
+          <Notice
+            tone="warning"
+            title="This draft changed in another tab or on another device"
+            actions={
+              <Button
+                variant="primary"
+                size="small"
+                onClick={() => void draft.refetch()}
+                loading={draft.isFetching}
+              >
+                Preview the latest version
+              </Button>
+            }
+          >
+            The preview always shows the latest saved draft. Check it again before you confirm.
+          </Notice>
+        </div>
+      );
+    }
     return (
       <ServiceFailureState
         headingLevel={1}
@@ -118,13 +149,31 @@ export function PreviewPage() {
           if (error.code === 'preview_outdated') {
             setProblem({
               tone: 'warning',
-              text: 'The draft or the published catalog changed since this preview. Check the updated preview and confirm again.',
+              text: 'The draft or the published catalog changed since this preview. Nothing was sent. Check the updated preview below and confirm again.',
             });
             void draft.refetch().then(() => preview.refetch());
           } else if (error.code === 'records_locked') {
             setProblem({
               tone: 'warning',
               text: `${error.message} Your draft is kept. You can submit it once the other submission is decided.`,
+            });
+            void preview.refetch();
+          } else if (error.code === 'base_revision_outdated') {
+            setProblem({
+              tone: 'warning',
+              text: `${error.message} Your draft is kept until you discard it.`,
+            });
+            void preview.refetch();
+          } else if (error.code === 'name_taken') {
+            setProblem({
+              tone: 'danger',
+              text: `${error.message} Choose a different name in the editor.`,
+            });
+            void preview.refetch();
+          } else if (error.code === 'draft_not_found') {
+            setProblem({
+              tone: 'warning',
+              text: 'This draft was already submitted or discarded, for example in another tab. Check My contributions.',
             });
           } else if (error.code === 'validation_failed') {
             setProblem({
@@ -140,11 +189,25 @@ export function PreviewPage() {
     );
   };
 
-  const fieldLink = (message: PreviewMessage) => (
-    <Link to={draftPath(draftId)} state={{ focusField: message.field ?? undefined }}>
-      {message.message}
-    </Link>
-  );
+  const fieldLink = (message: PreviewMessage) => {
+    if (RECORD_ISSUES.has(message.code)) {
+      const record = data.records.find((entry) => entry.ref === message.ref);
+      return (
+        <>
+          {record ? <strong>{record.title}: </strong> : null}
+          {message.message}{' '}
+          {record?.action === 'edit' && (
+            <Link to={recordPath(record.type, record.ref)}>Open the published record</Link>
+          )}
+        </>
+      );
+    }
+    return (
+      <Link to={draftPath(draftId)} state={{ focusField: message.field ?? undefined }}>
+        {message.message}
+      </Link>
+    );
+  };
 
   return (
     <div className="page page-narrow">
@@ -191,7 +254,10 @@ export function PreviewPage() {
       <div className="decision-bar">
         {canConfirm ? (
           <>
-            <p>{outcome.explanation}</p>
+            <div className="decision-consequence">
+              <strong>{outcome.title}</strong>
+              <p>{outcome.explanation}</p>
+            </div>
             <div className="row">
               <ButtonLink to={draftPath(draftId)} variant="secondary">
                 Back to the editor

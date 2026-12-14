@@ -69,7 +69,7 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
 
-The `e2e` suite builds the web app and the fixture host into a temporary directory, starts PostgreSQL and the host on free ports between 5180 and 5199, and removes everything afterwards, also on failure. Its first run installs the suite's npm packages and Playwright's Chromium. Run one case with `scripts/extended-tests.sh e2e -- --grep M1-02`, or keep a stack running for manual checks with `tests/e2e/run.sh --serve`. Set `E2E_PORT_RANGE` to use other ports. Reports and traces go to `TestResults/extended/e2e/`.
+The `e2e` suite builds the web app and the fixture host into a temporary directory, starts PostgreSQL and the host on free ports between 5180 and 5199, and removes everything afterwards, also on failure. Its first run installs the suite's npm packages and Playwright's Chromium. The setup, membership, phone, and session-expiry specs share that stack in order. Each spec file under `tests/e2e/specs/fresh/` starts a fresh share of its own (a new database in the same container and its own fixture host process) and runs in a parallel worker; set `E2E_WORKERS` to change the default of 3. Run one case with `scripts/extended-tests.sh e2e -- --grep M1-05`, or keep a stack running for manual checks with `tests/e2e/run.sh --serve`. Set `E2E_PORT_RANGE` to use other ports. Reports, failure traces and screenshots, and the fresh shares' server logs go to `TestResults/extended/e2e/`, and `screens/` there holds screenshots of every M1 screen at 1360, 820, and 390 px.
 
 ### Running the server locally
 

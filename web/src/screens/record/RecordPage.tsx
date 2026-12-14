@@ -128,7 +128,11 @@ function VideoRecord({ record }: { record: RecordView }) {
         {canContribute && (
           <div className="record-actions">
             {locked ? (
-              <Button icon={<Lock />} disabled>
+              <Button
+                icon={<Lock />}
+                disabled
+                title="A submission waiting for review changes this video"
+              >
                 Edit
               </Button>
             ) : (
@@ -153,32 +157,36 @@ function VideoRecord({ record }: { record: RecordView }) {
 
       {description && <p className="record-description">{description}</p>}
 
-      {(versions.length > 0 || canContribute) && (
-        <section className="section" aria-labelledby="versions-heading">
-          <div className="section-heading">
-            <div className="row">
-              <h2 id="versions-heading">File versions ({versions.length})</h2>
-              <HelpTip label="File versions">
-                Each distinct file of this video is a version, for example a 1080p and a 2160p
-                encode. A version is identified by its OSHash, a fingerprint calculated from the
-                file.
-              </HelpTip>
-            </div>
-            {canContribute && (
-              <Button icon={<Plus />} onClick={() => setAdding(true)}>
-                {versions.length === 0 ? 'Add first version' : 'Add version'}
-              </Button>
-            )}
+      <section className="section" aria-labelledby="versions-heading">
+        <div className="section-heading">
+          <div className="row">
+            <h2 id="versions-heading">File versions ({versions.length})</h2>
+            <HelpTip label="File versions">
+              Each distinct file of this video is a version, for example a 1080p and a 2160p encode.
+              A version is identified by its OSHash, a fingerprint calculated from the file.
+            </HelpTip>
           </div>
-          {versions.length > 0 ? (
-            <VersionList versions={versions} />
-          ) : (
-            <p className="text-secondary">
-              No file versions yet. Add one when you have a file of this video.
-            </p>
+          {canContribute && (
+            <Button
+              icon={<Plus />}
+              variant={versions.length === 0 ? 'primary' : 'secondary'}
+              onClick={() => setAdding(true)}
+            >
+              {versions.length === 0 ? 'Add first version' : 'Add version'}
+            </Button>
           )}
-        </section>
-      )}
+        </div>
+        {versions.length > 0 ? (
+          <VersionList versions={versions} />
+        ) : (
+          <p className="text-secondary">
+            No file versions yet.
+            {canContribute
+              ? ' Add one when you have a file of this video.'
+              : ' Connected libraries cannot match a file to this video until one is added.'}
+          </p>
+        )}
+      </section>
 
       <MoreDetails
         record={record}
@@ -251,15 +259,18 @@ function MoreDetails({
 }
 
 function Attribution({ record }: { record: RecordView }) {
-  const { publishedAt, kind, author } = record.attribution;
+  const { publishedAt, kind, author, reviewer } = record.attribution;
   const when = formatDateTime(publishedAt);
   let line: string;
   if (kind === 'direct') {
     line = author ? `Published directly by ${author.username} on ${when}` : `Published on ${when}`;
   } else if (kind === 'manual') {
-    line = author
-      ? `Proposed by ${author.username} and published after review on ${when}`
-      : `Published after review on ${when}`;
+    const proposed = author ? `Proposed by ${author.username}` : 'Published after review';
+    line = reviewer
+      ? `${proposed}${author ? ', approved' : ','} by ${reviewer.username} on ${when}`
+      : author
+        ? `${proposed} and published after review on ${when}`
+        : `${proposed} on ${when}`;
   } else {
     line = author
       ? `Proposed by ${author.username} and published automatically on ${when}`

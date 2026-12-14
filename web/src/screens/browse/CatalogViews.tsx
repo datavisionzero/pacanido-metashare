@@ -63,12 +63,17 @@ export function VideoTable({
       header: 'Released',
       render: (video) => formatCalendarDate(video.publishedOn),
     },
-    {
-      key: 'studio',
-      header: 'Studio',
-      hideOnPhone: true,
-      render: (video) => <StudioLinks video={video} />,
-    },
+    // Videos link studios only once the profile has studio fields; hide the column until a row has one.
+    ...(videos.some((video) => video.studios.length > 0)
+      ? [
+          {
+            key: 'studio',
+            header: 'Studio',
+            hideOnPhone: true,
+            render: (video: VideoSummary) => <StudioLinks video={video} />,
+          },
+        ]
+      : []),
     {
       key: 'versions',
       header: 'Versions',

@@ -2,7 +2,15 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useBeforeUnload, useBlocker, useNavigate } from 'react-router';
 import { Eye, Save } from 'lucide-react';
 import { api, isApiError, useSaveDraft, type ProposalItem } from '../../api';
-import { Button, ConfirmDialog, ErrorSummary, Notice, TextArea, TextField } from '../../components';
+import {
+  Button,
+  ButtonLink,
+  ConfirmDialog,
+  ErrorSummary,
+  Notice,
+  TextArea,
+  TextField,
+} from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { draftPath } from '../../lib/records';
 import { summarize, withoutError, type FieldErrors } from '../../lib/forms';
@@ -52,6 +60,8 @@ export function VideoEditor({ draft, items, item, focusField }: VideoEditorProps
   const [saveState, setSaveState] = useState<SaveState>(draft ? 'saved' : 'idle');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // Set when the member already has another draft for this record: the ID of that draft, or '' when unknown.
+  const [otherDraft, setOtherDraft] = useState<string | null>(null);
   const leaving = useRef(false);
 
   // A new video counts as changed as soon as it has content. An edit counts once it differs from
@@ -99,6 +109,7 @@ export function VideoEditor({ draft, items, item, focusField }: VideoEditorProps
     const nextItems = withItem(base?.items ?? savedItems, nextItem);
     setSaveState('saving');
     setFormError(null);
+    setOtherDraft(null);
     return save
       .mutateAsync({
         draftId: saved?.id ?? null,
@@ -122,6 +133,11 @@ export function VideoEditor({ draft, items, item, focusField }: VideoEditorProps
       .catch((error: unknown) => {
         if (isApiError(error) && error.code === 'draft_conflict') {
           setSaveState('conflict');
+          return null;
+        }
+        if (isApiError(error) && error.code === 'draft_exists') {
+          setSaveState('failed');
+          setOtherDraft(error.detail('draftId') ?? '');
           return null;
         }
         setSaveState('failed');
@@ -195,6 +211,27 @@ export function VideoEditor({ draft, items, item, focusField }: VideoEditorProps
     <form className="editor" noValidate onSubmit={(event) => void preview(event)}>
       <ErrorSummary errors={summarize(errors, FIELD_IDS)} />
       {formError && <Notice tone="danger">{formError}</Notice>}
+      {otherDraft !== null && (
+        <Notice
+          tone="warning"
+          title="You already have a draft for this video"
+          actions={
+            <ButtonLink
+              size="small"
+              variant="secondary"
+              to={otherDraft ? draftPath(otherDraft) : '/contributions'}
+              onClick={() => {
+                leaving.current = true;
+              }}
+            >
+              {otherDraft ? 'Open that draft' : 'Go to My contributions'}
+            </ButtonLink>
+          }
+        >
+          Each record can be in only one of your drafts. Continue in that draft, or discard it under
+          My contributions before you start again here.
+        </Notice>
+      )}
       {saveState === 'conflict' && (
         <Notice
           tone="warning"

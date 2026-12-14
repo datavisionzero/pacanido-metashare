@@ -247,11 +247,16 @@ function SubmissionsPanel({
               <Badge tone={status.tone}>{status.label}</Badge>{' '}
               {submission.status === 'pending'
                 ? `Submitted ${formatDateTime(submission.submittedAt)}`
-                : `Decided ${formatDateTime(submission.decidedAt ?? submission.submittedAt)}`}
+                : `${submission.decision?.reviewer ? `By ${submission.decision.reviewer.username} · ` : ''}Decided ${formatDateTime(submission.decidedAt ?? submission.submittedAt)}`}
             </p>
             {submission.status === 'rejected' && submission.decision?.reason && (
               <p className="decision-reason">
                 <strong>Reason:</strong> {submission.decision.reason}
+              </p>
+            )}
+            {submission.status === 'approved' && submission.decision?.comment && (
+              <p className="decision-reason">
+                <strong>Comment:</strong> {submission.decision.comment}
               </p>
             )}
             <div className="work-actions">

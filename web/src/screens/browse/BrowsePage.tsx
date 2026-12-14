@@ -10,6 +10,7 @@ import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from
 import { ChevronDown, LayoutGrid, Plus, Search, Table2, X } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
+  isApiError,
   useNamedList,
   useVideoList,
   type CatalogCollection,
@@ -30,6 +31,7 @@ import {
   ServiceFailureState,
 } from '../../components';
 import { looksLikeOshash } from '../../lib/oshash';
+import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import { readPageSize, writePageSize } from '../../lib/preferences';
 import {
   MORE_COLLECTIONS,
@@ -40,9 +42,19 @@ import {
 import { NamedTable, VideoGrid, VideoTable } from './CatalogViews';
 import './BrowsePage.css';
 
-const SORTS: readonly { value: CatalogSort; label: string }[] = [
-  { value: 'title', label: 'Title A–Z' },
-  { value: 'released', label: 'Newest release' },
+interface SortOption {
+  value: CatalogSort;
+  label: string;
+  /** Offered only while searching. */
+  searchOnly?: boolean;
+  videosOnly?: boolean;
+}
+
+const SORTS: readonly SortOption[] = [
+  { value: 'relevance', label: 'Best match', searchOnly: true },
+  { value: 'name', label: 'Name A–Z' },
+  { value: 'recent', label: 'Recently added' },
+  { value: 'releaseDate', label: 'Release date', videosOnly: true },
 ];
 
 /** Browse → one collection of the published catalog, with server-side search, sorting, and paging. */
@@ -58,8 +70,16 @@ function readPage(value: string | null): number {
   return Number.isInteger(page) && page >= 1 ? page : 1;
 }
 
-function readSort(value: string | null): CatalogSort {
-  return value === 'released' ? 'released' : 'title';
+/**
+ * The sort in the address, or the server's default: best match while searching, otherwise name.
+ * Unknown values fall back to the default instead of failing.
+ */
+function readSort(value: string | null, searching: boolean, isVideos: boolean): CatalogSort {
+  const option = SORTS.find((candidate) => candidate.value === value);
+  if (option && (!option.searchOnly || searching) && (!option.videosOnly || isVideos)) {
+    return option.value;
+  }
+  return searching ? 'relevance' : 'name';
 }
 
 function BrowseCollection({ collection }: { collection: CollectionInfo }) {
@@ -70,11 +90,15 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   const [params, setParams] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
   const page = readPage(params.get('page'));
-  const sort = readSort(params.get('sort'));
+  const isVideos = collection.id === 'videos';
+  const sort = readSort(params.get('sort'), q !== '', isVideos);
+  const defaultSort: CatalogSort = q ? 'relevance' : 'name';
+  const sortOptions = SORTS.filter(
+    (option) => (!option.searchOnly || q) && (!option.videosOnly || isVideos),
+  );
   const [pageSize, setPageSize] = useState(() => readPageSize(member.id));
   const [view, setView] = useState<'grid' | 'table'>(share.artworkEnabled ? 'grid' : 'table');
   const [count, setCount] = useState<number | null>(null);
-  const isVideos = collection.id === 'videos';
 
   const update = (changes: Record<string, string | null>) => {
     setParams(
@@ -92,12 +116,17 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
 
   const results: ResultsProps = {
     collection,
-    query: { q, page, pageSize, ...(isVideos ? { sort } : {}) },
+    query: { q, page, pageSize, ...(sort !== defaultSort ? { sort } : {}) },
     from: `${location.pathname}${location.search}`,
     view,
     canAdd: hasRole(member.role, 'contributor'),
     onCount: setCount,
     onClearSearch: () => update({ q: null, page: null }),
+    onReset: () => {
+      setPageSize(DEFAULT_PAGE_SIZE);
+      writePageSize(member.id, DEFAULT_PAGE_SIZE);
+      update({ sort: null, page: null });
+    },
     onPageChange: (next) => update({ page: next > 1 ? String(next) : null }),
     onPageSizeChange: (size) => {
       setPageSize(size);
@@ -115,45 +144,43 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     <div className="page">
       <div className="page-heading">
         <h1>Browse</h1>
-        {isVideos && (
-          <div className="browse-controls">
-            <label className="browse-sort">
-              <span className="visually-hidden">Sort videos</span>
-              <select
-                value={sort}
-                onChange={(event) =>
-                  update({
-                    sort: event.target.value === 'title' ? null : event.target.value,
-                    page: null,
-                  })
-                }
-              >
-                {SORTS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden="true" />
-            </label>
-            {share.artworkEnabled && (
-              <div className="view-switch" role="group" aria-label="View">
-                <IconButton
-                  label="Grid view"
-                  icon={<LayoutGrid />}
-                  aria-pressed={view === 'grid'}
-                  onClick={() => setView('grid')}
-                />
-                <IconButton
-                  label="Table view"
-                  icon={<Table2 />}
-                  aria-pressed={view === 'table'}
-                  onClick={() => setView('table')}
-                />
-              </div>
-            )}
-          </div>
-        )}
+        <div className="browse-controls">
+          <label className="browse-sort">
+            <span className="visually-hidden">Sort {collection.label.toLowerCase()}</span>
+            <select
+              value={sort}
+              onChange={(event) =>
+                update({
+                  sort: event.target.value === defaultSort ? null : event.target.value,
+                  page: null,
+                })
+              }
+            >
+              {sortOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </label>
+          {isVideos && share.artworkEnabled && (
+            <div className="view-switch" role="group" aria-label="View">
+              <IconButton
+                label="Grid view"
+                icon={<LayoutGrid />}
+                aria-pressed={view === 'grid'}
+                onClick={() => setView('grid')}
+              />
+              <IconButton
+                label="Table view"
+                icon={<Table2 />}
+                aria-pressed={view === 'table'}
+                onClick={() => setView('table')}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       <CollectionTabs current={collection} count={countLabel} />
@@ -169,6 +196,9 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   );
 }
 
+// The server rejects unknown sort orders, page sizes, and page numbers, for example from an old link.
+const LIST_OPTION_ERRORS = new Set(['invalid_sort', 'invalid_page_size', 'invalid_page']);
+
 interface ResultsProps {
   collection: CollectionInfo;
   query: CatalogQuery;
@@ -177,6 +207,8 @@ interface ResultsProps {
   canAdd: boolean;
   onCount: (count: number | null) => void;
   onClearSearch: () => void;
+  /** Returns to the default sort, page, and page size after the server rejected the options. */
+  onReset: () => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
 }
@@ -222,6 +254,7 @@ function ResultsState<T>({
   children,
   onCount,
   onClearSearch,
+  onReset,
   onPageChange,
   onPageSizeChange,
 }: ResultsStateProps<T>) {
@@ -234,6 +267,22 @@ function ResultsState<T>({
     return <LoadingState label={`Loading ${collection.label.toLowerCase()}`} rows={6} />;
   }
   if (result.isError) {
+    if (isApiError(result.error) && LIST_OPTION_ERRORS.has(result.error.code)) {
+      return (
+        <EmptyState
+          compact
+          icon={<Search />}
+          title="This list cannot be shown with these options"
+          actions={
+            <Button variant="secondary" onClick={onReset}>
+              Reset sorting and paging
+            </Button>
+          }
+        >
+          <p>{result.error.message}</p>
+        </EmptyState>
+      );
+    }
     return (
       <ServiceFailureState
         compact
