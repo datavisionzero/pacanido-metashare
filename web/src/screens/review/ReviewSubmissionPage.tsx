@@ -48,7 +48,7 @@ export function ReviewSubmissionPage() {
           title="This submission is not available"
           actions={
             <ButtonLink to="/review/submissions" variant="secondary">
-              Back to results
+              Back to the queue
             </ButtonLink>
           }
         >
@@ -80,7 +80,7 @@ export function ReviewSubmissionPage() {
     <div className="page page-narrow">
       <Link to="/review/submissions" className="back-link">
         <ArrowLeft aria-hidden="true" />
-        Back to results
+        Back to the queue
       </Link>
       <div className="page-heading">
         <h1>{title}</h1>
@@ -115,7 +115,7 @@ export function ReviewSubmissionPage() {
               </ButtonLink>
             )}
             <ButtonLink to="/review/submissions" variant="secondary">
-              Back to results
+              Back to the queue
             </ButtonLink>
           </div>
         </div>

@@ -128,7 +128,11 @@ function VideoRecord({ record }: { record: RecordView }) {
         {canContribute && (
           <div className="record-actions">
             {locked ? (
-              <Button icon={<Lock />} disabled>
+              <Button
+                icon={<Lock />}
+                disabled
+                title="A submission waiting for review changes this video"
+              >
                 Edit
               </Button>
             ) : (
@@ -163,7 +167,11 @@ function VideoRecord({ record }: { record: RecordView }) {
             </HelpTip>
           </div>
           {canContribute && (
-            <Button icon={<Plus />} onClick={() => setAdding(true)}>
+            <Button
+              icon={<Plus />}
+              variant={versions.length === 0 ? 'primary' : 'secondary'}
+              onClick={() => setAdding(true)}
+            >
               {versions.length === 0 ? 'Add first version' : 'Add version'}
             </Button>
           )}

@@ -43,7 +43,10 @@ export async function openPreview(page: Page): Promise<void> {
 
 /** The record ID behind the title's link in the visible video table. */
 export async function recordIdFromLink(page: Page, title: string): Promise<string> {
-  const href = await page.getByRole('link', { name: title, exact: true }).first().getAttribute('href');
+  const href = await page
+    .getByRole('link', { name: title, exact: true })
+    .first()
+    .getAttribute('href');
   const match = href?.match(/^\/videos\/([a-z0-9]+)$/);
   expect(match, `link of ${title}`).toBeTruthy();
   return match![1]!;
@@ -51,7 +54,10 @@ export async function recordIdFromLink(page: Page, title: string): Promise<strin
 
 /** Opens Browse → Videos and returns the record ID of the video with this title. */
 export async function browseVideoId(page: Page, title: string): Promise<string> {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Browse' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Browse' })
+    .click();
   const table = page.getByRole('table', { name: 'Videos' });
   await expect(table.getByRole('link', { name: title, exact: true })).toBeVisible();
   return recordIdFromLink(page, title);
@@ -66,7 +72,10 @@ export async function headerSearch(page: Page, text: string): Promise<void> {
 }
 
 /** Creates a named Read key for the member and returns its secret. */
-export async function createReadKey(api: APIRequestContext, name: string): Promise<{ id: string; secret: string }> {
+export async function createReadKey(
+  api: APIRequestContext,
+  name: string,
+): Promise<{ id: string; secret: string }> {
   const response = await api.post('/api/web/account/api-keys', {
     data: { name, permissions: ['read'] },
   });
@@ -92,7 +101,10 @@ export function sourceApi(request: APIRequestContext, baseUrl: string, secret: s
         data: { collection: 'videos', limit: 10, query },
       }),
     catalog: () =>
-      request.post(`${baseUrl}/api/v1/catalog`, { headers, data: { collection: 'videos', limit: 10 } }),
+      request.post(`${baseUrl}/api/v1/catalog`, {
+        headers,
+        data: { collection: 'videos', limit: 10 },
+      }),
     capabilities: () => request.get(`${baseUrl}/api/v1/capabilities`, { headers }),
     post: (path: string, data: unknown) => request.post(`${baseUrl}${path}`, { headers, data }),
   };

@@ -42,25 +42,25 @@ export default defineConfig({
     },
     {
       name: 'setup',
-      testMatch: /m1-01-.*\.spec\.ts/,
+      testMatch: /specs\/m1-01-.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } },
     },
     {
       name: 'members',
-      testMatch: /m1-02-.*\.spec\.ts/,
+      testMatch: /specs\/m1-02-.*\.spec\.ts/,
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } },
     },
     {
       name: 'phone',
-      testMatch: /phone-.*\.spec\.ts/,
+      testMatch: /specs\/phone-.*\.spec\.ts/,
       dependencies: ['members'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true },
     },
     {
       // Moves the server clock forward, so it runs after everything else.
       name: 'clock',
-      testMatch: /session-expiry\.spec\.ts/,
+      testMatch: /specs\/session-expiry\.spec\.ts/,
       dependencies: ['phone'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1360, height: 900 } },
     },

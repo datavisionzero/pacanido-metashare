@@ -27,7 +27,9 @@ const NEXT_STEP = {
 export function SubmissionPage() {
   const { submissionId = '' } = useParams();
   const submission = useSubmission(submissionId);
-  useDocumentTitle('Submission');
+  const title =
+    submission.data?.records[0]?.title || submission.data?.comparison[0]?.title || 'Submission';
+  useDocumentTitle(title);
 
   if (submission.isPending) return <LoadingState label="Loading the submission" />;
   if (submission.isError) {
@@ -72,7 +74,7 @@ export function SubmissionPage() {
         My contributions
       </Link>
       <div className="page-heading">
-        <h1>Submission</h1>
+        <h1>{title}</h1>
         <p>
           <Badge tone={status.tone}>{status.label}</Badge> Submitted{' '}
           {formatDateTime(data.submittedAt)}

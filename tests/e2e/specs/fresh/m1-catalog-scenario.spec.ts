@@ -79,7 +79,9 @@ test('M1-03 a title-only draft stays private, is submitted after preview, and wa
   await expect(contributor.getByText('Nothing is published yet')).toBeVisible();
   await expect(contributor.getByRole('button', { name: 'Publish now' })).toHaveCount(0);
   await contributor.getByRole('button', { name: 'Submit for review' }).click();
-  await expect(contributor.getByRole('heading', { name: 'Submitted for review', level: 1 })).toBeVisible();
+  await expect(
+    contributor.getByRole('heading', { name: 'Submitted for review', level: 1 }),
+  ).toBeVisible();
 
   await contributor.getByRole('link', { name: 'My contributions' }).last().click();
   await contributor.getByRole('tab', { name: /Pending/ }).click();
@@ -91,7 +93,10 @@ test('M1-03 a title-only draft stays private, is submitted after preview, and wa
   // The Administrator sees exactly one review item.
   await admin.goto('/');
   await expect(admin.getByRole('link', { name: '1 submission to review' })).toBeVisible();
-  await admin.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Submissions' }).click();
+  await admin
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Submissions' })
+    .click();
   const queue = admin.getByRole('table', { name: 'Submissions waiting for review' });
   await expect(queue.getByRole('row')).toHaveCount(2);
   await expect(queue.getByRole('row').nth(1)).toContainText(TITLE);
@@ -100,7 +105,9 @@ test('M1-03 a title-only draft stays private, is submitted after preview, and wa
   await expectHiddenFromReader(request);
 });
 
-test('M1-04 one approval publishes the video for every member with no versions yet', async ({ request }) => {
+test('M1-04 one approval publishes the video for every member with no versions yet', async ({
+  request,
+}) => {
   await admin.getByRole('link', { name: TITLE }).click();
   await expect(admin.getByRole('heading', { name: TITLE, level: 1 })).toBeVisible();
   await admin.getByRole('button', { name: 'Approve' }).click();
@@ -156,7 +163,9 @@ test('M1-05 the first version is published at once under the same video and a re
   await expect(contributor.getByText('The version was added and is published.')).toBeVisible();
   await expect(contributor).toHaveURL(new RegExp(`/videos/${recordId}$`));
   await expect(contributor.getByRole('heading', { name: 'File versions (1)' })).toBeVisible();
-  await expect(contributor.getByRole('listitem').filter({ hasText: KNOWN_OSHASH })).toContainText('Exact');
+  await expect(contributor.getByRole('listitem').filter({ hasText: KNOWN_OSHASH })).toContainText(
+    'Exact',
+  );
 
   // The same hash again is reported as known and creates neither a version nor a confirmation.
   await contributor.getByRole('button', { name: 'Add version' }).click();
@@ -205,7 +214,9 @@ test('M1-06 a batch answers every ID, a miss is 404, the key cannot write, and r
   expect((await api.lookup(unknown)).status()).toBe(404);
 
   // The Read key cannot write through the web API.
-  expect((await api.post(`/api/web/records/${recordId}/versions`, { oshash: unknown })).status()).toBe(401);
+  expect(
+    (await api.post(`/api/web/records/${recordId}/versions`, { oshash: unknown })).status(),
+  ).toBe(401);
   expect((await api.post('/api/web/account/api-keys', { name: 'Escalation' })).status()).toBe(401);
 
   // The Reader revokes the key in API access; the next request fails.
@@ -216,7 +227,10 @@ test('M1-06 a batch answers every ID, a miss is 404, the key cannot write, and r
   const row = keys.getByRole('row').filter({ hasText: 'E2E library' });
   await expect(row).toContainText('Active');
   await row.getByRole('button', { name: /Revoke/ }).click();
-  await reader.getByRole('dialog').getByRole('button', { name: /Revoke/ }).click();
+  await reader
+    .getByRole('dialog')
+    .getByRole('button', { name: /Revoke/ })
+    .click();
   await expect(row).toContainText('Revoked');
 
   expect((await api.lookup(KNOWN_OSHASH)).status()).toBe(401);

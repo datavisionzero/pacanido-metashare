@@ -34,6 +34,8 @@ const MEMBERS: Record<MemberKey, TestMember> = {
 export interface FreshShareOptions {
   /** Whether trusted roles publish their own edits directly. The default is the share default, on. */
   directPublication?: boolean;
+  /** Leave setup pending, for looking at the setup wizard. No members exist then. */
+  pendingSetup?: boolean;
 }
 
 function env(name: string): string {
@@ -54,11 +56,16 @@ function workerPorts(info: WorkerInfo): number[] {
   return slice;
 }
 
+// Ports taken by shares of this worker, which may still be shutting down.
+const portsInUse = new Set<number>();
+
+/** Whether nothing listens on the port. The server listens on all interfaces, so the probe does too. */
 function portIsFree(port: number): Promise<boolean> {
+  if (portsInUse.has(port)) return Promise.resolve(false);
   return new Promise((resolve) => {
     const server = createServer();
     server.once('error', () => resolve(false));
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+    server.listen(port, () => server.close(() => resolve(true)));
   });
 }
 
@@ -91,6 +98,7 @@ export class FreshShare {
   url = '';
   readonly name = SHARE_NAME;
   private database = '';
+  private port = 0;
   private process: ChildProcess | null = null;
   private logFile = '';
   private readonly contexts: BrowserContext[] = [];
@@ -132,11 +140,13 @@ export class FreshShare {
     }
     if (!this.process) throw lastError ?? new Error('No free port for a fresh share.');
 
-    await this.setUp(setupCode);
+    if (!this.options.pendingSetup) await this.setUp(setupCode);
   }
 
   private async launch(port: number, codeFile: string): Promise<void> {
     this.url = `http://127.0.0.1:${port}`;
+    this.port = port;
+    portsInUse.add(port);
     const log = openSync(this.logFile, 'a');
     const child = spawn('dotnet', [env('E2E_HOST_DLL')], {
       env: {
@@ -282,13 +292,18 @@ export class FreshShare {
   private async kill(): Promise<void> {
     const child = this.process;
     this.process = null;
-    if (!child || child.exitCode !== null) return;
+    const release = () => portsInUse.delete(this.port);
+    if (!child || child.exitCode !== null) {
+      release();
+      return;
+    }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         child.kill('SIGKILL');
       }, 5_000);
       child.once('exit', () => {
         clearTimeout(timer);
+        release();
         resolve();
       });
       child.kill('SIGTERM');
