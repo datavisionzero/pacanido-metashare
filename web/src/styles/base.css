@@ -209,3 +209,67 @@ kbd {
   color: var(--color-text);
   font-weight: 600;
 }
+
+/* A search input with a leading icon, used for searches within a list. */
+.list-search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-input);
+  color: var(--color-text-secondary);
+}
+
+.list-search-field:focus-within {
+  border-color: var(--color-accent);
+}
+
+.list-search-field input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
+/* Links and table helpers shared by catalog screens. */
+.record-link {
+  color: var(--color-text);
+  font-weight: 620;
+  text-decoration: none;
+}
+
+.record-link:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.quiet-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.quiet-link:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.text-muted {
+  color: var(--color-text-muted);
+}
+
+.cell-phone-only {
+  display: none;
+}
+
+@media (max-width: 690px) {
+  .cell-phone-only {
+    display: block;
+    margin-top: 2px;
+    font-weight: 400;
+  }
+}

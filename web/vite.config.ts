@@ -14,6 +14,12 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       emptyOutDir: true,
       sourcemap: true,
+      rolldownOptions: {
+        output: {
+          // Libraries change less often than the app, so browsers keep them cached across updates.
+          codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] },
+        },
+      },
     },
     server: {
       port: 5173,

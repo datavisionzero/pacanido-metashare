@@ -1,0 +1,57 @@
+.editor {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 760px;
+}
+
+.editor-section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.editor-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.editor-tip {
+  font-size: var(--font-size-small);
+}
+
+/* Save status and the two main actions stay in reach while the form scrolls. */
+.editor-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.editor-status {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.editor-status-failed {
+  color: var(--color-danger);
+}
+
+.editor-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 690px) {
+  .editor-dates {
+    grid-template-columns: 1fr;
+  }
+}

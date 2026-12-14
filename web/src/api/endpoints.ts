@@ -1,7 +1,28 @@
 import { apiRequest } from './client';
-import { paths } from './paths';
+import { paths, withQuery } from './paths';
 import type {
+  AddVersionRequest,
+  AddVersionResult,
   ApiKeyList,
+  ApproveResult,
+  CatalogCollection,
+  CatalogPage,
+  CatalogQuery,
+  Draft,
+  DraftList,
+  HomeSummary,
+  NamedSummary,
+  Preview,
+  ProposalItem,
+  RecordView,
+  RejectResult,
+  ReviewQueue,
+  ReviewSubmission,
+  SubmissionDetail,
+  SubmissionList,
+  SubmissionStatus,
+  SubmitResult,
+  VideoSummary,
   Bootstrap,
   CreateApiKeyRequest,
   CreatedApiKey,
@@ -49,4 +70,56 @@ export const api = {
     apiRequest<CreatedApiKey>('POST', paths.apiKeys, { body }),
 
   revokeApiKey: (id: string) => apiRequest<undefined>('DELETE', paths.apiKey(id)),
+
+  getHome: (signal?: AbortSignal) => apiRequest<HomeSummary>('GET', paths.home, { signal }),
+
+  listVideos: (query: CatalogQuery, signal?: AbortSignal) =>
+    apiRequest<CatalogPage<VideoSummary>>('GET', catalogPath('videos', query), { signal }),
+  listNamed: (
+    collection: Exclude<CatalogCollection, 'videos'>,
+    query: CatalogQuery,
+    signal?: AbortSignal,
+  ) => apiRequest<CatalogPage<NamedSummary>>('GET', catalogPath(collection, query), { signal }),
+  getRecord: (id: string, signal?: AbortSignal) =>
+    apiRequest<RecordView>('GET', paths.record(id), { signal }),
+  addVersion: (recordId: string, body: AddVersionRequest) =>
+    apiRequest<AddVersionResult>('POST', paths.recordVersions(recordId), { body }),
+
+  listDrafts: (signal?: AbortSignal) => apiRequest<DraftList>('GET', paths.drafts, { signal }),
+  createDraft: (items: ProposalItem[]) =>
+    apiRequest<Draft>('POST', paths.drafts, { body: { items } }),
+  getDraft: (id: string, signal?: AbortSignal) =>
+    apiRequest<Draft>('GET', paths.draft(id), { signal }),
+  saveDraft: (id: string, version: number, items: ProposalItem[]) =>
+    apiRequest<Draft>('PUT', paths.draft(id), { body: { version, items } }),
+  discardDraft: (id: string) => apiRequest<undefined>('DELETE', paths.draft(id)),
+  previewDraft: (id: string, version: number, signal?: AbortSignal) =>
+    apiRequest<Preview>('POST', paths.draftPreview(id), { body: { version }, signal }),
+  submitDraft: (id: string, version: number, previewToken: string) =>
+    apiRequest<SubmitResult>('POST', paths.draftSubmit(id), { body: { version, previewToken } }),
+
+  listSubmissions: (status?: SubmissionStatus, signal?: AbortSignal) =>
+    apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status }), { signal }),
+  getSubmission: (id: string, signal?: AbortSignal) =>
+    apiRequest<SubmissionDetail>('GET', paths.submission(id), { signal }),
+
+  getReviewQueue: (signal?: AbortSignal) =>
+    apiRequest<ReviewQueue>('GET', paths.reviewSubmissions, { signal }),
+  getReviewSubmission: (id: string, signal?: AbortSignal) =>
+    apiRequest<ReviewSubmission>('GET', paths.reviewSubmission(id), { signal }),
+  approveSubmission: (id: string, revision: number, comment?: string) =>
+    apiRequest<ApproveResult>('POST', paths.reviewApprove(id), {
+      body: { revision, ...(comment ? { comment } : {}) },
+    }),
+  rejectSubmission: (id: string, revision: number, reason: string) =>
+    apiRequest<RejectResult>('POST', paths.reviewReject(id), { body: { revision, reason } }),
 };
+
+function catalogPath(collection: CatalogCollection, query: CatalogQuery): string {
+  return withQuery(paths.catalog(collection), {
+    q: query.q?.trim(),
+    page: query.page,
+    pageSize: query.pageSize,
+    sort: query.sort,
+  });
+}

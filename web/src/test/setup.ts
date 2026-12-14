@@ -7,6 +7,7 @@ afterEach(() => {
   cleanup();
   setCsrfToken(null);
   document.title = '';
+  localStorage.clear();
 });
 
 // jsdom does not implement scrolling.

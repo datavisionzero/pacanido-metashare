@@ -1,0 +1,31 @@
+.copy-value {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.copy-value-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-value-mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.copy-value-status {
+  color: var(--color-success);
+  font-size: var(--font-size-meta);
+}
+
+.copy-value-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

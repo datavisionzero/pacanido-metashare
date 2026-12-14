@@ -5,6 +5,8 @@ import './RecordCard.css';
 
 interface RecordCardProps {
   to: string;
+  /** Router state for the link, for example where "Back to results" returns to. */
+  state?: unknown;
   title: string;
   /** Artwork URL. A missing or broken image keeps the card and its title link readable. */
   imageUrl?: string | null;
@@ -15,7 +17,7 @@ interface RecordCardProps {
 }
 
 /** A compact grid card. The title link covers the card so the whole card is clickable. */
-export function RecordCard({ to, title, imageUrl, meta = [], count }: RecordCardProps) {
+export function RecordCard({ to, state, title, imageUrl, meta = [], count }: RecordCardProps) {
   const [failed, setFailed] = useState(false);
   const showImage = Boolean(imageUrl) && !failed;
   const visibleMeta = meta.filter((item) => item !== null && item !== undefined && item !== '');
@@ -37,7 +39,7 @@ export function RecordCard({ to, title, imageUrl, meta = [], count }: RecordCard
       </div>
       <div className="record-card-title-row">
         <h3 className="record-card-title">
-          <Link to={to} className="record-card-link">
+          <Link to={to} state={state} className="record-card-link">
             {title}
           </Link>
         </h3>

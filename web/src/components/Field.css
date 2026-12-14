@@ -219,7 +219,15 @@
 }
 
 .copy-field-status {
-  min-height: 20px;
   font-size: var(--font-size-meta);
   color: var(--color-success);
+}
+
+/* The live region stays in place for announcements but takes no room while empty. */
+.copy-field-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }

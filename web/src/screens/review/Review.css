@@ -1,0 +1,9 @@
+.queue-records {
+  display: grid;
+  gap: 2px;
+}
+
+.decision-done {
+  display: grid;
+  gap: var(--space-4);
+}

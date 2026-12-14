@@ -92,3 +92,9 @@
   margin: auto;
   z-index: 50;
 }
+
+.dialog-list {
+  margin: var(--space-2) 0;
+  padding-left: 1.3em;
+  color: var(--color-text);
+}

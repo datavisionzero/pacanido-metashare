@@ -42,6 +42,7 @@ export interface SetupRequest {
     username: string;
     password: string;
     email?: string;
+    displayName?: string;
   };
   settings?: Record<string, unknown>;
 }
@@ -134,4 +135,269 @@ export interface ErrorBody {
   code: string;
   message: string;
   fields?: FieldError[];
+}
+
+// ---- Catalog ----
+
+export type CatalogCollection =
+  'videos' | 'people' | 'studios' | 'categories' | 'genres' | 'tags' | 'sources';
+
+export type RecordType = 'video' | 'person' | 'studio' | 'category' | 'genre' | 'tag' | 'source';
+
+export interface RecordLink {
+  id: string;
+  name: string;
+}
+
+export interface VideoSummary {
+  id: string;
+  title: string;
+  publishedOn?: string | null;
+  studios: RecordLink[];
+  versionCount: number;
+}
+
+/** People, studios, and the classification types share this summary. */
+export type NamedSummary = RecordLink;
+
+/** Video sort orders: by title A–Z, or by release date with the newest first. */
+export type CatalogSort = 'title' | 'released';
+
+export interface CatalogQuery {
+  q?: string;
+  page: number;
+  pageSize: number;
+  sort?: CatalogSort;
+}
+
+export interface CatalogPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export type Confidence = 'exact' | 'probable';
+
+export interface FileVersion {
+  id: string;
+  oshash: string;
+  label?: string | null;
+  fileSize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationSeconds?: number | null;
+  confirmations: number;
+  confidence: Confidence;
+  addedAt: string;
+}
+
+/** The editable fields of a video record document. Other fields are kept as they are. */
+export interface VideoDocument {
+  title: string;
+  description?: string | null;
+  publishedOn?: string | null;
+  recordedOn?: string | null;
+  [field: string]: unknown;
+}
+
+export type RecordDocument = Record<string, unknown>;
+
+export type AttributionKind = 'direct' | 'manual' | 'automatic';
+
+export interface RecordView {
+  id: string;
+  type: RecordType;
+  revision: number;
+  document: RecordDocument;
+  versions?: FileVersion[];
+  lock: null | { kind: 'open_submission' };
+  attribution: {
+    publishedAt: string;
+    kind: AttributionKind;
+    author?: { username: string } | null;
+  };
+}
+
+export interface AddVersionRequest {
+  oshash: string;
+  label?: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+}
+
+export interface AddVersionResult {
+  outcome: 'added' | 'exists';
+  version: FileVersion;
+}
+
+// ---- Contributions ----
+
+export type ProposalAction = 'create' | 'edit';
+
+export interface ProposalItem {
+  /** The record ID for an edit, or a temporary reference such as "new-1" for a new record. */
+  ref: string;
+  type: RecordType;
+  action: ProposalAction;
+  baseRevision?: number;
+  document: RecordDocument;
+}
+
+export interface DraftRecordSummary {
+  ref: string;
+  type: RecordType;
+  action: ProposalAction;
+  title: string;
+}
+
+export interface DraftSummary {
+  id: string;
+  version: number;
+  updatedAt: string;
+  expiresAt: string;
+  records: DraftRecordSummary[];
+}
+
+export interface DraftList {
+  items: DraftSummary[];
+}
+
+export interface Draft {
+  id: string;
+  version: number;
+  items: ProposalItem[];
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export type ChangeKind = 'added' | 'changed' | 'removed';
+
+export interface FieldChange {
+  field: string;
+  kind: ChangeKind;
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface ComparedRecord {
+  ref: string;
+  type: RecordType;
+  action: ProposalAction;
+  label: 'New' | 'Edit';
+  title: string;
+  changes: FieldChange[];
+}
+
+export interface PreviewMessage {
+  code: string;
+  message: string;
+  ref?: string | null;
+  field?: string | null;
+}
+
+export type PreviewOutcome = 'submit_for_review' | 'publish_now';
+
+export interface Preview {
+  /** Absent while the preview has errors. */
+  previewToken?: string | null;
+  outcome: PreviewOutcome;
+  records: ComparedRecord[];
+  warnings: PreviewMessage[];
+  errors: PreviewMessage[];
+}
+
+export type SubmitResult =
+  | { outcome: 'submitted'; submissionId: string }
+  | { outcome: 'published'; recordIds: Record<string, string> };
+
+export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SubmissionRecord extends DraftRecordSummary {
+  recordId?: string | null;
+}
+
+export interface SubmissionDecision {
+  kind: string;
+  reason?: string | null;
+}
+
+export interface Submission {
+  id: string;
+  status: SubmissionStatus;
+  revision: number;
+  submittedAt: string;
+  decidedAt?: string | null;
+  records: SubmissionRecord[];
+  decision?: SubmissionDecision | null;
+}
+
+export interface SubmissionList {
+  items: Submission[];
+}
+
+export interface SubmissionDetail extends Submission {
+  comparison: ComparedRecord[];
+}
+
+// ---- Review ----
+
+export interface ReviewQueueItem {
+  id: string;
+  author: { username: string };
+  submittedAt: string;
+  revision: number;
+  records: SubmissionRecord[];
+}
+
+export interface ReviewQueue {
+  items: ReviewQueueItem[];
+  total: number;
+}
+
+export interface ReviewSubmission {
+  id: string;
+  author: { username: string };
+  status: SubmissionStatus;
+  revision: number;
+  submittedAt: string;
+  comparison: ComparedRecord[];
+  canDecide: boolean;
+  cannotDecideReason?: 'own_submission' | null;
+}
+
+export interface ApproveResult {
+  status: 'approved';
+  recordIds?: Record<string, string>;
+}
+
+export interface RejectResult {
+  status: 'rejected';
+}
+
+// ---- Home ----
+
+export interface HomeTotals {
+  videos: number;
+  versions: number;
+  people: number;
+  studios: number;
+  categories: number;
+  genres: number;
+  tags: number;
+  sources: number;
+  members: number;
+}
+
+export interface HomeSummary {
+  totals: HomeTotals;
+  recentlyAdded: VideoSummary[];
+  tasks: {
+    /** Present only for Moderators and Administrators. */
+    pendingReview?: number | null;
+    ownPending: number;
+    ownDrafts: number;
+  };
 }
