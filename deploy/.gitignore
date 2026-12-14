@@ -1,0 +1,4 @@
+# Operator files created next to the Compose files. Never commit them.
+.env
+secrets/
+backups/

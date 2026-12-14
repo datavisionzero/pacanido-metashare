@@ -1,0 +1,121 @@
+# shellcheck shell=bash disable=SC2034,SC2153
+# Image build and command-surface checks. Sourced by run.sh.
+
+# Builds the release image from the checkout unless OPS_IMAGE names one.
+prepare_image() {
+  if [[ -n "${OPS_IMAGE:-}" ]]; then
+    IMAGE="$OPS_IMAGE"
+    IMAGE_VERSION="$(docker run --rm "$IMAGE" version)"
+    step "Use the existing image $IMAGE ($IMAGE_VERSION)"
+    BUILT_IMAGE=0
+    return
+  fi
+  IMAGE="metashare-ops:$RUN_ID"
+  IMAGE_VERSION="$OPS_VERSION"
+  BUILT_IMAGE=1
+  step "Build the release image from the checkout (version $IMAGE_VERSION)"
+  LAST_CAPTURE=build-release
+  if ! docker build --target release --build-arg "METASHARE_VERSION=$IMAGE_VERSION" -t "$IMAGE" "$REPO_ROOT" \
+    >"$OUT_DIR/build-release.out" 2>&1; then
+    tail -n 60 "$OUT_DIR/build-release.out" >&2
+    fail "docker build --target release failed"
+  fi
+  IMAGES_TO_REMOVE+=("$IMAGE")
+  pass "release image builds natively ($(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$IMAGE"))"
+}
+
+scenario_image() {
+  step "Release image contents"
+  capture version docker run --rm "$IMAGE" version
+  expect_rc 0 "metashare version runs"
+  expect_eq "$(out version)" "$IMAGE_VERSION" "metashare version reports the version baked in at build time"
+
+  capture version-json docker run --rm "$IMAGE" version --json
+  expect_json version-json ".version == \"$IMAGE_VERSION\"" "metashare version --json reports the same version"
+
+  capture whoami docker run --rm --entrypoint id "$IMAGE" -u
+  expect_eq "$(out whoami)" "1654" "the image runs as the non-root user 1654"
+
+  capture which docker run --rm --entrypoint sh "$IMAGE" -c 'command -v metashare'
+  expect_eq "$(out which)" "/usr/local/bin/metashare" "metashare is on the PATH"
+
+  capture webroot docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/wwwroot/index.html && ls /app/wwwroot/assets | grep -c "\.js$"'
+  if [[ $RC -eq 0 && "$(out webroot)" -ge 1 ]]; then pass "the built web app is the web root (/app/wwwroot)"; else fail "web app missing in /app/wwwroot"; fi
+
+  capture testhost-files docker run --rm --entrypoint sh "$IMAGE" -c 'find / -xdev -iname "*testhost*" 2>/dev/null | head -5'
+  expect_eq "$(out testhost-files)" "" "the release image contains no fixture host"
+
+  local health
+  health=$(docker image inspect -f '{{json .Config.Healthcheck.Test}}' "$IMAGE")
+  if [[ "$health" == *"/readyz"* ]]; then pass "the image health check uses the app's /readyz endpoint"; else fail "health check: $health"; fi
+
+  capture backups-dir docker run --rm --entrypoint sh "$IMAGE" -c 'stat -c "%u %a" /data/backups'
+  expect_eq "$(out backups-dir)" "1654 700" "/data/backups exists and belongs to the app user"
+
+  if [[ "$BUILT_IMAGE" == "1" ]]; then
+    step "Test image with the private fixture host (target testhost)"
+    local testhost="metashare-ops-testhost:$RUN_ID"
+    LAST_CAPTURE=build-testhost
+    if ! docker build --target testhost --build-arg "METASHARE_VERSION=$IMAGE_VERSION" -t "$testhost" "$REPO_ROOT" \
+      >"$OUT_DIR/build-testhost.out" 2>&1; then
+      tail -n 60 "$OUT_DIR/build-testhost.out" >&2
+      fail "docker build --target testhost failed"
+    fi
+    IMAGES_TO_REMOVE+=("$testhost")
+    pass "the testhost target builds"
+    capture testhost-entry docker image inspect -f '{{json .Config.Entrypoint}}' "$testhost"
+    if [[ "$(out testhost-entry)" == *"metashare-testhost.dll"* ]]; then pass "the test image starts the fixture host"; else fail "testhost entrypoint: $(out testhost-entry)"; fi
+    capture testhost-version docker run --rm --entrypoint metashare "$testhost" version
+    expect_eq "$(out testhost-version)" "$IMAGE_VERSION" "the test image runs the CLI with the same version"
+  else
+    note "testhost target not built because OPS_IMAGE was given"
+  fi
+}
+
+scenario_cli() {
+  step "Command surface: exactly the eight documented commands, each with help"
+  capture help docker run --rm "$IMAGE" --help
+  expect_rc 0 "metashare --help"
+  local top
+  top=$(awk '/^Commands:/ { on = 1; next } on && /^  [a-z]/ { print $1 }' "$OUT_DIR/help.out" | sort | tr '\n' ' ')
+  expect_eq "$top" "admin backup setup status version " "top-level commands are setup, status, version, backup, admin"
+
+  local leaves="" group sub
+  for group in setup backup admin; do
+    capture "help-$group" docker run --rm "$IMAGE" "$group" --help
+    for sub in $(awk '/^Commands:/ { on = 1; next } on && /^  [a-z]/ { print $1 }' "$OUT_DIR/help-$group.out"); do
+      leaves="$leaves$group $sub,"
+    done
+  done
+  leaves="${leaves}status,version,"
+  local sorted
+  sorted=$(printf '%s' "$leaves" | tr ',' '\n' | sort | tr '\n' ',')
+  expect_eq "$sorted" "admin recover,backup create,backup restore,backup verify,setup code,setup init,status,version," \
+    "the leaf commands are exactly the eight commands of the vision"
+
+  local command name
+  for command in "setup code" "setup init" "status" "version" "backup create" "backup verify" "backup restore" "admin recover"; do
+    name="help-$(printf '%s' "$command" | tr ' ' '-')"
+    # shellcheck disable=SC2086 # the command words are split on purpose
+    capture "$name" docker run --rm "$IMAGE" $command --help
+    if [[ $RC -eq 0 ]] && grep -q '^Usage:' "$OUT_DIR/$name.out" && grep -q -- '--json' "$OUT_DIR/$name.out"; then
+      pass "metashare $command --help shows usage and --json"
+    else
+      fail "metashare $command --help (exit $RC)"
+    fi
+  done
+
+  capture unknown docker run --rm "$IMAGE" frobnicate
+  expect_rc 2 "an unknown command is invalid input"
+
+  for command in "backup create" "admin recover --username nobody"; do
+    name="na-$(printf '%s' "$command" | cut -d' ' -f1-2 | tr ' ' '-')"
+    # shellcheck disable=SC2086
+    capture "$name" docker run --rm "$IMAGE" $command --json
+    if [[ $RC -eq 7 ]] && jq -e '.error.code == "not_available"' "$OUT_DIR/$name.out" >/dev/null; then
+      pass "metashare $command reports 'not available in this build' (exit 7)"
+    else
+      fail "metashare $command: exit $RC"
+    fi
+  done
+}

@@ -7,6 +7,7 @@
 #   scripts/extended-tests.sh integration          PostgreSQL integration and acceptance tests
 #   scripts/extended-tests.sh integration -- --filter "Case=M1-07"
 #   scripts/extended-tests.sh e2e -- --grep M1-02  browser flows with Playwright (Chromium)
+#   scripts/extended-tests.sh ops                  release image, Compose deployment, and installation checks
 #
 # To add a suite, write a suite_<name> function below and add the name to AVAILABLE_SUITES.
 set -euo pipefail
@@ -16,8 +17,8 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration e2e)
-PLANNED_SUITES=(conformance ops load)
+AVAILABLE_SUITES=(integration e2e ops)
+PLANNED_SUITES=(conformance load)
 
 usage() {
   echo "Usage: $0 [suite ...] [-- extra arguments]" >&2
@@ -39,6 +40,13 @@ suite_e2e() {
   RESULTS_DIR="$results" tests/e2e/run.sh "$@"
 }
 # --- end of e2e suite ---
+
+# ---- ops suite: release image, Compose deployment, installation over HTTPS (tests/ops) ----------------------------
+# Extra arguments select scenarios: image, cli, caddy, proxy. Example: scripts/extended-tests.sh ops -- caddy
+suite_ops() {
+  RESULTS_DIR="$results/ops" tests/ops/run.sh "$@"
+}
+# ---- end of ops suite ----------------------------------------------------------------------------------------------
 
 suites=()
 extra=()

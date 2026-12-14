@@ -1,0 +1,357 @@
+# Deploying pacanido Metashare
+
+This guide installs a share with Docker Compose on a VPS or dedicated server and verifies it over HTTPS. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
+
+**Status of this guide** — First version. It covers installation, both proxy modes, setup, verification, safe reruns, and version selection. Backups, emergency recovery, object storage, and the update and restore procedures arrive with later milestones (see [Not available yet](#not-available-yet)).
+
+## Contents
+
+- [What gets installed](#what-gets-installed)
+- [Prerequisites](#prerequisites)
+- [1. Get the deployment files](#1-get-the-deployment-files)
+- [2. Configure](#2-configure)
+- [3. Create the protected files](#3-create-the-protected-files)
+- [4. Choose the proxy mode](#4-choose-the-proxy-mode)
+- [5. Start](#5-start)
+- [6. Wait for the right state](#6-wait-for-the-right-state)
+- [7. Complete setup without a browser](#7-complete-setup-without-a-browser)
+- [8. Verify over HTTPS](#8-verify-over-https)
+- [Safe reruns](#safe-reruns)
+- [Selecting a version](#selecting-a-version)
+- [Building the image locally from a tag](#building-the-image-locally-from-a-tag)
+- [Trying it locally without a domain](#trying-it-locally-without-a-domain)
+- [Not available yet](#not-available-yet)
+- [Verification of this guide](#verification-of-this-guide)
+
+## What gets installed
+
+| Service | Image | Role |
+|---|---|---|
+| `app` | `ghcr.io/datavisionzero/pacanido-metashare:<version>` | The server, the web app, and the `metashare` command line. Runs as the non-root user 1654 with a read-only root file system |
+| `postgres` | `postgres:18-alpine` | The database, on the named volume `pgdata`. **PostgreSQL 18** is pinned. It is attached only to an internal network and publishes no port |
+| `caddy` | `caddy:2.11-alpine` | Bundled proxy mode only. Terminates HTTPS with an automatic certificate, forwards to `app`, writes no access log |
+
+The files live in [deploy/](../deploy/):
+
+| File | Purpose |
+|---|---|
+| `compose.yaml` | `app` and `postgres`, networks, volumes, and secrets |
+| `compose.caddy.yaml` | Adds Caddy (bundled proxy mode, the default) |
+| `compose.proxy.yaml` | Publishes the application on a private address for an existing reverse proxy |
+| `Caddyfile` | Caddy configuration |
+| `example.env` | Every input with an explanation. Copy it to `.env` |
+
+The share always runs at the root of a domain or subdomain, such as `https://metashare.example.com/`. A path prefix such as `https://example.com/metashare/` is not supported.
+
+## Prerequisites
+
+- A Linux server with Docker Engine and the Docker Compose plugin (`docker compose version` must work). The ops suite runs with Docker 29 and Compose 5. Capacity figures follow in a later milestone.
+- A domain or subdomain whose DNS A record (and AAAA record, if the server has IPv6) points at the server. Set the records before the first start, because Caddy requests the certificate immediately.
+- Bundled proxy mode: TCP ports 80 and 443 and UDP port 443 reachable from the internet and not used by another service.
+- Existing proxy mode: a reverse proxy on the same server (or one that reaches it over a private network) that terminates HTTPS.
+- `openssl` to generate secrets. `jq` is needed only for the standard input variant of unattended setup.
+- Shell access as a user who may run `docker`.
+
+## 1. Get the deployment files
+
+Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version.
+
+```sh
+git clone --depth 1 --branch v0.1.0-rc.1 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
+sudo install -d -m 0755 -o "$USER" /opt/metashare
+cp -R /tmp/metashare-src/deploy/. /opt/metashare/
+cd /opt/metashare
+```
+
+Replace `v0.1.0-rc.1` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
+
+## 2. Configure
+
+```sh
+cp example.env .env
+```
+
+Edit `.env`. It holds no secrets. The most important inputs:
+
+| Input | Example | Meaning |
+|---|---|---|
+| `COMPOSE_FILE` | `compose.yaml:compose.caddy.yaml` | Proxy mode. See [step 4](#4-choose-the-proxy-mode) |
+| `COMPOSE_PROJECT_NAME` | `metashare` | Prefix of containers, volumes, and networks. Keep it stable: the database volume is named after it |
+| `METASHARE_PUBLIC_URL` | `https://metashare.example.com/` | Public root address. Invitation links, redirects, secure cookies, and the API base URL use it. Include a port only if it is not 443 |
+| `METASHARE_DOMAIN` | `metashare.example.com` | Host name of the public address. Caddy requests the certificate for it (bundled mode only) |
+| `METASHARE_IMAGE` | unset | Image override. Unset uses the version pinned in `compose.yaml`. See [Selecting a version](#selecting-a-version) |
+| `METASHARE_SECRETS_DIR` | `./secrets` | Directory of the protected files |
+| `METASHARE_BACKUP_DIR` | `./backups` | Host directory mounted at `/data/backups` for the backup commands |
+| `CADDY_TLS` | `acme` | `acme` for a public certificate, `internal` for Caddy's local certificate authority (local trials only) |
+| `CADDY_BIND_ADDRESS`, `CADDY_HTTP_PORT`, `CADDY_HTTPS_PORT` | `0.0.0.0`, `80`, `443` | Where Caddy listens on the host |
+| `APP_BIND_ADDRESS`, `APP_PORT` | `127.0.0.1`, `8080` | Existing proxy mode: private address of the application |
+| `METASHARE_TRUSTED_PROXIES` | `10.84.84.1` | Existing proxy mode: addresses whose forwarded headers the application trusts |
+| `METASHARE_EDGE_SUBNET`, `METASHARE_CADDY_ADDRESS` | `10.84.84.0/24`, `10.84.84.10` | Network between proxy and application. Change both only if the subnet overlaps a network on the host |
+
+`example.env` explains every input in place. Compose stops with a message naming the variable when a required input is missing, for example `METASHARE_PUBLIC_URL`.
+
+## 3. Create the protected files
+
+Secrets reach the containers as Compose secrets, which are files mounted at `/run/secrets/`. They never appear in `.env`, in command arguments, in image layers, or in the container environment (`docker inspect` shows only the file paths).
+
+```sh
+install -d -m 0700 secrets
+(umask 022 && openssl rand -hex 24 > secrets/db_password)
+(umask 022 && : > secrets/setup_code)
+sudo install -d -m 0700 -o 1654 -g 1654 backups
+```
+
+| File | Content |
+|---|---|
+| `secrets/db_password` | The PostgreSQL password. Generated once. PostgreSQL stores it in its volume at the first start, so changing the file later breaks the connection |
+| `secrets/setup_code` | Optional one-time setup code. **Empty** means the server generates a code that you retrieve with `metashare setup code`. To supply your own, write it instead: `(umask 022 && openssl rand -hex 12 > secrets/setup_code)` |
+
+**Why the files are mode 0644 inside a 0700 directory.** Each container reads its secrets under its own user (the application as 1654, PostgreSQL as 70), so the files must be readable by those users. The directory, readable only by you, keeps other users of the host away from them.
+
+Keep `.env` and the `secrets/` directory in your own safe storage as well. A backup of the share does not contain the server configuration: the domain, the database password, the proxy mode, and later the object storage credentials.
+
+## 4. Choose the proxy mode
+
+### Bundled Caddy (default)
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.caddy.yaml
+CADDY_TLS=acme
+```
+
+- Caddy is the only service with published ports (80, 443, and 443/UDP for HTTP/3). The application and PostgreSQL publish none.
+- Caddy obtains and renews the certificate for `METASHARE_DOMAIN` automatically and redirects HTTP to HTTPS. Its certificates live in the `caddy_data` volume. Keep that volume across updates.
+- Caddy writes no access log. The [Caddyfile](../deploy/Caddyfile) has no `log` directive. Do not add one.
+- **Client addresses.** Caddy replaces any `X-Forwarded-For` header from the client with the client's real address. The application trusts forwarded headers only from Caddy's fixed address `METASHARE_CADDY_ADDRESS`, so sign-in throttling uses the real client address and a forged header cannot bypass it. Nothing to configure.
+
+### Existing reverse proxy
+
+Use this mode when another proxy (Traefik, Nginx Proxy Manager, nginx, or your own Caddy) already owns ports 80 and 443.
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+APP_BIND_ADDRESS=127.0.0.1
+APP_PORT=8080
+METASHARE_TRUSTED_PROXIES=10.84.84.1
+```
+
+- The stack publishes no public HTTP or HTTPS port. The application listens on `APP_BIND_ADDRESS:APP_PORT` over plain HTTP for your proxy. Never bind a public address.
+- Your proxy terminates HTTPS for the public address and forwards everything under `/` to the application. It must keep the `Host` header, append the client address to `X-Forwarded-For`, and set `X-Forwarded-Proto: https`. An nginx example for a proxy on the same host (the ops suite runs the same directives with `proxy_pass http://app:8080` from a container on the edge network):
+
+  ```nginx
+  location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+  }
+  ```
+
+- **`METASHARE_TRUSTED_PROXIES`** lists the addresses or networks (CIDR, comma-separated) whose forwarded headers the application trusts. Every other sender's `X-Forwarded-For` is ignored, so it cannot change the address used for throttling. Set it to the address the application sees for your proxy:
+  - A proxy on the same host that connects to `127.0.0.1:APP_PORT` reaches the application through the gateway of the edge network: `10.84.84.1` with the default subnet.
+  - A proxy container attached to the edge network (`<COMPOSE_PROJECT_NAME>_edge`) with a fixed address, for example `docker network connect --ip 10.84.84.20 metashare_edge my-proxy`, is trusted with that address. It then forwards to `http://app:8080`. The ops suite uses this setup.
+  - Compose refuses to start this mode without the setting and names it.
+- Your proxy should not write access logs that contain query strings, or should drop them, because third-party clients may put tokens in URLs.
+
+## 5. Start
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+`docker compose up -d` returns once the containers are created. The application then waits for PostgreSQL, applies all pending database migrations, and prepares the setup code before it listens. A failed migration stops the application with a nonzero status and one log line naming the migration and the cause (`docker compose logs app`). Logs never contain secrets, setup codes, or lookup hashes.
+
+## 6. Wait for the right state
+
+`metashare status` reports the state. Run it inside the application container. Use `-T` in scripts so no terminal is allocated.
+
+```sh
+docker compose exec -T app metashare status --json
+```
+
+| Exit code | `state` in JSON | Meaning | Next step |
+|---|---|---|---|
+| 4 | `starting` (or `unavailable`) | The server is starting, applying migrations, or cannot reach its database | Wait and repeat. Check `docker compose logs app` if it lasts more than a few minutes |
+| 6 | `awaiting_setup` | Ready, but initial setup is pending | [Complete setup](#7-complete-setup-without-a-browser) |
+| 0 | `ready` | Configured and ready for sign-in | [Verify](#8-verify-over-https) |
+
+```json
+{"state":"starting","version":"0.1.0-rc.1"}
+{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.1"}
+{"state":"ready","setup":"complete","version":"0.1.0-rc.1"}
+```
+
+A loop that waits until the server leaves the starting state:
+
+```sh
+until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
+```
+
+All commands share one table of exit codes: 0 success or ready, 1 failure, 2 invalid input, 3 setup already complete, 4 starting or database unavailable, 5 setup code rejected or not revealable, 6 awaiting setup, 7 not available in this build. Every command has `--help` and `--json`. JSON output never contains secrets. `docker compose ps` also shows the application as `healthy` once it is ready (setup pending or complete).
+
+## 7. Complete setup without a browser
+
+Setup creates the first Administrator, activates the built-in Standard metadata profile, and invalidates the setup code in one transaction. The defaults are invitation-only registration, optional email addresses, no SMTP needed, and artwork disabled. You can also complete setup in the web wizard at the public address with the same code.
+
+### Get the setup code
+
+With an empty `secrets/setup_code`, retrieve the generated code explicitly. It is printed only by this command, only while setup is pending, and only as a bare line on standard output so a script can capture it.
+
+```sh
+umask 077
+docker compose exec -T app metashare setup code > setup-code
+```
+
+With a code in `secrets/setup_code`, use that file instead. `setup code` never reveals a configured code (exit 5).
+
+### Option A: standard input
+
+Build the setup document from protected files with `jq` and pipe it into `setup init`. Nothing secret appears on a command line.
+
+```sh
+umask 077
+openssl rand -base64 24 > admin-password
+jq -n --rawfile c setup-code --rawfile p admin-password \
+  '{setupCode: ($c | rtrimstr("\n")), shareName: "My Share",
+    administrator: {username: "admin", password: ($p | rtrimstr("\n"))}}' \
+  | docker compose exec -T app metashare setup init --input - --json
+```
+
+The document has the same fields as the web wizard: `setupCode`, `shareName`, `administrator` (`username`, `password`, optional `email` and `displayName`), and optional `settings`. Use your own password file instead of generating one if you prefer. Keep `admin-password` in your password manager and delete the local copies afterwards.
+
+### Option B: files
+
+Mount the files read-only into a one-off container. The files must be readable by the container user, so place them, mode 0644, in a directory that only you can read.
+
+```sh
+install -d -m 0700 setup-input
+install -m 0644 setup-code setup-input/code
+(umask 022 && openssl rand -base64 24 > setup-input/password)
+docker compose run --rm --no-deps -T \
+  -v "$PWD/setup-input/code:/run/setup/code:ro" \
+  -v "$PWD/setup-input/password:/run/setup/password:ro" \
+  app setup init --setup-code-file /run/setup/code --share-name "My Share" \
+  --admin-username admin --admin-password-file /run/setup/password --json
+```
+
+Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`optional` or `disabled`). Any file option accepts `-` for standard input, once per command.
+
+### Result
+
+```json
+{"result":"configured","shareName":"My Share","administrator":"admin","signInUrl":"https://metashare.example.com/"}
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Setup complete |
+| 2 | Invalid input. The JSON error lists each field that needs attention |
+| 3 | The share is already set up. Nothing was changed |
+| 4 | The server is still starting. Wait and retry |
+| 5 | The setup code is not valid |
+
+Afterwards `status` exits 0 and `setup code` exits 3. Delete `setup-code` and `setup-input/`.
+
+## 8. Verify over HTTPS
+
+```sh
+docker compose exec -T app metashare status
+docker compose exec -T app metashare version
+curl -fsS https://metashare.example.com/api/web/bootstrap
+```
+
+The bootstrap document reports `"setup":"complete"` and the share name. Then sign in at the public address as the Administrator.
+
+**Check the public URLs.** In the web app, create an invitation under **Administration** and open **Account → API keys**: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same check through the web app's own API (private, used here for verification only):
+
+```sh
+jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
+  | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
+      https://metashare.example.com/api/web/session > session.json
+curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys
+curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+  -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations
+rm cookies session.json
+```
+
+The second command prints `apiBaseUrl`. The third creates a Reader invitation and prints its `link`. If either shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it.
+
+## Safe reruns
+
+Everything above can be repeated against a configured share without changing it.
+
+- `docker compose up -d` again only recreates containers whose configuration changed. The database volume stays.
+- `docker compose restart`, `docker compose down` followed by `docker compose up -d`, or a new image never reopens setup, even when `secrets/setup_code` still holds a code.
+- `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code.
+- `status` exits 0 for a configured share, so an agent can confirm the state before doing anything else.
+
+`docker compose down --volumes` deletes the database. Never use it on a share you want to keep.
+
+## Selecting a version
+
+`compose.yaml` of each release pins `ghcr.io/datavisionzero/pacanido-metashare:<version>` to that release. Image tags carry the version without the leading `v` of the Git tag, for example `0.1.0-rc.1`. The moving tags `latest` (newest stable release) and `rc` (newest release candidate) exist, but pin an exact version in production.
+
+To select another version, set it in `.env` and apply it:
+
+```sh
+METASHARE_IMAGE=ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2
+```
+
+```sh
+docker compose pull app
+docker compose up -d
+docker compose exec -T app metashare version
+```
+
+Startup applies pending migrations automatically. There is no in-place downgrade: returning to an earlier version needs a backup from before the update, which the backup commands of a later milestone provide. Read the release notes first. A release that changes the PostgreSQL major version says so and describes the move.
+
+## Building the image locally from a tag
+
+```sh
+git clone --depth 1 --branch v0.1.0-rc.1 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
+docker build -t metashare:0.1.0-rc.1 --build-arg METASHARE_VERSION=0.1.0-rc.1 metashare-src
+```
+
+Then set `METASHARE_IMAGE=metashare:0.1.0-rc.1` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share.
+
+## Trying it locally without a domain
+
+The same files run on a workstation with a locally trusted certificate from Caddy's internal authority:
+
+```sh
+CADDY_TLS=internal
+CADDY_BIND_ADDRESS=127.0.0.1
+CADDY_HTTP_PORT=18480
+CADDY_HTTPS_PORT=18443
+METASHARE_DOMAIN=metashare.test
+METASHARE_PUBLIC_URL=https://metashare.test:18443/
+```
+
+After `docker compose up -d`, copy the root certificate and use it for every request, without `--insecure`:
+
+```sh
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./root.crt
+curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/api/web/bootstrap
+```
+
+Before testing a build that has no published image yet, build it from the checkout (`docker build -t metashare:local .`) and set `METASHARE_IMAGE=metashare:local`. Remove the trial with `docker compose down --volumes`.
+
+## Not available yet
+
+| Feature | State in this version |
+|---|---|
+| `backup create`, `backup verify`, `backup restore` | The commands exist and exit 7 (not available in this build). The backup directory is already mounted at `/data/backups` |
+| `admin recover` | Exists and exits 7 |
+| Object storage for member images (S3-compatible, Bunny Storage as reference) | Not supported yet. `example.env` shows the planned inputs as comments. Nothing reads them, and artwork stays disabled |
+| SMTP | Not supported yet. Setup works without it |
+| Updates with a verified backup, failed-migration recovery, restore-based rollback | Documented with the backup commands |
+| Prebuilt image on GHCR | Published by the release workflow from the first release tag. Until then, build locally |
+
+## Verification of this guide
+
+The ops suite (`scripts/extended-tests.sh ops`, in [tests/ops/](../tests/ops/)) performs this installation in disposable Compose projects on a development machine with Docker alone. It copies `deploy/` and `example.env` the way [step 1](#1-get-the-deployment-files) and [step 2](#2-configure) describe, creates the protected files as in [step 3](#3-create-the-protected-files), and runs both proxy modes: bundled Caddy with Caddy's internal authority, and the existing-proxy mode behind a throwaway nginx on the edge network. It executes, as documented: `docker build` of the release and testhost targets, `docker compose config`, `up -d`, `restart`, `down`, `down --volumes`, `exec -T app metashare status --json`, `setup code` (also with `--output-file` and `--json`), `setup init --input -` from standard input, `setup init` with file options through `docker compose run`, `version`, every command's `--help`, and the HTTPS checks of [step 8](#8-verify-over-https) with the locally trusted root certificate. It also checks private PostgreSQL, published ports, the missing access log, forwarded-header trust, secrets in output and logs, and the reruns of [Safe reruns](#safe-reruns). The run on 2026-12-14 passed on OrbStack (Docker 29.8, Compose 5.5, arm64).
+
+The remaining commands of this guide were executed by hand on 2026-12-14 with the local values of [Trying it locally](#trying-it-locally-without-a-domain), word for word apart from the domain and the `curl --cacert root.crt --resolve` options: the setup-code capture, Option A, Option B (as a rerun, exit 3), the status wait loop, the `curl` checks of step 8 with `jq` and `--data-binary @-`, `docker build` with `METASHARE_VERSION` and switching `METASHARE_IMAGE` between two locally built versions with `docker compose up -d` and `metashare version`, and `docker network connect --ip` for a proxy container on the edge network.
+
+Not executed yet, because no release exists: `git clone --branch <tag>`, `docker compose pull` from GHCR, and switching between published versions. The `install -d` for `/opt/metashare` ran without `sudo` in a scratch directory. `sudo install -d -o 1654 -g 1654 backups` was not executed because it needs root, and writing to the backup directory stays untested until the backup commands exist. Trusting a proxy on the host through the edge gateway address (`10.84.84.1`) is documented but not exercised: the suite trusts a proxy container with a fixed address and sends the untrusted requests from the host. The steps against a real domain with a public certificate (`CADDY_TLS=acme`) need a public server and are outside the local test policy.

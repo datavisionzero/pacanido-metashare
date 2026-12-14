@@ -1,0 +1,57 @@
+# Fast checks on every push (branches and tags) and pull request: locked restore, build with analyzers and warnings as
+# errors, formatting, unit tests, and the web app's lint, type check, unit tests, formatting, and production build.
+#
+# Extended suites (PostgreSQL integration, Docker builds, installation, browser, conformance, load) never run here.
+# They run only in nightly.yml.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_UI_LANGUAGE: en
+
+jobs:
+  fast-checks:
+    name: Fast checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET (version from global.json)
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies (locked)
+        run: npm --prefix web ci --no-audit --no-fund
+
+      # Restore in locked mode, build, format and analyzers, unit tests, and web app checks. See README.md.
+      - name: Fast checks (scripts/check.sh)
+        run: scripts/check.sh
+
+      - name: Web app production build
+        run: npm --prefix web run build

@@ -1,0 +1,23 @@
+# Caddy configuration of the bundled proxy mode. Inputs come from the environment that compose.caddy.yaml sets.
+# Caddy writes no access log because no `log` directive is present. Do not add one: request lines could carry
+# addresses of members and secrets in URLs of third-party clients.
+
+(tls-acme) {
+	# Automatic HTTPS with a publicly trusted certificate. Nothing to configure.
+}
+
+(tls-internal) {
+	# Caddy's local certificate authority, for a disposable local environment. Trust its root certificate from
+	# /data/caddy/pki/authorities/local/root.crt in the caddy service.
+	tls internal
+}
+
+{$METASHARE_DOMAIN} {
+	import tls-{$CADDY_TLS}
+
+	encode zstd gzip
+
+	# Caddy replaces X-Forwarded-For with the client's address and sets X-Forwarded-Proto and Host, so forwarded
+	# headers sent by a client never reach the application.
+	reverse_proxy app:8080
+}
