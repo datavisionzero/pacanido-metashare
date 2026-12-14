@@ -23,8 +23,16 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
     /// Ranked search over primary and alternative names with the shared normalization. An exact record ID ranks first,
     /// then an exact name, a name prefix, a word prefix, and a match anywhere. Record IDs break ties.
     /// </summary>
+    public Task<(IReadOnlyList<string> Ids, int Total)> SearchAsync(
+        RecordType type, string query, DateOnly? from, DateOnly? to, int offset, int limit, CancellationToken cancellationToken) =>
+        SearchAsync(type, query, from, to, offset, limit, "relevance", cancellationToken);
+
+    /// <summary>
+    /// The same matches in another order over the whole match set: <c>name</c>, <c>recent</c>, or <c>releaseDate</c>,
+    /// with record IDs breaking ties. Sorting happens in SQL, so it stays correct for any number of matches.
+    /// </summary>
     public async Task<(IReadOnlyList<string> Ids, int Total)> SearchAsync(
-        RecordType type, string query, DateOnly? from, DateOnly? to, int offset, int limit, CancellationToken cancellationToken)
+        RecordType type, string query, DateOnly? from, DateOnly? to, int offset, int limit, string order, CancellationToken cancellationToken)
     {
         var key = NameNormalizer.Normalize(query);
         var raw = query.Trim();
@@ -58,6 +66,13 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         {
             return ([], (int)total);
         }
+        var orderBy = order switch
+        {
+            "name" => "r.sort_key COLLATE \"C\", r.id COLLATE \"C\"",
+            "recent" => "r.created_at DESC, r.id COLLATE \"C\"",
+            "releaseDate" => "(r.published_on IS NULL), r.published_on, r.sort_key COLLATE \"C\", r.id COLLATE \"C\"",
+            _ => "rank, r.id COLLATE \"C\"",
+        };
         var ids = await db.QueryAsync($"""
             SELECT r.id, min(CASE
                 WHEN r.id = @raw THEN 0
@@ -67,7 +82,7 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
                 ELSE 4 END) AS rank
             {matches}
             GROUP BY r.id
-            ORDER BY rank, r.id COLLATE "C"
+            ORDER BY {orderBy}
             OFFSET @offset LIMIT @limit
             """, r => r.GetString(0), cancellationToken, Parameters());
         return (ids, (int)total);

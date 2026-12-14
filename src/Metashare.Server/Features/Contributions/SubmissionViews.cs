@@ -21,9 +21,9 @@ public sealed class SubmissionViews
 
     public static async Task<SubmissionViews> LoadAsync(MetashareDbContext db, IReadOnlyList<SubmissionEntity> submissions, CancellationToken cancellationToken)
     {
-        var ids = submissions.Select(s => s.Id).ToArray();
+        var keys = submissions.Select(s => s.Id).ToArray();
         var revisions = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
-            .Where(r => ids.Contains(r.SubmissionId))
+            .Where(r => keys.Contains(r.SubmissionId))
             .ToListAsync(cancellationToken);
         var current = revisions
             .Where(r => submissions.Any(s => s.Id == r.SubmissionId && s.CurrentRevision == r.Revision))
@@ -42,6 +42,17 @@ public sealed class SubmissionViews
 
     public IReadOnlyList<PreviewRecord> StoredComparison(SubmissionEntity submission) =>
         JsonSerializer.Deserialize<List<PreviewRecord>>(_revisions[(submission.Id, submission.CurrentRevision)].Comparison, EvaluatedProposal.JsonOptions) ?? [];
+
+    /// <summary>The potential duplicates stored with the current revision, including pending matches for reviewers.</summary>
+    public IReadOnlyList<DuplicateFlag> Duplicates(SubmissionEntity submission) =>
+        JsonSerializer.Deserialize<List<DuplicateFlag>>(_revisions[(submission.Id, submission.CurrentRevision)].Duplicates, EvaluatedProposal.JsonOptions) ?? [];
+
+    public async Task<IReadOnlyList<RevisionSummary>> RevisionsAsync(MetashareDbContext db, SubmissionEntity submission, CancellationToken cancellationToken) =>
+        await db.Set<SubmissionRevisionEntity>().AsNoTracking()
+            .Where(r => r.SubmissionId == submission.Id)
+            .OrderBy(r => r.Revision)
+            .Select(r => new RevisionSummary(r.Revision, r.CreatedAt))
+            .ToListAsync(cancellationToken);
 
     public IReadOnlyList<ProposalRecordSummary> Records(SubmissionEntity submission)
     {
@@ -71,7 +82,9 @@ public sealed class SubmissionViews
         submission.SubmittedAt,
         submission.DecidedAt,
         Records(submission),
-        Decision(submission));
+        Decision(submission),
+        submission.HasPotentialDuplicates,
+        submission.ClosedReason);
 
     public static MetashareException NotFound() => MetashareException.NotFound("submission_not_found", "This submission does not exist.");
 }

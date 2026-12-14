@@ -14,8 +14,8 @@ public static class UniqueNames
         RecordType.Genre => "genre",
         RecordType.Tag => "tag",
         RecordType.Source => "source",
-        // Categories have no parent yet; a child category adds its parent's ID to the scope.
-        RecordType.Category => "category:",
+        // Siblings share a scope: the top level, or the children of one parent.
+        RecordType.Category => "category:" + ((CategoryDocument)document).ParentId,
         _ => null,
     };
 

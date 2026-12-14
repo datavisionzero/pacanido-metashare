@@ -50,6 +50,9 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
     public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
     public const int DefaultPageSize = 50;
 
+    /// <summary>The largest offset a list accepts, far beyond the capacity target, so page arithmetic never overflows.</summary>
+    public const int MaxOffset = 10_000_000;
+
     public async Task<CatalogPage> ListAsync(
         Actor actor, string collection, string? q, int? page, int? pageSize, string? sort, CancellationToken cancellationToken)
     {
@@ -68,6 +71,10 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_page", "Pages start at 1.");
         }
+        if ((long)(number - 1) * size > MaxOffset)
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_page", "This page is beyond the end of any catalog list. Choose an earlier page.");
+        }
         var search = !string.IsNullOrWhiteSpace(q);
         var order = sort ?? (search ? "relevance" : "name");
         if (order is not ("name" or "recent" or "relevance") && !(order == "releaseDate" && type == RecordType.Video))
@@ -81,14 +88,10 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         int total;
         if (search)
         {
-            // Relevance needs the ranked search. Other orders apply to the full set of matches.
-            var (ids, count) = await queries.SearchAsync(type, q!, null, null, order == "relevance" ? offset : 0, order == "relevance" ? size : 10_000, cancellationToken);
+            // Every order is applied in SQL to the full set of matches.
+            var (ids, count) = await queries.SearchAsync(type, q!, null, null, offset, size, order, cancellationToken);
             total = count;
             rows = await queries.LoadAsync(ids, cancellationToken);
-            if (order != "relevance")
-            {
-                rows = [.. Sort(rows.AsQueryable(), order).Skip(offset).Take(size)];
-            }
         }
         else
         {

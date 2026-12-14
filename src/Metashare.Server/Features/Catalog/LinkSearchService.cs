@@ -1,0 +1,73 @@
+using System.Text.Json.Serialization;
+using Metashare.Core.Access;
+using Metashare.Core.Catalog;
+using Metashare.Core.Errors;
+using Metashare.Core.Members;
+using Metashare.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Catalog;
+
+/// <summary>
+/// A published record offered while linking: its primary name, the alternative name that matched when the primary
+/// did not, and identifying context such as a category's parent or a studio's owner.
+/// </summary>
+public sealed record LinkCandidate(
+    string Id,
+    string Type,
+    string Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context);
+
+public sealed record LinkCandidateList(IReadOnlyList<LinkCandidate> Items);
+
+/// <summary>Record search for the editor's link pickers, with the ranking of catalog search. Linking never locks a record.</summary>
+public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries)
+{
+    public const int DefaultLimit = 20;
+    public const int MaxLimit = 50;
+
+    public async Task<LinkCandidateList> SearchAsync(Actor actor, string? type, string? q, int? limit, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.BrowseCatalog);
+        if (!RecordTypes.TryParse(type, out var recordType))
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_type", "Choose video, person, studio, category, genre, tag, or source.");
+        }
+        var size = limit ?? DefaultLimit;
+        if (size is < 1 or > MaxLimit)
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_limit", $"Choose a limit from 1 to {MaxLimit}.");
+        }
+        if (string.IsNullOrWhiteSpace(q) || q.Length > 200)
+        {
+            return new LinkCandidateList([]);
+        }
+        var (ids, _) = await queries.SearchAsync(recordType, q, null, null, 0, size, cancellationToken);
+        var rows = await queries.LoadAsync(ids, cancellationToken);
+        var documents = rows.ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(recordType, r.Document), StringComparer.Ordinal);
+        var contextIds = documents.Values.Select(d => d switch
+        {
+            CategoryDocument c => c.ParentId,
+            StudioDocument s => s.OwnerPersonId,
+            _ => null,
+        }).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        var contextNames = (await db.Set<RecordEntity>().AsNoTracking().Where(r => contextIds.Contains(r.Id)).ToListAsync(cancellationToken))
+            .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label, StringComparer.Ordinal);
+        var key = NameNormalizer.Normalize(q);
+        return new LinkCandidateList([.. rows.Select(r =>
+        {
+            var document = documents[r.Id];
+            var matched = NameNormalizer.Normalize(document.Label).Contains(key, StringComparison.Ordinal)
+                ? null
+                : document.Alternatives.FirstOrDefault(a => NameNormalizer.Normalize(a).Contains(key, StringComparison.Ordinal));
+            var context = document switch
+            {
+                CategoryDocument { ParentId: { } parent } => contextNames.TryGetValue(parent, out var name) ? $"In {name}" : null,
+                StudioDocument { OwnerPersonId: { } owner } => contextNames.TryGetValue(owner, out var name) ? $"Owned by {name}" : null,
+                _ => null,
+            };
+            return new LinkCandidate(r.Id, r.Type, document.Label, matched, context);
+        })]);
+    }
+}

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Metashare.Core.Access;
 using Metashare.Core.Catalog;
@@ -21,8 +22,48 @@ public sealed record PreviewIssue(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null);
 
+/// <summary>A proposed file version and what publication will do with it: <c>new</c>, or <c>already_live</c> on this video.</summary>
+public sealed record ProposedVersionView(string Oshash, string? Label, long? FileSize, int? Width, int? Height, double? DurationSeconds, string Status);
+
 /// <summary>One record of a comparison. <c>label</c> is <c>New</c> or <c>Edit</c>.</summary>
-public sealed record PreviewRecord(string Ref, string Type, string Action, string Label, string Title, IReadOnlyList<FieldChange> Changes);
+public sealed record PreviewRecord(
+    string Ref,
+    string Type,
+    string Action,
+    string Label,
+    string Title,
+    IReadOnlyList<FieldChange> Changes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ProposedVersionView>? Versions = null);
+
+/// <summary>
+/// A potential duplicate. For a published match <c>recordId</c>, <c>name</c> (its primary name), and
+/// <c>matchedName</c> identify the record. For another member's pending submission only the kind and the next step are
+/// disclosed; <c>submissionId</c> is kept for reviewers and never shown to authors.
+/// </summary>
+public sealed record DuplicateMatch(
+    string Kind,
+    string Strength,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextStep = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmissionId = null);
+
+/// <summary>The potential duplicates of one proposed record, whether an explanation is required, and the explanation.</summary>
+public sealed record DuplicateFlag(
+    string Ref,
+    string Type,
+    string ProposedName,
+    bool ExplanationRequired,
+    string? Explanation,
+    IReadOnlyList<DuplicateMatch> Matches)
+{
+    /// <summary>The flag as an author may see it: pending matches without the submission.</summary>
+    public DuplicateFlag ForAuthor() => this with { Matches = [.. Matches.Select(m => m with { SubmissionId = null })] };
+}
+
+/// <summary>A published record a proposal links to, so clients can show names instead of IDs.</summary>
+public sealed record LinkedRecordView(string Type, string Name);
 
 public static class ProposalOutcomes
 {
@@ -30,26 +71,62 @@ public static class ProposalOutcomes
     public const string PublishNow = "publish_now";
 }
 
+public static class DuplicateKinds
+{
+    public const string Published = "published_record";
+    public const string Pending = "pending_submission";
+    public const string RetryAfterReview = "retry_after_review";
+}
+
+/// <summary>
+/// Inputs beyond the items: the submission whose own locks and names do not count, the comparison data of a draft
+/// per reference, and the author's conflict resolutions.
+/// </summary>
+public sealed record EvaluationOptions(
+    Guid? Submission = null,
+    IReadOnlyDictionary<string, DraftBase>? Bases = null,
+    IReadOnlyList<MergeResolution>? Resolutions = null);
+
+/// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
+public sealed record DraftBase(int Revision, JsonObject Fields);
+
+/// <summary>The merge of one edited record with the latest published state.</summary>
+public sealed record CatalogMerge(string Ref, int BaseRevision, int CurrentRevision, JsonObject Merged, IReadOnlyList<MergeConflict> Conflicts);
+
 /// <summary>
 /// The evaluation of a proposal against the current catalog: the comparison per record, validation errors and
-/// warnings, the normalized items, and whether confirming will publish or submit for review.
+/// warnings, the normalized items with temporary references unresolved, merge conflicts, potential duplicates, and
+/// whether confirming will publish or submit for review.
 /// </summary>
 public sealed record EvaluatedProposal(
     string Outcome,
     IReadOnlyList<PreviewRecord> Records,
     IReadOnlyList<PreviewIssue> Warnings,
     IReadOnlyList<PreviewIssue> Errors,
-    IReadOnlyList<ProposalItem> NormalizedItems)
+    IReadOnlyList<ProposalItem> NormalizedItems,
+    IReadOnlyList<MergeConflict> Conflicts,
+    IReadOnlyList<DuplicateFlag> Duplicates,
+    IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords)
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>A digest of the outcome and comparison. A preview token is valid only while it stays the same.</summary>
+    /// <summary>Whether any flagged record carries a potential duplicate.</summary>
+    public bool HasPotentialDuplicates => Duplicates.Count > 0;
+
+    /// <summary>A digest of the outcome, comparison, duplicates, and conflicts. A preview token is valid only while it stays the same.</summary>
     public string ComparisonDigest()
     {
-        var json = JsonSerializer.Serialize(new { Outcome, Records }, JsonOptions);
+        var json = JsonSerializer.Serialize(new
+        {
+            Outcome,
+            Records,
+            Duplicates = Duplicates.Select(d => d.ForAuthor()),
+            Conflicts,
+            Items = NormalizedItems.Select(Proposals.ItemToJson),
+        }, JsonOptions);
         return Secrets.Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 
@@ -63,19 +140,23 @@ public sealed record EvaluatedProposal(
         var locked = Errors.Where(e => e.Code == ProposalEvaluator.RecordLocked).Select(e => e.Ref).Distinct().ToList();
         if (locked.Count > 0)
         {
-            throw new MetashareException(ErrorKind.Conflict, "records_locked",
-                "Another open submission is changing one or more of these records. Try again after it is decided.")
+            throw RecordLockService.Locked(locked);
+        }
+        if (Conflicts.Count > 0)
+        {
+            throw new MetashareException(ErrorKind.Conflict, "merge_conflicts",
+                "The published catalog changed in ways that conflict with this proposal. Resolve each conflict, then preview again.")
             {
-                Details = new Dictionary<string, object?> { ["recordIds"] = locked },
+                Details = new Dictionary<string, object?> { ["conflicts"] = Conflicts },
             };
         }
-        var outdated = Errors.Where(e => e.Code == ProposalEvaluator.BaseRevisionOutdated).Select(e => e.Ref).Distinct().ToList();
-        if (outdated.Count > 0)
+        var hashes = Errors.Where(e => e.Code == ProposalEvaluator.HashConflict).ToList();
+        if (hashes.Count > 0)
         {
-            throw new MetashareException(ErrorKind.Conflict, "base_revision_outdated",
-                "One or more records changed since this proposal started. Start again from the latest published record.")
+            throw new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict,
+                "An OSHash of this proposal already belongs to another video. The published match stays unchanged.")
             {
-                Details = new Dictionary<string, object?> { ["recordIds"] = outdated },
+                Details = new Dictionary<string, object?> { ["refs"] = hashes.Select(h => h.Ref).Distinct().ToList() },
             };
         }
         throw MetashareException.Validation([.. Errors.Select(e => new FieldError(
@@ -84,13 +165,20 @@ public sealed record EvaluatedProposal(
 }
 
 /// <summary>
-/// Evaluates proposals with the same rules for preview, submission, direct publication, and approval. It reads the
-/// current published state; callers that publish run it inside their transaction after locking the affected rows.
+/// Evaluates proposals with the same rules for preview, submission, revision, direct publication, and approval. It
+/// reads the current published state; callers that publish run it inside their transaction after locking the
+/// affected rows. Edited records whose base revision is outdated are merged with the latest published record:
+/// independent catalog changes carry over and the remaining conflicts block the proposal until the author resolves
+/// them. The final set of records is validated together: fields, references, unique names, file versions, and
+/// potential duplicates, and every problem is reported per record and field.
 /// </summary>
 public sealed class ProposalEvaluator(MetashareDbContext db)
 {
     public const string RecordLocked = "record_locked";
     public const string BaseRevisionOutdated = "base_revision_outdated";
+    public const string MergeConflict = "merge_conflict";
+    public const string HashConflict = "hash_conflict";
+    public const string ExplanationRequired = "explanation_required";
 
     /// <summary>Whether confirming a proposal publishes it now or submits it for review.</summary>
     public static string OutcomeFor(Actor actor, ShareSettingsSnapshot settings) =>
@@ -98,72 +186,176 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
             ? ProposalOutcomes.PublishNow
             : ProposalOutcomes.SubmitForReview;
 
-    /// <param name="items">The proposal.</param>
-    /// <param name="outcome">The outcome to report.</param>
-    /// <param name="lockOwner">A submission whose own locks do not count as conflicts.</param>
-    /// <param name="cancellationToken">Cancels the queries.</param>
-    public async Task<EvaluatedProposal> EvaluateAsync(
-        IReadOnlyList<ProposalItem> items, string outcome, Guid? lockOwner, CancellationToken cancellationToken)
+    /// <summary>
+    /// Merges every edited record whose base revision is outdated with the latest published record. The base is the
+    /// draft's comparison data, else the stored revision, else unavailable (every differing value needs a decision).
+    /// </summary>
+    public async Task<IReadOnlyList<CatalogMerge>> MergeWithCatalogAsync(
+        IReadOnlyList<ProposalItem> items, IReadOnlyDictionary<string, DraftBase>? bases, IReadOnlyList<MergeResolution>? resolutions, CancellationToken cancellationToken)
     {
-        var editIds = items.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToArray();
+        var edits = items.Where(i => i.Action == ProposalAction.Edit).ToList();
+        var ids = edits.Select(i => i.Ref).ToArray();
         var current = await db.Set<RecordEntity>().AsNoTracking()
-            .Where(r => editIds.Contains(r.Id))
+            .Where(r => ids.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
+        var result = new List<CatalogMerge>();
+        foreach (var item in edits)
+        {
+            if (!current.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published || record.Type != item.Type.ToWire()
+                || item.BaseRevision is not { } baseRevision || baseRevision == record.Revision)
+            {
+                continue;
+            }
+            MergeBase mergeBase;
+            if (bases is not null && bases.TryGetValue(item.Ref, out var tracked) && tracked.Revision == baseRevision)
+            {
+                mergeBase = MergeBase.Partial(tracked.Fields);
+            }
+            else
+            {
+                var stored = await db.Set<RecordRevisionEntity>().AsNoTracking()
+                    .Where(r => r.RecordId == item.Ref && r.Revision == baseRevision)
+                    .Select(r => r.Document).SingleOrDefaultAsync(cancellationToken);
+                mergeBase = stored is null ? MergeBase.Unavailable : MergeBase.Full(JsonNode.Parse(stored)!.AsObject());
+            }
+            var outcome = RecordMerge.Merge(item.Type, item.Ref, mergeBase, item.Document, JsonNode.Parse(record.Document)!.AsObject(), resolutions);
+            result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, outcome.Merged, outcome.Conflicts));
+        }
+        return result;
+    }
+
+    public async Task<EvaluatedProposal> EvaluateAsync(
+        IReadOnlyList<ProposalItem> input, string outcome, EvaluationOptions? options, CancellationToken cancellationToken)
+    {
+        options ??= new EvaluationOptions();
+        var errors = new List<PreviewIssue>();
+        var warnings = new List<PreviewIssue>();
+
+        // 1. Carry over intervening catalog changes into outdated edits.
+        var merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
+            .ToDictionary(m => m.Ref, StringComparer.Ordinal);
+        var conflicts = merges.Values.SelectMany(m => m.Conflicts).ToList();
+        foreach (var conflict in conflicts)
+        {
+            errors.Add(new PreviewIssue(MergeConflict, conflict.Kind == MergeConflictKind.BaseUnavailable
+                ? "The version this edit started from is no longer available. Choose the value to keep."
+                : "This value was also changed in the published catalog. Choose the value to keep.", conflict.Ref, conflict.Field));
+        }
+        var items = input.Select(i => merges.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
+
+        // 2. Validate every document on its own.
+        var validated = new Dictionary<string, ValidatedDocument>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var result = RecordValidator.Validate(item.Type, item.Document);
+            validated[item.Ref] = result;
+            errors.AddRange(result.Errors.Select(e => new PreviewIssue(e.Code, e.Message, item.Ref, e.Field)));
+            warnings.AddRange(result.Warnings.Select(w => new PreviewIssue(w.Code, w.Message, item.Ref, w.Field)));
+            if (item.Explanation is { } explanation && Metashare.Core.Accounts.AccountRules.CountCharacters(explanation.Trim()) > CatalogLimits.ExplanationMaxLength)
+            {
+                errors.Add(new PreviewIssue("length", $"Use at most {CatalogLimits.ExplanationMaxLength:N0} characters for the explanation.", item.Ref, "explanation"));
+            }
+        }
+        var normalized = items.Select(i => i with
+        {
+            Document = validated[i.Ref].Document.ToJson(),
+            Explanation = string.IsNullOrWhiteSpace(i.Explanation) ? null : i.Explanation.Trim(),
+        }).ToList();
+
+        // 3. Load the edited records, link targets, and anything a temporary reference could collide with.
+        var editIds = normalized.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToList();
+        var referenced = ReferenceRules.Targets(normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)));
+        var lookup = editIds.Concat(referenced).Concat(normalized.Where(i => i.Action == ProposalAction.Create).Select(i => i.Ref))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var known = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => lookup.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
         var locks = await db.Set<RecordLockEntity>().AsNoTracking()
             .Where(l => editIds.Contains(l.RecordId))
             .ToDictionaryAsync(l => l.RecordId, l => l.SubmissionId, StringComparer.Ordinal, cancellationToken);
 
-        var errors = new List<PreviewIssue>();
-        var warnings = new List<PreviewIssue>();
         var records = new List<PreviewRecord>();
-        var normalized = new List<ProposalItem>();
-        var names = new List<(ProposalItem Item, string Scope, string Key)>();
-
-        foreach (var item in items)
+        var currentDocuments = new Dictionary<string, RecordDocument>(StringComparer.Ordinal);
+        foreach (var item in normalized)
         {
-            var validated = RecordValidator.Validate(item.Type, item.Document);
-            errors.AddRange(validated.Errors.Select(e => new PreviewIssue(e.Code, e.Message, item.Ref, e.Field)));
-            warnings.AddRange(validated.Warnings.Select(w => new PreviewIssue(w.Code, w.Message, item.Ref, w.Field)));
-
             RecordDocument? before = null;
+            if (item.Action == ProposalAction.Create && known.ContainsKey(item.Ref))
+            {
+                errors.Add(new PreviewIssue("ref_taken", "This temporary reference is the ID of an existing record. Choose another reference.", item.Ref, "ref"));
+            }
             if (item.Action == ProposalAction.Edit)
             {
-                if (!current.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published
-                    || record.Type != item.Type.ToWire())
+                if (!known.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published || record.Type != item.Type.ToWire())
                 {
                     errors.Add(new PreviewIssue("record_not_found", "This record does not exist or is not published.", item.Ref));
                 }
                 else
                 {
                     before = RecordDocuments.Deserialize(item.Type, record.Document);
+                    currentDocuments[item.Ref] = before;
                     if (record.Revision != item.BaseRevision)
                     {
                         errors.Add(new PreviewIssue(BaseRevisionOutdated,
-                            "This record changed after the proposal started. Start again from the latest published record.", item.Ref));
+                            "This record changed after the proposal started. Compare it with the latest published record.", item.Ref));
                     }
-                    if (locks.TryGetValue(item.Ref, out var owner) && owner != lockOwner)
+                    if (locks.TryGetValue(item.Ref, out var owner) && owner != options.Submission)
                     {
                         errors.Add(new PreviewIssue(RecordLocked,
                             "Another open submission is changing this record. It can be edited again after that submission is decided.", item.Ref));
                     }
                 }
             }
-
-            var changes = RecordComparison.Compare(before, validated.Document);
-            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0)
+            var document = validated[item.Ref].Document;
+            var changes = RecordComparison.Compare(before, document);
+            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 })
             {
                 errors.Add(new PreviewIssue("no_changes", "This edit changes nothing. Change a field or remove the record from the proposal.", item.Ref));
             }
             records.Add(new PreviewRecord(
-                item.Ref, item.Type.ToWire(), item.Action.ToWire(), item.Action == ProposalAction.Create ? "New" : "Edit",
-                validated.Document.Label, changes));
-            normalized.Add(item with { Document = validated.Document.ToJson() });
-            if (validated.IsValid && UniqueNames.ScopeFor(validated.Document) is { } scope)
-            {
-                names.Add((item, scope, UniqueNames.KeyFor(validated.Document)));
-            }
+                item.Ref, item.Type.ToWire(), item.Action.ToWire(), item.Action == ProposalAction.Create ? "New" : "Edit", document.Label, changes));
         }
 
+        // 4. References of the final set, checked together.
+        var catalog = known.ToDictionary(p => p.Key, p => new KnownRecord(RecordTypes.Parse(p.Value.Type), p.Value.State), StringComparer.Ordinal);
+        foreach (var (reference, issue) in ReferenceRules.Check([.. normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document))], catalog))
+        {
+            errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
+        }
+        var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published)
+            .ToDictionary(id => id, id => new LinkedRecordView(known[id].Type, RecordDocuments.Deserialize(RecordTypes.Parse(known[id].Type), known[id].Document).Label), StringComparer.Ordinal);
+
+        // 5. Unique names: within the proposal and against published records.
+        await CheckUniqueNamesAsync(normalized, validated, editIds, errors, cancellationToken);
+
+        // 6. File versions: hash rules and the first published match.
+        var versionViews = await CheckVersionsAsync(normalized, errors, cancellationToken);
+        records = [.. records.Select(r => versionViews.TryGetValue(r.Ref, out var v) ? r with { Versions = v } : r)];
+
+        // 7. Potential duplicates against published records and other pending submissions.
+        var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
+        // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
+        var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
+        foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref)))
+        {
+            errors.Add(new PreviewIssue(ExplanationRequired,
+                "A published record looks like this one. Link to it, edit it instead, or explain why this record is distinct.", flag.Ref, "explanation"));
+        }
+
+        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked);
+    }
+
+    private async Task CheckUniqueNamesAsync(
+        List<ProposalItem> items, Dictionary<string, ValidatedDocument> validated, List<string> editIds, List<PreviewIssue> errors, CancellationToken cancellationToken)
+    {
+        var names = new List<(ProposalItem Item, string Scope, string Key)>();
+        foreach (var item in items)
+        {
+            var document = validated[item.Ref].Document;
+            if (validated[item.Ref].IsValid && UniqueNames.ScopeFor(document) is { } scope)
+            {
+                names.Add((item, scope, UniqueNames.KeyFor(document)));
+            }
+        }
         foreach (var group in names.GroupBy(n => (n.Scope, n.Key)).Where(g => g.Count() > 1))
         {
             foreach (var (item, _, _) in group.Skip(1))
@@ -171,24 +363,184 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 errors.Add(new PreviewIssue("name_taken", "Another record in this proposal already uses this name.", item.Ref, item.Type.PrimaryField()));
             }
         }
-        if (names.Count > 0)
+        if (names.Count == 0)
         {
-            var scopes = names.Select(n => n.Scope).Distinct().ToArray();
-            var keys = names.Select(n => n.Key).Distinct().ToArray();
-            var taken = await db.Set<RecordNameEntity>().AsNoTracking()
-                .Where(n => n.UniqueScope != null && scopes.Contains(n.UniqueScope) && keys.Contains(n.UniqueKey!) && !editIds.Contains(n.RecordId))
-                .Select(n => new { n.UniqueScope, n.UniqueKey })
-                .ToListAsync(cancellationToken);
-            foreach (var (item, scope, key) in names)
+            return;
+        }
+        var scopes = names.Select(n => n.Scope).Distinct().ToArray();
+        var keys = names.Select(n => n.Key).Distinct().ToArray();
+        var taken = await db.Set<RecordNameEntity>().AsNoTracking()
+            .Where(n => n.UniqueScope != null && scopes.Contains(n.UniqueScope) && keys.Contains(n.UniqueKey!) && !editIds.Contains(n.RecordId))
+            .Select(n => new { n.UniqueScope, n.UniqueKey })
+            .ToListAsync(cancellationToken);
+        foreach (var (item, scope, key) in names)
+        {
+            if (taken.Any(t => t.UniqueScope == scope && t.UniqueKey == key))
             {
-                if (taken.Any(t => t.UniqueScope == scope && t.UniqueKey == key))
+                errors.Add(new PreviewIssue("name_taken", item.Type == RecordType.Category
+                    ? "A published category with the same parent already uses this name. Category names are unique among siblings regardless of case."
+                    : "A published record of this type already uses this name. Names are unique regardless of case.", item.Ref, item.Type.PrimaryField()));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, IReadOnlyList<ProposedVersionView>>> CheckVersionsAsync(
+        List<ProposalItem> items, List<PreviewIssue> errors, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, IReadOnlyList<ProposedVersionView>>(StringComparer.Ordinal);
+        var parsed = new List<(ProposalItem Item, int Index, ProposedVersion Version)>();
+        foreach (var item in items.Where(i => i.Versions is { Count: > 0 }))
+        {
+            for (var i = 0; i < item.Versions!.Count; i++)
+            {
+                var (version, issues) = VersionRules.Validate(item.Versions[i] as JsonObject ?? []);
+                errors.AddRange(issues.Select(issue => new PreviewIssue(issue.Code, issue.Message, item.Ref, $"versions[{i}].{issue.Field}")));
+                if (issues.Count == 0)
                 {
-                    errors.Add(new PreviewIssue("name_taken",
-                        "A published record of this type already uses this name. Names are unique regardless of case.", item.Ref, item.Type.PrimaryField()));
+                    parsed.Add((item, i, version));
                 }
             }
         }
-
-        return new EvaluatedProposal(outcome, records, warnings, errors, normalized);
+        foreach (var group in parsed.GroupBy(p => p.Version.Oshash, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        {
+            foreach (var (item, index, _) in group.Skip(1))
+            {
+                errors.Add(new PreviewIssue("duplicate_hash", "This OSHash appears more than once in the proposal. A file belongs to one version.", item.Ref, $"versions[{index}].oshash"));
+            }
+        }
+        if (parsed.Count == 0)
+        {
+            return result;
+        }
+        var hashes = parsed.Select(p => p.Version.Oshash).Distinct().ToArray();
+        var live = await db.Set<HashAssociationEntity>().AsNoTracking()
+            .Where(a => a.Algorithm == OsHash.Algorithm && hashes.Contains(a.Hash) && a.State == AssociationStates.Live)
+            .ToDictionaryAsync(a => a.Hash, a => a.VideoId, StringComparer.Ordinal, cancellationToken);
+        var videoIds = items.Where(i => i.Action == ProposalAction.Edit && i.Versions is { Count: > 0 }).Select(i => i.Ref).ToArray();
+        var counts = await db.Set<VideoVersionEntity>().AsNoTracking()
+            .Where(v => videoIds.Contains(v.VideoId) && v.State == VersionStates.Published)
+            .GroupBy(v => v.VideoId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, StringComparer.Ordinal, cancellationToken);
+        foreach (var byItem in parsed.GroupBy(p => p.Item.Ref, StringComparer.Ordinal))
+        {
+            var views = new List<ProposedVersionView>();
+            var added = 0;
+            foreach (var (item, index, version) in byItem)
+            {
+                var status = "new";
+                if (live.TryGetValue(version.Oshash, out var videoId))
+                {
+                    if (item.Action == ProposalAction.Edit && videoId == item.Ref)
+                    {
+                        // First published match wins: the identical association is reused without a new version.
+                        status = "already_live";
+                    }
+                    else
+                    {
+                        errors.Add(new PreviewIssue(HashConflict,
+                            "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.", item.Ref, $"versions[{index}].oshash"));
+                    }
+                }
+                if (status == "new")
+                {
+                    added++;
+                }
+                views.Add(new ProposedVersionView(version.Oshash, version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds, status));
+            }
+            if (counts.GetValueOrDefault(byItem.Key) + added > CatalogLimits.MaxVersionsPerVideo)
+            {
+                errors.Add(new PreviewIssue("version_limit_reached", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.", byItem.Key, "versions"));
+            }
+            result[byItem.Key] = views;
+        }
+        return result;
     }
+
+    /// <summary>The names an item introduces: all names of a new record, and new or renamed names of an edit.</summary>
+    public static IReadOnlyList<string> IntroducedNames(ProposalItem item, RecordDocument proposed, RecordDocument? current)
+    {
+        var names = proposed.AllNames.Where(n => n.Length > 0).ToList();
+        if (item.Action == ProposalAction.Create || current is null)
+        {
+            return names;
+        }
+        var existing = current.AllNames.Select(NameNormalizer.CaseKey).ToHashSet(StringComparer.Ordinal);
+        return [.. names.Where(n => !existing.Contains(NameNormalizer.CaseKey(n)))];
+    }
+
+    private async Task<IReadOnlyList<DuplicateFlag>> FindDuplicatesAsync(
+        List<ProposalItem> items, Dictionary<string, ValidatedDocument> validated, Dictionary<string, RecordDocument> current, Guid? submission,
+        CancellationToken cancellationToken)
+    {
+        var introduced = items
+            .Select(i => (Item: i, Names: IntroducedNames(i, validated[i.Ref].Document, current.GetValueOrDefault(i.Ref))))
+            .Where(p => p.Names.Count > 0)
+            .ToList();
+        if (introduced.Count == 0)
+        {
+            return [];
+        }
+        var types = introduced.Select(p => p.Item.Type.ToWire()).Distinct().ToArray();
+        var keys = introduced.SelectMany(p => p.Names).Select(NameNormalizer.MatchKey).Where(k => k.Length > 0).Distinct().ToArray();
+
+        // Candidates share a matching key or are trigram-similar; the shared rules in NameMatching decide.
+        var published = await db.QueryAsync("""
+            SELECT DISTINCT n.record_id, n.record_type
+            FROM record_names n JOIN records r ON r.id = n.record_id
+            WHERE r.state = 'published' AND n.record_type = ANY(@types)
+              AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys))
+            LIMIT 500
+            """, r => (Id: r.GetString(0), Type: r.GetString(1)), cancellationToken,
+            RawSql.Param("types", types), RawSql.Param("keys", keys));
+        var publishedIds = published.Select(p => p.Id).ToArray();
+        var publishedNames = await db.Set<RecordNameEntity>().AsNoTracking()
+            .Where(n => publishedIds.Contains(n.RecordId))
+            .ToListAsync(cancellationToken);
+        var pending = await db.QueryAsync("""
+            SELECT n.submission_id, n.ref, n.record_type, n.name
+            FROM submission_names n JOIN submissions s ON s.id = n.submission_id
+            WHERE s.status = 'pending' AND n.record_type = ANY(@types) AND (@self::uuid IS NULL OR n.submission_id <> @self::uuid)
+              AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys))
+            LIMIT 500
+            """, r => (Submission: r.GetGuid(0), Ref: r.GetString(1), Type: r.GetString(2), Name: r.GetString(3)), cancellationToken,
+            RawSql.Param("types", types), RawSql.Param("keys", keys), RawSql.Param("self", NpgsqlTypes.NpgsqlDbType.Uuid, submission));
+
+        var flags = new List<DuplicateFlag>();
+        foreach (var (item, names) in introduced)
+        {
+            var type = item.Type.ToWire();
+            var matches = new List<DuplicateMatch>();
+            string? proposedName = null;
+            foreach (var candidate in publishedNames.Where(n => n.RecordType == type && n.RecordId != item.Ref).GroupBy(n => n.RecordId, StringComparer.Ordinal))
+            {
+                if (NameMatching.Best(names, candidate.OrderBy(n => n.Position).Select(n => n.Name)) is { } match)
+                {
+                    var primary = candidate.OrderBy(n => n.Position).First().Name;
+                    matches.Add(new DuplicateMatch(DuplicateKinds.Published, Wire(match.Strength), candidate.Key, primary, match.MatchedName));
+                    proposedName ??= match.Name;
+                }
+            }
+            foreach (var candidate in pending.Where(p => p.Type == type).GroupBy(p => (p.Submission, p.Ref)))
+            {
+                if (NameMatching.Best(names, candidate.Select(c => c.Name)) is { } match)
+                {
+                    matches.Add(new DuplicateMatch(DuplicateKinds.Pending, Wire(match.Strength), NextStep: DuplicateKinds.RetryAfterReview, SubmissionId: candidate.Key.Submission));
+                    proposedName ??= match.Name;
+                }
+            }
+            if (matches.Count > 0)
+            {
+                flags.Add(new DuplicateFlag(item.Ref, type, proposedName!, matches.Any(m => m.Kind == DuplicateKinds.Published), item.Explanation,
+                    [.. matches.OrderBy(m => m.Kind, StringComparer.Ordinal).ThenBy(m => m.Strength, StringComparer.Ordinal).ThenBy(m => m.RecordId, StringComparer.Ordinal)]));
+            }
+        }
+        return flags;
+    }
+
+    private static string Wire(NameMatchStrength strength) => strength switch
+    {
+        NameMatchStrength.Exact => "exact",
+        NameMatchStrength.Normalized => "normalized",
+        _ => "similar",
+    };
 }

@@ -70,6 +70,91 @@ public static class SourceDocuments
         return record;
     }
 
+    /// <summary>
+    /// The complete sidecar-shaped video document with every referenced record once in its collection, including
+    /// the owner of a linked studio and the parent of a linked category, and only direct credits and direct studio,
+    /// category, genre, and tag links in <c>credits</c> and <c>associatedIds</c>. Publication measures it against the
+    /// 2 MiB single-result limit, so a video and its linked records always fit one match and one catalog page.
+    /// <paramref name="linked"/> resolves record IDs to published documents; missing entries are skipped.
+    /// </summary>
+    public static JsonObject CompleteVideo(string id, VideoDocument document, IReadOnlyDictionary<string, RecordDocument> linked, IEnumerable<PublishedVersion> versions)
+    {
+        var video = Video(id, document);
+        Add(video, "sourceId", document.SourceId);
+        var collections = new Dictionary<RecordType, JsonArray>();
+        var included = new HashSet<string>(StringComparer.Ordinal);
+        void Include(string? recordId)
+        {
+            if (recordId is null || !included.Add(recordId) || !linked.TryGetValue(recordId, out var record))
+            {
+                return;
+            }
+            var node = Named(recordId, (NamedRecordDocument)record);
+            switch (record)
+            {
+                case StudioDocument studio:
+                    Add(node, "ownerPersonId", studio.OwnerPersonId);
+                    Include(studio.OwnerPersonId);
+                    break;
+                case CategoryDocument category:
+                    Add(node, "parentId", category.ParentId);
+                    Include(category.ParentId);
+                    break;
+                default:
+                    break;
+            }
+            if (!collections.TryGetValue(record.Type, out var list))
+            {
+                collections[record.Type] = list = [];
+            }
+            list.Add(node);
+        }
+
+        var credits = new JsonArray();
+        foreach (var role in CreditRoles.All)
+        {
+            var order = 0;
+            foreach (var credit in (document.Credits ?? []).Where(c => c.Role == role))
+            {
+                credits.Add(new JsonObject { ["videoId"] = id, ["personId"] = credit.PersonId, ["role"] = role, ["sortOrder"] = order++ });
+                Include(credit.PersonId);
+            }
+        }
+        var associated = new JsonArray();
+        foreach (var target in (document.StudioIds ?? []).Concat(document.CategoryIds ?? []).Concat(document.GenreIds ?? []).Concat(document.TagIds ?? []))
+        {
+            associated.Add(target);
+            Include(target);
+        }
+        Include(document.SourceId);
+
+        var items = new JsonArray();
+        foreach (var version in versions)
+        {
+            var entry = new JsonObject { ["id"] = version.Id, ["hashes"] = Hashes(version.OsHash) };
+            Add(entry, "versionLabel", version.Label);
+            items.Add(entry);
+        }
+        var result = new JsonObject { ["schemaVersion"] = "1", ["video"] = video };
+        foreach (var (type, name) in new[] { (RecordType.Person, "people"), (RecordType.Studio, "studios"), (RecordType.Category, "categories"), (RecordType.Genre, "genres"), (RecordType.Tag, "tags"), (RecordType.Source, "sources") })
+        {
+            if (collections.TryGetValue(type, out var list))
+            {
+                result[name] = list;
+            }
+        }
+        if (credits.Count > 0)
+        {
+            result["credits"] = credits;
+        }
+        if (associated.Count > 0)
+        {
+            result["associatedIds"] = associated;
+        }
+        result["versions"] = items;
+        return result;
+    }
+
     public static string Serialize(JsonNode node) => node.ToJsonString(JsonOptions);
 
     public static int ByteSize(JsonNode node) => Encoding.UTF8.GetByteCount(Serialize(node));

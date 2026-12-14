@@ -20,6 +20,14 @@ public abstract record RecordDocument
 
     public string? Description { get; init; }
 
+    /// <summary>Alternative names or titles, for the types that have them.</summary>
+    [JsonIgnore]
+    public virtual IReadOnlyList<string> Alternatives => [];
+
+    /// <summary>The primary label followed by the alternatives.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> AllNames => Alternatives.Prepend(Label);
+
     /// <summary>The document as a JSON object without empty members, in schema field order.</summary>
     public JsonObject ToJson() => RecordDocuments.ToJson(this);
 }
@@ -38,9 +46,31 @@ public sealed record VideoDocument : RecordDocument
     /// <summary>Release date as <c>YYYY-MM-DD</c>.</summary>
     public string? PublishedOn { get; init; }
 
+    public IReadOnlyList<string>? AlternativeTitles { get; init; }
+
+    [JsonIgnore]
+    public override IReadOnlyList<string> Alternatives => AlternativeTitles ?? [];
+
+    /// <summary>The linked source record.</summary>
+    public string? SourceId { get; init; }
+
     /// <summary>The video's own page at its source, an absolute HTTP or HTTPS URL.</summary>
     public string? SourceUrl { get; init; }
+
+    public IReadOnlyList<string>? StudioIds { get; init; }
+
+    /// <summary>Credits ordered within each role.</summary>
+    public IReadOnlyList<Credit>? Credits { get; init; }
+
+    public IReadOnlyList<string>? CategoryIds { get; init; }
+
+    public IReadOnlyList<string>? GenreIds { get; init; }
+
+    public IReadOnlyList<string>? TagIds { get; init; }
 }
+
+/// <summary>A credit of a person on a video with the pacanido role <c>Actor</c> or <c>Director</c>.</summary>
+public sealed record Credit(string PersonId, string Role);
 
 /// <summary>A record with a primary name. The six non-video types start with name and description.</summary>
 public abstract record NamedRecordDocument : RecordDocument
@@ -53,16 +83,32 @@ public abstract record NamedRecordDocument : RecordDocument
 public sealed record PersonDocument : NamedRecordDocument
 {
     public override RecordType Type => RecordType.Person;
+
+    public IReadOnlyList<string>? AlternativeNames { get; init; }
+
+    [JsonIgnore]
+    public override IReadOnlyList<string> Alternatives => AlternativeNames ?? [];
 }
 
 public sealed record StudioDocument : NamedRecordDocument
 {
     public override RecordType Type => RecordType.Studio;
+
+    public IReadOnlyList<string>? AlternativeNames { get; init; }
+
+    [JsonIgnore]
+    public override IReadOnlyList<string> Alternatives => AlternativeNames ?? [];
+
+    /// <summary>The person who owns the studio. Owning a studio never creates a credit.</summary>
+    public string? OwnerPersonId { get; init; }
 }
 
 public sealed record CategoryDocument : NamedRecordDocument
 {
     public override RecordType Type => RecordType.Category;
+
+    /// <summary>The top-level parent of a child category; null for a top-level category.</summary>
+    public string? ParentId { get; init; }
 }
 
 public sealed record GenreDocument : NamedRecordDocument

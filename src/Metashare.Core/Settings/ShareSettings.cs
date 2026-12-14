@@ -88,6 +88,9 @@ public static partial class ShareSettings
         LandingShowDescription,
         LandingDocuments,
         LandingCounts,
+
+        // Contributions (ShareSettings.Contributions.cs)
+        MaxOpenSubmissions,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

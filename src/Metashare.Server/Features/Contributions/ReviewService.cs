@@ -6,12 +6,17 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
-using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
 
-public sealed record QueueItem(Guid Id, MemberRef Author, DateTimeOffset SubmittedAt, int Revision, IReadOnlyList<ProposalRecordSummary> Records);
+public sealed record QueueItem(
+    Guid Id,
+    MemberRef Author,
+    DateTimeOffset SubmittedAt,
+    int Revision,
+    IReadOnlyList<ProposalRecordSummary> Records,
+    bool HasPotentialDuplicates = false);
 
 public sealed record QueueList(IReadOnlyList<QueueItem> Items, int Total);
 
@@ -25,17 +30,23 @@ public sealed record ReviewDetail(
     IReadOnlyList<PreviewRecord> Comparison,
     bool CanDecide,
     string? CannotDecideReason,
-    DecisionView? Decision);
+    DecisionView? Decision,
+    IReadOnlyList<System.Text.Json.Nodes.JsonObject> Items,
+    IReadOnlyList<DuplicateFlag> Duplicates,
+    bool HasPotentialDuplicates,
+    IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords);
 
 public sealed record DecisionResult(string Status, IReadOnlyDictionary<string, string>? RecordIds = null);
 
 /// <summary>
-/// The shared review queue. Moderators and Administrators decide the current revision of a submission as a whole.
-/// Authors never decide their own submission, not even a sole Administrator. The submission row is locked for the
-/// decision, so only the first valid decision on the current revision takes effect; a stale or repeated decision
-/// fails and reports the latest status. The reviewer's role is read again inside the decision transaction.
+/// The shared review queue. Moderators and Administrators decide the current revision of a submission as a whole;
+/// reviewers cannot edit, merge, or approve a part of it. Authors never decide their own submission, not even a sole
+/// Administrator. The submission row is locked for the decision, so only the first valid decision on the current
+/// revision takes effect; a stale or repeated decision fails and reports the latest status. The decision cores
+/// require the caller's transaction, so the scheduled-action runner can reuse them for automatic approval.
 /// </summary>
-public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, PublicationService publication)
+public sealed class ReviewService(
+    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, PublicationService publication, MemberWriteGuard guard, SubmissionCloser closer)
 {
     public const string OwnSubmission = "own_submission";
 
@@ -50,7 +61,7 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
         var total = await db.Set<SubmissionEntity>().CountAsync(s => s.Status == SubmissionStatuses.Pending, cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, pending, cancellationToken);
         return new QueueList(
-            [.. pending.Select(s => new QueueItem(s.Id, new MemberRef(views.Username(s.AuthorId)), s.SubmittedAt, s.CurrentRevision, views.Records(s)))],
+            [.. pending.Select(s => new QueueItem(s.Id, new MemberRef(views.Username(s.AuthorId)), s.SubmittedAt, s.CurrentRevision, views.Records(s), s.HasPotentialDuplicates))],
             total);
     }
 
@@ -61,11 +72,13 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
             ?? throw SubmissionViews.NotFound();
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
         IReadOnlyList<PreviewRecord> comparison;
+        IReadOnlyDictionary<string, LinkedRecordView> linked = new Dictionary<string, LinkedRecordView>();
         if (submission.Status == SubmissionStatuses.Pending)
         {
             // Pending work is compared with the published data as it is now.
-            var outcome = ProposalOutcomes.SubmitForReview;
-            comparison = (await evaluator.EvaluateAsync(views.Proposal(submission), outcome, submission.Id, cancellationToken)).Records;
+            var evaluation = await evaluator.EvaluateAsync(views.Proposal(submission), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id), cancellationToken);
+            comparison = evaluation.Records;
+            linked = evaluation.LinkedRecords;
         }
         else
         {
@@ -82,7 +95,11 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
             comparison,
             CanDecide: !own && submission.Status == SubmissionStatuses.Pending,
             CannotDecideReason: own ? OwnSubmission : null,
-            views.Decision(submission));
+            views.Decision(submission),
+            [.. views.Proposal(submission).Select(Proposals.ItemToJson)],
+            views.Duplicates(submission),
+            submission.HasPotentialDuplicates,
+            linked);
     }
 
     public async Task<DecisionResult> ApproveAsync(Actor actor, Guid id, int? revision, string? comment, CancellationToken cancellationToken)
@@ -93,26 +110,40 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
         {
             throw MetashareException.Validation([new FieldError("comment", "length", $"Use at most {CatalogLimits.ReasonMaxLength:D} characters for the comment.")]);
         }
-        var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var submission = await LockForDecisionAsync(actor, id, revision, cancellationToken);
+        await guard.LockAsync(actor, [Permission.ReviewSubmissions], cancellationToken);
+        var submission = await LockForDecisionAsync(actor.MemberId, id, revision, cancellationToken);
+        var result = await ApproveLockedAsync(submission, RevisionKinds.Manual, actor.MemberId, trimmedComment, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Publishes the current revision of a locked, pending submission as a whole and records the decision. Requires
+    /// the caller's transaction. A hash that went live elsewhere or another blocking change throws, so the whole
+    /// submission stays open; nothing is published in part.
+    /// </summary>
+    public async Task<DecisionResult> ApproveLockedAsync(SubmissionEntity submission, string kind, Guid? reviewerId, string? comment, CancellationToken cancellationToken)
+    {
+        RequireTransaction();
+        var now = clock.GetUtcNow();
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
         var ids = await publication.PublishAsync(
             views.Proposal(submission),
             ProposalOutcomes.SubmitForReview,
-            new PublicationAttribution(RevisionKinds.Manual, submission.AuthorId, actor.MemberId, submission.Id, submission.CurrentRevision),
+            new PublicationAttribution(kind, submission.AuthorId, reviewerId, submission.Id, submission.CurrentRevision, submission.AuthorRole),
             null,
             cancellationToken);
         submission.Status = SubmissionStatuses.Approved;
         submission.DecidedAt = now;
-        submission.DecidedBy = actor.MemberId;
-        submission.DecisionKind = RevisionKinds.Manual;
-        submission.DecisionComment = trimmedComment;
+        submission.DecidedBy = reviewerId;
+        submission.DecisionKind = kind;
+        submission.DecisionComment = comment;
         submission.DecidedRevision = submission.CurrentRevision;
         submission.RecordIds = JsonSerializer.Serialize(ids);
         submission.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await closer.ReleaseAsync(submission.Id, cancellationToken);
         return new DecisionResult(SubmissionStatuses.Approved, ids);
     }
 
@@ -128,18 +159,10 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
         {
             throw MetashareException.Validation([new FieldError("reason", "length", $"Use at most {CatalogLimits.ReasonMaxLength:D} characters for the reason.")]);
         }
-        var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var submission = await LockForDecisionAsync(actor, id, revision, cancellationToken);
-        submission.Status = SubmissionStatuses.Rejected;
-        submission.DecidedAt = now;
-        submission.DecidedBy = actor.MemberId;
-        submission.DecisionKind = RevisionKinds.Manual;
-        submission.DecisionReason = trimmed;
-        submission.DecidedRevision = submission.CurrentRevision;
-        submission.UpdatedAt = now;
-        await db.SaveChangesAsync(cancellationToken);
-        await db.Set<RecordLockEntity>().Where(l => l.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
+        await guard.LockAsync(actor, [Permission.ReviewSubmissions], cancellationToken);
+        var submission = await LockForDecisionAsync(actor.MemberId, id, revision, cancellationToken);
+        await closer.CloseAsync(submission.Id, SubmissionStatuses.Rejected, null, actor.MemberId, trimmed, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new DecisionResult(SubmissionStatuses.Rejected);
     }
@@ -154,25 +177,23 @@ public sealed class ReviewService(MetashareDbContext db, TimeProvider clock, Pro
         actor.Require(Permission.ReviewSubmissions);
     }
 
-    /// <summary>
-    /// Locks the submission row, rechecks the reviewer's current role, the author, the status, and the revision.
-    /// A competing decision waits for this lock and then sees the decided status.
-    /// </summary>
-    private async Task<SubmissionEntity> LockForDecisionAsync(Actor actor, Guid id, int? revision, CancellationToken cancellationToken)
+    private void RequireTransaction()
     {
-        var reviewer = await db.Set<MemberEntity>()
-            .FromSql($"SELECT * FROM members WHERE id = {actor.MemberId} FOR SHARE")
-            .AsNoTracking().SingleOrDefaultAsync(cancellationToken)
-            ?? throw MetashareException.Unauthenticated();
-        if (reviewer.Status != MemberStatus.Active || !RolePermissions.Has(reviewer.Role, Permission.ReviewSubmissions))
+        if (db.Database.CurrentTransaction is null)
         {
-            throw MetashareException.Forbidden();
+            throw new InvalidOperationException("A decision must run inside the caller's transaction.");
         }
-        var submission = await db.Set<SubmissionEntity>()
-            .FromSql($"SELECT * FROM submissions WHERE id = {id} FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken)
-            ?? throw SubmissionViews.NotFound();
-        if (submission.AuthorId == actor.MemberId)
+    }
+
+    /// <summary>
+    /// Locks the submission row and rechecks the author, the status, and the revision. Requires the caller's
+    /// transaction. A competing decision waits for this lock and then sees the decided status.
+    /// </summary>
+    public async Task<SubmissionEntity> LockForDecisionAsync(Guid? reviewerId, Guid id, int? revision, CancellationToken cancellationToken)
+    {
+        RequireTransaction();
+        var submission = await closer.LockAsync(id, cancellationToken) ?? throw SubmissionViews.NotFound();
+        if (reviewerId is not null && submission.AuthorId == reviewerId)
         {
             throw new MetashareException(ErrorKind.Forbidden, OwnSubmission,
                 "You cannot decide your own submission. Another Moderator or Administrator has to review it.");
