@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Framehouse · pacanido Metashare design study</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0 }
+.app, dialog {
+  --ink: #f5f5f6;
+  --sub: #a4a8b2;
+  --base: #101114;
+  --surface: #17191e;
+  --lift: #25282f;
+  --line: #2c2e35;
+  --gold: #ffb659;
+  --tint: #362b20;
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--base);
+  font: 14px/1.45 system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; min-width: 0 }
+button, select { cursor: pointer; border: 0; background: none; padding: 0 }
+button, .row, .action, .icon, .name, .tab, .meta, .search { display: flex; align-items: center; gap: 8px }
+button { text-align: left; font-weight: 540 }
+button:disabled { cursor: default; opacity: .42 }
+button:not(:disabled):hover { color: white; background: var(--lift) }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px }
+svg { width: 18px; height: 18px; flex: none; vertical-align: middle }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 30px; letter-spacing: -.038em; font-weight: 670; line-height: 1.2 }
+h2 { font-size: 19px; line-height: 1.3; letter-spacing: -.025em }
+h3 { font-size: 15px; letter-spacing: -.015em }
+p { line-height: 1.65; color: #c1c4cb }
+small, .meta { font-size: 13px; font-weight: 430; color: var(--sub) }
+.spread { justify-content: space-between }
+.wrap { flex-wrap: wrap }
+.stack { display: grid; gap: 20px; align-content: start; min-width: 0 }
+.rule { border-top: 1px solid var(--line); padding-top: 22px }
+.action, .icon, .field, .search, .switch, .side button { border-radius: 8px }
+.action, .icon {
+  justify-content: center; white-space: nowrap; padding: 0 13px;
+  min-height: 36px; border: 1px solid #34363e; background: var(--surface);
+  color: #dee0e5; font-size: 13px; font-weight: 560
+}
+.icon { width: 36px; border: 0; padding: 0; background: transparent; color: var(--sub) }
+.gold { background: var(--gold); color: #241a0c; border-color: transparent; font-weight: 680 }
+.gold:not(:disabled):hover { background: #ffca7e; color: #241a0c }
+.gold svg { stroke-width: 2.2 }
+.link { color: var(--gold); background: none; border: none; font-size: inherit; padding: 0 }
+.link:not(:disabled):hover { background: transparent; color: var(--gold); text-decoration: underline }
+.app { display: grid; grid-template-columns: 226px minmax(0, 1fr); grid-template-rows: 72px 1fr; min-height: 820px }
+.brand, .side { background: #15161a; border-right: 1px solid var(--line) }
+.brand { display: flex; align-items: center; gap: 11px; padding: 0 23px; font-size: 19px; font-weight: 680; letter-spacing: -.035em }
+.brand img { width: 32px }
+.side { display: flex; flex-direction: column; padding: 20px 14px; gap: 4px }
+.side button { padding: 11px 12px; color: #c3c6ce; gap: 12px; font-weight: 500; font-size: 14px; width: 100% }
+.side .current, .side .current:hover { background: var(--tint); color: var(--gold); font-weight: 620 }
+.side .section { margin: 21px 10px 6px; border-top: 1px solid var(--line); padding: 23px 2px 3px; font-size: 11px; font-weight: 640; letter-spacing: .09em; text-transform: uppercase; color: var(--sub) }
+.side .saved { font-size: 13px; padding-block: 9px }
+.saved svg { width: 16px; height: 16px; color: var(--sub) }
+.side .help { margin-top: auto; font-size: 12px; gap: 8px; padding-inline: 8px; color: var(--sub) }
+header { display: flex; align-items: center; gap: 16px; padding: 0 3.2%; border-bottom: 1px solid var(--line); background: #131418 }
+.search { border: 1px solid #30323a; background: #1c1e24; height: 39px; padding: 0 11px; max-width: 540px; flex: 1; min-width: 0; color: var(--sub); gap: 10px }
+.search:focus-within { border-color: var(--gold) }
+.search input { background: transparent; border: none; outline: none; color: var(--ink); width: 100%; padding: 0; font-size: 14px }
+input::placeholder { color: #9398a4 }
+kbd { border: 1px solid #3b3e46; border-radius: 4px; padding: 0 6px; font: 12px/19px system-ui }
+header .gold { margin-left: auto; padding: 0 17px; font-size: 14px }
+.bell { position: relative; color: #d3d5de }
+.bell svg { width: 21px; height: 21px }
+.bell::after { position: absolute; content: ""; height: 7px; width: 7px; border: 2px solid #131418; border-radius: 50%; background: var(--gold); top: 4px; right: 6px }
+.avatar { display: grid; place-items: center; color: #deccff; background: #403650; width: 33px; height: 33px; border-radius: 50%; font-size: 12px; font-weight: 650 }
+.account { border-radius: 18px; color: var(--sub); gap: 6px }
+.mobile { display: none }
+main { min-width: 0; padding: 30px 3.2% 20px }
+.heading { gap: 14px; flex-wrap: wrap; margin-bottom: 20px }
+.controls { gap: 10px }
+.switch { display: flex; align-items: center; border: 1px solid #34363e; padding: 2px; background: var(--surface) }
+.switch .icon { min-height: 30px; width: 34px; border-radius: 5px }
+.switch [aria-pressed=true] { color: var(--ink); background: #393c44 }
+.sort { position: relative }
+.sort select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100% }
+.sort:focus-within { outline: 2px solid var(--gold) }
+.sort:hover { background: var(--lift) }
+.tabs { display: flex; align-items: center; gap: 26px; border-bottom: 1px solid var(--line); margin-bottom: 22px }
+.tab { padding: 6px 0 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--sub); font-weight: 570 }
+.tab:not(:disabled):hover { background: none }
+.tab.active { color: var(--gold); border-bottom-color: var(--gold) }
+.tab svg, .sort svg:last-of-type, .account svg { width: 14px; height: 14px }
+.count { margin-left: auto; margin-bottom: 8px; color: var(--sub); font-size: 13px }
+.gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 18px }
+.cover {
+  width: 100%; aspect-ratio: 1.65; display: block; border-radius: 9px;
+  background: #23252c url('covers.webp') var(--x) var(--y) / 409% auto no-repeat;
+  box-shadow: inset 0 0 0 1px #ffffff12
+}
+.card { display: block; min-width: 0; border-radius: 9px; transition: color .15s }
+.card:not(:disabled):hover { background: none; color: var(--gold) }
+.card:hover .cover { box-shadow: 0 0 0 2px var(--gold) }
+.name { margin: 10px 1px 3px; font-size: 16px; font-weight: 635; line-height: 1.3; letter-spacing: -.02em }
+.name > span:first-child, .meta > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.versions { display: inline-flex; gap: 5px; align-items: center; color: #b6bac3; font-size: 12px; font-weight: 510; margin-left: auto; letter-spacing: normal }
+.versions svg { width: 15px; height: 15px }
+.meta { gap: 7px; margin: 0 1px; white-space: nowrap }
+.dot { color: #717680 }
+.filters { margin: 0 0 18px; flex-wrap: wrap }
+.filters .action { font-size: 12px; min-height: 31px }
+.selected { color: var(--gold); background: var(--tint); border-color: #785632 }
+footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--sub); font-size: 13px }
+footer label { margin-left: auto }
+footer select { margin-left: 6px; border: 1px solid var(--line); padding: 4px 8px; border-radius: 6px }
+footer .icon { min-height: 30px; width: 30px; border: 1px solid var(--line) }
+table { width: 100%; text-align: left; border-collapse: collapse; font-variant-numeric: tabular-nums }
+th { color: var(--sub); font-size: 12px; font-weight: 550 }
+td, th { padding: 13px 10px; border-bottom: 1px solid var(--line) }
+td:last-child, th:last-child { text-align: right }
+td button { font-weight: 630 }
+.compact-studio { display: none }
+td .cover { width: 68px; flex: none; border-radius: 5px }
+.record { display: grid; grid-template-columns: minmax(190px,32%) 1fr; gap: 28px; align-items: start; margin-block: 12px }
+.record .cover { aspect-ratio: 1.51 }
+.record .stack { gap: 14px }
+.version { padding: 15px; border-radius: 8px; background: var(--surface) }
+.empty { display: grid; place-items: center; justify-items: center; text-align: center; gap: 14px; padding: 85px 12px }
+.empty > svg { width: 38px; height: 38px; color: var(--gold) }
+.empty p { max-width: 44ch }
+.app:has(.record, .empty) header .gold { background: var(--surface); color: var(--ink); border-color: var(--line) }
+dialog { width: min(460px,94%); padding: 22px; background: #1b1d22; border: 1px solid #3a3d45; border-radius: 14px; box-shadow: 0 20px 70px #0006 }
+dialog::backdrop { background: #0009 }
+dialog .icon { margin-left: auto }
+dialog .side { padding: 0; border: none; background: none }
+dialog .side .help { margin-top: 18px }
+dialog .section { margin-top: 8px }
+dialog .action { min-height: 40px }
+.field { display: block; border: 1px solid #3b3e46; padding: 10px 12px; width: 100%; background: var(--base); margin-top: 7px }
+@media (min-width: 1620px) { .gallery { grid-template-columns: repeat(5, minmax(0,1fr)) } }
+@media (max-width: 1170px) {
+  .gallery { grid-template-columns: repeat(3, minmax(0,1fr)) }
+  .app { grid-template-columns: 212px minmax(0,1fr) }
+  .side { padding-inline: 9px }
+}
+@media (max-width: 940px) {
+  .app { grid-template-columns: minmax(0,1fr); grid-template-rows: 64px 1fr; min-height: 660px }
+  .app > .side, .brand { display: none }
+  header { gap: 12px; padding-inline: 2.6% }
+  .mobile { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 680; letter-spacing: -.03em }
+  .mobile img { width: 26px }
+  .mobile svg { margin-right: 4px }
+  main { padding: 24px 2.8% 18px }
+  h1 { font-size: 26px }
+  .name { font-size: 15px }
+  .meta { font-size: 12px; gap: 5px }
+  .gallery { gap: 21px 14px }
+  .account svg, kbd { display: none }
+}
+@media (max-width: 690px) {
+  .app { grid-template-rows: auto 1fr }
+  header { flex-wrap: wrap; padding: 12px 16px; gap: 10px }
+  .search { order: 4; flex-basis: 100%; max-width: none }
+  header .gold { padding: 0 10px; min-height: 33px; gap: 4px }
+  main { padding: 20px 16px }
+  .heading { margin-bottom: 12px }
+  .heading h1 { width: 100% }
+  .version { gap: 10px }
+  .controls { width: 100%; gap: 7px }
+  .controls .action { padding-inline: 10px; gap: 6px }
+  .controls .switch { margin-left: auto }
+  .tabs { gap: 21px; margin-bottom: 17px }
+  .count { display: none }
+  .gallery { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px 12px }
+  .name { font-size: 14px; margin-top: 8px; gap: 3px }
+  .versions { gap: 3px; font-size: 11px }
+  .versions svg { width: 13px }
+  .meta { font-size: 12px; flex-wrap: wrap; gap: 1px 5px }
+  .meta .dot { display: none }
+  .meta span:first-child { width: 100% }
+  .record { grid-template-columns: 1fr; gap: 16px }
+  td, th { padding: 12px 4px; font-size: 13px }
+  td .cover, .studio-col { display: none }
+  .compact-studio { display: block; font-size: 12px; margin-top: 2px }
+  .sort svg:first-child { display: none }
+  footer label { display: flex; align-items: center }
+  footer { gap: 4px }
+  .record .row { flex-wrap: wrap }
+  .empty { padding: 48px 6px }
+  footer { font-size: 12px }
+}
+@media (max-width: 370px) {
+  .filters-label { display: none }
+  .mobile { gap: 5px; font-size: 14px }
+  .mobile img { width: 21px }
+  header { gap: 6px; padding-inline: 10px }
+  .tabs { gap: 15px }
+  .name { font-size: 13px }
+  .name > span:first-child { white-space: normal }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="brand"><img src="../share/share.svg" alt="">Framehouse</div>
+  <header>
+    <button class="mobile" data-do="menu" aria-label="Open navigation"><i data-icon="menu"></i><img src="../share/share.svg" alt="">Framehouse</button>
+    <label class="search"><i data-icon="search"></i><input aria-label="Search catalog" type="search" autocomplete="off" placeholder="Search videos, people, studios…"><kbd>/</kbd></label>
+    <button class="action gold" data-do="add"><i data-icon="plus"></i>Add</button>
+    <button class="icon bell" data-do="notifications" title="Notifications" aria-label="Notifications"><i data-icon="bell"></i></button>
+    <button class="account" data-do="account" title="Account menu" aria-label="Account menu"><span class="avatar">JD</span><i data-icon="down"></i></button>
+  </header>
+  <nav class="side" aria-label="Main"></nav>
+  <main></main>
+</div>
+<dialog aria-labelledby="modal-title"></dialog>
+<script>
+const paths = {
+  home: 'M3 10 12 3l9 7v10H15v-7H9v7H3z',
+  browse: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  identify: 'M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0',
+  edit: 'M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 3l4 4-10 10-5 1 1-5z',
+  bookmark: 'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5-7 5z',
+  help: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3h.01',
+  menu: 'M3 5h18M3 12h18M3 19h18',
+  plus: 'M5 12h14M12 5v14',
+  search: 'M3 10.5a7.5 7.5 0 1 0 15 0 7.5 7.5 0 1 0-15 0M16 16l5 5',
+  bell: 'M4 17q2-3 2-8a6 6 0 1 1 12 0q0 5 2 8zM10 20q2 2.5 4 0',
+  down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6',
+  layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  filter: 'M3 7h3m5 0h10M3 17h10m5 0h3M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M13 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  sort: 'M7 4v16m-4-4 4 4 4-4M13 5h8m-8 5h6m-6 5h4',
+  table: 'M3 4h18v16H3zM3 9h18M3 14.5h18M9 9v11',
+  close: 'M6 6l12 12M6 18 18 6',
+  film: 'M3 3h18v18H3zM7 3v18M17 3v18M3 9h4M3 15h4M17 9h4M17 15h4M7 12h10'
+}
+const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+document.querySelectorAll('i[data-icon]').forEach(i => i.outerHTML = icon(i.dataset.icon))
+const records = [
+  ['The Far Shore','Northlight','12 Oct 2025',3,'Documentary','Mara Lind','A field recordist returns to the black sand beaches of her childhood to capture the sound of a coastline in retreat.'],
+  ['Neon Hours','Koi Pictures','28 Sep 2025',2,'Drama','Rei Mori','A missed connection on the last train brings two strangers together in a city that never quite goes dark.'],
+  ['West of Nowhere','Mesa Films','06 Jun 2024',1,'Adventure','Jules Vale','With a borrowed car and a worn road map, two friends set off to find a town that disappeared from the map.'],
+  ['Silent Orbit','Parallax','22 Jan 2025',4,'Science fiction','Ana Park','An astronaut leaves the station to investigate a signal from a satellite that went silent years ago.'],
+  ['The Clearing','Northlight','17 Nov 2024',0,'Drama','Mara Lind','A family opens a long-abandoned cabin for one last summer in the forest.'],
+  ['In Motion','Atelier 16','09 Mar 2025',2,'Documentary','Luz Serra','A dancer and a costume designer prepare for opening night.'],
+  ['Saltwater','Tide Studio','14 Aug 2023',1,'Documentary','Noa West','A fishing crew charts the changing currents of the North Atlantic.'],
+  ['Casa Azul','Atelier 16','03 Jul 2025',0,'Drama','Luz Serra','An architect spends a weekend in the first house she designed.'],
+  ['Dust & Light','Mesa Films','19 Feb 2024',3,'Adventure','Jules Vale','A caravan navigates a shifting desert by the stars.'],
+  ['After Midnight','Koi Pictures','07 Apr 2025',2,'Drama','Rei Mori','The regulars at a roadside diner gather for its last night.'],
+  ['Blue Note','Tide Studio','15 May 2023',1,'Documentary','Noa West','A trumpet player revisits the clubs where he found his sound.'],
+  ['Winter Passage','Parallax','01 Dec 2024',0,'Adventure','Ana Park','A conductor takes the mountain route as the first snow falls.']
+].map(([title,studio,date,n,genre,director,description],id) => ({id,title,studio,date,n,genre,director,description}))
+const main = document.querySelector('main')
+const search = document.querySelector('input')
+const side = document.querySelector('nav')
+const dialog = document.querySelector('dialog')
+const action = (key,label,style='action',attr='') => `<button ${attr} class="${style}" data-do="${key}">${label}</button>`
+const tool = (key,symbol,label,attr='') => `<button class="icon" data-do="${key}" aria-label="${label}" title="${label}" ${attr}>${icon(symbol)}</button>`
+const cover = ({id}) => `<span class="cover" style="--x:${.36 + id%4*33.09}%;--y:${.7+Math.floor(id/4)*49.3}%"></span>`
+const meta = r => `<span class="meta"><span>${r.studio}</span><span class="dot">·</span>${r.date}</span>`
+const card = r => action('open:'+r.id, `${cover(r)}<span class="name"><span>${r.title}</span><span class="versions" title="${r.n} file versions" aria-label="${r.n} file versions">${icon('layers')}${r.n}</span></span>${meta(r)}`, 'card')
+const grid = results => `<div class="gallery">${results.map(card).join('')}</div>`
+const table = results => `<table><thead><tr><th>Title</th><th class="studio-col">Studio</th><th>Released</th><th>Versions</th></tr></thead><tbody>${results.map(r => `<tr><td>${action('open:'+r.id,cover(r)+r.title,'')}<small class="compact-studio">${r.studio}</small></td><td class="studio-col">${r.studio}</td><td>${r.date}</td><td>${r.n}</td></tr>`).join('')}</tbody></table>`
+const views = {'first':'No file versions','docs':'Documentaries','studio':'Northlight'}
+const sorts = ['Recently added','Title A–Z','Newest release']
+let view = 'grid', order = 0, filter = '', filtersOpen = false, size = 50, position = 0
+function navigation(current) {
+  function item(key,symbol,label,style='') {
+    return action(key,icon(symbol)+label,style+(key===current?' current':''))
+  }
+  side.innerHTML = item('home','home','Home')+item('browse','browse','Browse')+
+    item('identify','identify','Identify a video')+item('mine','edit','My contributions')+
+    '<div class="section">Saved searches</div>'+
+    Object.entries(views).map(([k,v])=>item('filter:'+k,'bookmark',v,'saved')).join('')+
+    item('help','help','Help & community rules','help')
+}
+function browse() {
+  navigation(filter?'filter:'+filter:'browse')
+  const query = search.value.toLowerCase().trim()
+  const results = records.filter(r =>
+    (!filter || (filter==='first' && !r.n) || (filter==='docs' && r.genre==='Documentary') || (filter==='studio' && r.studio==='Northlight')) &&
+    [r.title,r.studio,r.director,r.genre].some(s=>s.toLowerCase().includes(query)))
+  if(order===1) results.sort((a,b)=>a.title.localeCompare(b.title))
+  if(order===2) results.sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))
+  const n = results.length
+  main.innerHTML = `
+    <div class="row heading spread">
+      <h1>Browse</h1>
+      <div class="row controls">
+        ${action('filters',icon('filter')+'<span class="filters-label">Filters</span>','action'+(filtersOpen || filter?' selected':''),'aria-label="Filters" aria-expanded="'+filtersOpen+'"')}
+        <label class="action sort">${icon('sort')}${sorts[order]}${icon('down')}
+          <select aria-label="Sort videos" id="sort">${sorts.map((s,i)=>`<option ${i===order?'selected':''}>${s}</option>`).join('')}</select>
+        </label>
+        <div class="switch">${['grid','table'].map(v=>tool(v,v==='grid'?'browse':'table',v==='grid'?'Grid view':'Table view',`aria-pressed="${v===view}"`)).join('')}</div>
+      </div>
+    </div>
+    <div class="tabs">
+      ${action('browse','Videos','tab active')}${action('people','People','tab')}${action('studios','Studios','tab')}${action('more','More'+icon('down'),'tab')}
+      <span class="count">${n} video${n===1?'':'s'}</span>
+    </div>
+    ${filtersOpen || filter ? `<div class="row filters">${Object.entries(views).filter(([k])=>filtersOpen||k===filter).map(([k,v])=>action('filter:'+k,v+(k===filter?icon('close'):''),'action'+(k===filter?' selected':''))).join('')}</div>`:''}
+    ${n ? (view==='grid'?grid:table)(results)+`
+      <footer class="row">${n===1?'1':'1–'+n} of ${n}
+        <label>Per page<select id="size">${[25,50,100].map(s=>`<option ${size===s?'selected':''}>${s}</option>`).join('')}</select></label>
+        ${tool('prev','left','Previous page','disabled')}${tool('next','right','Next page','disabled')}
+      </footer>` :
+      `<div class="empty">${icon('search')}<h2>No results</h2>${filter?action('clear','Clear filters'):action('browse','Reset search')}</div>`}
+  `
+}
+function detail(r) {
+  main.innerHTML = `<div class="stack">
+    ${action('back',icon('left')+'Back to results','link')}
+    <div class="record">${cover(r)}
+      <div class="stack"><h1>${r.title}</h1>
+        <div class="row">${action('find:'+r.studio,r.studio,'link')}<small>·</small>${r.date}</div>
+        <p>${r.description}</p>
+        <div class="row">${action('edit:'+r.id,icon('edit')+'Suggest a correction','action gold')}</div>
+      </div>
+    </div>
+    <div class="rule row wrap"><small>Director</small>${action('find:'+r.director,r.director,'link')}</div>
+    <div class="row"><small>Genre</small>${action('find:'+r.genre,r.genre,'link')}</div>
+    <div class="rule row spread wrap"><h2>File versions (${r.n})</h2>${action('version',icon('plus')+(r.n?'Add version':'Add first version'))}</div>
+    ${['2160p','1080p','720p','480p'].slice(0,r.n).map((res,i)=>`<div class="row wrap version spread"><strong>${res}</strong><small>Exact · ${6-i} confirmations</small>${action('confirm','Confirm match')}</div>`).join('')}
+  </div>`
+}
+function panel(title,body) {
+  dialog.innerHTML = `<div class="stack"><div class="row spread"><h2 id="modal-title">${title}</h2>${tool('close','close','Close')}</div>${body}</div>`
+  if(!dialog.open) dialog.showModal()
+}
+function empty() {
+  navigation('home')
+  main.innerHTML = `<div class="empty">${icon('film')}<h1>Welcome to Framehouse</h1><p>Our community builds this catalog together. Start with a title. You can add a file version later.</p>${action('new',icon('plus')+'Add the first video','action gold')}${action('browse','Explore sample catalog','link')}</div>`
+}
+function editor(id) {
+  const r = records[id]
+  panel(r?'Suggest a correction':'Add a video',`
+    <label>Title (required)<input class="field" id="title" value="${r?.title||''}" placeholder="Video title" required></label>
+    <p>A title is enough to start. File versions are optional.</p>
+    <div class="row wrap spread">${action('draft','Save as Draft')}${action('preview','Preview changes','action gold')}</div>`)
+}
+function preview() {
+  const field = dialog.querySelector('#title')
+  if(!field.value.trim()) { field.value=''; field.reportValidity(); return }
+  const title = field.value.trim()
+  panel('Preview changes', '<div><small>Video title</small><h2 id="proposal"></h2></div><p>Only reviewers and you can see this proposal until it is approved.</p>'+action('demo','Submit for review','action gold'))
+  dialog.querySelector('#proposal').textContent = title
+}
+function choices(field) {
+  return [...new Set(records.map(r=>r[field]))].map(s=>action('find:'+s,s)).join('')
+}
+function go(key) {
+  const [cmd,arg] = key.split(':')
+  switch(cmd) {
+    case 'menu': return panel('Framehouse','<div class="side">'+side.innerHTML+'</div>')
+    case 'account': return panel('Contributor','<small>Framehouse · Design study</small>'+action('demo','API access')+action('empty','Preview empty share'))
+    case 'help': return panel('Help & community rules','<p>Open a video to read its metadata or suggest a correction. Choose Identify a video to check a local file.</p>'+action('empty','Preview empty share'))
+    case 'notifications': return panel('Notifications','<h3>The Clearing was approved</h3>'+action('open:4','View video'))
+    case 'mine': return panel('My contributions','<div><small>History · Approved</small><h3>The Clearing</h3></div>'+action('open:4','View video'))
+    case 'home':
+      dialog.close()
+      search.value = ''; filter = ''; navigation('home')
+      main.innerHTML = `<div class="stack"><div class="row spread wrap"><h1>Framehouse</h1>${action('identify',icon('identify')+'Identify a video')}</div><div class="row spread rule"><h2>Recently added</h2>${action('browse','Browse all','link')}</div>${grid(records.slice(0,4))}<div class="row wrap rule">${action('filter:first','Videos awaiting a first version')}${action('empty','Preview empty share','link')}</div></div>`
+      break
+    case 'empty': dialog.close(); search.value = ''; empty(); break
+    case 'people': return panel('People',choices('director'))
+    case 'studios': return panel('Studios',choices('studio'))
+    case 'more': return panel('More',action('demo','Categories')+action('genres','Genres')+action('demo','Tags')+action('demo','Sources'))
+    case 'genres': return panel('Genres',choices('genre'))
+    case 'version': return panel('Add a file version','<p>Publishing a new version makes its match available immediately. The video metadata stays unchanged.</p>'+action('demo','Choose a video file','action gold')+'<p>Your file stays on this device. Only its fingerprint is sent.</p>'+action('demo','Paste an OSHash'))
+    case 'identify': return panel('Identify a video',action('demo','Choose a video file','action gold')+'<p>Your file stays on this device. Only its fingerprint is sent.</p>'+action('demo','Paste an OSHash'))
+    case 'add': return panel('Add a record',action('check','Video')+action('demo','Person')+action('demo','Studio')+action('demo','More record types'))
+    case 'check': return panel('Check for an existing video',action('search','Search the catalog')+action('new','Create a video','action gold'))
+    case 'new': case 'edit': return editor(arg)
+    case 'preview': return preview()
+    case 'draft': case 'demo': case 'confirm': return panel('Design preview','<p>This study uses fictional records. No file is read and no changes are saved or sent.</p>'+action('close','Close'))
+    case 'close': return dialog.close()
+    case 'open': dialog.close(); position = window.scrollY; detail(records[arg]); break
+    case 'back':
+      browse()
+      main.querySelector('[data-do="open:'+main.dataset.last+'"]')?.focus({preventScroll:true})
+      return window.scrollTo(0,position)
+    case 'filters': filtersOpen = !filtersOpen; browse(); return main.querySelector('[data-do=filters]').focus()
+    case 'filter': dialog.close(); filter = filter===arg?'':arg; filtersOpen = false; browse(); break
+    case 'clear': filter = ''; return browse()
+    case 'grid': case 'table':
+      view = cmd
+      browse()
+      return main.querySelector('[data-do='+cmd+']').focus()
+    case 'search': case 'browse': case 'find':
+      dialog.close(); filter = ''; filtersOpen = false; search.value = arg||''; browse()
+      if(cmd==='search') search.focus()
+      break
+  }
+  if(cmd==='open') main.dataset.last = arg
+  window.scrollTo(0,0)
+}
+document.addEventListener('click', e => {
+  const control = e.target.closest('[data-do]')
+  if(control) go(control.dataset.do)
+})
+document.addEventListener('change', e => {
+  if(e.target.id==='sort') order = e.target.selectedIndex
+  else if(e.target.id==='size') size = Number(e.target.value)
+  else return
+  browse()
+})
+document.addEventListener('keydown', e => {
+  if(e.key==='/' && !dialog.open && e.target!==search) { e.preventDefault(); search.focus() }
+})
+search.addEventListener('input',browse)
+browse()
+</script>
+</body>
+</html>
