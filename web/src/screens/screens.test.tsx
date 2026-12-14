@@ -1,7 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
+import {
+  bootstrap,
+  emptyHome,
+  json,
+  mockFetch,
+  renderApp,
+  session,
+  testLocation,
+} from '../test/utils';
 
 describe('setup wizard', () => {
   const pending = bootstrap({ setup: 'pending', share: { ...bootstrap().share, name: null } });
@@ -135,6 +143,7 @@ describe('join page', () => {
         emailRestricted: false,
       }),
       'POST /api/web/registration': json(201, session('reader', { username: 'newbie' })),
+      'GET /api/web/home': json(200, emptyHome()),
     });
     const user = userEvent.setup();
     renderApp('/join#tok');
@@ -179,7 +188,10 @@ describe('join page', () => {
 
 describe('home', () => {
   function renderHome(role: Parameters<typeof session>[0]) {
-    mockFetch({ 'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })) });
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
+      'GET /api/web/home': json(200, emptyHome()),
+    });
     return renderApp('/');
   }
 

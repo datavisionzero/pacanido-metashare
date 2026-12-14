@@ -35,6 +35,9 @@ export function withoutError(errors: FieldErrors, key: string): FieldErrors {
   return Object.fromEntries(Object.entries(errors).filter(([name]) => name !== key));
 }
 
+/** The server's minimum password length (decision record 0007). The server checks every other rule. */
+export const MIN_PASSWORD_LENGTH = 10;
+
 export function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+$/.test(value);
 }

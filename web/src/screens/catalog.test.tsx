@@ -1,0 +1,363 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { RecordView, Role, VideoSummary } from '../api';
+import {
+  bootstrap,
+  emptyHome,
+  json,
+  mockFetch,
+  renderApp,
+  session,
+  testLocation,
+} from '../test/utils';
+
+// Synthetic catalog data. It exists only in tests and never ships with the app.
+
+const VIDEO: VideoSummary = {
+  id: 'v-1',
+  title: 'Harbor Lights',
+  publishedOn: '2024-05-17',
+  studios: [{ id: 's-1', name: 'North Pier' }],
+  versionCount: 2,
+};
+
+function videoPage(items: VideoSummary[], total = items.length, page = 1, pageSize = 25) {
+  return { items, total, page, pageSize };
+}
+
+function record(overrides: Partial<RecordView> = {}): RecordView {
+  return {
+    id: 'v-1',
+    type: 'video',
+    revision: 3,
+    document: {
+      title: 'Harbor Lights',
+      description: 'A night at the harbor.',
+      publishedOn: '2024-05-17',
+      recordedOn: '2024-04-02',
+    },
+    versions: [
+      {
+        id: 'fv-1',
+        oshash: '0123456789abcdef',
+        label: '1080p',
+        width: 1920,
+        height: 1080,
+        durationSeconds: 3725,
+        fileSize: 1_500_000_000,
+        confirmations: 4,
+        confidence: 'exact',
+        addedAt: '2026-11-01T10:00:00Z',
+      },
+    ],
+    lock: null,
+    attribution: {
+      publishedAt: '2026-11-01T10:00:00Z',
+      kind: 'manual',
+      author: { username: 'ava' },
+    },
+    ...overrides,
+  };
+}
+
+function signedIn(role: Role) {
+  return { 'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })) };
+}
+
+describe('browse', () => {
+  it('lists videos in a compact table with the count and server paging', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 60)),
+    });
+    renderApp('/browse');
+
+    const table = await screen.findByRole('table', { name: 'Videos' });
+    const row = within(table).getByRole('row', { name: /Harbor Lights/ });
+    expect(within(row).getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+    expect(within(row).getAllByText('North Pier').length).toBeGreaterThan(0);
+    expect(screen.getByText('60 videos')).toBeInTheDocument();
+    expect(screen.getByText('1–50 of 60')).toBeInTheDocument();
+    expect(testLocation().pathname).toBe('/browse/videos');
+
+    const request = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(request?.query).get('pageSize')).toBe('50');
+    expect(new URLSearchParams(request?.query).get('sort')).toBe('title');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(testLocation().search).toBe('?page=2'));
+    await waitFor(() =>
+      expect(calls.some((call) => new URLSearchParams(call.query).get('page') === '2')).toBe(true),
+    );
+  });
+
+  it('remembers the page size for the member', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 60)),
+    });
+    const { unmount } = renderApp('/browse/videos');
+    await userEvent.selectOptions(await screen.findByLabelText('Per page'), '100');
+    await waitFor(() =>
+      expect(calls.some((call) => new URLSearchParams(call.query).get('pageSize') === '100')).toBe(
+        true,
+      ),
+    );
+    unmount();
+
+    calls.length = 0;
+    renderApp('/browse/videos');
+    expect(await screen.findByLabelText('Per page')).toHaveValue('100');
+    expect(new URLSearchParams(calls.at(-1)?.query).get('pageSize')).toBe('100');
+  });
+
+  it('distinguishes an empty share from a search without results', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/catalog/videos': json(200, videoPage([], 0)),
+    });
+    renderApp('/browse/videos');
+    expect(await screen.findByRole('heading', { name: 'No videos yet' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add the first video' })).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search videos' }), 'pier');
+    expect(
+      await screen.findByRole('heading', { name: 'No videos match “pier”' }),
+    ).toBeInTheDocument();
+    expect(testLocation().search).toBe('?q=pier');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(await screen.findByRole('heading', { name: 'No videos yet' })).toBeInTheDocument();
+  });
+
+  it('never puts an OSHash typed into the list search into the address', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO])),
+    });
+    renderApp('/browse/videos');
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Search videos' }),
+      '0123456789ABCDEF{Enter}',
+    );
+    expect(await screen.findByText(/That looks like an OSHash/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(testLocation().search).toBe('');
+    expect(calls.some((call) => /0123456789abcdef/i.test(call.query))).toBe(false);
+  });
+
+  it('opens the other record types from the tabs and the More menu', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO])),
+      'GET /api/web/catalog/people': json(200, videoPage([], 0)),
+      'GET /api/web/catalog/tags': json(200, {
+        items: [{ id: 't-1', name: 'Outdoor' }],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+      }),
+    });
+    renderApp('/browse/videos');
+    const tabs = await screen.findByRole('navigation', { name: 'Record types' });
+    await userEvent.click(within(tabs).getByRole('link', { name: 'People' }));
+    expect(await screen.findByRole('heading', { name: 'No people yet' })).toBeInTheDocument();
+
+    const currentTabs = screen.getByRole('navigation', { name: 'Record types' });
+    await userEvent.click(within(currentTabs).getByRole('button', { name: 'More record types' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Tags' }));
+    expect(await screen.findByRole('link', { name: 'Outdoor' })).toHaveAttribute(
+      'href',
+      '/tags/t-1',
+    );
+  });
+
+  it('opens Browse → Videos with the header search text', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/home': json(200, emptyHome()),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO])),
+    });
+    renderApp('/');
+    const header = await screen.findByRole('banner');
+    await userEvent.type(within(header).getByRole('searchbox'), 'harbor{Enter}');
+    await waitFor(() => expect(testLocation().pathname).toBe('/browse/videos'));
+    expect(testLocation().search).toBe('?q=harbor');
+    await waitFor(() =>
+      expect(calls.some((call) => new URLSearchParams(call.query).get('q') === 'harbor')).toBe(
+        true,
+      ),
+    );
+  });
+});
+
+describe('record page', () => {
+  it('shows the video, its versions, attribution, and the record ID', async () => {
+    mockFetch({ ...signedIn('reader'), 'GET /api/web/records/v-1': json(200, record()) });
+    renderApp('/videos/v-1');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Harbor Lights', level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('A night at the harbor.')).toBeInTheDocument();
+    expect(screen.getByText('Released May 17, 2024')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'File versions (1)' })).toBeInTheDocument();
+    expect(screen.getByText('0123456789abcdef')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy OSHash' })).toBeInTheDocument();
+    expect(screen.getByText('1080p')).toBeInTheDocument();
+    expect(screen.getByText(/1920×1080/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Proposed by ava and published after review on .*\. Revision 3\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText('More details')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Record ID' })).toHaveValue('v-1');
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument();
+  });
+
+  it('offers Edit and Add version to a Contributor', async () => {
+    mockFetch({ ...signedIn('contributor'), 'GET /api/web/records/v-1': json(200, record()) });
+    renderApp('/videos/v-1');
+    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
+      'href',
+      '/videos/v-1/edit',
+    );
+    expect(screen.getByRole('button', { name: 'Add version' })).toBeInTheDocument();
+  });
+
+  it('explains a lock and keeps hash actions available', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/records/v-1': json(
+        200,
+        record({ versions: [], lock: { kind: 'open_submission' } }),
+      ),
+    });
+    renderApp('/videos/v-1');
+    expect(await screen.findByText('A submission is waiting for review')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
+  });
+
+  it('states when a record is not available', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/records/missing': json(404, { code: 'not_found', message: 'Not found.' }),
+    });
+    renderApp('/videos/missing');
+    expect(
+      await screen.findByRole('heading', { name: 'This record is not available' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('add version', () => {
+  async function openDialog(reply: Parameters<typeof json>) {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/records/v-1': json(200, record({ versions: [] })),
+      'POST /api/web/records/v-1/versions': json(...reply),
+    });
+    renderApp('/videos/v-1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add first version' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a file version' });
+    return { calls, dialog };
+  }
+
+  it('lowercases the OSHash and publishes the version', async () => {
+    const version = record().versions?.[0];
+    const { calls, dialog } = await openDialog([201, { outcome: 'added', version }]);
+    const input = within(dialog).getByLabelText('OSHash');
+    await userEvent.type(input, '0123456789ABCDEF');
+    expect(input).toHaveValue('0123456789abcdef');
+    await userEvent.type(within(dialog).getByLabelText(/^Label/), '1080p');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
+
+    expect(await screen.findByText('The version was added and is published.')).toBeInTheDocument();
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toEqual({ oshash: '0123456789abcdef', label: '1080p' });
+  });
+
+  it('rejects a value that is not an OSHash before sending it', async () => {
+    const { calls, dialog } = await openDialog([201, {}]);
+    await userEvent.type(within(dialog).getByLabelText('OSHash'), '12345');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
+    expect(
+      await within(dialog).findByText('An OSHash has exactly 16 characters from 0–9 and a–f.'),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('says when the version is already known', async () => {
+    const version = record().versions?.[0];
+    const { dialog } = await openDialog([200, { outcome: 'exists', version }]);
+    await userEvent.type(within(dialog).getByLabelText('OSHash'), '0123456789abcdef');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Already known — nothing was added' }),
+    ).toBeInTheDocument();
+  });
+
+  it('explains a hash conflict', async () => {
+    const { dialog } = await openDialog([
+      409,
+      { code: 'hash_conflict', message: 'This OSHash already belongs to another video.' },
+    ]);
+    await userEvent.type(within(dialog).getByLabelText('OSHash'), '0123456789abcdef');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
+    expect(
+      await within(dialog).findByText('This OSHash already belongs to another video.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('home', () => {
+  it('shows personal tasks first, recently added videos, and totals', async () => {
+    mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/home': json(
+        200,
+        emptyHome({
+          totals: {
+            videos: 12,
+            versions: 30,
+            people: 4,
+            studios: 1,
+            categories: 0,
+            genres: 0,
+            tags: 0,
+            sources: 0,
+            members: 6,
+          },
+          recentlyAdded: [VIDEO],
+          tasks: { pendingReview: 3, ownPending: 1, ownDrafts: 2 },
+        }),
+      ),
+    });
+    renderApp('/');
+
+    const tasks = await screen.findByRole('region', { name: 'Your tasks' });
+    expect(within(tasks).getByRole('link', { name: '3 submissions to review' })).toHaveAttribute(
+      'href',
+      '/review/submissions',
+    );
+    expect(within(tasks).getByRole('link', { name: '2 drafts to finish' })).toHaveAttribute(
+      'href',
+      '/contributions',
+    );
+    expect(
+      within(tasks).getByRole('link', { name: '1 submission awaiting review' }),
+    ).toHaveAttribute('href', '/contributions?tab=pending');
+    expect(screen.getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+    expect(screen.getByText('studio')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.queryByText(/Welcome to/)).not.toBeInTheDocument();
+  });
+});

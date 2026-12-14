@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Role } from '../api';
-import { bootstrap, json, mockFetch, renderApp, session } from '../test/utils';
+import { bootstrap, emptyHome, json, mockFetch, renderApp, session } from '../test/utils';
 import { canAdd, navigationFor } from './navigation';
 
 function labels(role: Role) {
@@ -44,7 +44,10 @@ describe('navigationFor', () => {
 });
 
 function renderShell(role: Role, path = '/') {
-  mockFetch({ 'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })) });
+  mockFetch({
+    'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
+    'GET /api/web/home': json(200, emptyHome()),
+  });
   return renderApp(path);
 }
 
@@ -83,8 +86,10 @@ describe('app shell', () => {
   });
 
   it('shows the shared placeholder for planned destinations', async () => {
-    renderShell('reader', '/browse');
-    expect(await screen.findByRole('heading', { name: 'Browse', level: 1 })).toBeInTheDocument();
+    renderShell('reader', '/identify');
+    expect(
+      await screen.findByRole('heading', { name: 'Identify a video', level: 1 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Not available yet' })).toBeInTheDocument();
   });
 

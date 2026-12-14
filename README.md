@@ -63,9 +63,12 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 | Suite | Content | Status |
 |---|---|---|
 | `integration` | `tests/Metashare.Extended.Tests`: PostgreSQL integration and acceptance cases through the real HTTP surfaces and CLI | Available |
-| `e2e`, `conformance`, `ops`, `load` | Browser flows, pacanido conformance, installation and restore, capacity | Planned |
+| `e2e` | Browser flows with Playwright and Chromium against a disposable server and PostgreSQL container | Available |
+| `conformance`, `ops`, `load` | pacanido conformance, installation and restore, capacity | Planned |
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
+
+The `e2e` suite builds the web app and the fixture host into a temporary directory, starts PostgreSQL and the host on free ports between 5180 and 5199, and removes everything afterwards, also on failure. Its first run installs the suite's npm packages and Playwright's Chromium. Run one case with `scripts/extended-tests.sh e2e -- --grep M1-02`, or keep a stack running for manual checks with `tests/e2e/run.sh --serve`. Set `E2E_PORT_RANGE` to use other ports. Reports and traces go to `TestResults/extended/e2e/`.
 
 ### Running the server locally
 

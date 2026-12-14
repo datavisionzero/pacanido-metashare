@@ -104,6 +104,19 @@ export function InvitationsPage() {
         setRevoking(null);
         toast.show({ message: `The ${label} invitation was revoked.` });
       },
+      onError: (error) => {
+        // Someone redeemed or revoked it in the meantime. The list reloads and shows its status.
+        if (
+          isApiError(error) &&
+          (error.code === 'invitation_not_pending' || error.code === 'invitation_not_found')
+        ) {
+          setRevoking(null);
+          toast.show({
+            message: `The ${label} invitation is no longer pending. The list shows its current status.`,
+            tone: 'info',
+          });
+        }
+      },
     });
   };
 

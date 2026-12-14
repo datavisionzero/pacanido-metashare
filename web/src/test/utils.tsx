@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { vi } from 'vitest';
-import type { Bootstrap, Role, Session } from '../api';
+import type { Bootstrap, HomeSummary, Role, Session } from '../api';
 import { AppProviders, Boot } from '../app/App';
 
 // Synthetic test data. It exists only in tests and never ships with the app.
@@ -33,9 +33,31 @@ export function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
   };
 }
 
+/** The home summary of a share without published records. */
+export function emptyHome(overrides: Partial<HomeSummary> = {}): HomeSummary {
+  return {
+    totals: {
+      videos: 0,
+      versions: 0,
+      people: 0,
+      studios: 0,
+      categories: 0,
+      genres: 0,
+      tags: 0,
+      sources: 0,
+      members: 1,
+    },
+    recentlyAdded: [],
+    tasks: { ownPending: 0, ownDrafts: 0 },
+    ...overrides,
+  };
+}
+
 export interface RecordedCall {
   method: string;
   path: string;
+  /** The query string without the leading question mark. */
+  query: string;
   headers: Record<string, string>;
   body: unknown;
 }
@@ -55,7 +77,9 @@ export function mockFetch(handlers: Record<string, Handler>) {
   const calls: RecordedCall[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const path = new URL(url, 'http://localhost').pathname;
+    const parsed = new URL(url, 'http://localhost');
+    const path = parsed.pathname;
+    const query = parsed.search.replace(/^\?/, '');
     const method = (init?.method ?? 'GET').toUpperCase();
     const headers = Object.fromEntries(
       Object.entries((init?.headers ?? {}) as Record<string, string>).map(([key, value]) => [
@@ -64,7 +88,7 @@ export function mockFetch(handlers: Record<string, Handler>) {
       ]),
     );
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const call = { method, path, headers, body };
+    const call = { method, path, query, headers, body };
     calls.push(call);
     const handler = handlers[`${method} ${path}`];
     if (!handler) {
@@ -116,13 +140,24 @@ export function testLocation() {
 /** Renders the whole app at a path with the real boot logic and mocked fetch. */
 export function renderApp(path = '/') {
   const client = testQueryClient();
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <>
+            <Boot />
+            <LocationProbe />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [path] },
+  );
   const result = render(
     <AppProviders client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Boot />
-        <LocationProbe />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </AppProviders>,
   );
-  return { ...result, client };
+  return { ...result, client, router };
 }

@@ -22,8 +22,9 @@ import {
   ServiceFailureState,
   TextField,
 } from '../../components';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatWait } from '../../lib/format';
 import {
+  MIN_PASSWORD_LENGTH,
   looksLikeEmail,
   splitServerErrors,
   summarize,
@@ -152,6 +153,9 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
     const found: FieldErrors = {};
     if (!values.username.trim()) found.username = 'Choose a username.';
     if (!values.password) found.password = 'Choose a password.';
+    else if (values.password.length < MIN_PASSWORD_LENGTH) {
+      found.password = 'Use at least 10 characters for the password.';
+    }
     if (values.password && values.passwordConfirmation !== values.password) {
       found.passwordConfirmation = 'The passwords do not match.';
     }
@@ -188,6 +192,14 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
         }
         if (error.code === 'invitation_unavailable') {
           onUnavailable();
+          return;
+        }
+        if (error.code === 'too_many_attempts') {
+          setFormError(
+            error.retryAfter
+              ? `Too many attempts. Try again in ${formatWait(error.retryAfter)}.`
+              : 'Too many attempts. Wait a few minutes and try again.',
+          );
           return;
         }
         if (error.code === 'username_taken') {
@@ -232,7 +244,7 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
         <PasswordField
           id={FIELD_IDS.password}
           label="Password"
-          hint="Use a long password that you do not use anywhere else."
+          hint="At least 10 characters. A long passphrase that you use nowhere else works best."
           value={values.password}
           onChange={update('password')}
           error={errors.password}

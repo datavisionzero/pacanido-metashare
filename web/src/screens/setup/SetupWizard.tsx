@@ -6,6 +6,8 @@ import { isApiError, queryKeys, useSetup, type SetupRequest } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, ErrorSummary, Notice, PasswordField, TextField } from '../../components';
+import { formatWait } from '../../lib/format';
+import { MIN_PASSWORD_LENGTH } from '../../lib/forms';
 import {
   looksLikeEmail,
   splitServerErrors,
@@ -24,6 +26,7 @@ interface Values {
   password: string;
   passwordConfirmation: string;
   email: string;
+  displayName: string;
 }
 
 const EMPTY: Values = {
@@ -33,6 +36,7 @@ const EMPTY: Values = {
   password: '',
   passwordConfirmation: '',
   email: '',
+  displayName: '',
 };
 
 // Server field paths mapped to control ids, in form order.
@@ -43,6 +47,7 @@ const FIELD_IDS = {
   'administrator.password': 'setup-password',
   passwordConfirmation: 'setup-password-confirmation',
   'administrator.email': 'setup-email',
+  'administrator.displayName': 'setup-display-name',
 };
 
 const VALUE_KEYS: Record<keyof Values, string> = {
@@ -52,6 +57,7 @@ const VALUE_KEYS: Record<keyof Values, string> = {
   password: 'administrator.password',
   passwordConfirmation: 'passwordConfirmation',
   email: 'administrator.email',
+  displayName: 'administrator.displayName',
 };
 
 function validate(values: Values): FieldErrors {
@@ -60,6 +66,9 @@ function validate(values: Values): FieldErrors {
   if (!values.shareName.trim()) errors.shareName = 'Enter a name for the share.';
   if (!values.username.trim()) errors['administrator.username'] = 'Enter a username.';
   if (!values.password) errors['administrator.password'] = 'Enter a password.';
+  else if (values.password.length < MIN_PASSWORD_LENGTH) {
+    errors['administrator.password'] = 'Use at least 10 characters for the password.';
+  }
   if (values.password && values.passwordConfirmation !== values.password) {
     errors.passwordConfirmation = 'The passwords do not match.';
   }
@@ -102,6 +111,7 @@ export function SetupWizard() {
 
   const finish = () => {
     const email = values.email.trim();
+    const displayName = values.displayName.trim();
     const body: SetupRequest = {
       setupCode: values.setupCode.trim(),
       shareName: values.shareName.trim(),
@@ -109,6 +119,7 @@ export function SetupWizard() {
         username: values.username.trim(),
         password: values.password,
         ...(email ? { email } : {}),
+        ...(displayName ? { displayName } : {}),
       },
     };
     setup.mutate(body, {
@@ -125,6 +136,14 @@ export function SetupWizard() {
       onError: (error) => {
         if (isApiError(error) && error.code === 'setup_complete') {
           setAlreadyComplete(true);
+          return;
+        }
+        if (isApiError(error) && error.code === 'too_many_attempts') {
+          setFormError(
+            error.retryAfter
+              ? `Too many setup attempts. Try again in ${formatWait(error.retryAfter)}.`
+              : 'Too many setup attempts. Wait a few minutes and try again.',
+          );
           return;
         }
         if (isApiError(error) && error.code === 'invalid_setup_code') {
@@ -298,7 +317,7 @@ export function SetupWizard() {
           <PasswordField
             id={FIELD_IDS['administrator.password']}
             label="Password"
-            hint="Use a long password that you do not use anywhere else."
+            hint="At least 10 characters. A long passphrase that you use nowhere else works best."
             value={values.password}
             onChange={update('password')}
             error={errors['administrator.password']}
@@ -324,6 +343,17 @@ export function SetupWizard() {
             onChange={update('email')}
             error={errors['administrator.email']}
             autoComplete="email"
+          />
+          <TextField
+            id={FIELD_IDS['administrator.displayName']}
+            label="Display name"
+            optional
+            hint="Shown to members instead of the username."
+            value={values.displayName}
+            onChange={update('displayName')}
+            error={errors['administrator.displayName']}
+            autoComplete="nickname"
+            maxLength={80}
           />
         </fieldset>
         <div className="form-actions">

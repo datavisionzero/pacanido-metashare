@@ -95,6 +95,22 @@ describe('boot', () => {
     ).toBeInTheDocument();
   });
 
+  it('signs out from the account menu and shows the sign-in page', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('contributor') })),
+      'DELETE /api/web/session': json(204),
+    });
+    const user = userEvent.setup();
+    renderApp('/');
+    await user.click(await screen.findByRole('button', { name: 'Account menu' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByText('You are signed out.')).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'DELETE')?.headers['x-metashare-csrf']).toBe(
+      'csrf-test-token',
+    );
+  });
+
   it('shows a service failure with a retry when bootstrap fails', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(503, {

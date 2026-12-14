@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { useBootstrap, type Bootstrap, type Member, type ShareInfo } from '../api';
 
 /** The bootstrap data. Only call below <Boot>, which renders children once it has loaded. */
@@ -17,9 +17,16 @@ export function useMember(): Member | null {
   return useBootstrapData().session?.member ?? null;
 }
 
+/**
+ * The member of the session that <Boot> rendered the signed-in shell for. Reading it from context
+ * instead of the query cache keeps the shell consistent while a sign-out or an expired session is
+ * still on its way to <Boot>, for example when a navigation renders the shell in between.
+ */
+export const SignedInMemberContext = createContext<Member | null>(null);
+
 /** The signed-in member. Only call inside the signed-in shell. */
 export function useSignedInMember(): Member {
-  const member = useMember();
+  const member = useContext(SignedInMemberContext);
   if (!member) throw new Error('No member is signed in.');
   return member;
 }

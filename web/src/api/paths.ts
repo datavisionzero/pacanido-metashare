@@ -14,7 +14,35 @@ export const paths = {
   apiKeys: `${web}/account/api-keys`,
   apiKey: (id: string) => `${web}/account/api-keys/${encodeURIComponent(id)}`,
   logo: `${web}/logo`,
+  home: `${web}/home`,
+  catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
+  record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
+  recordVersions: (id: string) => `${web}/records/${encodeURIComponent(id)}/versions`,
+  drafts: `${web}/contributions/drafts`,
+  draft: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}`,
+  draftPreview: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/preview`,
+  draftSubmit: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/submit`,
+  submissions: `${web}/contributions/submissions`,
+  submission: (id: string) => `${web}/contributions/submissions/${encodeURIComponent(id)}`,
+  reviewSubmissions: `${web}/review/submissions`,
+  reviewSubmission: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}`,
+  reviewApprove: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/approve`,
+  reviewReject: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/reject`,
 } as const;
+
+/** Appends the defined, non-empty parameters as a query string. */
+export function withQuery(
+  path: string,
+  params: Record<string, string | number | undefined | null>,
+): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
+}
 
 /** The bundled share mark, used until an Administrator uploads a logo. */
 export const DEFAULT_LOGO_URL = '/share.svg';

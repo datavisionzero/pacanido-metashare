@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { createQueryClient, useBootstrap } from '../api';
 import { LoadingState, ServiceFailureState, ToastProvider } from '../components';
+import { ErrorBoundary } from './ErrorBoundary';
 import { SetupRoutes, SignedInRoutes, SignedOutRoutes } from './routes';
+import { SignedInMemberContext } from './useSession';
 
 /**
  * Decides between setup, the signed-out landing page, and the signed-in shell from
@@ -15,7 +17,11 @@ export function Boot() {
   if (bootstrap.data) {
     if (bootstrap.data.setup === 'pending') return <SetupRoutes />;
     if (!bootstrap.data.session) return <SignedOutRoutes />;
-    return <SignedInRoutes />;
+    return (
+      <SignedInMemberContext value={bootstrap.data.session.member}>
+        <SignedInRoutes />
+      </SignedInMemberContext>
+    );
   }
 
   return (
@@ -43,13 +49,29 @@ export function AppProviders({ client, children }: { client: QueryClient; childr
   );
 }
 
+/**
+ * A data router with one catch-all route: <Boot> renders the route tree for the current state.
+ * The data router is needed for navigation blocking, which guards unsaved editor changes.
+ */
+function createRouter() {
+  return createBrowserRouter([
+    {
+      path: '*',
+      element: (
+        <ErrorBoundary>
+          <Boot />
+        </ErrorBoundary>
+      ),
+    },
+  ]);
+}
+
 export function App() {
   const [client] = useState(createQueryClient);
+  const [router] = useState(createRouter);
   return (
     <AppProviders client={client}>
-      <BrowserRouter>
-        <Boot />
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </AppProviders>
   );
 }

@@ -1,0 +1,457 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { Draft, Preview, ProposalItem, Role, ReviewSubmission } from '../api';
+import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
+
+// Synthetic proposal data. It exists only in tests and never ships with the app.
+
+const NEW_VIDEO: ProposalItem = {
+  ref: 'new-1',
+  type: 'video',
+  action: 'create',
+  document: { title: 'Harbor Lights' },
+};
+
+function draft(overrides: Partial<Draft> = {}): Draft {
+  return {
+    id: 'd-1',
+    version: 1,
+    items: [NEW_VIDEO],
+    updatedAt: '2026-12-01T10:00:00Z',
+    expiresAt: '2026-12-31T10:00:00Z',
+    ...overrides,
+  };
+}
+
+function preview(overrides: Partial<Preview> = {}): Preview {
+  return {
+    previewToken: 'token-1',
+    outcome: 'submit_for_review',
+    records: [
+      {
+        ref: 'new-1',
+        type: 'video',
+        action: 'create',
+        label: 'New',
+        title: 'Harbor Lights',
+        changes: [
+          { field: 'title', kind: 'added', after: 'Harbor Lights' },
+          { field: 'publishedOn', kind: 'added', after: '2024-05-17' },
+        ],
+      },
+    ],
+    warnings: [],
+    errors: [],
+    ...overrides,
+  };
+}
+
+function signedIn(role: Role) {
+  return { 'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })) };
+}
+
+describe('add a video', () => {
+  it('searches existing videos first and reuses the search text as the title', async () => {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/catalog/videos': json(200, {
+        items: [{ id: 'v-9', title: 'Harbor Nights', studios: [], versionCount: 1 }],
+        total: 1,
+        page: 1,
+        pageSize: 10,
+      }),
+      'POST /api/web/contributions/drafts': json(201, draft()),
+      'GET /api/web/contributions/drafts/d-1': json(200, draft()),
+    });
+    renderApp('/add');
+    await userEvent.click(await screen.findByRole('link', { name: /Video/ }));
+
+    await userEvent.type(await screen.findByLabelText('Title'), 'Harbor Lights');
+    expect(await screen.findByRole('link', { name: 'Harbor Nights' })).toHaveAttribute(
+      'href',
+      '/videos/v-9',
+    );
+    const search = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(search?.query).get('q')).toBe('Harbor Lights');
+
+    await userEvent.click(screen.getByRole('button', { name: /create a new video/i }));
+    const title = await screen.findByRole('textbox', { name: /Title/ });
+    expect(title).toHaveValue('Harbor Lights');
+    expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save as Draft' }));
+    await waitFor(() => expect(testLocation().pathname).toBe('/contributions/drafts/d-1'));
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toEqual({ items: [NEW_VIDEO] });
+    expect(await screen.findByText(/Draft saved/)).toBeInTheDocument();
+  });
+});
+
+describe('video editor', () => {
+  function renderDraft(extra: Parameters<typeof mockFetch>[0] = {}) {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, draft()),
+      'PUT /api/web/contributions/drafts/d-1': (call) =>
+        json(200, draft({ version: 2, items: (call.body as { items: ProposalItem[] }).items })),
+      ...extra,
+    });
+    renderApp('/contributions/drafts/d-1');
+    return calls;
+  }
+
+  it('saves with Ctrl+S and sends the draft version', async () => {
+    const calls = renderDraft();
+    const description = await screen.findByRole('textbox', { name: /Description/ });
+    await userEvent.type(description, 'A night at the harbor.');
+    fireEvent.keyDown(document, { key: 's', ctrlKey: true });
+
+    await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toEqual({
+      version: 1,
+      items: [
+        {
+          ...NEW_VIDEO,
+          document: { title: 'Harbor Lights', description: 'A night at the harbor.' },
+        },
+      ],
+    });
+    expect(await screen.findByText(/Draft saved/)).toBeInTheDocument();
+  });
+
+  it('asks before leaving with unsaved changes', async () => {
+    renderDraft({ 'GET /api/web/contributions/drafts': json(200, { items: [] }) });
+    await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Changed');
+    await userEvent.click(screen.getByRole('link', { name: 'My contributions' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
+    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('Changed');
+  });
+
+  it('explains a draft changed elsewhere instead of overwriting it', async () => {
+    renderDraft({
+      'PUT /api/web/contributions/drafts/d-1': json(409, {
+        code: 'draft_conflict',
+        message: 'The draft changed.',
+      }),
+    });
+    await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Save as Draft' }));
+    expect(
+      await screen.findByText('This draft changed in another tab or on another device'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep my changes' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('Mine');
+  });
+
+  it('saves before opening the preview', async () => {
+    const calls = renderDraft({
+      'POST /api/web/contributions/drafts/d-1/preview': json(200, preview()),
+    });
+    await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'More');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+
+    await waitFor(() => expect(testLocation().pathname).toBe('/contributions/drafts/d-1/preview'));
+    expect(await screen.findByRole('heading', { name: 'Preview changes' })).toBeInTheDocument();
+    const previewCall = calls.find((call) => call.path.endsWith('/preview'));
+    expect(previewCall?.body).toEqual({ version: 2 });
+  });
+});
+
+describe('preview', () => {
+  function renderPreview(result: Preview, extra: Parameters<typeof mockFetch>[0] = {}) {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, draft()),
+      'POST /api/web/contributions/drafts/d-1/preview': json(200, result),
+      ...extra,
+    });
+    renderApp('/contributions/drafts/d-1/preview');
+    return calls;
+  }
+
+  it('shows the new record in full with text labels and submits it for review', async () => {
+    const calls = renderPreview(preview(), {
+      'POST /api/web/contributions/drafts/d-1/submit': json(201, {
+        outcome: 'submitted',
+        submissionId: 'sub-1',
+      }),
+    });
+    const record = await screen.findByRole('region', { name: 'Harbor Lights' });
+    expect(within(record).getByText('New record')).toBeInTheDocument();
+    expect(within(record).getAllByText('Added')).toHaveLength(2);
+    expect(within(record).getByText('May 17, 2024')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish now' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Submitted for review' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View the submission' })).toHaveAttribute(
+      'href',
+      '/contributions/submissions/sub-1',
+    );
+    const submit = calls.find((call) => call.path.endsWith('/submit'));
+    expect(submit?.body).toEqual({ version: 1, previewToken: 'token-1' });
+  });
+
+  it('offers Publish now when the outcome is direct publication', async () => {
+    renderPreview(preview({ outcome: 'publish_now' }), {
+      'POST /api/web/contributions/drafts/d-1/submit': json(201, {
+        outcome: 'published',
+        recordIds: { 'new-1': 'v-7' },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish now' }));
+    expect(await screen.findByRole('heading', { name: 'Published' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the published record' })).toHaveAttribute(
+      'href',
+      '/videos/v-7',
+    );
+  });
+
+  it('links errors back to the field and offers no confirmation', async () => {
+    renderPreview(
+      preview({
+        previewToken: undefined,
+        errors: [
+          {
+            code: 'invalid_date',
+            message: 'Enter a valid release date.',
+            ref: 'new-1',
+            field: 'publishedOn',
+          },
+        ],
+      }),
+    );
+    const link = await screen.findByRole('link', { name: 'Enter a valid release date.' });
+    expect(link).toHaveAttribute('href', '/contributions/drafts/d-1');
+    expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a fresh look when the preview is outdated', async () => {
+    let previews = 0;
+    renderPreview(preview(), {
+      'POST /api/web/contributions/drafts/d-1/preview': () => {
+        previews += 1;
+        return json(200, preview());
+      },
+      'POST /api/web/contributions/drafts/d-1/submit': json(409, {
+        code: 'preview_outdated',
+        message: 'The preview is outdated.',
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(
+      await screen.findByText(/changed since this preview\. Check the updated preview/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(previews).toBe(2));
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toBeInTheDocument();
+  });
+
+  it('keeps the draft when the records are locked', async () => {
+    renderPreview(preview(), {
+      'POST /api/web/contributions/drafts/d-1/submit': json(409, {
+        code: 'records_locked',
+        message: 'Another submission changes Harbor Lights.',
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(
+      await screen.findByText(/Another submission changes Harbor Lights\. Your draft is kept\./),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('my contributions', () => {
+  it('lists drafts and discards one after confirmation', async () => {
+    let drafts = [
+      {
+        id: 'd-1',
+        version: 1,
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+        records: [{ ref: 'new-1', type: 'video', action: 'create', title: 'Harbor Lights' }],
+      },
+    ];
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts': () => json(200, { items: drafts }),
+      'GET /api/web/contributions/submissions': json(200, { items: [] }),
+      'DELETE /api/web/contributions/drafts/d-1': () => {
+        drafts = [];
+        return json(204);
+      },
+    });
+    renderApp('/contributions');
+    const list = await screen.findByRole('list', { name: 'Drafts' });
+    expect(within(list).getByText('Harbor Lights')).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: 'Resume' })).toHaveAttribute(
+      'href',
+      '/contributions/drafts/d-1',
+    );
+
+    await userEvent.click(within(list).getByRole('button', { name: 'Discard' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard this draft?' });
+    expect(within(dialog).getByText('Harbor Lights')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard draft' }));
+
+    expect(await screen.findByText('The draft was discarded.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No drafts' })).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+  });
+
+  it('shows the rejection reason in the history', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/contributions/submissions': json(200, {
+        items: [
+          {
+            id: 'sub-2',
+            status: 'rejected',
+            revision: 1,
+            submittedAt: '2026-12-01T10:00:00Z',
+            decidedAt: '2026-12-02T10:00:00Z',
+            records: [{ ref: 'new-1', type: 'video', action: 'create', title: 'Harbor Lights' }],
+            decision: { kind: 'reject', reason: 'This video is already in the catalog.' },
+          },
+        ],
+      }),
+    });
+    renderApp('/contributions?tab=history');
+    expect(await screen.findByText('This video is already in the catalog.')).toBeInTheDocument();
+    expect(screen.getByText('Rejected')).toBeInTheDocument();
+  });
+});
+
+describe('review', () => {
+  const pending: ReviewSubmission = {
+    id: 'sub-1',
+    author: { username: 'ava' },
+    status: 'pending',
+    revision: 2,
+    submittedAt: '2026-12-01T10:00:00Z',
+    comparison: preview().records,
+    canDecide: true,
+  };
+
+  function renderReview(detail: ReviewSubmission, extra: Parameters<typeof mockFetch>[0] = {}) {
+    const calls = mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/submissions/sub-1': json(200, detail),
+      'GET /api/web/review/submissions': json(200, {
+        items: [
+          {
+            id: 'sub-1',
+            author: { username: 'ava' },
+            submittedAt: '2026-12-01T10:00:00Z',
+            revision: 2,
+            records: [],
+          },
+          {
+            id: 'sub-3',
+            author: { username: 'ben' },
+            submittedAt: '2026-12-01T11:00:00Z',
+            revision: 1,
+            records: [],
+          },
+        ],
+        total: 2,
+      }),
+      ...extra,
+    });
+    renderApp('/review/submissions/sub-1');
+    return calls;
+  }
+
+  it('lists the queue with its count', async () => {
+    mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/submissions': json(200, {
+        items: [
+          {
+            id: 'sub-1',
+            author: { username: 'ava' },
+            submittedAt: '2026-12-01T10:00:00Z',
+            revision: 2,
+            records: [{ ref: 'new-1', type: 'video', action: 'create', title: 'Harbor Lights' }],
+          },
+        ],
+        total: 1,
+      }),
+    });
+    renderApp('/review/submissions');
+    expect(await screen.findByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/review/submissions/sub-1',
+    );
+    expect(screen.getByText('ava')).toBeInTheDocument();
+    expect(screen.getByText(/1 submission/)).toBeInTheDocument();
+  });
+
+  it('approves the current revision and offers the next submission', async () => {
+    const calls = renderReview(pending, {
+      'POST /api/web/review/submissions/sub-1/approve': json(200, {
+        status: 'approved',
+        recordIds: { 'new-1': 'v-7' },
+      }),
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Harbor Lights', level: 1 }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Approve this submission?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Comment/ }), 'Thanks!');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+
+    expect(await screen.findByRole('link', { name: 'Next in queue' })).toHaveAttribute(
+      'href',
+      '/review/submissions/sub-3',
+    );
+    const approve = calls.find((call) => call.path.endsWith('/approve'));
+    expect(approve?.body).toEqual({ revision: 2, comment: 'Thanks!' });
+  });
+
+  it('requires a reason to reject', async () => {
+    const calls = renderReview(pending);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this submission?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    expect(
+      await within(dialog).findByText('Explain to the contributor why the proposal is rejected.'),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.path.endsWith('/reject'))).toBe(false);
+  });
+
+  it('explains why a reviewer cannot decide their own submission', async () => {
+    renderReview({ ...pending, canDecide: false, cannotDecideReason: 'own_submission' });
+    expect(await screen.findByText('You cannot decide this submission')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('shows the latest status after a competing decision', async () => {
+    let decided = false;
+    renderReview(pending, {
+      'GET /api/web/review/submissions/sub-1': () =>
+        json(200, decided ? { ...pending, status: 'approved', canDecide: false } : pending),
+      'POST /api/web/review/submissions/sub-1/reject': () => {
+        decided = true;
+        return json(409, { code: 'stale_decision', message: 'Already decided.' });
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this submission?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Duplicate.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+
+    expect(await screen.findByText('This submission was already decided')).toBeInTheDocument();
+    expect(
+      screen.getByText('Its latest status is approved. Your decision was not applied.'),
+    ).toBeInTheDocument();
+  });
+});

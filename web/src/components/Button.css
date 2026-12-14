@@ -152,9 +152,12 @@
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
+  /* Hidden tooltips take no space, so one near the edge cannot widen the page. */
+  display: none;
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s;
+  transition:
+    opacity 0.12s,
+    display 0.12s allow-discrete;
 }
 
 .tooltip-top {
@@ -171,9 +174,16 @@
 @media (hover: hover) {
   .icon-button:hover .tooltip,
   .icon-button:focus-visible .tooltip {
+    display: block;
     opacity: 1;
-    visibility: visible;
     transition-delay: 0.35s;
+  }
+
+  @starting-style {
+    .icon-button:hover .tooltip,
+    .icon-button:focus-visible .tooltip {
+      opacity: 0;
+    }
   }
   .icon-button:focus-visible .tooltip {
     transition-delay: 0s;

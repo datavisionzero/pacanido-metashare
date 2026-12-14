@@ -53,11 +53,12 @@ export function useSignOut() {
     mutationFn: () => api.signOut(),
     meta: { ignoreUnauthorized: true },
     onSettled: () => {
-      // Drop every cached member resource, keep only the share information.
-      const bootstrap = queryClient.getQueryData<Bootstrap>(queryKeys.bootstrap);
-      queryClient.clear();
-      if (bootstrap) queryClient.setQueryData(queryKeys.bootstrap, bootstrap);
+      // End the session first so the app leaves the signed-in shell, then drop every cached member
+      // resource. The bootstrap query stays in place: replacing it would detach mounted observers.
       applySession(null);
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== queryKeys.bootstrap[0],
+      });
     },
   });
 }

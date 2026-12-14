@@ -12,12 +12,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
-/** Global catalog search. Submitting opens the search results route. Press / to focus it. */
+/** Global catalog search. Submitting opens Browse → Videos with the query. Press / to focus it. */
 export function SearchBox() {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
-  const urlQuery = location.pathname === '/search' ? (params.get('q') ?? '') : '';
+  const urlQuery = location.pathname === '/browse/videos' ? (params.get('q') ?? '') : '';
   const [value, setValue] = useState(urlQuery);
   const [looksLikeHash, setLooksLikeHash] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -48,7 +48,7 @@ export function SearchBox() {
       return;
     }
     setLooksLikeHash(false);
-    void navigate(`/search?q=${encodeURIComponent(query)}`);
+    void navigate(`/browse/videos?q=${encodeURIComponent(query)}`);
   };
 
   return (

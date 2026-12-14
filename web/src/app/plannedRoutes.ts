@@ -14,33 +14,9 @@ export interface PlannedRoute {
 
 export const PLANNED_ROUTES: readonly PlannedRoute[] = [
   {
-    path: 'browse/*',
-    title: 'Browse',
-    purpose: 'Videos, people, studios, and the other record types of the published catalog.',
-    minRole: 'reader',
-  },
-  {
     path: 'identify',
     title: 'Identify a video',
     purpose: 'Check a local file or a pasted OSHash against the catalog.',
-    minRole: 'reader',
-  },
-  {
-    path: 'videos/*',
-    title: 'Video',
-    purpose: 'Read a published video and its file versions.',
-    minRole: 'reader',
-  },
-  {
-    path: 'people/*',
-    title: 'Person',
-    purpose: 'Read a published person and the videos that credit them.',
-    minRole: 'reader',
-  },
-  {
-    path: 'studios/*',
-    title: 'Studio',
-    purpose: 'Read a published studio and its videos.',
     minRole: 'reader',
   },
   {
@@ -54,24 +30,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     title: 'Help & community rules',
     purpose: 'Short task guides, community documents, and a glossary.',
     minRole: 'reader',
-  },
-  {
-    path: 'contributions/*',
-    title: 'My contributions',
-    purpose: 'Requested changes, drafts, pending submissions, and your history.',
-    minRole: 'contributor',
-  },
-  {
-    path: 'add/*',
-    title: 'Add',
-    purpose: 'Add a video, a person, a studio, or another record type.',
-    minRole: 'contributor',
-  },
-  {
-    path: 'review/submissions/*',
-    title: 'Submissions',
-    purpose: 'Review proposals from contributors.',
-    minRole: 'moderator',
   },
   {
     path: 'review/hash-reports/*',

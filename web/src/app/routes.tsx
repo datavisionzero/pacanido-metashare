@@ -1,16 +1,26 @@
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router';
+import type { ReactNode } from 'react';
 import { UserCheck } from 'lucide-react';
 import { ButtonLink, EmptyState } from '../components';
 import { ApiAccessPage } from '../screens/account/ApiAccessPage';
 import { InvitationsPage } from '../screens/admin/InvitationsPage';
+import { BrowsePage } from '../screens/browse/BrowsePage';
+import { ContributionsPage } from '../screens/contributions/ContributionsPage';
+import { PreviewPage } from '../screens/contributions/PreviewPage';
+import { SubmissionPage } from '../screens/contributions/SubmissionPage';
+import { AddPage, AddVideoPage } from '../screens/editor/AddPages';
+import { DraftEditorPage, EditVideoPage } from '../screens/editor/EditPages';
 import { HomePage } from '../screens/home/HomePage';
 import { JoinPage } from '../screens/join/JoinPage';
 import { useFragmentToken } from '../screens/join/useFragmentToken';
 import { NotAvailableYet } from '../screens/NotAvailableYet';
 import { NotFoundPage } from '../screens/NotFoundPage';
-import { SearchPage } from '../screens/SearchPage';
+import { RecordPage } from '../screens/record/RecordPage';
+import { ReviewQueuePage } from '../screens/review/ReviewQueuePage';
+import { ReviewSubmissionPage } from '../screens/review/ReviewSubmissionPage';
 import { SetupWizard } from '../screens/setup/SetupWizard';
 import { SignInPage } from '../screens/signin/SignInPage';
+import { COLLECTIONS } from '../lib/records';
 import { API_ACCESS_PATH } from './navigation';
 import { PLANNED_ROUTES } from './plannedRoutes';
 import { RequireRole } from './RequireRole';
@@ -47,7 +57,41 @@ export function SignedInRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
-        <Route path="search" element={<SearchPage />} />
+        <Route path="search" element={<SearchRedirect />} />
+        <Route path="browse" element={<Navigate to="/browse/videos" replace />} />
+        <Route path="browse/:collection" element={<BrowsePage />} />
+        <Route path="videos/:id/edit" element={contributor(<EditVideoPage />)} />
+        {COLLECTIONS.map(({ id }) => (
+          <Route key={id} path={`${id}/:id`} element={<RecordPage />} />
+        ))}
+        <Route path="add" element={contributor(<AddPage />)} />
+        <Route path="add/video" element={contributor(<AddVideoPage />)} />
+        <Route path="contributions" element={contributor(<ContributionsPage />)} />
+        <Route path="contributions/drafts/:draftId" element={contributor(<DraftEditorPage />)} />
+        <Route
+          path="contributions/drafts/:draftId/preview"
+          element={contributor(<PreviewPage />)}
+        />
+        <Route
+          path="contributions/submissions/:submissionId"
+          element={contributor(<SubmissionPage />)}
+        />
+        <Route
+          path="review/submissions"
+          element={
+            <RequireRole role="moderator">
+              <ReviewQueuePage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="review/submissions/:submissionId"
+          element={
+            <RequireRole role="moderator">
+              <ReviewSubmissionPage />
+            </RequireRole>
+          }
+        />
         <Route path={API_ACCESS_PATH.slice(1)} element={<ApiAccessPage />} />
         <Route
           path="admin/invitations"
@@ -74,6 +118,22 @@ export function SignedInRoutes() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
+  );
+}
+
+function contributor(element: ReactNode) {
+  return <RequireRole role="contributor">{element}</RequireRole>;
+}
+
+/** The former search route: global search now opens Browse → Videos with the query. */
+function SearchRedirect() {
+  const [params] = useSearchParams();
+  const query = params.get('q')?.trim();
+  return (
+    <Navigate
+      to={query ? `/browse/videos?q=${encodeURIComponent(query)}` : '/browse/videos'}
+      replace
+    />
   );
 }
 
