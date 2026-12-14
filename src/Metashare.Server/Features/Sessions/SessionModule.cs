@@ -18,15 +18,24 @@ public sealed record ShareView(
 /// <summary>
 /// The web app's starting point. <paramref name="Landing"/> holds what signed-out visitors may see;
 /// <paramref name="Access"/> tells a signed-in member what is pending, such as email verification or acknowledgments.
+/// <paramref name="NextStep"/> names the step the browser must complete next, or is null:
+/// <c>two_factor_code</c> (a sign-in waits for the second factor; <paramref name="SignIn"/> is set and
+/// <paramref name="Session"/> is null), <c>two_factor_enrollment</c>, <c>email_verification</c>,
+/// <c>acknowledgment</c>, or <c>deletion_pending</c>.
 /// </summary>
 public sealed record BootstrapView(
     ShareView Share,
     string Setup,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] SessionView? Session,
     LandingView Landing,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] AccessStateView? Access);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] AccessStateView? Access,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextStep = null,
+    SignInStepView? SignIn = null);
 
 public sealed record SignInRequest(string? Username, string? Password);
+
+/// <summary>The second sign-in step: a code from the authenticator app, or one of the backup codes.</summary>
+public sealed record SecondFactorRequest(string? Code, string? BackupCode);
 
 public sealed class SessionModule : IFeatureModule
 {
@@ -38,10 +47,15 @@ public sealed class SessionModule : IFeatureModule
 
     public void MapEndpoints(MetashareRoutes routes)
     {
-        routes.Web.MapGet("/bootstrap", GetBootstrapAsync).WithMetadata(new AllowWhileRestrictedAttribute());
+        routes.Web.MapGet("/bootstrap", GetBootstrapAsync).WithMetadata(new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending));
         routes.Web.MapPost("/session", SignInAsync)
-            .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
-        routes.Web.MapDelete("/session", SignOutAsync).WithMetadata(new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
+            .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending),
+                new ExemptFromWriteChecksAttribute());
+        routes.Web.MapPost("/session/second-factor", CompleteSecondFactorAsync)
+            .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending),
+                new ExemptFromWriteChecksAttribute());
+        routes.Web.MapDelete("/session", SignOutAsync)
+            .WithMetadata(new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending), new ExemptFromWriteChecksAttribute());
     }
 
     private static async Task<BootstrapView> GetBootstrapAsync(
@@ -62,19 +76,40 @@ public sealed class SessionModule : IFeatureModule
                 new SessionMemberView(actor.MemberId, actor.Username, actor.DisplayName, Core.Members.Roles.ToWire(actor.Role)),
                 webSession.CsrfToken);
         }
+        var access = session is null ? null : await landing.GetAccessAsync(current, cancellationToken);
+        SignInStepView? signIn = current.PendingSignIn is { } pending ? new SignInStepView(SessionService.TwoFactorCodeStep, pending.ExpiresAt) : null;
         return new BootstrapView(
             share,
             status == SetupStatus.Complete ? "complete" : "pending",
             session,
             await landing.GetLandingAsync(snapshot, cancellationToken),
-            session is null ? null : await landing.GetAccessAsync(current, cancellationToken));
+            access,
+            signIn is not null ? signIn.Step : LandingService.NextStepFor(current.Restriction),
+            signIn);
     }
 
-    private static async Task<SessionView> SignInAsync(
+    /// <summary>
+    /// Checks the password. Without 2FA the session starts at once (200 with the session). With 2FA the response is
+    /// 202 with <c>{ step: "two_factor_code", expiresAt }</c> and a cookie that only reaches the second-factor step.
+    /// </summary>
+    private static async Task<IResult> SignInAsync(
         SignInRequest request, HttpContext http, SessionService sessions, MetashareOptions options, CancellationToken cancellationToken)
     {
         var address = http.Connection.RemoteIpAddress;
         var started = await sessions.SignInAsync(request.Username, request.Password, AttemptThrottle.AddressKey(address), address, cancellationToken);
+        SessionCookies.Write(http, options, started.Token, started.ExpiresAt);
+        return started.SecondFactorPending
+            ? Results.Json(new SignInStepView(SessionService.TwoFactorCodeStep, started.ExpiresAt), statusCode: StatusCodes.Status202Accepted)
+            : Results.Json(started.View);
+    }
+
+    private static async Task<SessionView> CompleteSecondFactorAsync(
+        SecondFactorRequest request, HttpContext http, RequestActor current, SessionService sessions, MetashareOptions options,
+        CancellationToken cancellationToken)
+    {
+        var address = http.Connection.RemoteIpAddress;
+        var started = await sessions.CompleteSecondFactorAsync(
+            current.PendingSignIn, request.Code, request.BackupCode, AttemptThrottle.AddressKey(address), address, cancellationToken);
         SessionCookies.Write(http, options, started.Token, started.ExpiresAt);
         return started.View;
     }

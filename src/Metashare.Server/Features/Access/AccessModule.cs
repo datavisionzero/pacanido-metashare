@@ -12,6 +12,7 @@ public sealed class AccessModule : IFeatureModule
         services.AddScoped<MemberWriteGate>();
         services.AddTransient<IStartupFilter, WebRequestSizeLimitStartupFilter>();
         services.AddSingleton<IMemberAccessCheck, ActiveAccountCheck>();
+        services.AddSingleton<IMemberAccessCheck, SuspensionCheck>();
         services.AddSingleton<AttemptThrottle>();
         services.AddSingleton<MemberPasswords>();
     }

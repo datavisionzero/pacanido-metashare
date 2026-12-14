@@ -74,7 +74,6 @@ public sealed class CliTests
     [InlineData("backup", "create")]
     [InlineData("backup", "verify", "file.tar")]
     [InlineData("backup", "restore", "file.tar")]
-    [InlineData("admin", "recover", "--username", "founder")]
     public async Task Later_commands_parse_and_report_that_they_are_not_available(params string[] args)
     {
         var run = await RunAsync(args);
@@ -91,6 +90,9 @@ public sealed class CliTests
         Assert.Equal(ExitCodes.InvalidInput, (await RunAsync(["bogus"])).ExitCode);
         Assert.Equal(ExitCodes.InvalidInput, (await RunAsync(["backup", "verify"])).ExitCode);
         Assert.Equal(ExitCodes.InvalidInput, (await RunAsync(["setup", "init", "--setup-code", "inline-secret"])).ExitCode);
+        // The new password of an emergency recovery is accepted only from a file or standard input.
+        Assert.Equal(ExitCodes.InvalidInput, (await RunAsync(["admin", "recover", "--username", "founder"])).ExitCode);
+        Assert.Equal(ExitCodes.InvalidInput, (await RunAsync(["admin", "recover", "--username", "founder", "--password", "inline-secret"])).ExitCode);
     }
 
     [Fact]

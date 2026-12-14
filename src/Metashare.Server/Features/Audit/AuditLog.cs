@@ -39,6 +39,28 @@ public static class AuditActions
     public const string InvitationRevoked = "invitation.revoked";
     public const string DocumentPublished = "document.published";
     public const string DocumentSettingsChanged = "document.settings_changed";
+
+    // Account security (security events, with the client address).
+    public const string SecondFactorFailed = "session.second_factor_failed";
+    public const string BackupCodeUsed = "two_factor.backup_code_used";
+    public const string TwoFactorEnabled = "two_factor.enabled";
+    public const string TwoFactorDisabled = "two_factor.disabled";
+    public const string TwoFactorBackupCodesRegenerated = "two_factor.backup_codes_regenerated";
+    public const string TwoFactorReset = "two_factor.reset";
+    public const string PasswordChanged = "password.changed";
+    public const string PasswordRecovered = "password.recovered";
+    public const string RecoveryCodesGenerated = "password.recovery_codes_generated";
+    public const string RecoveryCodeIssued = "password.recovery_code_issued";
+    public const string AdministratorRecovered = "admin.recovered";
+    public const string AccountDeletionRequested = "account.deletion_requested";
+    public const string AccountDeletionCancelled = "account.deletion_cancelled";
+
+    // Membership administration.
+    public const string RoleChanged = "member.role_changed";
+    public const string MemberSuspended = "member.suspended";
+    public const string SuspensionLifted = "member.suspension_lifted";
+    public const string SuspensionEnded = "member.suspension_ended";
+    public const string AccountDeleted = "account.deleted";
 }
 
 public sealed class AuditEntryEntity

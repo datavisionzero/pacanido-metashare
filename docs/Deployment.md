@@ -342,7 +342,6 @@ Before testing a build that has no published image yet, build it from the checko
 | Feature | State in this version |
 |---|---|
 | `backup create`, `backup verify`, `backup restore` | The commands exist and exit 7 (not available in this build). The backup directory is already mounted at `/data/backups` |
-| `admin recover` | Exists and exits 7 |
 | Object storage for member images (S3-compatible, Bunny Storage as reference) | Not supported yet. `example.env` shows the planned inputs as comments. Nothing reads them, and artwork stays disabled |
 | SMTP | Not supported yet. Setup works without it |
 | Updates with a verified backup, failed-migration recovery, restore-based rollback | Documented with the backup commands |

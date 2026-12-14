@@ -108,7 +108,7 @@ scenario_cli() {
   capture unknown docker run --rm "$IMAGE" frobnicate
   expect_rc 2 "an unknown command is invalid input"
 
-  for command in "backup create" "admin recover --username nobody"; do
+  for command in "backup create"; do
     name="na-$(printf '%s' "$command" | cut -d' ' -f1-2 | tr ' ' '-')"
     # shellcheck disable=SC2086
     capture "$name" docker run --rm "$IMAGE" $command --json
