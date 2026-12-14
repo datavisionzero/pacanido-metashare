@@ -1,5 +1,5 @@
 -- Related records in one proposal, draft comparison data, submission revisions and closure, duplicate flags, and
--- name matching keys (decision record 0011).
+-- name matching keys (decision record 0012).
 
 -- The matching key of the shared name rules: the search key with common umlaut spellings folded (Mueller, Muller,
 -- and Müller share "muller"). The application writes it; existing rows are derived from name_key here.
