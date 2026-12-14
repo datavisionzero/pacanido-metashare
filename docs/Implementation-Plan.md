@@ -1,0 +1,88 @@
+# Implementation plan
+
+The [product vision](../Vision.md) defines the full release. Each milestone below delivers a usable workflow and adds tests for its behavior. Build the first workflow through the real web app, PostgreSQL, and HTTP service. Expand that implementation as more rules come into play.
+
+## Progress
+
+Keep the current state here so a new session can resume without chat history. Replace each placeholder with links to the implementation and relevant tests as work proceeds. Record the last fast checks and the nightly run or outstanding cases separately. A planned test has no result until it runs.
+
+| Milestone | Implementation | Evidence and verification | Next task |
+|---|---|---|---|
+| [M1](#m1-first-community-workflow) | Open | [M1 cases](Acceptance-Criteria.md#m1-first-community-workflow) pending | Create the application, web client, first migration, and fast checks |
+| [M2](#m2-membership-and-review) | Open | [M2 cases](Acceptance-Criteria.md#m2-membership-and-review) pending | Extend the working review path to concurrent proposals and account changes |
+| [M3](#m3-catalog-lifecycle-and-recovery) | Open | [M3 cases](Acceptance-Criteria.md#m3-catalog-lifecycle-and-recovery) pending | Cover profile changes, archival, restoration, and stored images |
+| [M4](#m4-external-applications) | Open | [M4 cases](Acceptance-Criteria.md#m4-external-applications) pending | Specify the Contribution API and finish source compatibility |
+| [M5](#m5-community-experience) | Open | [M5 cases](Acceptance-Criteria.md#m5-community-experience) pending | Complete discovery, work queues, notifications, and administration |
+| [M6](#m6-operations-and-releases) | Open | [M6 cases](Acceptance-Criteria.md#m6-operations-and-releases) pending | Verify deployment, updates, capacity, and release automation |
+
+Use the sequence to prioritize dependencies. Work can continue while nightly evidence is pending. Apply the server-side access rules, privacy constraints, and desktop design from M1 onward. As each feature lands, update operator and user documentation, examples, and the relevant acceptance coverage.
+
+## M1 First community workflow
+
+**Outcome.** Three people can complete a contribution on a fresh share. Only approved metadata reaches a connected library.
+
+1. Establish ASP.NET Core on .NET 10, React, and PostgreSQL. Add a reproducible build, dependency lock files where applicable, database migrations, test projects, and fast CI. Document the real commands in the [README](../README.md). Add the single nightly job as soon as the first extended tests exist.
+2. Provide Compose services, persistent storage, readiness, and the setup code. Implement [guided and unattended setup](../Vision.md#guided-and-unattended-setup) against the same rules. Create one Administrator with Standard active, then reject setup replay. Make the default invitation-only setup work without SMTP.
+3. Implement sign-in, [invitations](../Vision.md#invitations) for a Contributor and a Reader, and a named Read key for the Reader. Apply server-side role and [key checks](../Vision.md#api-key-permissions). Build the community home, [catalog list and record detail](../Vision.md#browsing-and-reading-records), and editor using the share identity.
+4. Persist the Contributor's private title-only draft. Add mandatory web preview, submission to the shared queue, and independent manual approval. Give the Administrator a way to inspect and decide the submission. Require authentication to browse the catalog. Keep drafts and pending proposals out of published results. Include revision and attribution data from the first publication.
+5. Expose discovery and live catalog results for the approved video with an empty versions array. Add an OSHash as a standalone version. Implement single and batch Remote Lookup through the Reader key. Advertise only working capabilities while developing.
+6. Deliver the [M1 scenario](Acceptance-Criteria.md#m1-first-community-workflow) as a repeatable, isolated nightly test. Keep test users and sample metadata out of a normal installation. Continue with M2 when the flow is implemented.
+
+**Design ahead.** Keep catalog record IDs, file version IDs, historical revisions, and submission revisions distinct. Model membership, key scopes, proposal state, current publication, and hash associations across transactions. A title edit and a new file version must coexist. An early shortcut that publishes drafts or assumes one file per video would break the next stages.
+
+## M2 Membership and review
+
+**Outcome.** Concurrent contributors and reviewers can work without losing changes, exposing private drafts, or bypassing a required decision.
+
+- Complete [membership and permissions](../Vision.md#membership-and-permissions), registration policies, verified email, [document acknowledgments](../Vision.md#community-documents-and-acknowledgments), [password recovery](../Vision.md#password-recovery), and [two-factor authentication](../Vision.md#two-factor-authentication). Implement [suspension](../Vision.md#account-suspension), [deletion](../Vision.md#account-deletion), and the last-Administrator rule. Enforce new restrictions against existing sessions and keys.
+- Extend the M1 proposal into [one all-or-nothing review](../Vision.md#contributing-and-reviewing) for related records. Add draft comparison, record locks, external ID claims, duplicate handling, reviewer activity, feedback, resubmission, withdrawal, and the trusted-role policy.
+- Implement durable [deadlines and restart handling](../Vision.md#deadlines-and-recovery-after-downtime). Make the clock controllable in tests. Check state and permissions again before every scheduled action.
+- Exercise the same proposal against competing decisions, changed permissions, and independent OSHash contributions. For each outcome inspect publication, locks, claims, timers, notifications, and API visibility.
+
+## M3 Catalog lifecycle and recovery
+
+**Outcome.** The community can curate all seven record types and recover from an incorrect change or an interrupted service.
+
+- Complete [catalog relationships](../Vision.md#catalog-records-and-relationships), [validation](../Vision.md#field-validation-and-duplicate-prevention), the administrator's graphical profile editor, [profile change previews](../Vision.md#profile-changes), and publication of versioned profile downloads.
+- Implement [versions and hash moderation](../Vision.md#videos-and-file-versions), [archival and reactivation](../Vision.md#catalog-archival-and-reactivation), [history](../Vision.md#record-history-and-restoration), and [merges](../Vision.md#merging-published-duplicates). Recheck references and final version counts together.
+- Complete [artwork storage](../Vision.md#identity-and-images) and [content reports](../Vision.md#community-content-reports). Separate the optimized file from each authorized use. Test cleanup while another draft, archive, or revision still refers to the same file.
+- Implement the [backup and recovery commands](../Vision.md#command-line-setup-and-recovery) against this data. Exercise a fresh restore and startup after missed deadlines. Reuse those tests as the schema evolves.
+
+## M4 External applications
+
+**Outcome.** An external editor can submit work, a member can correct it in the web app, and a Reader can retrieve the result from pacanido.
+
+1. Before writing contribution endpoints, publish the proposed OpenAPI 3.1 contract in this repository. Include permissions per operation, request and response examples, validation errors, revision conflicts, idempotency, and status paging. Preserve the [Contribution API](../Vision.md#contribution-api-for-external-applications) base path and separation from the source protocol.
+2. Implement the contract through the publication and authorization rules developed in M1–M3. Verify that API management of one's own work cannot grant web-only review or administrative powers.
+3. Complete the [Metadata Source API](../Vision.md#connecting-a-library), [daily quotas and headers](../Vision.md#daily-api-request-limit), artwork delivery, search, filters, and [profile compatibility](../Vision.md#profile-compatibility-across-installations). Publish [both contracts, their examples, and the integration guide](../Vision.md#api-errors-documentation-and-compatibility). Add the source conformance fixture to the nightly workflow.
+
+### Pacanido compatibility
+
+Use pacanido **0.1.0-rc.29**, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e`, as the reproducible baseline for Metadata Source **1.0.0-draft.8**. Resolve it from the pinned upstream revision in a clean environment. A neighboring checkout is optional.
+
+| Reference | Use |
+|---|---|
+| [Protocol guide](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.md) | Discovery, limits, paging, authentication, and match semantics |
+| [OpenAPI](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) and [shared schema](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json) | Keep both files together for relative schema references |
+| [Signal fixture](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/examples/metadata-source/fixture.json) and [conformance suite](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/tests/metadata-source-contract.py) | Nightly check against an isolated, authenticated Metashare instance |
+
+Use a private test fixture loader for reproducible IDs if necessary. Keep production sorting and validation identical for all records. Never expose a bulk import route for test setup.
+
+Track [automatic refresh](../Vision.md#keeping-imported-metadata-current), confirmed merge recognition, importing aliases, large batch retries, and standalone owner or parent resolution as client dependencies. Demonstrate the Metashare response independently, then record the actual client outcome and version. Keep unsupported fields out of the v1 source payload. Do not silently enable sync, change the upstream tests, or declare an unverified client feature complete.
+
+## M5 Community experience
+
+**Outcome.** Readers, Contributors, and reviewers can complete everyday tasks without understanding share administration.
+
+- Finish [navigation](../Vision.md#navigation) and [desktop interactions](../Vision.md#web-interface-and-navigation), [search and saved views](../Vision.md#catalog-search-and-saved-searches), result return paths, [identification and guided contributions](../Vision.md#identifying-and-contributing), and efficient review comparisons. Verify tablet and phone use at their agreed scope.
+- Complete [community and administration dashboards](../Vision.md#dashboards), onboarding, community documents, [member profiles](../Vision.md#community-profiles), [communication](../Vision.md#community-communication), [notifications](../Vision.md#notifications), digests, and the [administration audit log](../Vision.md#administration-audit-log).
+- Check the empty share and a populated catalog with the same interface. Review the [first-time user tasks](../Vision.md#feedback-and-usability-checks) for unclear icons, overwhelming text, and uncertainty about publication.
+
+## M6 Operations and releases
+
+**Outcome.** An operator or AI agent can install, verify, upgrade, and recover the share from repository instructions.
+
+- Complete the [VPS deployment guide](../Vision.md#deployment-by-an-ai-agent) and link it from the README. Include prerequisites, protected inputs, both proxy modes, all eight CLI commands, readiness, failure recovery, and a repeatable check of an already configured share.
+- Exercise [operator-managed updates](../Vision.md#releases-and-updates), failed migrations, supported restore-based rollback, and the [capacity scenario](../Vision.md#operating-a-public-share). Record actual hardware and measurements.
+- Finish release packaging, fast checks, nightly coverage, and the single failure issue lifecycle. Review workflow definitions and use fixtures for release selection logic. A real release requires a separate authorized tag push.
+- Reconcile all six groups of [acceptance cases](Acceptance-Criteria.md) with the full vision. Record implementation links, test results, unverified paths, and pacanido dependencies. Update the README status to describe what can actually be run.
