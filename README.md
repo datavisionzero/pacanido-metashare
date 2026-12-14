@@ -12,12 +12,14 @@ Metashare is a self-hosted community catalog for video metadata. Members contrib
 | [Agent instructions](AGENTS.md) | Working rules for this repository |
 | [Implementation plan](docs/Implementation-Plan.md) | First assignment, delivery order, dependencies, and progress |
 | [Acceptance criteria](docs/Acceptance-Criteria.md) | Scenarios, expected outcomes, and verification methods |
+| [Decision records](docs/decisions/README.md) | Engineering choices, open product questions, and their reasons |
+| [Verification records](docs/verification/README.md) | Evidence for each acceptance case by milestone |
 
 ### Starting an implementation session
 
 Use the following assignment when handing the repository to a development agent.
 
-> Implement the complete pacanido Metashare product described in Vision.md. Follow AGENTS.md. Read the implementation plan and acceptance criteria, inspect the current checkout, and resume at the first unfinished task. On a fresh checkout, start with M1 and deliver the working community workflow from an empty share to a Reader's successful remote lookup. Continue through all milestones. Make routine engineering decisions independently. Preserve the approved product rules and keep changes to pacanido itself outside this assignment. Keep the progress table current and distinguish completed checks from pending nightly verification. Finish with the evidence for each milestone and any remaining external dependencies.
+> Implement the complete pacanido Metashare product described in Vision.md. Follow AGENTS.md. Read the implementation plan and acceptance criteria, inspect the current checkout, and resume at the first unfinished task. On a fresh checkout, start with M1 and deliver the working community workflow from an empty share to a Reader's successful remote lookup. Continue through all milestones without waiting for review and apply the milestone gate in AGENTS.md. Make routine engineering decisions independently. Preserve the approved product rules and keep changes to pacanido itself outside this assignment. Keep the progress table current and distinguish completed checks from pending nightly verification. Finish with the evidence for each milestone and any remaining external dependencies.
 
 ## License
 
