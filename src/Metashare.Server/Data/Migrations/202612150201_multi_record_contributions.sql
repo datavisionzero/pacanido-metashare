@@ -17,7 +17,7 @@ ALTER TABLE submissions ADD CONSTRAINT submissions_status_check
     CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn', 'closed'));
 ALTER TABLE submissions ADD COLUMN closed_reason text NULL CHECK (closed_reason IS NULL OR char_length(closed_reason) BETWEEN 1 AND 100);
 ALTER TABLE submissions ADD COLUMN has_potential_duplicates boolean NOT NULL DEFAULT false;
-ALTER TABLE submissions ADD CONSTRAINT submissions_closed_reason_check
+ALTER TABLE submissions ADD CONSTRAINT submissions_closed_reason_matches_status
     CHECK ((status IN ('withdrawn', 'closed')) = (closed_reason IS NOT NULL));
 CREATE INDEX submissions_author_open_idx ON submissions (author_id) WHERE status = 'pending';
 

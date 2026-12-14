@@ -333,7 +333,9 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
 
         // 7. Potential duplicates against published records and other pending submissions.
         var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
-        foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null))
+        // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
+        var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
+        foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref)))
         {
             errors.Add(new PreviewIssue(ExplanationRequired,
                 "A published record looks like this one. Link to it, edit it instead, or explain why this record is distinct.", flag.Ref, "explanation"));

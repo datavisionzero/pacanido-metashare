@@ -49,10 +49,15 @@ public static class NameMatching
         {
             return NameMatchStrength.Normalized;
         }
-        var allowed = AllowedDistance(Math.Min(keyA.Length, keyB.Length));
-        return allowed > 0 && Math.Abs(keyA.Length - keyB.Length) <= allowed && Distance(keyA, keyB, allowed) <= allowed
-            ? NameMatchStrength.Similar
-            : null;
+        // Typos are measured on the folded keys with and without the umlaut step, so a typo next to an "ae", "oe", or
+        // "ue" is not counted twice.
+        return IsTypo(keyA, keyB) || IsTypo(NameNormalizer.Normalize(a), NameNormalizer.Normalize(b)) ? NameMatchStrength.Similar : null;
+    }
+
+    private static bool IsTypo(string a, string b)
+    {
+        var allowed = AllowedDistance(Math.Min(a.Length, b.Length));
+        return allowed > 0 && Math.Abs(a.Length - b.Length) <= allowed && Distance(a, b, allowed) <= allowed;
     }
 
     /// <summary>The strongest match between any name of <paramref name="names"/> and any of <paramref name="candidates"/>, or null.</summary>

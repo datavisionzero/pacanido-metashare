@@ -71,7 +71,7 @@ public sealed class ContributionRulesTests(PostgresFixture postgres)
                 ["description"] = new string('x', 5001),
                 ["publishedOn"] = "2026-02-30",
                 ["sourceUrl"] = "ftp://example.org/clip",
-                ["studioIds"] = new JsonArray("s1"),
+                ["studios"] = new JsonArray("s1"),
             },
         }, new
         {
@@ -83,7 +83,7 @@ public sealed class ContributionRulesTests(PostgresFixture postgres)
         var preview = await world.Contributor.PreviewAsync(draft);
         Assert.Null(preview.PreviewToken);
         Assert.Equal(
-            ["new-1.description:length", "new-1.publishedOn:invalid_date", "new-1.sourceUrl:invalid_url", "new-1.studioIds:unknown_field", "new-1.title:required", "new-2.title:length"],
+            ["new-1.description:length", "new-1.publishedOn:invalid_date", "new-1.sourceUrl:invalid_url", "new-1.studios:unknown_field", "new-1.title:required", "new-2.title:length"],
             preview.Errors.Select(e => $"{e.Ref}.{e.Field}:{e.Code}").Order(StringComparer.Ordinal));
         Assert.Equal("recorded_after_published", Assert.Single(preview.Warnings).Code);
 
@@ -149,8 +149,9 @@ public sealed class ContributionRulesTests(PostgresFixture postgres)
         Assert.Equal("Signal study", match["document"]!["video"]!["title"]!.GetValue<string>());
         Assert.Null(match["document"]!["versions"]![0]!["fileSize"]);
 
-        // The blocked draft now has an outdated base revision; M2 adds the merge.
-        Assert.Equal("base_revision_outdated", Assert.Single((await world.Contributor.PreviewAsync(blocked)).Errors).Code);
+        // The blocked draft changed the title the approval also changed: the merge asks the author to decide.
+        var conflicted = await world.Contributor.PreviewAsync(blocked);
+        Assert.Equal(("merge_conflict", "title"), (Assert.Single(conflicted.Errors).Code, conflicted.Errors[0].Field));
         Assert.Equal(2L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_revisions"));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_locks"));
     }
@@ -245,14 +246,14 @@ public sealed class ContributionRulesTests(PostgresFixture postgres)
         // Another member's draft of the same record is unaffected.
         await world.Admin.CreateDraftAsync(CatalogScenario.EditVideo(videoId, 1, new JsonObject { ["title"] = "Signal study (admin)" }));
 
-        // Studio names are unique regardless of case; people may share names.
+        // Studio names are unique regardless of case; people may share names once the author explains the difference.
         var studio = await world.Admin.PreviewAndSubmitAsync(await world.Admin.CreateDraftAsync(
             new { @ref = "new-1", type = "studio", action = "create", document = new { name = "Signal Works" } },
             new { @ref = "new-2", type = "person", action = "create", document = new { name = "Signal operator" } }));
         Assert.Equal("published", studio.Outcome);
         var duplicate = await world.Admin.CreateDraftAsync(
             new { @ref = "new-1", type = "studio", action = "create", document = new { name = "  signal works " } },
-            new { @ref = "new-2", type = "person", action = "create", document = new { name = "Signal operator" } });
+            new { @ref = "new-2", type = "person", action = "create", document = new { name = "Signal operator" }, explanation = "A different operator who shares the name." });
         var errors = (await world.Admin.PreviewAsync(duplicate)).Errors;
         Assert.Equal(("new-1", "name", "name_taken"), (Assert.Single(errors).Ref, errors[0].Field, errors[0].Code));
         var people = await world.Reader.GetAsync<CatalogPageDto>("/api/web/catalog/people");
