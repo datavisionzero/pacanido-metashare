@@ -1,0 +1,109 @@
+using Metashare.Core.Catalog;
+using Metashare.Core.Members;
+using Metashare.Core.Settings;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Settings;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+using static Metashare.Server.Data.RawSql;
+
+namespace Metashare.Server.Features.Catalog;
+
+/// <summary>A live file version with its association, for catalog pages and lookups.</summary>
+public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEntity Association);
+
+/// <summary>
+/// Read queries over the published catalog shared by the web app and the Metadata Source API. Drafts and pending
+/// proposals live in other tables, so nothing unpublished can appear here.
+/// </summary>
+public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore settings)
+{
+    /// <summary>
+    /// Ranked search over primary and alternative names with the shared normalization. An exact record ID ranks first,
+    /// then an exact name, a name prefix, a word prefix, and a match anywhere. Record IDs break ties.
+    /// </summary>
+    public async Task<(IReadOnlyList<string> Ids, int Total)> SearchAsync(
+        RecordType type, string query, DateOnly? from, DateOnly? to, int offset, int limit, CancellationToken cancellationToken)
+    {
+        var key = NameNormalizer.Normalize(query);
+        var raw = query.Trim();
+        if (key.Length == 0 && raw.Length == 0)
+        {
+            return ([], 0);
+        }
+        var escaped = key.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+        const string matches = """
+            FROM records r JOIN record_names n ON n.record_id = r.id
+            WHERE r.type = @type AND r.state = 'published'
+              AND (r.id = @raw OR (@key <> '' AND n.name_key LIKE @contains ESCAPE '\'))
+              AND (@from::date IS NULL OR r.published_on >= @from::date)
+              AND (@to::date IS NULL OR r.published_on <= @to::date)
+            """;
+        NpgsqlParameter[] Parameters() =>
+        [
+            Param("type", type.ToWire()),
+            Param("raw", raw),
+            Param("key", key),
+            Param("contains", $"%{escaped}%"),
+            Param("prefix", $"{escaped}%"),
+            Param("word", $"% {escaped}%"),
+            Param("from", NpgsqlDbType.Date, from),
+            Param("to", NpgsqlDbType.Date, to),
+            Param("offset", offset),
+            Param("limit", limit),
+        ];
+        var total = (await db.QueryAsync($"SELECT count(DISTINCT r.id) {matches}", r => r.GetInt64(0), cancellationToken, Parameters()))[0];
+        if (total == 0 || offset >= total)
+        {
+            return ([], (int)total);
+        }
+        var ids = await db.QueryAsync($"""
+            SELECT r.id, min(CASE
+                WHEN r.id = @raw THEN 0
+                WHEN n.name_key = @key THEN 1
+                WHEN n.name_key LIKE @prefix ESCAPE '\' THEN 2
+                WHEN ' ' || n.name_key LIKE @word ESCAPE '\' THEN 3
+                ELSE 4 END) AS rank
+            {matches}
+            GROUP BY r.id
+            ORDER BY rank, r.id COLLATE "C"
+            OFFSET @offset LIMIT @limit
+            """, r => r.GetString(0), cancellationToken, Parameters());
+        return (ids, (int)total);
+    }
+
+    /// <summary>Published records by ID, in the order given.</summary>
+    public async Task<IReadOnlyList<RecordEntity>> LoadAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
+    {
+        var array = ids.ToArray();
+        var rows = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => array.Contains(r.Id) && r.State == RecordStates.Published)
+            .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
+        return [.. ids.Where(rows.ContainsKey).Select(id => rows[id])];
+    }
+
+    /// <summary>Live versions of the given videos, ordered by addition.</summary>
+    public async Task<ILookup<string, LiveVersion>> LoadVersionsAsync(IReadOnlyCollection<string> videoIds, CancellationToken cancellationToken)
+    {
+        var ids = videoIds.ToArray();
+        var rows = await db.Set<VideoVersionEntity>().AsNoTracking()
+            .Where(v => ids.Contains(v.VideoId) && v.State == VersionStates.Published)
+            .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live),
+                v => new { v.VideoId, VersionId = v.Id }, a => new { a.VideoId, a.VersionId }, (v, a) => new { v, a })
+            .ToListAsync(cancellationToken);
+        return rows
+            .OrderBy(r => r.v.CreatedAt).ThenBy(r => r.v.Id, StringComparer.Ordinal)
+            .ToLookup(r => r.v.VideoId, r => new LiveVersion(r.v, r.a), StringComparer.Ordinal);
+    }
+
+    public async Task<int> MinimumConfirmationsAsync(CancellationToken cancellationToken) =>
+        (await settings.GetAsync(cancellationToken)).Get(ShareSettings.MinimumConfirmations);
+
+    public static MatchConfidence ConfidenceOf(HashAssociationEntity association, int minimumConfirmations) =>
+        MatchConfidenceRules.For(association.SupplierRole, association.ConfirmationCount, minimumConfirmations);
+
+    public static PublishedVersion Published(LiveVersion live) => new(live.Version.Id, live.Association.Hash, live.Version.Label);
+
+    public static bool IsTrusted(Role role) => role >= Role.TrustedContributor;
+}

@@ -56,17 +56,23 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         Assert.True(await DatabaseSnapshot.ScalarAsync<bool>(share.Database,
             "SELECT code_hash IS NULL AND code_protected IS NULL AND completed_at IS NOT NULL FROM setup_state"));
 
-        // The catalog is empty: discovery offers no catalog capability, and no catalog rows exist.
+        // The catalog is empty: every live collection returns no records, and no catalog rows exist.
         var key = await admin.CreateApiKeyAsync("Setup check");
         using (var api = share.NewApiClient(key.Secret))
         {
             var capabilities = await MemberClient.Read<CapabilitiesDto>(await api.GetAsync("v1/capabilities"));
-            Assert.Empty(capabilities.Capabilities);
+            Assert.Equal(["hashLookup", "batchLookup", "catalog", "search"], capabilities.Capabilities);
             Assert.Equal(["*"], capabilities.Profiles);
+            foreach (var collection in capabilities.Collections!)
+            {
+                var page = await SourceApi.CatalogAsync(api, new { collection, limit = 100 });
+                Assert.Empty(page.Items);
+                Assert.Null(page.NextCursor);
+            }
         }
-        if (await DatabaseSnapshot.ScalarAsync<bool>(share.Database, "SELECT to_regclass('records') IS NOT NULL"))
+        foreach (var table in new[] { "records", "record_revisions", "video_versions", "hash_associations", "drafts", "submissions" })
         {
-            Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM records"));
+            Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, $"SELECT count(*) FROM {table}"));
         }
         await admin.SendAsync(HttpMethod.Delete, $"/api/web/account/api-keys/{key.Key.Id}");
 

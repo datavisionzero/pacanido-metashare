@@ -8,7 +8,8 @@ namespace Metashare.Server.Hosting;
 public sealed record ErrorBody(
     string Code,
     string Message,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FieldError>? Fields = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FieldError>? Fields = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, object?>? Details = null);
 
 public static class ErrorResults
 {
@@ -51,7 +52,7 @@ public static class ErrorResults
                 return Task.CompletedTask;
             });
         }
-        return WriteAsync(context, StatusFor(ex.Kind), new ErrorBody(ex.Code, ex.Message, ex.Fields.Count > 0 ? ex.Fields : null));
+        return WriteAsync(context, StatusFor(ex.Kind), new ErrorBody(ex.Code, ex.Message, ex.Fields.Count > 0 ? ex.Fields : null, ex.Details));
     }
 
     public static bool IsBearerSurface(PathString path) =>

@@ -45,5 +45,6 @@ Add each record to this table.
 | [0004](0004-accounts-sessions-and-keys.md) | Accepted | Own member store, server-side sessions, hashed key and code verifiers, application keys in the database |
 | [0005](0005-scheduled-actions-and-clock.md) | Accepted | One table and one worker for durable deadlines, with all time read from `TimeProvider` |
 | [0006](0006-test-tiers-and-fixture-host.md) | Accepted | Fast and extended test tiers, and a separate fixture host that never ships in the release image |
-| [0007](0007-setup-accounts-and-discovery-details.md) | Accepted | Setup code storage, derived forgery token, password and username rules, key scope limits, typed settings, access check extension points, interim empty discovery |
+| [0007](0007-setup-accounts-and-discovery-details.md) | Accepted, discovery note superseded by 0009 | Setup code storage, derived forgery token, password and username rules, key scope limits, typed settings, access check extension points, interim empty discovery |
 | [0008](0008-startup-cli-and-test-conventions.md) | Accepted | Migrations before listening, one binary for server and CLI, shared exit codes, secrets only from files or standard input, one database per extended test |
+| [0009](0009-catalog-contribution-and-source-api-details.md) | Accepted | Record and version IDs, one draft per record, preview tokens, lock order, unique name scopes, search ranking, source API cursors, batch error policy, usage aggregates, discovery |

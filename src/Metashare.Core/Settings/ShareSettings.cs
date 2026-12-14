@@ -54,6 +54,15 @@ public static class ShareSettings
     public static readonly ShareSetting<string> ActiveProfileId = new(
         "profile.active_id", StandardProfile.Id, "The ID of the active metadata profile.");
 
+    public static readonly ShareSetting<bool> DirectPublicationForTrustedRoles = new(
+        "contributions.direct_publication", true,
+        "Allow direct publication for trusted roles: Trusted Contributors, Moderators, and Administrators publish their own catalog edits without review.");
+
+    public static readonly ShareSetting<int> MinimumConfirmations = new(
+        "matches.minimum_confirmations", 0,
+        "Independent confirmations a match from a regular Contributor needs before lookups report it as exact.",
+        v => v >= 0 ? null : "Choose zero or a positive number of confirmations.");
+
     public static readonly IReadOnlyList<ShareSetting> All =
     [
         ShareName,
@@ -63,6 +72,8 @@ public static class ShareSettings
         InvitationValidityDays,
         ArtworkEnabled,
         ActiveProfileId,
+        DirectPublicationForTrustedRoles,
+        MinimumConfirmations,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

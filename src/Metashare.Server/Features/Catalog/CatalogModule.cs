@@ -1,0 +1,89 @@
+using Metashare.Core.Access;
+using Metashare.Core.Catalog;
+using Metashare.Core.Members;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Contributions;
+using Metashare.Server.Features.Members;
+using Metashare.Server.Hosting;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Catalog;
+
+public sealed record HomeTotals(int Videos, int Versions, int People, int Studios, int Categories, int Genres, int Tags, int Sources, int Members);
+
+public sealed record HomeTasks(int? PendingReview, int OwnPending, int OwnDrafts);
+
+public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, HomeTasks Tasks);
+
+/// <summary>The community home: catalog totals, recently added videos, and the member's open tasks.</summary>
+public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews)
+{
+    public const int RecentCount = 8;
+
+    public async Task<HomeView> GetAsync(Actor actor, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.BrowseCatalog);
+        var counts = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => r.State == RecordStates.Published)
+            .GroupBy(r => r.Type)
+            .Select(g => new { Type = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Type, g => g.Count, cancellationToken);
+        int Count(RecordType type) => counts.GetValueOrDefault(type.ToWire());
+        var versions = await db.Set<HashAssociationEntity>().CountAsync(a => a.State == AssociationStates.Live, cancellationToken);
+        var members = await db.Set<MemberEntity>().CountAsync(m => m.Status == MemberStatus.Active, cancellationToken);
+
+        var recent = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => r.Type == "video" && r.State == RecordStates.Published)
+            .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
+            .Take(RecentCount)
+            .ToListAsync(cancellationToken);
+        var recentVersions = await queries.LoadVersionsAsync([.. recent.Select(r => r.Id)], cancellationToken);
+
+        var now = clock.GetUtcNow();
+        var contributor = actor.Can(Permission.ManageOwnSubmissions);
+        var ownPending = contributor
+            ? await db.Set<SubmissionEntity>().CountAsync(s => s.AuthorId == actor.MemberId && s.Status == SubmissionStatuses.Pending, cancellationToken)
+            : 0;
+        var ownDrafts = contributor
+            ? await db.Set<DraftEntity>().CountAsync(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now, cancellationToken)
+            : 0;
+        int? pendingReview = actor.Can(Permission.ReviewSubmissions) ? await reviews.CountDecidableAsync(actor, cancellationToken) : null;
+
+        return new HomeView(
+            new HomeTotals(Count(RecordType.Video), versions, Count(RecordType.Person), Count(RecordType.Studio), Count(RecordType.Category),
+                Count(RecordType.Genre), Count(RecordType.Tag), Count(RecordType.Source), members),
+            [.. recent.Select(r => CatalogReadService.VideoSummaryOf(r, recentVersions[r.Id].Count()))],
+            new HomeTasks(pendingReview, ownPending, ownDrafts));
+    }
+}
+
+/// <summary>Web endpoints of the published catalog, standalone file versions, and the community home.</summary>
+public sealed class CatalogModule : IFeatureModule
+{
+    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<CatalogQueries>();
+        services.AddScoped<CatalogReadService>();
+        services.AddScoped<PublicationService>();
+        services.AddScoped<VersionService>();
+        services.AddScoped<HomeService>();
+    }
+
+    public void MapEndpoints(MetashareRoutes routes)
+    {
+        routes.Web.MapGet("/home", (RequestActor current, HomeService home, CancellationToken ct) => home.GetAsync(current.Require(), ct));
+        routes.Web.MapGet("/catalog/{collection}", (
+            string collection, string? q, int? page, int? pageSize, string? sort,
+            RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
+            catalog.ListAsync(current.Require(), collection, q, page, pageSize, sort, ct));
+        routes.Web.MapGet("/records/{id}", (string id, RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
+            catalog.GetAsync(current.Require(), id, ct));
+        routes.Web.MapPost("/records/{id}/versions", async (
+            string id, AddVersionRequest request, RequestActor current, VersionService versions, CancellationToken ct) =>
+        {
+            var result = await versions.AddAsync(current.Require(), id, request, ct);
+            return Results.Json(result, statusCode: result.Outcome == "added" ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        });
+    }
+}

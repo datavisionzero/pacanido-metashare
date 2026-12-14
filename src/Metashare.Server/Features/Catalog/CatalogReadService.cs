@@ -1,0 +1,171 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Metashare.Core.Access;
+using Metashare.Core.Catalog;
+using Metashare.Core.Errors;
+using Metashare.Core.Members;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Contributions;
+using Metashare.Server.Features.Members;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Catalog;
+
+public sealed record LinkedRecordRef(string Id, string Name);
+
+public sealed record VideoSummary(string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount);
+
+public sealed record NamedSummary(string Id, string Name);
+
+public sealed record CatalogPage(IReadOnlyList<object> Items, int Total, int Page, int PageSize);
+
+public sealed record VersionView(
+    string Id,
+    string Oshash,
+    string? Label,
+    long? FileSize,
+    int? Width,
+    int? Height,
+    double? DurationSeconds,
+    int Confirmations,
+    string Confidence,
+    DateTimeOffset AddedAt);
+
+public sealed record LockView(string Kind);
+
+public sealed record AttributionView(DateTimeOffset PublishedAt, string Kind, MemberRef? Author, MemberRef? Reviewer);
+
+public sealed record RecordDetail(
+    string Id,
+    string Type,
+    int Revision,
+    JsonObject Document,
+    IReadOnlyList<VersionView>? Versions,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LockView? Lock,
+    AttributionView Attribution);
+
+/// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
+public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries)
+{
+    public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
+    public const int DefaultPageSize = 50;
+
+    public async Task<CatalogPage> ListAsync(
+        Actor actor, string collection, string? q, int? page, int? pageSize, string? sort, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.BrowseCatalog);
+        if (!RecordTypes.TryParseCollection(collection, out var type))
+        {
+            throw MetashareException.NotFound("collection_not_found", "This catalog collection does not exist.");
+        }
+        var size = pageSize ?? DefaultPageSize;
+        if (!PageSizes.Contains(size))
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_page_size", "Choose a page size of 25, 50, or 100.");
+        }
+        var number = page ?? 1;
+        if (number < 1)
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_page", "Pages start at 1.");
+        }
+        var search = !string.IsNullOrWhiteSpace(q);
+        var order = sort ?? (search ? "relevance" : "name");
+        if (order is not ("name" or "recent" or "relevance") && !(order == "releaseDate" && type == RecordType.Video))
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_sort",
+                type == RecordType.Video ? "Sort by name, recent, releaseDate, or relevance." : "Sort by name, recent, or relevance.");
+        }
+        var offset = (number - 1) * size;
+
+        IReadOnlyList<RecordEntity> rows;
+        int total;
+        if (search)
+        {
+            // Relevance needs the ranked search. Other orders apply to the full set of matches.
+            var (ids, count) = await queries.SearchAsync(type, q!, null, null, order == "relevance" ? offset : 0, order == "relevance" ? size : 10_000, cancellationToken);
+            total = count;
+            rows = await queries.LoadAsync(ids, cancellationToken);
+            if (order != "relevance")
+            {
+                rows = [.. Sort(rows.AsQueryable(), order).Skip(offset).Take(size)];
+            }
+        }
+        else
+        {
+            var all = db.Set<RecordEntity>().AsNoTracking().Where(r => r.Type == type.ToWire() && r.State == RecordStates.Published);
+            total = await all.CountAsync(cancellationToken);
+            rows = await Sort(all, order).Skip(offset).Take(size).ToListAsync(cancellationToken);
+        }
+
+        IReadOnlyList<object> items;
+        if (type == RecordType.Video)
+        {
+            var versions = await queries.LoadVersionsAsync([.. rows.Select(r => r.Id)], cancellationToken);
+            items = [.. rows.Select(r => (object)VideoSummaryOf(r, versions[r.Id].Count()))];
+        }
+        else
+        {
+            items = [.. rows.Select(r => (object)new NamedSummary(r.Id, RecordDocuments.Deserialize(type, r.Document).Label))];
+        }
+        return new CatalogPage(items, total, number, size);
+    }
+
+    public async Task<RecordDetail> GetAsync(Actor actor, string id, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.BrowseCatalog);
+        var record = await db.Set<RecordEntity>().AsNoTracking()
+            .SingleOrDefaultAsync(r => r.Id == id && r.State == RecordStates.Published, cancellationToken)
+            ?? throw RecordNotFound();
+        var type = RecordTypes.Parse(record.Type);
+        IReadOnlyList<VersionView>? versions = null;
+        if (type == RecordType.Video)
+        {
+            var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
+            versions = [.. (await queries.LoadVersionsAsync([record.Id], cancellationToken))[record.Id].Select(v => VersionViewOf(v, minimum))];
+        }
+        var locked = await db.Set<RecordLockEntity>().AnyAsync(l => l.RecordId == record.Id, cancellationToken);
+        var revision = await db.Set<RecordRevisionEntity>().AsNoTracking()
+            .SingleAsync(r => r.RecordId == record.Id && r.Revision == record.Revision, cancellationToken);
+        var people = new[] { revision.AuthorId, revision.ReviewerId }.OfType<Guid>().ToArray();
+        var names = await db.Set<MemberEntity>().AsNoTracking()
+            .Where(m => people.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
+        MemberRef? Ref(Guid? memberId) => memberId is { } value ? new MemberRef(names.GetValueOrDefault(value, "former member")) : null;
+
+        return new RecordDetail(
+            record.Id,
+            record.Type,
+            record.Revision,
+            JsonNode.Parse(record.Document)!.AsObject(),
+            versions,
+            locked ? new LockView("open_submission") : null,
+            new AttributionView(revision.PublishedAt, revision.Kind, Ref(revision.AuthorId), Ref(revision.ReviewerId)));
+    }
+
+    public static VideoSummary VideoSummaryOf(RecordEntity record, int versionCount)
+    {
+        var document = (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, record.Document);
+        return new VideoSummary(record.Id, document.Title, document.PublishedOn, [], versionCount);
+    }
+
+    public static VersionView VersionViewOf(LiveVersion live, int minimumConfirmations) => new(
+        live.Version.Id,
+        live.Association.Hash,
+        live.Version.Label,
+        live.Version.FileSize,
+        live.Version.Width,
+        live.Version.Height,
+        live.Version.DurationSeconds,
+        live.Association.ConfirmationCount,
+        CatalogQueries.ConfidenceOf(live.Association, minimumConfirmations).ToWire(),
+        live.Version.CreatedAt);
+
+    public static MetashareException RecordNotFound() => MetashareException.NotFound("record_not_found", "This record does not exist or is not published.");
+
+    private static IQueryable<RecordEntity> Sort(IQueryable<RecordEntity> rows, string order) => order switch
+    {
+        "recent" => rows.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id),
+        "releaseDate" => rows.OrderBy(r => r.PublishedOn == null).ThenBy(r => r.PublishedOn).ThenBy(r => r.SortKey).ThenBy(r => r.Id),
+        _ => rows.OrderBy(r => r.SortKey).ThenBy(r => r.Id),
+    };
+}

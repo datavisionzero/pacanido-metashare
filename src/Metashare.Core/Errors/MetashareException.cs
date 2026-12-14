@@ -57,6 +57,12 @@ public class MetashareException : Exception
     /// <summary>Seconds a client should wait, for <see cref="ErrorKind.TooManyRequests"/>.</summary>
     public int? RetryAfterSeconds { get; init; }
 
+    /// <summary>
+    /// Optional machine-readable details safe to show the member, such as the latest status after a stale decision or
+    /// the IDs of locked records. Serialized as <c>details</c> in the error body.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?>? Details { get; init; }
+
     public static MetashareException Validation(IReadOnlyList<FieldError> fields) =>
         new(ErrorKind.Validation, "validation_failed", "Some fields need attention.", fields);
 

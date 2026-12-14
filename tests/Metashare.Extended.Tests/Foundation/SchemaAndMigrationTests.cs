@@ -32,6 +32,19 @@ public sealed class SchemaAndMigrationTests(PostgresFixture postgres)
         Assert.Contains("members", checkedTables);
         Assert.Contains("scheduled_actions", checkedTables);
         Assert.Contains("data_protection_keys", checkedTables);
+        foreach (var table in new[]
+        {
+            "records", "record_revisions", "record_names", "record_links", "video_versions", "hash_associations",
+            "drafts", "draft_records", "submissions", "submission_revisions", "record_locks", "api_usage_daily",
+        })
+        {
+            Assert.Contains(table, checkedTables);
+        }
+
+        // Every table of the schema except the migration journal has a mapping.
+        var schemaTables = await DatabaseSnapshot.TakeAsync(share.Database,
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'schema_migrations' ORDER BY 1");
+        Assert.Equal(schemaTables, checkedTables.Distinct().Order(StringComparer.Ordinal));
     }
 
     [Fact]

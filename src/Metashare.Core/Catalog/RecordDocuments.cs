@@ -1,0 +1,127 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace Metashare.Core.Catalog;
+
+/// <summary>
+/// A catalog record document (decision record 0002). Field names follow pacanido's shared sidecar schema, so the
+/// projection to source documents is a selection, not a translation. Metashare-only members are added to the same
+/// document when they arrive. The record ID, revision, and state live beside the document, never inside it.
+/// </summary>
+public abstract record RecordDocument
+{
+    [JsonIgnore]
+    public abstract RecordType Type { get; }
+
+    /// <summary>The primary title or name.</summary>
+    [JsonIgnore]
+    public abstract string Label { get; }
+
+    public string? Description { get; init; }
+
+    /// <summary>The document as a JSON object without empty members, in schema field order.</summary>
+    public JsonObject ToJson() => RecordDocuments.ToJson(this);
+}
+
+public sealed record VideoDocument : RecordDocument
+{
+    public override RecordType Type => RecordType.Video;
+
+    public override string Label => Title;
+
+    public string Title { get; init; } = "";
+
+    /// <summary>Recording date as <c>YYYY-MM-DD</c>.</summary>
+    public string? RecordedOn { get; init; }
+
+    /// <summary>Release date as <c>YYYY-MM-DD</c>.</summary>
+    public string? PublishedOn { get; init; }
+
+    /// <summary>The video's own page at its source, an absolute HTTP or HTTPS URL.</summary>
+    public string? SourceUrl { get; init; }
+}
+
+/// <summary>A record with a primary name. The six non-video types start with name and description.</summary>
+public abstract record NamedRecordDocument : RecordDocument
+{
+    public override string Label => Name;
+
+    public string Name { get; init; } = "";
+}
+
+public sealed record PersonDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Person;
+}
+
+public sealed record StudioDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Studio;
+}
+
+public sealed record CategoryDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Category;
+}
+
+public sealed record GenreDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Genre;
+}
+
+public sealed record TagDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Tag;
+}
+
+public sealed record SourceDocument : NamedRecordDocument
+{
+    public override RecordType Type => RecordType.Source;
+}
+
+/// <summary>Serialization of record documents. Stored documents and API payloads use the same shape.</summary>
+public static class RecordDocuments
+{
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static Type ClrType(RecordType type) => type switch
+    {
+        RecordType.Video => typeof(VideoDocument),
+        RecordType.Person => typeof(PersonDocument),
+        RecordType.Studio => typeof(StudioDocument),
+        RecordType.Category => typeof(CategoryDocument),
+        RecordType.Genre => typeof(GenreDocument),
+        RecordType.Tag => typeof(TagDocument),
+        RecordType.Source => typeof(SourceDocument),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown record type."),
+    };
+
+    public static JsonObject ToJson(RecordDocument document)
+    {
+        var node = JsonSerializer.SerializeToNode(document, document.GetType(), JsonOptions)!.AsObject();
+        // Order members by the schema so stored documents and comparisons are stable.
+        var ordered = new JsonObject();
+        foreach (var field in RecordFields.For(document.Type))
+        {
+            if (node[field.Name] is { } value)
+            {
+                ordered[field.Name] = value.DeepClone();
+            }
+        }
+        return ordered;
+    }
+
+    public static string Serialize(RecordDocument document) => ToJson(document).ToJsonString();
+
+    /// <summary>Reads a stored, already validated document.</summary>
+    public static RecordDocument Deserialize(RecordType type, string json) =>
+        (RecordDocument)(JsonSerializer.Deserialize(json, ClrType(type), JsonOptions)
+            ?? throw new JsonException("The stored document is empty."));
+
+    public static RecordDocument FromJson(RecordType type, JsonObject json) =>
+        (RecordDocument)(json.Deserialize(ClrType(type), JsonOptions) ?? throw new JsonException("The document is empty."));
+}

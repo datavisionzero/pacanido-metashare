@@ -1,6 +1,6 @@
 # 0007 Setup, account, and discovery details
 
-**Status** — Accepted
+**Status** — Accepted. The interim discovery note is superseded by [0009](0009-catalog-contribution-and-source-api-details.md)
 
 **Date** — 2026-12-14
 
