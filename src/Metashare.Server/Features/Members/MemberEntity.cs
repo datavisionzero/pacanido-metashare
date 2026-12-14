@@ -18,6 +18,9 @@ public sealed class MemberEntity
 
     public string? EmailNormalized { get; set; }
 
+    /// <summary>When the current address was verified. Changing the address requires verifying the new one.</summary>
+    public DateTimeOffset? EmailVerifiedAt { get; set; }
+
     public string PasswordHash { get; set; } = "";
 
     public Role Role { get; set; }

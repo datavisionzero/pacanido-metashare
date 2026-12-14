@@ -9,7 +9,7 @@ namespace Metashare.Core.Tests;
 
 public sealed class SetupValidatorTests
 {
-    private static readonly SetupEnvironment NoExtras = new(SmtpConfigured: false, ObjectStorageConfigured: false);
+    private static readonly SetupEnvironment NoExtras = new(ObjectStorageConfigured: false);
 
     private static SetupRequest Valid(JsonObject? settings = null) => new()
     {
@@ -70,7 +70,6 @@ public sealed class SetupValidatorTests
     }
 
     [Theory]
-    [InlineData("registration", "open", "not_supported")]
     [InlineData("registration", "closed", "invalid_value")]
     [InlineData("emailPolicy", "required", "smtp_required")]
     [InlineData("emailPolicy", "sometimes", "invalid_value")]

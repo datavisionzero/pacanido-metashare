@@ -19,7 +19,11 @@ public sealed class ApiKeyAuthenticator(MetashareDbContext db, TimeProvider cloc
     /// <summary>Usage timestamps are coarse: at most one write per key in this interval.</summary>
     public static readonly TimeSpan UsageResolution = TimeSpan.FromMinutes(5);
 
-    public async Task<Actor> AuthenticateAsync(string? authorization, CancellationToken cancellationToken)
+    public async Task<Actor> AuthenticateAsync(string? authorization, CancellationToken cancellationToken) =>
+        (await AuthenticateMemberAsync(authorization, cancellationToken)).Actor;
+
+    /// <summary>Authenticates the key and also returns the owner's stored state, for write checks.</summary>
+    public async Task<(Actor Actor, MemberEntity Member)> AuthenticateMemberAsync(string? authorization, CancellationToken cancellationToken)
     {
         const string scheme = "Bearer ";
         if (string.IsNullOrEmpty(authorization) || !authorization.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
@@ -54,7 +58,7 @@ public sealed class ApiKeyAuthenticator(MetashareDbContext db, TimeProvider cloc
         }
 
         var effective = ApiKeyScopes.Effective(row.Key.Scopes, row.Member.Role);
-        return new Actor(row.Member.Id, row.Member.Username, row.Member.DisplayName, row.Member.Role, AccessChannel.ApiKey, effective, row.Key.Id);
+        return (new Actor(row.Member.Id, row.Member.Username, row.Member.DisplayName, row.Member.Role, AccessChannel.ApiKey, effective, row.Key.Id), row.Member);
     }
 
     private static MetashareException InvalidKey() =>

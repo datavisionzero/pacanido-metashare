@@ -32,6 +32,8 @@ public sealed class WebSessionFilter : IEndpointFilter
             {
                 current.Actor = resolved.Actor;
                 current.Session = resolved.Session;
+                current.Member = resolved.Member;
+                current.Restriction = resolved.Restriction;
                 if (resolved.RefreshedExpiry is { } expiry)
                 {
                     SessionCookies.Write(http, options, token, expiry);
@@ -40,12 +42,26 @@ public sealed class WebSessionFilter : IEndpointFilter
         }
 
         var unsafeMethod = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
-        var optedOut = http.GetEndpoint()?.Metadata.GetMetadata<AllowWithoutForgeryTokenAttribute>() is not null;
+        var metadata = http.GetEndpoint()?.Metadata;
+        var optedOut = metadata?.GetMetadata<AllowWithoutForgeryTokenAttribute>() is not null;
         if (unsafeMethod && !optedOut && current.Session is { } session
             && !SessionService.CsrfMatches(http.Request.Headers[CsrfHeader].ToString(), session.CsrfToken))
         {
             throw new MetashareException(ErrorKind.Forbidden, "csrf_token_invalid",
                 "The request is missing a valid forgery protection token. Reload the page and try again.");
+        }
+
+        // A limited session reaches only the endpoints that let the member resolve the restriction.
+        if (current.Restriction is { } restriction && metadata?.GetMetadata<AllowWhileRestrictedAttribute>() is null)
+        {
+            throw restriction.ToException();
+        }
+
+        // Write checks such as a pending read-only acknowledgment block every change except the exempt ones.
+        if (unsafeMethod && current.Member is { } member && metadata?.GetMetadata<ExemptFromWriteChecksAttribute>() is null)
+        {
+            await services.GetRequiredService<MemberWriteGate>()
+                .EnsureAllowedAsync(member, services.GetRequiredService<TimeProvider>().GetUtcNow(), http.RequestAborted);
         }
         return await next(context);
     }
@@ -62,15 +78,25 @@ public sealed class ApiKeyFilter : IEndpointFilter
         var http = context.HttpContext;
         var services = http.RequestServices;
         http.Response.Headers.CacheControl = "no-store";
-        var actor = await services.GetRequiredService<ApiKeyAuthenticator>()
-            .AuthenticateAsync(http.Request.Headers.Authorization.ToString(), http.RequestAborted);
-        services.GetRequiredService<RequestActor>().Actor = actor;
+        var (actor, member) = await services.GetRequiredService<ApiKeyAuthenticator>()
+            .AuthenticateMemberAsync(http.Request.Headers.Authorization.ToString(), http.RequestAborted);
+        var current = services.GetRequiredService<RequestActor>();
+        current.Actor = actor;
+        current.Member = member;
         foreach (var check in services.GetServices<IApiRequestCheck>().OrderBy(c => c.Order))
         {
             if (await check.CheckAsync(actor, http, http.RequestAborted) is { } denial)
             {
                 throw denial.ToException();
             }
+        }
+
+        // The Metadata Source API is read-only. Every unsafe Contribution API request is a write.
+        var unsafeMethod = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
+        if (unsafeMethod && http.Request.Path.StartsWithSegments("/api/contributions/v1"))
+        {
+            await services.GetRequiredService<MemberWriteGate>()
+                .EnsureAllowedAsync(member, services.GetRequiredService<TimeProvider>().GetUtcNow(), http.RequestAborted);
         }
         return await next(context);
     }

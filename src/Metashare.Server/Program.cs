@@ -19,7 +19,18 @@ public sealed class Program
             return await CliApp.RunAsync(args, CliEnvironment.Console());
         }
 
-        var app = MetashareHost.Build(MetashareHost.CreateBuilder(args));
+        WebApplication app;
+        try
+        {
+            app = MetashareHost.Build(MetashareHost.CreateBuilder(args));
+            // Read the configuration now, so an invalid value such as a weak setup code stops the process before startup.
+            _ = app.Services.GetRequiredService<MetashareOptions>();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await Console.Error.WriteLineAsync($"Metashare cannot start: {ex.Message}");
+            return 1;
+        }
         try
         {
             await app.RunAsync();

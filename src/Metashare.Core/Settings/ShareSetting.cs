@@ -29,6 +29,12 @@ public abstract class ShareSetting
     /// <summary>The default as JSON, used when no value is stored.</summary>
     public abstract JsonNode? DefaultJson { get; }
 
+    /// <summary>
+    /// Reads a submitted JSON value strictly, without falling back to the default. Text is trimmed and empty text means
+    /// no value. Returns an English error message, or null with the normalized JSON value.
+    /// </summary>
+    public abstract string? ParseSubmitted(JsonNode? node, out JsonNode? normalized);
+
     public override string ToString() => Key;
 }
 
@@ -51,6 +57,39 @@ public sealed class ShareSetting<T> : ShareSetting
     public string? Validate(T value) => _validate?.Invoke(value);
 
     public JsonNode? ToJson(T value) => JsonSerializer.SerializeToNode(value, JsonOptions);
+
+    public override string? ParseSubmitted(JsonNode? node, out JsonNode? normalized)
+    {
+        normalized = null;
+        T? value;
+        try
+        {
+            value = node is null ? default : node.Deserialize<T>(JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return "This value has the wrong type.";
+        }
+        if (value is string text)
+        {
+            text = text.Trim();
+            value = text.Length == 0 ? default : (T)(object)text;
+        }
+        if (value is null && default(T) is not null)
+        {
+            return "Enter a value.";
+        }
+        if (value is null && typeof(T).IsArray)
+        {
+            return "Enter a list.";
+        }
+        if (Validate(value!) is { } error)
+        {
+            return error;
+        }
+        normalized = ToJson(value!);
+        return null;
+    }
 
     /// <summary>Reads a stored value. A missing or unreadable value falls back to the default.</summary>
     public T FromJson(JsonNode? node)

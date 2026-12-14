@@ -15,7 +15,11 @@ public sealed record SetupRequest
 
     public SetupAdministrator? Administrator { get; init; }
 
-    /// <summary>Optional settings such as <c>registration</c>, <c>emailPolicy</c>, and <c>artworkEnabled</c>.</summary>
+    /// <summary>
+    /// Optional settings: <c>registration</c>, <c>defaultRole</c>, <c>emailPolicy</c>, <c>invitationValidityDays</c>,
+    /// <c>smtp</c> (<c>host</c>, <c>port</c>, <c>security</c>, <c>username</c>, <c>password</c>, <c>senderAddress</c>),
+    /// <c>minimumConfirmations</c>, <c>auditRetentionDays</c>, and <c>artworkEnabled</c>.
+    /// </summary>
     public JsonObject? Settings { get; init; }
 }
 
@@ -31,16 +35,26 @@ public sealed record SetupAdministrator
 }
 
 /// <summary>What the installation can offer, which limits the settings setup may choose.</summary>
-public sealed record SetupEnvironment(bool SmtpConfigured, bool ObjectStorageConfigured);
+public sealed record SetupEnvironment(bool ObjectStorageConfigured);
 
-/// <summary>A validated setup with normalized values and the complete set of initial settings.</summary>
+/// <summary>
+/// A validated setup with normalized values and the complete set of initial settings. The SMTP password is kept apart,
+/// because the server stores it only encrypted.
+/// </summary>
 public sealed record ValidatedSetup(
     string ShareName,
     string Username,
     string Password,
     string? Email,
     string? DisplayName,
-    ShareSettingsChanges Settings);
+    ShareSettingsChanges Settings,
+    string? SmtpPassword = null)
+{
+    /// <summary>Whether setup chose verified email addresses, which needs a test delivery before completion.</summary>
+    public bool RequiresDeliveryTest =>
+        Settings.Values.TryGetValue(ShareSettings.EmailPolicy.Key, out var policy)
+        && ShareSettings.EmailPolicy.FromJson(policy) == EmailPolicy.Required;
+}
 
 /// <summary>Validates setup input and applies the defaults. Both setup paths call this, so their rules cannot drift.</summary>
 public static class SetupValidator
@@ -66,21 +80,23 @@ public static class SetupValidator
         var displayName = AccountRules.ValidateDisplayName(admin.DisplayName, "administrator.displayName", errors);
 
         var settings = new ShareSettingsChanges();
-        ApplySettings(request.Settings, environment, settings, email, errors);
+        var smtpPassword = ApplySettings(request.Settings, environment, settings, email, errors);
 
         errors.ThrowIfAny();
 
         settings.Set(ShareSettings.ShareName, shareName);
         settings.FillDefaults();
-        return new ValidatedSetup(shareName!, username!, admin.Password!, email, displayName, settings);
+        return new ValidatedSetup(shareName!, username!, admin.Password!, email, displayName, settings, smtpPassword);
     }
 
-    private static void ApplySettings(JsonObject? input, SetupEnvironment environment, ShareSettingsChanges settings, string? adminEmail, FieldErrors errors)
+    private static string? ApplySettings(JsonObject? input, SetupEnvironment environment, ShareSettingsChanges settings, string? adminEmail, FieldErrors errors)
     {
         if (input is null)
         {
-            return;
+            return null;
         }
+        string? smtpPassword = null;
+        var smtpSupplied = input.ContainsKey("smtp") && input["smtp"] is JsonObject;
         foreach (var (name, value) in input)
         {
             var field = $"settings.{name}";
@@ -90,10 +106,6 @@ public static class SetupValidator
                     if (ReadString(value) is not { } mode || !TryParseEnum<RegistrationMode>(mode, out var registration))
                     {
                         errors.Add(field, "invalid_value", "Choose invitation or open registration.");
-                    }
-                    else if (registration != RegistrationMode.Invitation)
-                    {
-                        errors.Add(field, "not_supported", "This build supports invitation-only registration.");
                     }
                     else
                     {
@@ -105,9 +117,13 @@ public static class SetupValidator
                     {
                         errors.Add(field, "invalid_value", "Choose disabled, optional, or required.");
                     }
-                    else if (policy == EmailPolicy.Required && !environment.SmtpConfigured)
+                    else if (policy == EmailPolicy.Required && !smtpSupplied)
                     {
                         errors.Add(field, "smtp_required", "Configure working email delivery before requiring verified email addresses.");
+                    }
+                    else if (policy == EmailPolicy.Required && adminEmail is null)
+                    {
+                        errors.Add("administrator.email", "required", "Enter the Administrator's email address. Setup sends a test message to it.");
                     }
                     else if (policy == EmailPolicy.Disabled && adminEmail is not null)
                     {
@@ -132,10 +148,120 @@ public static class SetupValidator
                         settings.Set(ShareSettings.ArtworkEnabled, artwork);
                     }
                     break;
+                case "defaultRole":
+                    if (ReadString(value) is not { } roleText || !Members.Roles.TryParse(roleText, out var role)
+                        || ShareSettings.DefaultRole.Validate(role) is not null)
+                    {
+                        errors.Add(field, "invalid_value", "Choose reader or contributor as the default role.");
+                    }
+                    else
+                    {
+                        settings.Set(ShareSettings.DefaultRole, role);
+                    }
+                    break;
+                case "invitationValidityDays":
+                    SetInteger(value, field, ShareSettings.InvitationValidityDays, settings, errors);
+                    break;
+                case "minimumConfirmations":
+                    SetInteger(value, field, ShareSettings.MinimumConfirmations, settings, errors);
+                    break;
+                case "auditRetentionDays":
+                    SetInteger(value, field, ShareSettings.AuditRetentionDays, settings, errors);
+                    break;
+                case "smtp":
+                    if (value is not JsonObject smtp)
+                    {
+                        errors.Add(field, "invalid_value", "Describe the SMTP server as an object.");
+                    }
+                    else
+                    {
+                        smtpPassword = ApplySmtp(smtp, field, settings, errors);
+                    }
+                    break;
                 default:
                     errors.Add(field, "unknown_setting", $"The setting '{name}' is not supported.");
                     break;
             }
+        }
+        return smtpPassword;
+    }
+
+    private static string? ApplySmtp(JsonObject smtp, string prefix, ShareSettingsChanges settings, FieldErrors errors)
+    {
+        string? password = null;
+        foreach (var (name, value) in smtp)
+        {
+            var field = $"{prefix}.{name}";
+            switch (name)
+            {
+                case "host":
+                    SetText(ReadString(value)?.Trim(), field, ShareSettings.SmtpHost, settings, errors);
+                    break;
+                case "port":
+                    SetInteger(value, field, ShareSettings.SmtpPort, settings, errors);
+                    break;
+                case "security":
+                    if (ReadString(value) is not { } securityText || !TryParseEnum<SmtpSecurity>(securityText, out var security))
+                    {
+                        errors.Add(field, "invalid_value", "Choose none, start_tls, or tls.");
+                    }
+                    else
+                    {
+                        settings.Set(ShareSettings.SmtpSecurity, security);
+                    }
+                    break;
+                case "username":
+                    SetText(ReadString(value), field, ShareSettings.SmtpUsername, settings, errors);
+                    break;
+                case "password":
+                    password = ReadString(value) is { Length: > 0 } p ? p : null;
+                    break;
+                case "senderAddress":
+                    SetText(ReadString(value)?.Trim(), field, ShareSettings.SmtpSender, settings, errors);
+                    break;
+                default:
+                    errors.Add(field, "unknown_setting", $"The SMTP setting '{name}' is not supported.");
+                    break;
+            }
+        }
+        if (!settings.Values.ContainsKey(ShareSettings.SmtpHost.Key) && !errors.Items.Any(e => e.Field == $"{prefix}.host"))
+        {
+            errors.Add($"{prefix}.host", "required", "Enter the SMTP server.");
+        }
+        if (!settings.Values.ContainsKey(ShareSettings.SmtpSender.Key) && !errors.Items.Any(e => e.Field == $"{prefix}.senderAddress"))
+        {
+            errors.Add($"{prefix}.senderAddress", "required", "Enter a sender address.");
+        }
+        settings.Set(ShareSettings.SmtpEnabled, true);
+        return password;
+    }
+
+    private static void SetText(string? text, string field, ShareSetting<string?> setting, ShareSettingsChanges settings, FieldErrors errors)
+    {
+        var value = string.IsNullOrEmpty(text) ? null : text;
+        if (setting.Validate(value) is { } error)
+        {
+            errors.Add(field, "invalid_value", error);
+        }
+        else if (value is not null)
+        {
+            settings.Set(setting, value);
+        }
+    }
+
+    private static void SetInteger(JsonNode? node, string field, ShareSetting<int> setting, ShareSettingsChanges settings, FieldErrors errors)
+    {
+        if (node is not JsonValue v || v.GetValueKind() != JsonValueKind.Number || !v.TryGetValue<int>(out var number))
+        {
+            errors.Add(field, "invalid_value", "Enter a whole number.");
+        }
+        else if (setting.Validate(number) is { } error)
+        {
+            errors.Add(field, "out_of_range", error);
+        }
+        else
+        {
+            settings.Set(setting, number);
         }
     }
 

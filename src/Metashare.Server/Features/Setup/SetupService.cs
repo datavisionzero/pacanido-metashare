@@ -4,8 +4,11 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Core.Profiles;
 using Metashare.Core.Security;
+using Metashare.Core.Settings;
 using Metashare.Core.Setup;
 using Metashare.Server.Data;
+using Metashare.Server.Features.Audit;
+using Metashare.Server.Features.Email;
 using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Settings;
 using Microsoft.AspNetCore.DataProtection;
@@ -53,16 +56,16 @@ public static class SetupCodeSource
     public const string Generated = "generated";
 }
 
-/// <summary>The outcome of a completed setup.</summary>
-public sealed record SetupCompleted(Guid AdministratorId, string AdministratorUsername, string ShareName);
+/// <summary>The outcome of a completed setup, with recommendations that did not change any setting.</summary>
+public sealed record SetupCompleted(Guid AdministratorId, string AdministratorUsername, string ShareName, IReadOnlyList<SettingWarning> Warnings);
 
 /// <summary>What <c>setup code</c> may reveal.</summary>
 public sealed record SetupCodeInfo(SetupStatus Status, string? Source, string? GeneratedCode);
 
-/// <summary>What the installation offers, which limits the settings setup may choose. SMTP and object storage come later.</summary>
+/// <summary>What the installation offers, which limits the settings setup may choose. Object storage comes later.</summary>
 public sealed class SetupEnvironmentProvider
 {
-    public SetupEnvironment Current => new(SmtpConfigured: false, ObjectStorageConfigured: false);
+    public SetupEnvironment Current => new(ObjectStorageConfigured: false);
 }
 
 /// <summary>
@@ -77,6 +80,9 @@ public sealed class SetupService(
     ShareSettingsStore settings,
     SetupEnvironmentProvider environment,
     IDataProtectionProvider dataProtection,
+    EmailDelivery email,
+    IEnumerable<IShareSettingsRule> rules,
+    AuditLog audit,
     ILogger<SetupService> logger)
 {
     private IDataProtector Protector => dataProtection.CreateProtector("Metashare.SetupCode.v1");
@@ -88,7 +94,13 @@ public sealed class SetupService(
         return completed is null ? SetupStatus.Pending : SetupStatus.Complete;
     }
 
-    public async Task<SetupCompleted> CompleteAsync(SetupRequest request, CancellationToken cancellationToken)
+    public Task<SetupCompleted> CompleteAsync(SetupRequest request, CancellationToken cancellationToken) =>
+        CompleteAsync(request, AuditSources.Web, cancellationToken);
+
+    /// <param name="request">The wizard or <c>setup init</c> input.</param>
+    /// <param name="source">The entry point for the audit log: <c>web</c> or <c>cli</c>.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    public async Task<SetupCompleted> CompleteAsync(SetupRequest request, string source, CancellationToken cancellationToken)
     {
         var state = await db.Set<SetupStateEntity>().AsNoTracking().SingleOrDefaultAsync(s => s.Id == 1, cancellationToken);
         if (state?.CompletedAt is not null)
@@ -102,6 +114,7 @@ public sealed class SetupService(
         }
 
         var setup = SetupValidator.Validate(request, environment.Current);
+        var warnings = await CheckSettingsAsync(setup, cancellationToken);
         var passwordHash = passwords.Hash(setup.Password);
         var now = clock.GetUtcNow();
         var adminId = Guid.CreateVersion7(now);
@@ -147,10 +160,45 @@ public sealed class SetupService(
             ON CONFLICT (id) DO NOTHING
             """, cancellationToken);
         await settings.ApplyAsync(setup.Settings, adminId, cancellationToken);
+        audit.Administration(AuditActions.SetupCompleted, new AuditActor(adminId, source), "share", null);
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         logger.LogInformation("Initial setup completed; the first Administrator account was created");
-        return new SetupCompleted(adminId, setup.Username, setup.ShareName);
+        return new SetupCompleted(adminId, setup.Username, setup.ShareName, warnings);
+    }
+
+    /// <summary>
+    /// Encrypts the SMTP password, proves delivery with a test message to the Administrator when setup requires
+    /// verified addresses, and runs the same cross-setting rules as the administration settings.
+    /// </summary>
+    private async Task<IReadOnlyList<SettingWarning>> CheckSettingsAsync(ValidatedSetup setup, CancellationToken cancellationToken)
+    {
+        if (setup.SmtpPassword is { } password)
+        {
+            setup.Settings.Set(ShareSettings.SmtpPassword, email.Protect(password));
+        }
+        var proposed = new ShareSettingsSnapshot(setup.Settings.Values);
+        if (setup.RequiresDeliveryTest && email.ServerFrom(proposed) is { } server)
+        {
+            try
+            {
+                await email.SendAsync(server, AdminSettingsService.TestMessage(setup.Email!), cancellationToken);
+            }
+            catch (EmailDeliveryException ex)
+            {
+                throw MetashareException.Validation([new FieldError("settings.smtp", "email_delivery_failed",
+                    $"The test message to the Administrator's address could not be delivered: {ex.Message}")]);
+            }
+            setup.Settings.Set(ShareSettings.SmtpTestedFingerprint, ShareSettings.SmtpFingerprint(proposed));
+            proposed = new ShareSettingsSnapshot(setup.Settings.Values);
+        }
+        var check = ShareSettingsRules.Run(rules, ShareSettingsSnapshot.Defaults, proposed, new SettingsEnvironment(environment.Current.ObjectStorageConfigured));
+        if (check.Errors.Any)
+        {
+            throw MetashareException.Validation([.. check.Errors.Items.Select(e => e with { Field = $"settings.{e.Field}" })]);
+        }
+        return check.Warnings;
     }
 
     /// <summary>Returns the generated setup code while setup is pending. A configured code is never revealed.</summary>

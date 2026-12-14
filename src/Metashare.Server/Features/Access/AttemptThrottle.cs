@@ -11,14 +11,28 @@ public sealed record ThrottleRule(string Name, int Limit, TimeSpan Window);
 /// Short-lived in-memory counters for sign-in, registration, and similar attempts. Counters live only in this process,
 /// which matches the single-instance Compose deployment (decision record 0004). Keys are never logged.
 /// </summary>
+/// <remarks>
+/// Use <see cref="Acquire"/> before verifying a secret: it checks and counts the attempt atomically, so parallel
+/// requests cannot all pass the check before any of them is recorded. Call <see cref="Refund"/> when the attempt turns
+/// out not to count, for example after a successful sign-in.
+/// </remarks>
 public sealed class AttemptThrottle(TimeProvider clock)
 {
     public static readonly ThrottleRule SignInPerAccount = new("signin-account", 5, TimeSpan.FromMinutes(15));
     public static readonly ThrottleRule SignInPerAddress = new("signin-address", 30, TimeSpan.FromMinutes(15));
+
+    /// <summary>Failed sign-ins per username from all addresses together, so many addresses cannot multiply guesses.</summary>
+    public static readonly ThrottleRule SignInPerUsername = new("signin-username", 50, TimeSpan.FromHours(1));
+
     public static readonly ThrottleRule RegistrationPerAddress = new("registration-address", 10, TimeSpan.FromHours(1));
+
+    /// <summary>Failed registrations per invitation, which bounds username probing with a single link.</summary>
+    public static readonly ThrottleRule RegistrationPerInvitation = new("registration-invitation", 10, TimeSpan.FromHours(1));
+
     public static readonly ThrottleRule SetupPerAddress = new("setup-address", 10, TimeSpan.FromMinutes(15));
 
-    private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _buckets = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _buckets = new(StringComparer.Ordinal);
+    private readonly Lock _acquireGate = new();
 
     /// <summary>Throws 429 with Retry-After when any of the rules is exhausted for its key.</summary>
     public void EnsureAllowed(params (ThrottleRule Rule, string Key)[] checks)
@@ -40,6 +54,36 @@ public sealed class AttemptThrottle(TimeProvider clock)
         }
     }
 
+    /// <summary>
+    /// Checks every rule and records the attempt for all of them in one step, or throws 429 and records nothing.
+    /// </summary>
+    public void Acquire(params (ThrottleRule Rule, string Key)[] attempts)
+    {
+        lock (_acquireGate)
+        {
+            EnsureAllowed(attempts);
+            Record(attempts);
+        }
+    }
+
+    /// <summary>Removes the most recent recorded attempt for each rule and key, for an attempt that did not count.</summary>
+    public void Refund(params (ThrottleRule Rule, string Key)[] attempts)
+    {
+        foreach (var (rule, key) in attempts)
+        {
+            if (_buckets.TryGetValue(BucketKey(rule, key), out var bucket))
+            {
+                lock (bucket)
+                {
+                    if (bucket.Count > 0)
+                    {
+                        bucket.RemoveAt(bucket.Count - 1);
+                    }
+                }
+            }
+        }
+    }
+
     public TimeSpan? RetryAfter(ThrottleRule rule, string key)
     {
         var now = clock.GetUtcNow();
@@ -50,7 +94,7 @@ public sealed class AttemptThrottle(TimeProvider clock)
         lock (bucket)
         {
             Purge(bucket, now - rule.Window);
-            return bucket.Count >= rule.Limit ? bucket.Peek() + rule.Window - now : null;
+            return bucket.Count >= rule.Limit ? bucket[0] + rule.Window - now : null;
         }
     }
 
@@ -59,11 +103,11 @@ public sealed class AttemptThrottle(TimeProvider clock)
         var now = clock.GetUtcNow();
         foreach (var (rule, key) in attempts)
         {
-            var bucket = _buckets.GetOrAdd(BucketKey(rule, key), _ => new Queue<DateTimeOffset>());
+            var bucket = _buckets.GetOrAdd(BucketKey(rule, key), _ => []);
             lock (bucket)
             {
                 Purge(bucket, now - rule.Window);
-                bucket.Enqueue(now);
+                bucket.Add(now);
             }
         }
         if (_buckets.Count > 50_000)
@@ -78,11 +122,16 @@ public sealed class AttemptThrottle(TimeProvider clock)
 
     private static string BucketKey(ThrottleRule rule, string key) => $"{rule.Name}\u001f{key}";
 
-    private static void Purge(Queue<DateTimeOffset> bucket, DateTimeOffset cutoff)
+    private static void Purge(List<DateTimeOffset> bucket, DateTimeOffset cutoff)
     {
-        while (bucket.Count > 0 && bucket.Peek() <= cutoff)
+        var expired = 0;
+        while (expired < bucket.Count && bucket[expired] <= cutoff)
         {
-            bucket.Dequeue();
+            expired++;
+        }
+        if (expired > 0)
+        {
+            bucket.RemoveRange(0, expired);
         }
     }
 

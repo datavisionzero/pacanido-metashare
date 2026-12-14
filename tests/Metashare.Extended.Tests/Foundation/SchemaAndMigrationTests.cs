@@ -36,6 +36,7 @@ public sealed class SchemaAndMigrationTests(PostgresFixture postgres)
         {
             "records", "record_revisions", "record_names", "record_links", "video_versions", "hash_associations",
             "drafts", "draft_records", "submissions", "submission_revisions", "record_locks", "api_usage_daily",
+            "audit_log", "email_verifications", "community_documents", "community_document_revisions", "document_acknowledgments",
         })
         {
             Assert.Contains(table, checkedTables);

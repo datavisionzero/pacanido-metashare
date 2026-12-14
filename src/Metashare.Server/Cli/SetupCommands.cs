@@ -1,7 +1,9 @@
 using System.CommandLine;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Metashare.Core.Errors;
 using Metashare.Core.Setup;
+using Metashare.Server.Features.Audit;
 using Metashare.Server.Features.Setup;
 using Metashare.Server.Hosting;
 
@@ -68,21 +70,32 @@ public static class SetupCommands
         var input = new Option<string?>("--input")
         {
             Description = "A JSON file with the same fields as the web wizard: setupCode, shareName, administrator "
-                + "{ username, password, email }, settings. Use - for standard input.",
+                + "{ username, password, email }, settings { registration, defaultRole, emailPolicy, invitationValidityDays, "
+                + "smtp { host, port, security, username, password, senderAddress }, minimumConfirmations, auditRetentionDays, "
+                + "artworkEnabled }. Use - for standard input.",
         };
         var codeFile = new Option<string?>("--setup-code-file") { Description = "A file containing the setup code. Use - for standard input." };
         var shareName = new Option<string?>("--share-name") { Description = "The share's name, 1 to 100 characters." };
         var username = new Option<string?>("--admin-username") { Description = "The first Administrator's username." };
         var email = new Option<string?>("--admin-email") { Description = "The first Administrator's email address (optional)." };
         var passwordFile = new Option<string?>("--admin-password-file") { Description = "A file containing the Administrator's password. Use - for standard input." };
-        var registration = new Option<string?>("--registration") { Description = "Registration mode. This build supports: invitation (default)." };
-        var emailPolicy = new Option<string?>("--email-policy") { Description = "Email policy: disabled or optional (default)." };
+        var registration = new Option<string?>("--registration") { Description = "Registration mode: invitation (default) or open." };
+        var defaultRole = new Option<string?>("--default-role") { Description = "Role of members who join without an invitation: reader (default) or contributor." };
+        var emailPolicy = new Option<string?>("--email-policy")
+        {
+            Description = "Email policy: disabled, optional (default), or required. Required needs SMTP settings in the input file "
+                + "and the Administrator's address; setup sends a test message to it.",
+        };
+        var smtpPasswordFile = new Option<string?>("--smtp-password-file")
+        {
+            Description = "A file containing the SMTP password, added to the input file's smtp settings. Use - for standard input.",
+        };
 
         var command = new Command("init",
             "Complete initial setup with the setup code and the supplied settings, using the same rules and defaults as "
             + "the web wizard. An existing share is left unchanged (exit code 3). Secrets are read only from files or "
             + "standard input.");
-        foreach (var option in new Option[] { input, codeFile, shareName, username, email, passwordFile, registration, emailPolicy })
+        foreach (var option in new Option[] { input, codeFile, shareName, username, email, passwordFile, registration, defaultRole, emailPolicy, smtpPasswordFile })
         {
             command.Options.Add(option);
         }
@@ -125,6 +138,21 @@ public static class SetupCommands
             {
                 settings["emailPolicy"] = policy;
             }
+            if (parse.GetValue(defaultRole) is { } role)
+            {
+                settings["defaultRole"] = role;
+            }
+            if (parse.GetValue(smtpPasswordFile) is { } smtpPasswordPath)
+            {
+                var smtpPassword = CliInputs.ReadSecret(smtpPasswordPath, environment, ref stdinUsed, "SMTP password");
+                var smtp = settings["smtp"] as JsonObject;
+                if (smtp is null)
+                {
+                    throw new CliException(ExitCodes.InvalidInput, "smtp_required",
+                        "Describe the SMTP server in the input file's settings.smtp before adding its password.");
+                }
+                smtp["password"] = smtpPassword;
+            }
             request = request with
             {
                 ShareName = parse.GetValue(shareName) ?? request.ShareName,
@@ -143,10 +171,22 @@ public static class SetupCommands
             var options = services.GetRequiredService<MetashareOptions>();
             try
             {
-                var completed = await scope.ServiceProvider.GetRequiredService<SetupService>().CompleteAsync(request, ct);
+                var completed = await scope.ServiceProvider.GetRequiredService<SetupService>().CompleteAsync(request, AuditSources.Cli, ct);
+                var text = $"Setup is complete. Sign in at {options.PublicUrl} as {completed.AdministratorUsername}.";
+                foreach (var warning in completed.Warnings)
+                {
+                    text += $"{Environment.NewLine}Recommendation: {warning.Message}";
+                }
                 output.Result(
-                    new { result = "configured", shareName = completed.ShareName, administrator = completed.AdministratorUsername, signInUrl = options.PublicUrl.ToString() },
-                    $"Setup is complete. Sign in at {options.PublicUrl} as {completed.AdministratorUsername}.");
+                    new
+                    {
+                        result = "configured",
+                        shareName = completed.ShareName,
+                        administrator = completed.AdministratorUsername,
+                        signInUrl = options.PublicUrl.ToString(),
+                        warnings = completed.Warnings.Select(w => new { code = w.Code, message = w.Message, keys = w.Keys }),
+                    },
+                    text);
                 return ExitCodes.Success;
             }
             catch (MetashareException ex)
