@@ -42,22 +42,18 @@ public static class RecordValidator
             {
                 continue;
             }
-            if (value.GetValueKind() != JsonValueKind.String)
+            var result = spec.Kind switch
             {
-                errors.Add(new DocumentIssue("invalid_type", $"Enter text for {Describe(spec)}.", spec.Name));
-                continue;
-            }
-            var text = value.GetValue<string>().Trim();
-            if (text.Length == 0)
+                FieldKind.NameList => NameList(spec, value, errors),
+                FieldKind.ReferenceList => ReferenceList(spec, value, errors),
+                FieldKind.Credits => Credits(spec, value, errors),
+                FieldKind.Reference => Reference(spec, value, errors),
+                _ => Scalar(spec, value, errors),
+            };
+            if (result is not null)
             {
-                // An empty optional value means unknown and is not stored.
-                continue;
+                normalized[spec.Name] = result;
             }
-            if (CheckValue(spec, text) is { } issue)
-            {
-                errors.Add(issue);
-            }
-            normalized[spec.Name] = text;
         }
 
         foreach (var spec in RecordFields.For(type).Where(f => f.Required))
@@ -65,6 +61,25 @@ public static class RecordValidator
             if (normalized[spec.Name] is null && !errors.Any(e => e.Field == spec.Name))
             {
                 errors.Add(new DocumentIssue("required", $"Enter {Describe(spec)}.", spec.Name));
+            }
+        }
+
+        // Alternatives are unique within the record ignoring case, including the primary value.
+        if (RecordFields.Alternatives(type) is { } alternatives && normalized[alternatives.Name] is JsonArray names)
+        {
+            var primary = normalized[type.PrimaryField()] is JsonValue p && p.TryGetValue<string>(out var label) ? NameNormalizer.CaseKey(label) : null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < names.Count; i++)
+            {
+                var key = NameNormalizer.CaseKey(names[i]!.GetValue<string>());
+                if (key == primary)
+                {
+                    errors.Add(new DocumentIssue("duplicate_name", $"This alternative repeats {Describe(RecordFields.Find(type, type.PrimaryField())!)}.", $"{alternatives.Name}[{i}]"));
+                }
+                else if (!seen.Add(key))
+                {
+                    errors.Add(new DocumentIssue("duplicate_name", "This alternative appears twice. Alternatives are compared regardless of case.", $"{alternatives.Name}[{i}]"));
+                }
             }
         }
 
@@ -78,6 +93,168 @@ public static class RecordValidator
 
         var document = RecordDocuments.FromJson(type, OrderFields(type, normalized));
         return new ValidatedDocument(document, errors, warnings);
+    }
+
+    private static JsonNode? Scalar(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value.GetValueKind() != JsonValueKind.String)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Enter text for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        var text = value.GetValue<string>().Trim();
+        if (text.Length == 0)
+        {
+            // An empty optional value means unknown and is not stored.
+            return null;
+        }
+        if (CheckValue(spec, text) is { } issue)
+        {
+            errors.Add(issue);
+        }
+        return text;
+    }
+
+    private static JsonNode? Reference(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value.GetValueKind() != JsonValueKind.String)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose a record for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        var text = value.GetValue<string>().Trim();
+        if (text.Length == 0)
+        {
+            return null;
+        }
+        if (!Proposals.IsValidRef(text))
+        {
+            errors.Add(new DocumentIssue("invalid_reference", $"Choose an existing record or a record of this proposal for {Describe(spec)}.", spec.Name));
+        }
+        return text;
+    }
+
+    private static JsonArray? NameList(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value is not JsonArray array)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Enter a list of names for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        if (array.Count > spec.MaxItems)
+        {
+            errors.Add(new DocumentIssue("too_many_items", $"A record can have at most {spec.MaxItems} {Describe(spec)}.", spec.Name));
+        }
+        var result = new JsonArray();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var path = $"{spec.Name}[{i}]";
+            if (array[i] is not JsonValue item || item.GetValueKind() != JsonValueKind.String)
+            {
+                errors.Add(new DocumentIssue("invalid_type", "Enter text for each alternative.", path));
+                continue;
+            }
+            var text = item.GetValue<string>().Trim();
+            if (text.Length == 0)
+            {
+                errors.Add(new DocumentIssue("required", "Enter the alternative or remove the empty entry.", path));
+                continue;
+            }
+            if (AccountRules.CountCharacters(text) > spec.MaxLength)
+            {
+                errors.Add(new DocumentIssue("length", $"Use at most {spec.MaxLength} characters for each alternative.", path));
+            }
+            result.Add(text);
+        }
+        return result.Count == 0 ? null : result;
+    }
+
+    private static JsonArray? ReferenceList(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value is not JsonArray array)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose a list of records for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        var result = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < array.Count; i++)
+        {
+            var path = $"{spec.Name}[{i}]";
+            if (array[i] is not JsonValue item || item.GetValueKind() != JsonValueKind.String || !Proposals.IsValidRef(item.GetValue<string>().Trim()))
+            {
+                errors.Add(new DocumentIssue("invalid_reference", "Choose an existing record or a record of this proposal.", path));
+                continue;
+            }
+            var id = item.GetValue<string>().Trim();
+            if (!seen.Add(id))
+            {
+                errors.Add(new DocumentIssue("duplicate_link", "This record is already linked.", path));
+                continue;
+            }
+            result.Add(id);
+        }
+        return result.Count == 0 ? null : result;
+    }
+
+    private static JsonArray? Credits(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value is not JsonArray array)
+        {
+            errors.Add(new DocumentIssue("invalid_type", "Enter the credits as a list of people with a role.", spec.Name));
+            return null;
+        }
+        var credits = new List<(string PersonId, string Role)>();
+        var seen = new HashSet<(string, string)>();
+        for (var i = 0; i < array.Count; i++)
+        {
+            var path = $"{spec.Name}[{i}]";
+            if (array[i] is not JsonObject item)
+            {
+                errors.Add(new DocumentIssue("invalid_type", "Enter each credit as a person with a role.", path));
+                continue;
+            }
+            var valid = true;
+            foreach (var (member, _) in item)
+            {
+                if (member is not ("personId" or "role"))
+                {
+                    errors.Add(new DocumentIssue("unknown_field", $"The credit field '{Shorten(member)}' is not supported.", $"{path}.{member}"));
+                    valid = false;
+                }
+            }
+            var person = item["personId"] is JsonValue p && p.GetValueKind() == JsonValueKind.String ? p.GetValue<string>().Trim() : null;
+            if (!Proposals.IsValidRef(person))
+            {
+                errors.Add(new DocumentIssue("invalid_reference", "Choose a person for this credit.", $"{path}.personId"));
+                valid = false;
+            }
+            var role = item["role"] is JsonValue r && r.GetValueKind() == JsonValueKind.String ? r.GetValue<string>() : null;
+            if (!CreditRoles.IsKnown(role))
+            {
+                errors.Add(new DocumentIssue("invalid_role", "Choose the role Actor or Director.", $"{path}.role"));
+                valid = false;
+            }
+            if (!valid)
+            {
+                continue;
+            }
+            if (!seen.Add((person!, role!)))
+            {
+                errors.Add(new DocumentIssue("duplicate_credit", "This person already has this role on the video. Each role is credited once per person.", path));
+                continue;
+            }
+            credits.Add((person!, role!));
+        }
+        if (credits.Count == 0)
+        {
+            return null;
+        }
+        // Order is kept within each role; roles follow the pacanido order, so moving between roles never reorders a role.
+        return new JsonArray([
+            .. CreditRoles.All.SelectMany(role => credits.Where(c => c.Role == role))
+                .Select(c => (JsonNode)new JsonObject { ["personId"] = c.PersonId, ["role"] = c.Role }),
+        ]);
     }
 
     /// <summary>Parses a date in the strict <c>YYYY-MM-DD</c> format and checks that it exists.</summary>
@@ -145,6 +322,15 @@ public static class RecordValidator
         "recordedOn" => "the recording date",
         "publishedOn" => "the release date",
         "sourceUrl" => "the source link",
+        "sourceId" => "the source",
+        "alternativeNames" => "alternative names",
+        "alternativeTitles" => "alternative titles",
+        "studioIds" => "the studios",
+        "categoryIds" => "the categories",
+        "genreIds" => "the genres",
+        "tagIds" => "the tags",
+        "ownerPersonId" => "the owner",
+        "parentId" => "the parent category",
         _ => $"the field {spec.Name}",
     };
 

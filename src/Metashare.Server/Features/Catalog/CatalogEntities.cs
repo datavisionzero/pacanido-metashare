@@ -72,6 +72,9 @@ public sealed class RecordNameEntity
 
     public string NameKey { get; set; } = "";
 
+    /// <summary>The matching key of the shared name rules (<c>NameNormalizer.MatchKey</c>).</summary>
+    public string MatchKey { get; set; } = "";
+
     public string? UniqueScope { get; set; }
 
     public string? UniqueKey { get; set; }

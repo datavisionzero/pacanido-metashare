@@ -57,6 +57,17 @@ public static class NameNormalizer
         return builder.ToString();
     }
 
+    /// <summary>
+    /// The matching key for duplicate checks and search: <see cref="Normalize"/> plus the common German umlaut
+    /// spellings, so <c>Müller</c>, <c>Mueller</c>, and <c>Muller</c> share the key <c>muller</c>. Folding happens
+    /// first, so <c>ü</c> and <c>ue</c> both become <c>u</c>.
+    /// </summary>
+    public static string MatchKey(string? value) => FoldUmlautSpellings(Normalize(value));
+
+    /// <summary>The umlaut step of <see cref="MatchKey"/> on an already normalized key, also expressible in SQL.</summary>
+    public static string FoldUmlautSpellings(string normalized) =>
+        normalized.Replace("ae", "a", StringComparison.Ordinal).Replace("oe", "o", StringComparison.Ordinal).Replace("ue", "u", StringComparison.Ordinal);
+
     /// <summary>The key for uniqueness rules that ignore case but keep accents, such as studio names.</summary>
     public static string CaseKey(string? value)
     {

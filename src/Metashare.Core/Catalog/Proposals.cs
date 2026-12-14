@@ -14,15 +14,58 @@ public enum ProposalAction
 /// <summary>
 /// One record in a proposal (decision record 0002). <paramref name="Ref"/> is the record ID for an edit, or a temporary
 /// reference such as <c>new-1</c> for a new record. The document is kept as supplied until validation.
+/// <paramref name="Versions"/> are new file versions of a video, published together with the proposal, and
+/// <paramref name="Explanation"/> is the author's reason why a flagged new record is not a duplicate.
 /// </summary>
-public sealed record ProposalItem(string Ref, RecordType Type, ProposalAction Action, int? BaseRevision, JsonObject Document)
+public sealed record ProposalItem(
+    string Ref,
+    RecordType Type,
+    ProposalAction Action,
+    int? BaseRevision,
+    JsonObject Document,
+    JsonArray? Versions = null,
+    string? Explanation = null)
 {
+    /// <summary>The proposal-level members next to the document, in the shape <see cref="MergeSchema.ProposalItem"/> merges.</summary>
+    public JsonObject Extras()
+    {
+        var extras = new JsonObject();
+        if (Versions is { Count: > 0 })
+        {
+            extras["versions"] = Versions.DeepClone();
+        }
+        if (!string.IsNullOrEmpty(Explanation))
+        {
+            extras["explanation"] = Explanation;
+        }
+        if (BaseRevision is { } revision)
+        {
+            extras["baseRevision"] = revision;
+        }
+        return extras;
+    }
+
+    /// <summary>A copy with the proposal-level members taken from merged extras.</summary>
+    public ProposalItem WithExtras(JsonObject extras) => this with
+    {
+        Versions = extras["versions"] is JsonArray versions ? versions.DeepClone().AsArray() : null,
+        Explanation = extras["explanation"] is JsonValue text && text.TryGetValue<string>(out var value) ? value : null,
+        BaseRevision = extras["baseRevision"] is JsonValue number && number.TryGetValue<int>(out var revision) ? revision : null,
+    };
+
     /// <summary>The trimmed primary label as written, for lists and summaries. Empty when missing.</summary>
     public string Label => Document[Type.PrimaryField()] is JsonValue v && v.TryGetValue<string>(out var text) ? text.Trim() : "";
 }
 
 /// <summary>A proposal item as received from a client, before structural checks.</summary>
-public sealed record ProposalItemInput(string? Ref, string? Type, string? Action, int? BaseRevision, JsonObject? Document);
+public sealed record ProposalItemInput(
+    string? Ref,
+    string? Type,
+    string? Action,
+    int? BaseRevision,
+    JsonObject? Document,
+    JsonArray? Versions = null,
+    string? Explanation = null);
 
 /// <summary>
 /// Structural rules for proposals in drafts and submissions: item count, references, types, actions, and base
@@ -48,8 +91,7 @@ public static partial class Proposals
         }
         if (items!.Count > CatalogLimits.MaxProposalItems)
         {
-            errors.Add("items", "too_many_items", $"A proposal can contain at most {CatalogLimits.MaxProposalItems} records.");
-            errors.ThrowIfAny();
+            throw WorkLimits.Exceeded(WorkLimits.RecordsPerSubmission, CatalogLimits.MaxProposalItems, items.Count);
         }
 
         var result = new List<ProposalItem>();
@@ -106,9 +148,29 @@ public static partial class Proposals
                     valid = false;
                     break;
             }
+            if (input.Versions is { Count: > 0 } versions)
+            {
+                if (type != RecordType.Video)
+                {
+                    errors.Add($"{path}.versions", "not_allowed", "Only a video can have file versions.");
+                    valid = false;
+                }
+                else if (versions.Count > CatalogLimits.MaxVersionsPerVideo)
+                {
+                    errors.Add($"{path}.versions", "too_many_items", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.");
+                    valid = false;
+                }
+                else if (versions.Any(v => v is not JsonObject))
+                {
+                    errors.Add($"{path}.versions", "invalid_type", "Enter each file version as an object with its OSHash.");
+                    valid = false;
+                }
+            }
             if (valid)
             {
-                result.Add(new ProposalItem(reference!, type, action, input.BaseRevision, (JsonObject)(input.Document?.DeepClone() ?? new JsonObject())));
+                result.Add(new ProposalItem(reference!, type, action, input.BaseRevision, (JsonObject)(input.Document?.DeepClone() ?? new JsonObject()),
+                    input.Versions is { Count: > 0 } list ? list.DeepClone().AsArray() : null,
+                    string.IsNullOrWhiteSpace(input.Explanation) ? null : input.Explanation));
             }
         }
         errors.ThrowIfAny();
@@ -133,6 +195,14 @@ public static partial class Proposals
             node["baseRevision"] = revision;
         }
         node["document"] = item.Document.DeepClone();
+        if (item.Versions is { Count: > 0 } versions)
+        {
+            node["versions"] = versions.DeepClone();
+        }
+        if (item.Explanation is { } explanation)
+        {
+            node["explanation"] = explanation;
+        }
         return node;
     }
 
@@ -150,7 +220,9 @@ public static partial class Proposals
                     RecordTypes.Parse(o["type"]!.GetValue<string>()),
                     o["action"]!.GetValue<string>() == "create" ? ProposalAction.Create : ProposalAction.Edit,
                     o["baseRevision"]?.GetValue<int>(),
-                    o["document"]?.AsObject().DeepClone().AsObject() ?? []);
+                    o["document"]?.AsObject().DeepClone().AsObject() ?? [],
+                    o["versions"]?.AsArray().DeepClone().AsArray(),
+                    o["explanation"]?.GetValue<string>());
             }),
         ];
     }

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Metashare.Core.Access;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
@@ -10,7 +11,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
 
-public sealed record DraftView(Guid Id, int Version, IReadOnlyList<JsonObject> Items, DateTimeOffset UpdatedAt, DateTimeOffset ExpiresAt);
+/// <summary>An edited record whose published version moved on since the draft started: the merged document and the open conflicts.</summary>
+public sealed record CatalogChangeView(string Ref, int BaseRevision, int CurrentRevision, JsonObject Merged, IReadOnlyList<MergeConflict> Conflicts);
+
+public sealed record DraftView(
+    Guid Id,
+    int Version,
+    IReadOnlyList<JsonObject> Items,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset ExpiresAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogChangeView>? CatalogChanges = null);
 
 public sealed record ProposalRecordSummary(string Ref, string Type, string Action, string Title, string? RecordId = null);
 
@@ -18,13 +28,21 @@ public sealed record DraftSummary(Guid Id, int Version, DateTimeOffset UpdatedAt
 
 public sealed record DraftList(IReadOnlyList<DraftSummary> Items);
 
+/// <summary>The result of merging local editor content with the latest saved draft. Save it with <c>version</c> once it has no conflicts.</summary>
+public sealed record DraftMergeView(int Version, IReadOnlyList<JsonObject> Items, IReadOnlyList<MergeConflict> Conflicts);
+
 /// <summary>
 /// Private drafts. Only the author can read or change a draft. Every save is checked against the draft version the
-/// editor last saw, so a stale save never overwrites newer content. One draft per author and edited record is
-/// enforced by a unique index. A draft expires 30 days after its last content change; expiry is computed at read time.
+/// editor last saw, so a stale save never overwrites newer content; the merge operation combines the editor's local
+/// changes with the latest saved draft for every client. One draft per author and edited record is enforced by a
+/// unique index. A draft expires 30 days after its last content change; expiry is computed at read time. For each
+/// edited record the draft keeps the base revision and the base values of the fields it changes, so a later
+/// comparison with the published catalog stays safe for the draft's lifetime.
 /// </summary>
-public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
+public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator)
 {
+    private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
+
     public async Task<DraftList> ListAsync(Actor actor, CancellationToken cancellationToken)
     {
         RequireContributor(actor);
@@ -36,30 +54,52 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         return new DraftList([.. drafts.Select(d => new DraftSummary(d.Id, d.Version, d.UpdatedAt, d.ExpiresAt, Summarize(Proposals.FromJson(d.Proposal))))]);
     }
 
+    /// <summary>The draft with a comparison against the latest published records. Resuming leaves the expiry unchanged.</summary>
     public async Task<DraftView> GetAsync(Actor actor, Guid id, CancellationToken cancellationToken)
     {
         RequireContributor(actor);
-        return ViewOf(await LoadOwnAsync(actor, id, cancellationToken));
+        var draft = await LoadOwnAsync(actor, id, cancellationToken);
+        var merges = await evaluator.MergeWithCatalogAsync(Proposals.FromJson(draft.Proposal), BasesOf(draft), null, cancellationToken);
+        return ViewOf(draft) with
+        {
+            CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, m.Merged, m.Conflicts))],
+        };
     }
 
-    public async Task<DraftView> CreateAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates a draft. With <paramref name="replaceDraftId"/> the author's existing draft is discarded in the same
+    /// transaction, the confirmed "discard and start over".
+    /// </summary>
+    public async Task<DraftView> CreateAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, CancellationToken cancellationToken)
     {
         RequireContributor(actor);
         var proposal = Proposals.Parse(items);
         var json = await CheckAsync(proposal, cancellationToken);
         var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, Permissions, cancellationToken);
+        await RemoveExpiredAsync(actor, now, cancellationToken);
+        if (replaceDraftId is { } replaced
+            && await db.Set<DraftEntity>().Where(d => d.Id == replaced && d.AuthorId == actor.MemberId).ExecuteDeleteAsync(cancellationToken) == 0)
+        {
+            throw NotFound();
+        }
+        var count = await db.Set<DraftEntity>().CountAsync(d => d.AuthorId == actor.MemberId, cancellationToken);
+        if (count >= WorkLimits.MaxDrafts)
+        {
+            throw WorkLimits.Exceeded(WorkLimits.Drafts, WorkLimits.MaxDrafts, count);
+        }
         var draft = new DraftEntity
         {
             Id = Guid.CreateVersion7(now),
             AuthorId = actor.MemberId,
             Version = 1,
             Proposal = json,
+            Bases = await TrackBasesAsync(proposal, null, null, cancellationToken),
             CreatedAt = now,
             UpdatedAt = now,
             ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
         };
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await RemoveExpiredAsync(actor, now, cancellationToken);
         db.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
         await ClaimRecordsAsync(actor, draft.Id, proposal, cancellationToken);
@@ -86,43 +126,80 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
             // Saving unchanged content keeps the version and the retention deadline.
             return ViewOf(existing);
         }
+        return await WriteAsync(actor, existing, proposal, json, null, cancellationToken);
+    }
 
-        var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await RemoveExpiredAsync(actor, now, cancellationToken);
-        var updated = await db.Set<DraftEntity>()
-            .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.Version == version && d.ExpiresAt > now)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(d => d.Version, d => d.Version + 1)
-                .SetProperty(d => d.Proposal, json)
-                .SetProperty(d => d.UpdatedAt, now)
-                .SetProperty(d => d.ExpiresAt, now.AddDays(CatalogLimits.DraftRetentionDays)), cancellationToken);
-        if (updated == 0)
+    /// <summary>
+    /// Combines the editor's local items with the latest saved draft against the items the editor started from,
+    /// using the field and collection rules of catalog merges. Nothing is saved: the client saves the merged items
+    /// with the returned version once no conflict remains. Resolutions settle conflicts in the same call.
+    /// </summary>
+    public async Task<DraftMergeView> MergeAsync(
+        Actor actor, Guid id, IReadOnlyList<ProposalItemInput?>? baseItems, IReadOnlyList<ProposalItemInput?>? items, IReadOnlyList<MergeResolution>? resolutions,
+        CancellationToken cancellationToken)
+    {
+        RequireContributor(actor);
+        var draft = await LoadOwnAsync(actor, id, cancellationToken);
+        var baseline = baseItems is { Count: > 0 } ? ParsePath("baseItems", baseItems) : [];
+        var local = ParsePath("items", items);
+        ProposalMergeOutcome outcome;
+        try
         {
-            var latest = await db.Set<DraftEntity>().AsNoTracking()
-                .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now)
-                .Select(d => (int?)d.Version).FirstOrDefaultAsync(cancellationToken);
-            throw latest is { } current ? Conflict(current) : NotFound();
+            outcome = ProposalMerge.Merge(baseline, local, Proposals.FromJson(draft.Proposal), resolutions);
         }
-        await db.Set<DraftRecordEntity>().Where(r => r.DraftId == id).ExecuteDeleteAsync(cancellationToken);
-        await ClaimRecordsAsync(actor, id, proposal, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return ViewOf(new DraftEntity
+        catch (MergeCorrectionException ex)
         {
-            Id = id,
-            AuthorId = actor.MemberId,
-            Version = existing.Version + 1,
-            Proposal = json,
-            CreatedAt = existing.CreatedAt,
-            UpdatedAt = now,
-            ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
-        });
+            throw MetashareException.Validation([new FieldError("resolutions", ex.Code, ex.Message)]);
+        }
+        return new DraftMergeView(draft.Version, [.. outcome.Items.Select(Proposals.ItemToJson)], outcome.Conflicts);
+    }
+
+    /// <summary>
+    /// Applies the latest published records to the draft: independent catalog changes carry over, the author's
+    /// resolutions settle conflicts, and the draft is rebased on the current revisions. Refuses while conflicts remain.
+    /// </summary>
+    public async Task<DraftView> ResolveAsync(Actor actor, Guid id, int? version, IReadOnlyList<MergeResolution>? resolutions, CancellationToken cancellationToken)
+    {
+        RequireContributor(actor);
+        var draft = await LoadOwnAsync(actor, id, cancellationToken);
+        if (draft.Version != version)
+        {
+            throw Conflict(draft.Version);
+        }
+        var proposal = Proposals.FromJson(draft.Proposal);
+        IReadOnlyList<CatalogMerge> merges;
+        try
+        {
+            merges = await evaluator.MergeWithCatalogAsync(proposal, BasesOf(draft), resolutions, cancellationToken);
+        }
+        catch (MergeCorrectionException ex)
+        {
+            throw MetashareException.Validation([new FieldError("resolutions", ex.Code, ex.Message)]);
+        }
+        var open = merges.SelectMany(m => m.Conflicts).ToList();
+        if (open.Count > 0)
+        {
+            throw new MetashareException(ErrorKind.Conflict, "merge_conflicts", "Some conflicts are still unresolved. Choose a value for each of them.")
+            {
+                Details = new Dictionary<string, object?> { ["conflicts"] = open },
+            };
+        }
+        if (merges.Count == 0)
+        {
+            return ViewOf(draft);
+        }
+        var byRef = merges.ToDictionary(m => m.Ref, StringComparer.Ordinal);
+        var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
+        var json = await CheckAsync(rebased, cancellationToken);
+        return await WriteAsync(actor, draft, rebased, json, [.. byRef.Keys], cancellationToken);
     }
 
     public async Task DeleteAsync(Actor actor, Guid id, CancellationToken cancellationToken)
     {
         RequireContributor(actor);
         var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, Permissions, cancellationToken);
         var deleted = await db.Set<DraftEntity>()
             .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now)
             .ExecuteDeleteAsync(cancellationToken);
@@ -130,6 +207,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         {
             throw NotFound();
         }
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Loads one of the actor's unexpired drafts. Other members' drafts are reported as not found.</summary>
@@ -139,6 +217,16 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         return await db.Set<DraftEntity>().AsNoTracking()
             .SingleOrDefaultAsync(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now, cancellationToken)
             ?? throw NotFound();
+    }
+
+    /// <summary>The comparison data of a draft per edited reference.</summary>
+    public static IReadOnlyDictionary<string, DraftBase> BasesOf(DraftEntity draft)
+    {
+        var root = JsonNode.Parse(draft.Bases) as JsonObject ?? [];
+        return root.Where(p => p.Value is JsonObject).ToDictionary(
+            p => p.Key,
+            p => new DraftBase(p.Value!["revision"]!.GetValue<int>(), p.Value["fields"]?.AsObject().DeepClone().AsObject() ?? []),
+            StringComparer.Ordinal);
     }
 
     public static void RequireContributor(Actor actor)
@@ -151,6 +239,102 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         [.. items.Select(i => new ProposalRecordSummary(i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.Label))];
 
     public static MetashareException NotFound() => MetashareException.NotFound("draft_not_found", "This draft does not exist.");
+
+    private static IReadOnlyList<ProposalItem> ParsePath(string path, IReadOnlyList<ProposalItemInput?>? items)
+    {
+        try
+        {
+            return Proposals.Parse(items);
+        }
+        catch (MetashareException ex) when (ex.Kind == ErrorKind.Validation)
+        {
+            throw MetashareException.Validation([.. ex.Fields.Select(f => f with { Field = f.Field.StartsWith("items", StringComparison.Ordinal) ? path + f.Field[5..] : f.Field })]);
+        }
+    }
+
+    private async Task<DraftView> WriteAsync(
+        Actor actor, DraftEntity existing, IReadOnlyList<ProposalItem> proposal, string json, IReadOnlyCollection<string>? rebasedRefs, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, Permissions, cancellationToken);
+        await RemoveExpiredAsync(actor, now, cancellationToken);
+        var bases = await TrackBasesAsync(proposal, existing, rebasedRefs, cancellationToken);
+        var updated = await db.Set<DraftEntity>()
+            .Where(d => d.Id == existing.Id && d.AuthorId == actor.MemberId && d.Version == existing.Version && d.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(d => d.Version, d => d.Version + 1)
+                .SetProperty(d => d.Proposal, json)
+                .SetProperty(d => d.Bases, bases)
+                .SetProperty(d => d.UpdatedAt, now)
+                .SetProperty(d => d.ExpiresAt, now.AddDays(CatalogLimits.DraftRetentionDays)), cancellationToken);
+        if (updated == 0)
+        {
+            var latest = await db.Set<DraftEntity>().AsNoTracking()
+                .Where(d => d.Id == existing.Id && d.AuthorId == actor.MemberId && d.ExpiresAt > now)
+                .Select(d => (int?)d.Version).FirstOrDefaultAsync(cancellationToken);
+            throw latest is { } current ? Conflict(current) : NotFound();
+        }
+        await db.Set<DraftRecordEntity>().Where(r => r.DraftId == existing.Id).ExecuteDeleteAsync(cancellationToken);
+        await ClaimRecordsAsync(actor, existing.Id, proposal, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return ViewOf(new DraftEntity
+        {
+            Id = existing.Id,
+            AuthorId = actor.MemberId,
+            Version = existing.Version + 1,
+            Proposal = json,
+            Bases = bases,
+            CreatedAt = existing.CreatedAt,
+            UpdatedAt = now,
+            ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
+        });
+    }
+
+    /// <summary>
+    /// The comparison data after a save. A record keeps its tracked base while the base revision stays the same;
+    /// a new or rebased record loads its base revision from the history.
+    /// </summary>
+    private async Task<string> TrackBasesAsync(IReadOnlyList<ProposalItem> proposal, DraftEntity? previous, IReadOnlyCollection<string>? rebasedRefs, CancellationToken cancellationToken)
+    {
+        var previousBases = previous is null ? new Dictionary<string, DraftBase>() : BasesOf(previous);
+        var previousItems = previous is null
+            ? new Dictionary<string, ProposalItem>(StringComparer.Ordinal)
+            : Proposals.FromJson(previous.Proposal).ToDictionary(i => i.Ref, StringComparer.Ordinal);
+        var root = new JsonObject();
+        var toLoad = new List<ProposalItem>();
+        foreach (var item in proposal.Where(i => i.Action == ProposalAction.Edit && i.BaseRevision is not null))
+        {
+            if (rebasedRefs?.Contains(item.Ref) != true && previousBases.TryGetValue(item.Ref, out var tracked) && tracked.Revision == item.BaseRevision
+                && previousItems.TryGetValue(item.Ref, out var before))
+            {
+                root[item.Ref] = Entry(item.BaseRevision!.Value, DraftBases.Track(tracked.Fields, before.Document, null, item.Document));
+            }
+            else
+            {
+                toLoad.Add(item);
+            }
+        }
+        if (toLoad.Count > 0)
+        {
+            var ids = toLoad.Select(i => i.Ref).ToArray();
+            var revisions = await db.Set<RecordRevisionEntity>().AsNoTracking()
+                .Where(r => ids.Contains(r.RecordId))
+                .Select(r => new { r.RecordId, r.Revision, r.Document })
+                .ToListAsync(cancellationToken);
+            foreach (var item in toLoad)
+            {
+                var stored = revisions.FirstOrDefault(r => r.RecordId == item.Ref && r.Revision == item.BaseRevision);
+                if (stored is not null)
+                {
+                    root[item.Ref] = Entry(item.BaseRevision!.Value, DraftBases.FromBase(JsonNode.Parse(stored.Document)!.AsObject(), item.Document));
+                }
+            }
+        }
+        return root.ToJsonString();
+    }
+
+    private static JsonObject Entry(int revision, JsonObject fields) => new() { ["revision"] = revision, ["fields"] = fields };
 
     private static MetashareException Conflict(int currentVersion) =>
         new(ErrorKind.Conflict, "draft_conflict", "This draft was saved elsewhere in the meantime. Load the latest version before saving again.")
@@ -202,9 +386,9 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         var other = await db.Set<DraftRecordEntity>().AsNoTracking()
             .Where(r => r.AuthorId == actor.MemberId && ids.Contains(r.RecordId) && r.DraftId != draftId)
             .Select(r => (Guid?)r.DraftId).FirstOrDefaultAsync(cancellationToken);
-        if (other is not null)
+        if (other is { } existing)
         {
-            throw DraftExists(other);
+            throw await DraftExistsAsync(existing, cancellationToken);
         }
         foreach (var id in ids)
         {
@@ -217,13 +401,26 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock)
         catch (DbUpdateException ex) when (DatabaseErrors.IsUniqueViolation(ex, "draft_records_author_record_key"))
         {
             // A concurrent save claimed the record first; the unique index is the last line of defense.
-            throw DraftExists(null);
+            throw new MetashareException(ErrorKind.Conflict, "draft_exists", "You already have a draft for one of these records. Resume that draft or discard it first.");
         }
     }
 
-    private static MetashareException DraftExists(Guid? draftId) =>
-        new(ErrorKind.Conflict, "draft_exists", "You already have a draft for one of these records. Resume that draft or discard it first.")
+    /// <summary>
+    /// The existing draft and every record it affects, so the client can offer to resume it or to discard the whole
+    /// draft after a confirmation that lists those records.
+    /// </summary>
+    private async Task<MetashareException> DraftExistsAsync(Guid draftId, CancellationToken cancellationToken)
+    {
+        var draft = await db.Set<DraftEntity>().AsNoTracking().SingleAsync(d => d.Id == draftId, cancellationToken);
+        return new MetashareException(ErrorKind.Conflict, "draft_exists",
+            "You already have a draft for one of these records. Resume that draft, or discard the whole draft and start over.")
         {
-            Details = draftId is null ? null : new Dictionary<string, object?> { ["draftId"] = draftId },
+            Details = new Dictionary<string, object?>
+            {
+                ["draftId"] = draftId,
+                ["version"] = draft.Version,
+                ["records"] = Summarize(Proposals.FromJson(draft.Proposal)),
+            },
         };
+    }
 }

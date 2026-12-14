@@ -1,0 +1,122 @@
+using Metashare.Core.Catalog;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Scheduling;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Contributions;
+
+/// <summary>Why a submission was withdrawn or closed without a review decision.</summary>
+public static class CloseReasons
+{
+    public const string Withdrawn = "withdrawn";
+    public const string Suspension = "suspension";
+    public const string Demotion = "demotion";
+    public const string Archival = "archival";
+    public const string CorrectionDeadline = "correction_deadline";
+}
+
+/// <summary>
+/// The single internal operation that ends an open submission without publishing it: withdrawal by the author,
+/// rejection by a reviewer, or closure by the system (suspension, demotion, archival, a missed correction deadline).
+/// It requires the caller's transaction, locks the submission row, and does nothing when the submission is no longer
+/// open, so a repeated or competing call never acts twice. It releases all record locks and name claims and cancels
+/// every scheduled action for the submission (kinds starting with <c>submission.</c>, subject = submission ID).
+/// Published records stay unchanged, and the submission's revisions are kept for the retention period.
+/// </summary>
+public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks)
+{
+    public const string ScheduledKindPrefix = "submission.";
+
+    /// <summary>The subject ID of scheduled actions about a submission.</summary>
+    public static string SubjectId(Guid submissionId) => submissionId.ToString("D");
+
+    /// <summary>Locks the submission row for a state change, or returns null when it does not exist.</summary>
+    public Task<SubmissionEntity?> LockAsync(Guid submissionId, CancellationToken cancellationToken) =>
+        db.Set<SubmissionEntity>()
+            .FromSql($"SELECT * FROM submissions WHERE id = {submissionId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// Closes an open submission with <paramref name="status"/> <c>withdrawn</c>, <c>rejected</c>, or <c>closed</c>.
+    /// Returns false when it was not open. A rejection names the reviewer and reason; the other states a close reason.
+    /// </summary>
+    public async Task<bool> CloseAsync(
+        Guid submissionId, string status, string? closeReason, Guid? reviewerId, string? decisionReason, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Closing a submission must run inside a transaction.");
+        }
+        if (status is not (SubmissionStatuses.Withdrawn or SubmissionStatuses.Rejected or SubmissionStatuses.Closed))
+        {
+            throw new ArgumentOutOfRangeException(nameof(status), status, "Close with withdrawn, rejected, or closed.");
+        }
+        var submission = await LockAsync(submissionId, cancellationToken);
+        if (submission is null || submission.Status != SubmissionStatuses.Pending)
+        {
+            return false;
+        }
+        var now = clock.GetUtcNow();
+        submission.Status = status;
+        submission.DecidedAt = now;
+        submission.UpdatedAt = now;
+        submission.DecidedRevision = submission.CurrentRevision;
+        if (status == SubmissionStatuses.Rejected)
+        {
+            submission.DecidedBy = reviewerId;
+            submission.DecisionKind = "manual";
+            submission.DecisionReason = decisionReason;
+        }
+        else
+        {
+            submission.ClosedReason = closeReason ?? (status == SubmissionStatuses.Withdrawn ? CloseReasons.Withdrawn : "closed");
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await ReleaseAsync(submissionId, cancellationToken);
+        return true;
+    }
+
+    /// <summary>Releases locks and name claims and cancels scheduled actions, for every way a submission leaves the open state.</summary>
+    public async Task ReleaseAsync(Guid submissionId, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        await locks.ReleaseAsync(submissionId, cancellationToken);
+        await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
+        var subject = SubjectId(submissionId);
+        await db.Set<ScheduledActionEntity>()
+            .Where(a => a.SubjectId == subject && a.Kind.StartsWith(ScheduledKindPrefix) && a.State == ScheduledActionState.Pending)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ScheduledActionState.Cancelled).SetProperty(a => a.CompletedAt, now), cancellationToken);
+    }
+
+    /// <summary>Rewrites the names an open submission introduces, for duplicate checks of other proposals.</summary>
+    public async Task ClaimNamesAsync(Guid submissionId, EvaluatedProposal evaluation, IReadOnlyDictionary<string, RecordDocument> current, CancellationToken cancellationToken)
+    {
+        await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
+        foreach (var item in evaluation.NormalizedItems)
+        {
+            var document = RecordDocuments.FromJson(item.Type, item.Document);
+            var before = current.GetValueOrDefault(item.Ref);
+            var introduced = ProposalEvaluator.IntroducedNames(item, document, before);
+            short position = 0;
+            foreach (var name in introduced)
+            {
+                var key = NameNormalizer.Normalize(name);
+                var primary = name == document.Label;
+                var scope = primary ? UniqueNames.ScopeFor(document) : null;
+                db.Add(new SubmissionNameEntity
+                {
+                    SubmissionId = submissionId,
+                    Ref = item.Ref,
+                    Position = position++,
+                    RecordType = item.Type.ToWire(),
+                    Name = name,
+                    NameKey = key,
+                    MatchKey = NameNormalizer.FoldUmlautSpellings(key),
+                    UniqueScope = scope,
+                    UniqueKey = scope is null ? null : UniqueNames.KeyFor(document),
+                });
+            }
+        }
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

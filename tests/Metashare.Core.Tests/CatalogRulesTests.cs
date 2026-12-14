@@ -238,7 +238,13 @@ public sealed class ProposalParsingTests
     {
         Assert.Equal("required", Assert.Single(Assert.Throws<MetashareException>(() => Proposals.Parse([])).Fields).Code);
         var tooMany = Enumerable.Range(0, CatalogLimits.MaxProposalItems + 1).Select(i => (ProposalItemInput?)Create($"new-{i}")).ToList();
-        Assert.Equal("too_many_items", Assert.Single(Assert.Throws<MetashareException>(() => Proposals.Parse(tooMany)).Fields).Code);
+        // 100 records per submission is a limit on unpublished work: the refusal names the limit and the usage.
+        Assert.Equal(100, CatalogLimits.MaxProposalItems);
+        Proposals.Parse([.. tooMany.Take(CatalogLimits.MaxProposalItems)]);
+        var refused = Assert.Throws<MetashareException>(() => Proposals.Parse(tooMany));
+        Assert.Equal(("limit_reached", "records_per_submission", 100L, 101L),
+            (refused.Code, refused.Details!["limit"], (long)refused.Details["maximum"]!, (long)refused.Details["usage"]!));
+        Assert.Contains("101", refused.Message, StringComparison.Ordinal);
         Assert.False(Proposals.IsValidRef(new string('a', 201)));
         Assert.True(Proposals.IsValidRef("Ab0._:-x"));
         Assert.False(Proposals.IsValidRef("-leading"));

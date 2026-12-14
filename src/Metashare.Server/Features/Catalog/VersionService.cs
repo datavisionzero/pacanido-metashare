@@ -1,5 +1,4 @@
 using Metashare.Core.Access;
-using Metashare.Core.Accounts;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Core.Members;
@@ -20,12 +19,9 @@ public sealed record AddVersionResult(string Outcome, VersionView Version);
 /// the video's metadata revision. The video row lock serializes additions per video for the version limit; the
 /// unique index on live hashes guarantees one association per OSHash across concurrent additions.
 /// </summary>
-public sealed class VersionService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries)
+public sealed class VersionService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard)
 {
     public const int VersionIdLength = 10;
-    public const long MaxFileSize = 9_007_199_254_740_991;
-    public const int MaxDimension = 100_000;
-    public const double MaxDurationSeconds = 10_000_000;
 
     public async Task<AddVersionResult> AddAsync(Actor actor, string videoId, AddVersionRequest request, CancellationToken cancellationToken)
     {
@@ -49,6 +45,7 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
     {
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var (current, _) = await guard.LockAsync(actor, [Permission.ContributeChanges], cancellationToken);
         var video = await db.Set<RecordEntity>()
             .FromSql($"SELECT * FROM records WHERE id = {videoId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
@@ -93,7 +90,7 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
             VersionId = version.Id,
             State = AssociationStates.Live,
             SuppliedBy = actor.MemberId,
-            SupplierRole = actor.Role,
+            SupplierRole = current.Role,
             ConfirmationCount = 0,
             CreatedAt = now,
         };
@@ -123,39 +120,12 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
 
     private static AddVersionRequest Validate(AddVersionRequest request)
     {
-        var errors = new FieldErrors();
-        var oshash = request.Oshash?.Trim();
-        if (string.IsNullOrEmpty(oshash))
+        var (version, issues) = VersionRules.Validate(request.Oshash, request.Label, request.FileSize, request.Width, request.Height, request.DurationSeconds);
+        if (issues.Count > 0)
         {
-            errors.Add("oshash", "required", "Enter the OSHash of the file.");
+            throw MetashareException.Validation([.. issues.Select(i => new FieldError(i.Field!, i.Code, i.Message))]);
         }
-        else if (!OsHash.IsValid(oshash))
-        {
-            errors.Add("oshash", "invalid_oshash", "An OSHash has exactly 16 lowercase hexadecimal digits.");
-        }
-        var label = string.IsNullOrWhiteSpace(request.Label) ? null : request.Label.Trim();
-        if (label is not null && AccountRules.CountCharacters(label) > CatalogLimits.VersionLabelMaxLength)
-        {
-            errors.Add("label", "length", $"Use at most {CatalogLimits.VersionLabelMaxLength:D} characters for the version label.");
-        }
-        if (request.FileSize is { } size && size is < 1 or > MaxFileSize)
-        {
-            errors.Add("fileSize", "out_of_range", "Enter the file size as a positive number of bytes.");
-        }
-        if (request.Width is { } width && width is < 1 or > MaxDimension)
-        {
-            errors.Add("width", "out_of_range", "Enter the width as a positive number of pixels.");
-        }
-        if (request.Height is { } height && height is < 1 or > MaxDimension)
-        {
-            errors.Add("height", "out_of_range", "Enter the height as a positive number of pixels.");
-        }
-        if (request.DurationSeconds is { } duration && (!double.IsFinite(duration) || duration <= 0 || duration > MaxDurationSeconds))
-        {
-            errors.Add("durationSeconds", "out_of_range", "Enter the duration as a positive number of seconds.");
-        }
-        errors.ThrowIfAny();
-        return request with { Oshash = oshash, Label = label };
+        return request with { Oshash = version.Oshash, Label = version.Label };
     }
 
     private static MetashareException HashConflict() =>

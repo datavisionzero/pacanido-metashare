@@ -68,6 +68,8 @@ public sealed class CatalogModule : IFeatureModule
         services.AddScoped<PublicationService>();
         services.AddScoped<VersionService>();
         services.AddScoped<HomeService>();
+        services.AddScoped<MemberWriteGuard>();
+        services.AddScoped<LinkSearchService>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -77,6 +79,8 @@ public sealed class CatalogModule : IFeatureModule
             string collection, string? q, int? page, int? pageSize, string? sort,
             RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
             catalog.ListAsync(current.Require(), collection, q, page, pageSize, sort, ct));
+        routes.Web.MapGet("/records/search", (string? type, string? q, int? limit, RequestActor current, LinkSearchService search, CancellationToken ct) =>
+            search.SearchAsync(current.Require(), type, q, limit, ct));
         routes.Web.MapGet("/records/{id}", (string id, RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
             catalog.GetAsync(current.Require(), id, ct));
         routes.Web.MapPost("/records/{id}/versions", async (
