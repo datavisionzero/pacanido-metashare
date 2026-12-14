@@ -35,7 +35,13 @@ public sealed class MetashareOptions
     /// <summary>Directory of the built web app. The server starts without it and serves only the APIs.</summary>
     public required string WebRoot { get; init; }
 
+    /// <summary>
+    /// A setup code from the deployment configuration. It must have at least <see cref="MinSetupCodeLength"/> characters
+    /// without spaces; a weaker code stops startup. Without one the server generates a strong code.
+    /// </summary>
     public string? SetupCode { get; init; }
+
+    public const int MinSetupCodeLength = 16;
 
     public IReadOnlyList<IPAddress> TrustedProxies { get; init; } = [];
 
@@ -86,7 +92,7 @@ public sealed class MetashareOptions
             PublicUrlConfigured = publicUrlText is { Length: > 0 },
             HttpPort = port,
             WebRoot = configuration["WEB_ROOT"] is { Length: > 0 } root ? root : Path.Combine(AppContext.BaseDirectory, "wwwroot"),
-            SetupCode = ReadSecret(configuration, "SETUP_CODE")?.Trim() is { Length: > 0 } code ? code : null,
+            SetupCode = ValidateSetupCode(ReadSecret(configuration, "SETUP_CODE")?.Trim() is { Length: > 0 } code ? code : null),
             TrustedProxies = proxies,
             TrustedNetworks = networks,
             WorkerEnabled = !string.Equals(configuration["WORKER_ENABLED"], "false", StringComparison.OrdinalIgnoreCase),
@@ -114,6 +120,18 @@ public sealed class MetashareOptions
             }
         }
         return null;
+    }
+
+    private static string? ValidateSetupCode(string? code)
+    {
+        if (code is not null && (code.Length < MinSetupCodeLength || code.Any(char.IsWhiteSpace)))
+        {
+            // The message never contains the code itself.
+            throw new InvalidOperationException(
+                $"The setup code from {EnvironmentPrefix}SETUP_CODE or {EnvironmentPrefix}SETUP_CODE_FILE is too weak. Use at least "
+                + $"{MinSetupCodeLength} characters without spaces, or leave it empty so the server generates one.");
+        }
+        return code;
     }
 
     private static int ReadInt(IConfiguration configuration, string key, int fallback)

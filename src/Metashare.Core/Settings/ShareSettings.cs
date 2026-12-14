@@ -22,7 +22,7 @@ public enum EmailPolicy
 /// The catalog of share settings. Add a new setting as a static field and list it in <see cref="All"/>. Setup stores
 /// every setting explicitly, so a later change of a default in code never changes a configured share.
 /// </summary>
-public static class ShareSettings
+public static partial class ShareSettings
 {
     public const int ShareNameMaxLength = 100;
 
@@ -74,6 +74,20 @@ public static class ShareSettings
         ActiveProfileId,
         DirectPublicationForTrustedRoles,
         MinimumConfirmations,
+
+        // Membership: email delivery, audit log, and landing page (ShareSettings.Membership.cs).
+        SmtpEnabled,
+        SmtpHost,
+        SmtpPort,
+        SmtpSecurity,
+        SmtpUsername,
+        SmtpPassword,
+        SmtpSender,
+        SmtpTestedFingerprint,
+        AuditRetentionDays,
+        LandingShowDescription,
+        LandingDocuments,
+        LandingCounts,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

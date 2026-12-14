@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Metashare.Core.Access;
@@ -7,6 +8,7 @@ using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Audit;
 using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -44,8 +46,12 @@ public sealed record SessionView(SessionMemberView Member, string CsrfToken);
 /// <summary>A newly started session. The token goes into the cookie and nowhere else.</summary>
 public sealed record StartedSession(string Token, DateTimeOffset ExpiresAt, SessionView View, Actor Actor, WebSession Session);
 
-/// <summary>A session found for a request cookie.</summary>
-public sealed record ResolvedSession(Actor Actor, WebSession Session, SessionView View, DateTimeOffset? RefreshedExpiry);
+/// <summary>
+/// A session found for a request cookie. <paramref name="Restriction"/> limits it to endpoints that let the member
+/// resolve the restriction, such as verifying an email address or acknowledging documents.
+/// </summary>
+public sealed record ResolvedSession(
+    Actor Actor, WebSession Session, SessionView View, DateTimeOffset? RefreshedExpiry, MemberEntity Member, AccessDenial? Restriction = null);
 
 /// <summary>
 /// Server-side web sessions (decision record 0004). The cookie carries a random 256-bit token; the database stores only
@@ -56,7 +62,8 @@ public sealed class SessionService(
     TimeProvider clock,
     MemberPasswords passwords,
     MemberAccessGate gate,
-    AttemptThrottle throttle)
+    AttemptThrottle throttle,
+    AuditLog audit)
 {
     /// <summary>A session expires after 30 days without activity.</summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromDays(30);
@@ -81,9 +88,10 @@ public sealed class SessionService(
             await db.Set<SessionEntity>().Where(s => s.Id == row.Session.Id).ExecuteDeleteAsync(cancellationToken);
             return null;
         }
-        if (await gate.EvaluateAsync(new MemberAccessContext(row.Member, AccessChannel.Web, now), cancellationToken) is { } denial)
+        var restriction = await gate.EvaluateAsync(new MemberAccessContext(row.Member, AccessChannel.Web, now), cancellationToken);
+        if (restriction is { LimitedSession: false })
         {
-            if (denial.EndSession)
+            if (restriction.EndSession)
             {
                 await db.Set<SessionEntity>().Where(s => s.Id == row.Session.Id).ExecuteDeleteAsync(cancellationToken);
             }
@@ -99,15 +107,29 @@ public sealed class SessionService(
             refreshed = now + IdleTimeout;
         }
         var webSession = new WebSession(row.Session.Id, CsrfTokenFor(token));
-        return new ResolvedSession(ActorFor(row.Member), webSession, ViewFor(row.Member, webSession), refreshed);
+        return new ResolvedSession(ActorFor(row.Member), webSession, ViewFor(row.Member, webSession), refreshed, row.Member, restriction);
     }
 
-    /// <summary>Verifies the credentials and starts a session. Failed attempts are throttled per account and address.</summary>
-    public async Task<StartedSession> SignInAsync(string? username, string? password, string clientAddress, CancellationToken cancellationToken)
+    public Task<StartedSession> SignInAsync(string? username, string? password, string clientAddress, CancellationToken cancellationToken) =>
+        SignInAsync(username, password, clientAddress, null, cancellationToken);
+
+    /// <summary>
+    /// Verifies the credentials and starts a session. Each attempt is counted before the password is checked, per
+    /// address and username, per address, and per username alone, so neither parallel requests nor many addresses
+    /// multiply the guesses. A successful attempt is refunded. Failed attempts are audited with the client address,
+    /// naming the account only when it exists.
+    /// </summary>
+    public async Task<StartedSession> SignInAsync(string? username, string? password, string clientAddress, IPAddress? address, CancellationToken cancellationToken)
     {
         var normalized = AccountRules.NormalizeUsername(username ?? "");
         var accountKey = $"{clientAddress}|{normalized}";
-        throttle.EnsureAllowed((AttemptThrottle.SignInPerAccount, accountKey), (AttemptThrottle.SignInPerAddress, clientAddress));
+        (ThrottleRule, string)[] attempts =
+        [
+            (AttemptThrottle.SignInPerAccount, accountKey),
+            (AttemptThrottle.SignInPerAddress, clientAddress),
+            (AttemptThrottle.SignInPerUsername, normalized),
+        ];
+        throttle.Acquire(attempts);
 
         var member = normalized.Length == 0
             ? null
@@ -115,14 +137,20 @@ public sealed class SessionService(
         var check = passwords.Verify(member?.PasswordHash, password ?? "");
         if (member is null || check == PasswordCheck.Failed)
         {
-            throttle.Record((AttemptThrottle.SignInPerAccount, accountKey), (AttemptThrottle.SignInPerAddress, clientAddress));
+            // Never record the typed username: it may be a mistyped password.
+            audit.Security(AuditActions.SignInFailed, AuditOutcomes.Failure, new AuditActor(null, AuditSources.Web), address,
+                member is null ? null : "member", member?.Id.ToString());
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
             throw new MetashareException(ErrorKind.Unauthenticated, "invalid_credentials", "The username or password is incorrect.");
         }
         var now = clock.GetUtcNow();
-        if (await gate.EvaluateAsync(new MemberAccessContext(member, AccessChannel.Web, now), cancellationToken) is { } denial)
+        if (await gate.EvaluateAsync(new MemberAccessContext(member, AccessChannel.Web, now), cancellationToken) is { LimitedSession: false } denial)
         {
+            throttle.Refund(attempts);
             throw denial.ToException();
         }
+        throttle.Refund((AttemptThrottle.SignInPerAddress, clientAddress), (AttemptThrottle.SignInPerUsername, normalized));
         throttle.Reset(AttemptThrottle.SignInPerAccount, accountKey);
         if (check == PasswordCheck.ValidRehashNeeded)
         {

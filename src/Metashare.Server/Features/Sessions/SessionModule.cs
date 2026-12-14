@@ -15,27 +15,37 @@ public sealed record ShareView(
     string EmailPolicy,
     bool ArtworkEnabled);
 
+/// <summary>
+/// The web app's starting point. <paramref name="Landing"/> holds what signed-out visitors may see;
+/// <paramref name="Access"/> tells a signed-in member what is pending, such as email verification or acknowledgments.
+/// </summary>
 public sealed record BootstrapView(
     ShareView Share,
     string Setup,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] SessionView? Session);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] SessionView? Session,
+    LandingView Landing,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] AccessStateView? Access);
 
 public sealed record SignInRequest(string? Username, string? Password);
 
 public sealed class SessionModule : IFeatureModule
 {
-    public void ConfigureServices(IServiceCollection services, IConfiguration configuration) =>
+    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    {
         services.AddScoped<SessionService>();
+        services.AddScoped<LandingService>();
+    }
 
     public void MapEndpoints(MetashareRoutes routes)
     {
-        routes.Web.MapGet("/bootstrap", GetBootstrapAsync);
-        routes.Web.MapPost("/session", SignInAsync).WithMetadata(new AllowWithoutForgeryTokenAttribute());
-        routes.Web.MapDelete("/session", SignOutAsync);
+        routes.Web.MapGet("/bootstrap", GetBootstrapAsync).WithMetadata(new AllowWhileRestrictedAttribute());
+        routes.Web.MapPost("/session", SignInAsync)
+            .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
+        routes.Web.MapDelete("/session", SignOutAsync).WithMetadata(new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
     }
 
     private static async Task<BootstrapView> GetBootstrapAsync(
-        RequestActor current, ShareSettingsStore settings, SetupService setup, SessionService sessions, CancellationToken cancellationToken)
+        RequestActor current, ShareSettingsStore settings, SetupService setup, LandingService landing, CancellationToken cancellationToken)
     {
         var snapshot = await settings.GetAsync(cancellationToken);
         var status = await setup.GetStatusAsync(cancellationToken);
@@ -52,14 +62,19 @@ public sealed class SessionModule : IFeatureModule
                 new SessionMemberView(actor.MemberId, actor.Username, actor.DisplayName, Core.Members.Roles.ToWire(actor.Role)),
                 webSession.CsrfToken);
         }
-        return new BootstrapView(share, status == SetupStatus.Complete ? "complete" : "pending", session);
+        return new BootstrapView(
+            share,
+            status == SetupStatus.Complete ? "complete" : "pending",
+            session,
+            await landing.GetLandingAsync(snapshot, cancellationToken),
+            session is null ? null : await landing.GetAccessAsync(current, cancellationToken));
     }
 
     private static async Task<SessionView> SignInAsync(
         SignInRequest request, HttpContext http, SessionService sessions, MetashareOptions options, CancellationToken cancellationToken)
     {
-        var started = await sessions.SignInAsync(
-            request.Username, request.Password, AttemptThrottle.AddressKey(http.Connection.RemoteIpAddress), cancellationToken);
+        var address = http.Connection.RemoteIpAddress;
+        var started = await sessions.SignInAsync(request.Username, request.Password, AttemptThrottle.AddressKey(address), address, cancellationToken);
         SessionCookies.Write(http, options, started.Token, started.ExpiresAt);
         return started.View;
     }

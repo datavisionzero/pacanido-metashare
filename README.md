@@ -69,6 +69,8 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
 
+The email delivery tests start a Mailpit container on `127.0.0.1:5210` (SMTP) and `127.0.0.1:5211` (HTTP). Set `METASHARE_TEST_MAILPIT_SMTP_PORT` and `METASHARE_TEST_MAILPIT_HTTP_PORT` if those ports are taken.
+
 The `e2e` suite builds the web app and the fixture host into a temporary directory, starts PostgreSQL and the host on free ports between 5180 and 5199, and removes everything afterwards, also on failure. Its first run installs the suite's npm packages and Playwright's Chromium. Run one case with `scripts/extended-tests.sh e2e -- --grep M1-02`, or keep a stack running for manual checks with `tests/e2e/run.sh --serve`. Set `E2E_PORT_RANGE` to use other ports. Reports and traces go to `TestResults/extended/e2e/`.
 
 ### Running the server locally
@@ -91,7 +93,7 @@ The server reads environment variables with the prefix `METASHARE_`. Secrets als
 | `METASHARE_PUBLIC_URL` | `http://localhost:<port>/` | Public root address. Used for invitation links, the API base URL, and secure cookies over HTTPS |
 | `METASHARE_HTTP_PORT` | `8080` | HTTP port of the server |
 | `METASHARE_TRUSTED_PROXIES` | none | Comma-separated proxy addresses or networks (CIDR) whose forwarded headers are trusted |
-| `METASHARE_SETUP_CODE` or `METASHARE_SETUP_CODE_FILE` | generated | One-time setup code. Without it the server generates one, shown only by `setup code` |
+| `METASHARE_SETUP_CODE` or `METASHARE_SETUP_CODE_FILE` | generated | One-time setup code of at least 16 characters without spaces; a weaker code stops startup. Without it the server generates one, shown only by `setup code` |
 | `METASHARE_WEB_ROOT` | `wwwroot` next to the binary | Directory of the built web app. The server starts without it and serves only the APIs |
 | `METASHARE_WORKER_ENABLED`, `METASHARE_WORKER_POLL_SECONDS` | `true`, `5` | Background worker for scheduled actions |
 | `METASHARE_STATUS_URL` | `http://127.0.0.1:<port>/readyz` | Readiness address that `status` queries |

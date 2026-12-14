@@ -17,24 +17,29 @@ public sealed class SetupModule : IFeatureModule
 
     public void MapEndpoints(MetashareRoutes routes)
     {
-        routes.Web.MapPost("/setup", CompleteSetupAsync).WithMetadata(new AllowWithoutForgeryTokenAttribute());
+        routes.Web.MapPost("/setup", CompleteSetupAsync)
+            .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
     }
 
     private static async Task<IResult> CompleteSetupAsync(
         SetupRequest request, HttpContext http, SetupService setup, AttemptThrottle throttle, CancellationToken cancellationToken)
     {
+        // The attempt counts before the code is checked, so parallel guesses cannot pass the limit together. Only a
+        // rejected code keeps counting.
         var address = AttemptThrottle.AddressKey(http.Connection.RemoteIpAddress);
-        throttle.EnsureAllowed((AttemptThrottle.SetupPerAddress, address));
+        throttle.Acquire((AttemptThrottle.SetupPerAddress, address));
+        SetupCompleted completed;
         try
         {
-            await setup.CompleteAsync(request, cancellationToken);
+            completed = await setup.CompleteAsync(request, cancellationToken);
         }
-        catch (MetashareException ex) when (ex.Code == "invalid_setup_code")
+        catch (Exception ex) when (ex is not MetashareException { Code: "invalid_setup_code" })
         {
-            throttle.Record((AttemptThrottle.SetupPerAddress, address));
+            throttle.Refund((AttemptThrottle.SetupPerAddress, address));
             throw;
         }
-        return Results.Json(new { }, statusCode: StatusCodes.Status201Created);
+        throttle.Refund((AttemptThrottle.SetupPerAddress, address));
+        return Results.Json(new { warnings = completed.Warnings }, statusCode: StatusCodes.Status201Created);
     }
 }
 

@@ -49,3 +49,4 @@ Add each record to this table.
 | [0008](0008-startup-cli-and-test-conventions.md) | Accepted | Migrations before listening, one binary for server and CLI, shared exit codes, secrets only from files or standard input, one database per extended test |
 | [0009](0009-catalog-contribution-and-source-api-details.md) | Accepted | Record and version IDs, one draft per record, preview tokens, lock order, unique name scopes, search ranking, source API cursors, batch error policy, usage aggregates, discovery |
 | [0010](0010-container-image-and-compose-deployment.md) | Accepted | One multi-stage image, proxy modes as Compose override files, trusted proxy by fixed address, file secrets, and the Bash ops suite |
+| [0011](0011-membership-settings-audit-email-and-documents.md) | Accepted | Grouped settings with shared rules, encrypted SMTP password and tested fingerprint, limited sessions and write checks, append-only audit log, atomic guessing limits |

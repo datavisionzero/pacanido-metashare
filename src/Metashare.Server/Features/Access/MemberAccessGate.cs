@@ -7,8 +7,13 @@ namespace Metashare.Server.Features.Access;
 /// <summary>The member and channel of a request, evaluated against the current stored state.</summary>
 public sealed record MemberAccessContext(MemberEntity Member, AccessChannel Channel, DateTimeOffset Now, string? ApiKeyId = null);
 
-/// <summary>Why access is refused. <paramref name="EndSession"/> deletes the web session instead of only refusing the request.</summary>
-public sealed record AccessDenial(ErrorKind Kind, string Code, string Message, bool EndSession = false)
+/// <summary>
+/// Why access is refused. <paramref name="EndSession"/> deletes the web session instead of only refusing the request.
+/// <paramref name="LimitedSession"/> keeps a web session that reaches only endpoints marked with
+/// <see cref="AllowWhileRestrictedAttribute"/>, such as reading documents or verifying an email address, so the member
+/// can sign in and resolve the restriction. API keys are always refused.
+/// </summary>
+public sealed record AccessDenial(ErrorKind Kind, string Code, string Message, bool EndSession = false, bool LimitedSession = false)
 {
     public MetashareException ToException() => new(Kind, Code, Message);
 }
@@ -37,21 +42,29 @@ public interface IApiRequestCheck
     ValueTask<AccessDenial?> CheckAsync(Actor actor, HttpContext httpContext, CancellationToken cancellationToken);
 }
 
-/// <summary>Runs every registered <see cref="IMemberAccessCheck"/> in order and returns the first denial.</summary>
+/// <summary>
+/// Runs every registered <see cref="IMemberAccessCheck"/> in order. Returns the first denial that refuses access
+/// outright; a denial that only limits the web session is returned when no outright denial follows.
+/// </summary>
 public sealed class MemberAccessGate(IEnumerable<IMemberAccessCheck> checks)
 {
     private readonly IMemberAccessCheck[] _checks = [.. checks.OrderBy(c => c.Order)];
 
     public async ValueTask<AccessDenial?> EvaluateAsync(MemberAccessContext context, CancellationToken cancellationToken)
     {
+        AccessDenial? limited = null;
         foreach (var check in _checks)
         {
             if (await check.CheckAsync(context, cancellationToken) is { } denial)
             {
-                return denial;
+                if (!denial.LimitedSession || context.Channel != AccessChannel.Web)
+                {
+                    return denial;
+                }
+                limited ??= denial;
             }
         }
-        return null;
+        return limited;
     }
 }
 
@@ -72,6 +85,12 @@ public sealed class RequestActor
     public Actor? Actor { get; set; }
 
     public WebSession? Session { get; set; }
+
+    /// <summary>The member's stored state as loaded for this request, for write checks.</summary>
+    public MemberEntity? Member { get; set; }
+
+    /// <summary>A restriction that limits this web session to endpoints marked <see cref="AllowWhileRestrictedAttribute"/>.</summary>
+    public AccessDenial? Restriction { get; set; }
 
     /// <summary>The authenticated actor, or a 401 error for anonymous requests.</summary>
     public Actor Require() => Actor ?? throw MetashareException.Unauthenticated();

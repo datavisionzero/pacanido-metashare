@@ -29,7 +29,7 @@ internal sealed class ShareSettingEntityConfiguration : IEntityTypeConfiguration
 }
 
 /// <summary>
-/// Reads and writes typed share settings (see <see cref="ShareSettings"/>). <see cref="ApplyAsync"/> returns the
+/// Reads and writes typed share settings (see <see cref="ShareSettings"/>). <c>ApplyAsync</c> returns the
 /// before and after value of every setting that actually changed, ready for the administration audit log.
 /// </summary>
 public sealed class ShareSettingsStore(MetashareDbContext db, TimeProvider clock)
@@ -41,18 +41,29 @@ public sealed class ShareSettingsStore(MetashareDbContext db, TimeProvider clock
     }
 
     /// <summary>
+    /// Locks every stored setting until the caller's transaction ends, so a change validated against other settings
+    /// cannot race with a concurrent change of those settings. Call inside a transaction before reading.
+    /// </summary>
+    public async Task LockAllAsync(CancellationToken cancellationToken) =>
+        await db.Database.ExecuteSqlRawAsync("SELECT key FROM share_settings ORDER BY key FOR UPDATE", cancellationToken);
+
+    /// <summary>
     /// Writes the changes. Call inside the caller's transaction; existing rows are locked so concurrent changes of the
     /// same setting serialize and each sees the latest before value.
     /// </summary>
-    public async Task<IReadOnlyList<SettingChange>> ApplyAsync(ShareSettingsChanges changes, Guid? changedBy, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SettingChange>> ApplyAsync(ShareSettingsChanges changes, Guid? changedBy, CancellationToken cancellationToken) =>
+        ApplyAsync(changes.Values, changedBy, cancellationToken);
+
+    /// <summary>Writes already validated JSON values by key. See <see cref="ApplyAsync(ShareSettingsChanges, Guid?, CancellationToken)"/>.</summary>
+    public async Task<IReadOnlyList<SettingChange>> ApplyAsync(IReadOnlyDictionary<string, JsonNode?> values, Guid? changedBy, CancellationToken cancellationToken)
     {
-        var keys = changes.Values.Keys.ToArray();
+        var keys = values.Keys.ToArray();
         var existing = await db.Set<ShareSettingEntity>()
             .FromSql($"SELECT * FROM share_settings WHERE key = ANY({keys}) FOR UPDATE")
             .ToDictionaryAsync(r => r.Key, StringComparer.Ordinal, cancellationToken);
         var now = clock.GetUtcNow();
         var result = new List<SettingChange>();
-        foreach (var (key, after) in changes.Values.OrderBy(v => v.Key, StringComparer.Ordinal))
+        foreach (var (key, after) in values.OrderBy(v => v.Key, StringComparer.Ordinal))
         {
             var afterText = after?.ToJsonString() ?? "null";
             existing.TryGetValue(key, out var row);
