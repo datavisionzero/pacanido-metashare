@@ -7,6 +7,9 @@ import { itemTitle, nextRef, removeItem, replaceItem } from '../../lib/proposal'
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
 import { groupLabel, groupsOf, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
+import { ARTWORK_SECTION } from './ArtworkSection';
+import { hasArtwork } from '../../lib/artwork';
+import { useShare } from '../../app/useSession';
 import { RecordForm } from './RecordForm';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
@@ -59,6 +62,7 @@ export function ProposalEditor({
 }: ProposalEditorProps) {
   const { nameOf, remember } = useProposalNames(items);
   const drafts = useDrafts();
+  const share = useShare();
   const main = items.find((item) => item.ref === mainRef) ?? items[0];
   // A focus target in a linked record opens that record's dialog right away.
   const [open, setOpen] = useState<OpenRecord | null>(() => {
@@ -159,6 +163,7 @@ export function ProposalEditor({
     if (typeof section?.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
   };
   const groups = [...groupsOf(main.type), ...(main.type === 'video' ? ['versions' as const] : [])];
+  const showArtwork = hasArtwork(main.type) && share.artworkEnabled;
 
   return (
     <div className="proposal-layout">
@@ -169,6 +174,11 @@ export function ProposalEditor({
               {group === 'versions' ? 'File versions' : groupLabel(main.type, group)}
             </button>
           ))}
+          {showArtwork && (
+            <button type="button" className="jump-link" onClick={() => jump(ARTWORK_SECTION)}>
+              Artwork
+            </button>
+          )}
         </nav>
         {notices}
         {linkProblem && (

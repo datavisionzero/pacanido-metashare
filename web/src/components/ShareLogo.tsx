@@ -12,8 +12,10 @@ interface ShareLogoProps {
  * It is decorative: the share name always appears beside it.
  */
 export function ShareLogo({ share, size = 32, className }: ShareLogoProps) {
-  const [failed, setFailed] = useState(false);
-  const src = failed ? DEFAULT_LOGO_URL : shareLogoUrl(share);
+  const wanted = shareLogoUrl(share);
+  // Remember which address failed, so a replaced logo gets its own chance to load.
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = failed === wanted ? DEFAULT_LOGO_URL : wanted;
   return (
     <img
       src={src}
@@ -21,7 +23,7 @@ export function ShareLogo({ share, size = 32, className }: ShareLogoProps) {
       width={size}
       height={size}
       className={className}
-      onError={() => setFailed(true)}
+      onError={() => setFailed(wanted)}
     />
   );
 }

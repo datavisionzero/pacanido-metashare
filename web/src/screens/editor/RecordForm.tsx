@@ -22,6 +22,7 @@ import {
 import { LinkPicker, type ProposedOption } from './LinkPicker';
 import { fieldId, sectionId } from './fieldIds';
 import { RemovedVersions } from './RemovedVersions';
+import { ArtworkSection } from './ArtworkSection';
 import type { NameOf } from './useProposalNames';
 
 export interface RecordFormProps {
@@ -109,6 +110,15 @@ export function RecordForm({
       {body}
       {item.type === 'video' && (!groups || groups.includes('basics')) && (
         <VersionsSection
+          item={item}
+          onChange={onChange}
+          errors={errors}
+          sections={sections}
+          Heading={Heading}
+        />
+      )}
+      {(!groups || groups.includes('basics')) && (
+        <ArtworkSection
           item={item}
           onChange={onChange}
           errors={errors}
