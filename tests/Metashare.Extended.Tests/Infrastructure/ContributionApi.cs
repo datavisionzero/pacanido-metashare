@@ -170,7 +170,11 @@ public static partial class ContributionContract
         Assert.True(documented is not null, $"{where} answered HTTP {status}, which the contract does not document: {call.Text}");
         var response = Resolve(documented!);
         // The allowance answers every counted request with its headers; refusals before the count and outages carry none.
+        // A refusal of the account itself (a restriction with the effect no_api_access) comes before the count
+        // (decision record 0022), while a read-only restriction refuses writes after it.
+        var beforeCount = (call.Body as JsonObject)?["details"]?["restriction"]?["effect"]?.GetValue<string>() == "no_api_access";
         if (call.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.ServiceUnavailable)
+            && !beforeCount
             && call.Code is not ("api_access_disabled" or "daily_limit_reached" or "account_suspended" or "deletion_pending" or "share_under_review"
                 or "two_factor_enrollment_required" or "email_verification_required"))
         {
