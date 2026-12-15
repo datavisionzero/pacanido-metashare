@@ -33,15 +33,14 @@ public sealed record PreviewIssue(
 /// The archived record a link points to: its ID, type, and primary name (Contributors may open it by ID during a
 /// duplicate check), whether a reactivation can be requested for it now, and, when it cannot, why
 /// (<c>reactivation_open</c> while another submission reactivates it, <c>archive_expired</c> once its retention passed).
-/// For a video, <c>requiresOshash</c> says whether the reactivation needs a new valid OSHash.
+/// Only non-video records are link targets, so a reactivation never needs a new OSHash here.
 /// </summary>
 public sealed record ArchivedReferenceTarget(
     string RecordId,
     string Type,
     string Name,
     bool ReactivationAvailable,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReactivationUnavailable = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RequiresOshash = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReactivationUnavailable = null);
 
 /// <summary>
 /// A file version of the proposal and what publication will do with it: <c>new</c>, <c>already_live</c> on this video,
@@ -688,7 +687,7 @@ public sealed class ProposalEvaluator(
                 : state is not null && ArchiveRetention.IsExpired(state.RetainUntil, now) ? ArchiveExpired
                 : null;
             result[(reference, field)] = new ArchivedReferenceTarget(record.Id, record.Type, RecordDocuments.Deserialize(type, record.Document).Label,
-                unavailable is null, unavailable, type == RecordType.Video ? state?.RequiresOshash ?? false : null);
+                unavailable is null, unavailable);
         }
         return result;
     }
