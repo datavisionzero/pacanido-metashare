@@ -13,18 +13,12 @@ namespace Metashare.Server.Features.Archive;
 /// <see cref="ReleaseAsync"/> once, inside its transaction, for each record it deletes. The image storage feature
 /// implements it by releasing every image reference the record still holds (artwork of its document and of its
 /// remaining revisions); a stored file is deleted only when no other reference remains, after the delay for stored
-/// images. Until that feature registers its implementation, <see cref="NoArchivedRecordReferences"/> is used.
+/// images. <c>Images.ArchivedRecordImages</c> is the implementation.
 /// </summary>
 public interface IArchivedRecordReferences
 {
     /// <summary>Releases the image references of a permanently deleted record. Runs in the cleanup transaction and must be idempotent.</summary>
     Task ReleaseAsync(string recordId, CancellationToken cancellationToken);
-}
-
-/// <summary>The default while catalog records hold no stored images.</summary>
-public sealed class NoArchivedRecordReferences : IArchivedRecordReferences
-{
-    public Task ReleaseAsync(string recordId, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>

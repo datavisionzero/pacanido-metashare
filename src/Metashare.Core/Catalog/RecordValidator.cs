@@ -65,6 +65,8 @@ public static class RecordValidator
                 FieldKind.ReferenceList => ReferenceList(spec, value, errors),
                 FieldKind.Credits => Credits(spec, value, errors),
                 FieldKind.Reference => Reference(spec, value, errors),
+                FieldKind.Image or FieldKind.ImageSelection => Image(spec, value, errors),
+                FieldKind.ImageList => ImageList(spec, value, errors),
                 FieldKind.Boolean => Boolean(spec, value, errors),
                 FieldKind.ExternalId => ExternalId(spec, value, errors),
                 _ when codes is not null => Code(spec, value, codes, context.Current?[spec.Name], errors, warnings),
@@ -125,6 +127,8 @@ public static class RecordValidator
                     $"A video can have at most {CatalogLimits.MaxVideoAssociations} credits, studios, categories, genres, and tags together. This one has {links}."));
             }
         }
+
+        CheckSelections(type, normalized, errors);
 
         if (type == RecordType.Video
             && TryDate(normalized["recordedOn"], out var recorded) && TryDate(normalized["publishedOn"], out var published)
@@ -389,6 +393,82 @@ public static class RecordValidator
         return false;
     }
 
+    private static JsonNode? Image(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value.GetValueKind() != JsonValueKind.String)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose an uploaded image for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        var id = value.GetValue<string>().Trim();
+        if (id.Length == 0)
+        {
+            return null;
+        }
+        if (!ImageIds.IsValid(id))
+        {
+            errors.Add(new DocumentIssue("invalid_image", $"Choose an uploaded image for {Describe(spec)}.", spec.Name));
+        }
+        return id;
+    }
+
+    private static JsonArray? ImageList(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value is not JsonArray array)
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose a list of uploaded images for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        if (array.Count > spec.MaxItems)
+        {
+            errors.Add(new DocumentIssue("too_many_items",
+                $"A video can have at most {spec.MaxItems} images, including the cover. Remove images or replace one instead of adding it.", spec.Name));
+        }
+        var result = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < array.Count; i++)
+        {
+            var path = $"{spec.Name}[{i}]";
+            if (array[i] is not JsonValue item || item.GetValueKind() != JsonValueKind.String || !ImageIds.IsValid(item.GetValue<string>().Trim()))
+            {
+                errors.Add(new DocumentIssue("invalid_image", "Choose an uploaded image.", path));
+                continue;
+            }
+            var id = item.GetValue<string>().Trim();
+            if (!seen.Add(id))
+            {
+                errors.Add(new DocumentIssue("duplicate_image", "This image is already in the gallery.", path));
+                continue;
+            }
+            result.Add(id);
+        }
+        return result.Count == 0 ? null : result;
+    }
+
+    /// <summary>
+    /// A selection such as the cover must be one of its gallery's images. A gallery without a chosen cover uses its
+    /// first image, so every stored gallery names its cover.
+    /// </summary>
+    private static void CheckSelections(RecordType type, JsonObject normalized, List<DocumentIssue> errors)
+    {
+        foreach (var spec in RecordFields.For(type).Where(f => f.Kind == FieldKind.ImageSelection))
+        {
+            var gallery = normalized[spec.SelectsFrom!] as JsonArray;
+            var chosen = normalized[spec.Name] is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+            if (chosen is null)
+            {
+                if (gallery is { Count: > 0 } && !errors.Any(e => e.Field?.StartsWith(spec.SelectsFrom!, StringComparison.Ordinal) == true))
+                {
+                    normalized[spec.Name] = gallery[0]!.GetValue<string>();
+                }
+            }
+            else if (gallery is null || !gallery.Any(i => i!.GetValue<string>() == chosen))
+            {
+                errors.Add(new DocumentIssue("cover_not_in_gallery", "Choose the cover among the video's images.", spec.Name));
+            }
+        }
+    }
+
     /// <summary>Parses a date in the strict <c>YYYY-MM-DD</c> format and checks that it exists.</summary>
     public static bool TryParseDate(string? value, out DateOnly date) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
@@ -470,6 +550,10 @@ public static class RecordValidator
         "countryId" => "the country",
         "orientationId" => "the orientation",
         _ when spec.Name.StartsWith("customSocialUrl", StringComparison.Ordinal) => "the social link",
+        "imageIds" => "the images",
+        "coverImageId" => "the cover",
+        "portraitImageId" => "the portrait",
+        "logoImageId" => "the logo",
         _ => $"the field {spec.Name}",
     };
 

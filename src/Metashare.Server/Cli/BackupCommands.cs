@@ -203,6 +203,7 @@ public static class BackupCommands
                     apiKeysRevoked = revoked,
                     apiKeysKept = kept,
                     access,
+                    imageFiles = values.GetValueOrDefault("imageFiles") ?? 0,
                     postRestoreSteps = result.Steps,
                     warnings = new[] { warning },
                 },
@@ -216,7 +217,10 @@ public static class BackupCommands
                 + (access == "administrators_only"
                     ? "Only Administrators can sign in until an Administrator reopens the share in the web app."
                     : "Setup is still pending in this backup.")
-                + " Start the server again (docker compose start app).");
+                + " Start the server again (docker compose start app)."
+                + Environment.NewLine
+                + "Stored images are not part of the backup. After the start, the server compares them with object storage; "
+                + "Administrators see images whose files are missing in the web app.");
             return ExitCodes.Success;
         }));
         return command;

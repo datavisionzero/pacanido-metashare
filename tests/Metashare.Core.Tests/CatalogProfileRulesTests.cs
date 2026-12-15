@@ -260,7 +260,7 @@ public sealed class CatalogRequirementsTests
     {
         var (requirements, errors) = CatalogRequirements.Parse(Doc("""
             {"video":["studioIds","title","rating"],"category":["parentId"],"person":["genderId"],"robot":["name"],"tag":"description"}
-            """), ProfileDefinition.Standard);
+            """), ProfileDefinition.Standard, artworkEnabled: true);
         Assert.Null(requirements);
         Assert.Equal(
         [
@@ -268,9 +268,27 @@ public sealed class CatalogRequirementsTests
             ("video[1]", "already_required"), ("video[2]", "unknown_field"),
         ], errors.Select(e => (e.Field!, e.Code)).Order());
 
-        var (valid, none) = CatalogRequirements.Parse(Doc("""{"video":["studioIds","publishedOn"],"person":["genderId"]}"""), CompleteRecordValidationTests.Custom);
+        var (valid, none) = CatalogRequirements.Parse(Doc("""{"video":["studioIds","publishedOn"],"person":["genderId"]}"""), CompleteRecordValidationTests.Custom, artworkEnabled: true);
         Assert.Empty(none);
         Assert.Equal(["studioIds", "publishedOn"], valid!.For(RecordType.Video));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-16")]
+    public void Artwork_can_be_required_only_while_artwork_is_turned_on()
+    {
+        var json = Doc("""{"video":["coverImageId"],"person":["portraitImageId"],"studio":["logoImageId"]}""");
+        var (refused, errors) = CatalogRequirements.Parse(json, ProfileDefinition.Standard, artworkEnabled: false);
+        Assert.Null(refused);
+        Assert.Equal([("person[0]", "artwork_disabled"), ("studio[0]", "artwork_disabled"), ("video[0]", "artwork_disabled")], errors.Select(e => (e.Field!, e.Code)).Order());
+
+        var (allowed, none) = CatalogRequirements.Parse(json, ProfileDefinition.Standard, artworkEnabled: true);
+        Assert.Empty(none);
+        Assert.Equal(
+            [(RecordType.Video, "coverImageId"), (RecordType.Person, "portraitImageId"), (RecordType.Studio, "logoImageId")],
+            allowed!.ArtworkRequirements().Select(r => (r.Type, r.Field.Name)));
+        Assert.Empty(CatalogRequirements.FromJson(Doc("""{"video":["studioIds"]}""")).ArtworkRequirements());
+        Assert.Equal("requirement_missing", Assert.Single(allowed.Missing(RecordType.Video, Doc("""{"title":"No cover"}"""))).Code);
     }
 
     [Fact]

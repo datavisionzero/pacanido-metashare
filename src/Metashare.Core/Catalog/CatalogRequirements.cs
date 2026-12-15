@@ -18,6 +18,7 @@ public sealed class CatalogRequirements
 {
     public const string RequirementMissing = "requirement_missing";
     public const string RequirementCleared = "requirement_cleared";
+    public const string ArtworkDisabled = "artwork_disabled";
 
     private readonly Dictionary<RecordType, IReadOnlyList<string>> _fields;
 
@@ -28,6 +29,10 @@ public sealed class CatalogRequirements
     public IReadOnlyList<string> For(RecordType type) => _fields.GetValueOrDefault(type) ?? [];
 
     public bool IsEmpty => _fields.Values.All(f => f.Count == 0);
+
+    /// <summary>The required image fields per type, which keep catalog artwork from being turned off.</summary>
+    public IEnumerable<(RecordType Type, FieldSpec Field)> ArtworkRequirements() =>
+        RecordTypes.All.SelectMany(type => RecordFields.Images(type).Where(f => For(type).Contains(f.Name)).Select(f => (type, f)));
 
     /// <summary>Reads stored requirements leniently: unknown types and fields are skipped.</summary>
     public static CatalogRequirements FromJson(JsonNode? node)
@@ -64,10 +69,10 @@ public sealed class CatalogRequirements
 
     /// <summary>
     /// Parses submitted requirements strictly against the profile and the share's options. Impossible settings are
-    /// refused: a field the type lacks or the profile does not enable, the primary name that is always required, and a
-    /// parent for every category, which would leave no top level.
+    /// refused: a field the type lacks or the profile does not enable, the primary name that is always required, a
+    /// parent for every category, which would leave no top level, and artwork while the share has artwork turned off.
     /// </summary>
-    public static (CatalogRequirements? Requirements, IReadOnlyList<FieldError> Errors) Parse(JsonNode? node, ProfileDefinition profile)
+    public static (CatalogRequirements? Requirements, IReadOnlyList<FieldError> Errors) Parse(JsonNode? node, ProfileDefinition profile, bool artworkEnabled)
     {
         var errors = new List<FieldError>();
         if (node is not JsonObject root)
@@ -97,7 +102,7 @@ public sealed class CatalogRequirements
                     continue;
                 }
                 var name = item.GetValue<string>();
-                if (CheckRequirable(type, name, profile) is { } problem)
+                if (CheckRequirable(type, name, profile, artworkEnabled) is { } problem)
                 {
                     errors.Add(new FieldError(path, problem.Code, problem.Message));
                     continue;
@@ -112,8 +117,12 @@ public sealed class CatalogRequirements
         return (errors.Count == 0 ? new CatalogRequirements(fields) : null, errors);
     }
 
-    /// <summary>Why a field cannot be required for a type under a profile, or null when it can.</summary>
-    public static (string Code, string Message)? CheckRequirable(RecordType type, string name, ProfileDefinition profile)
+    /// <summary>
+    /// Why a field cannot be required for a type under a profile and the share's artwork setting, or null when it can.
+    /// An image field can be required only while catalog artwork is turned on; turning artwork off in turn waits until
+    /// no image requirement is left (decision record 0017).
+    /// </summary>
+    public static (string Code, string Message)? CheckRequirable(RecordType type, string name, ProfileDefinition profile, bool artworkEnabled)
     {
         var spec = RecordFields.Find(type, name);
         if (spec is null)
@@ -131,6 +140,10 @@ public sealed class CatalogRequirements
         if (!profile.IsEnabled(type, spec))
         {
             return ("field_not_enabled", "The active profile does not offer this field. Enable it in the profile first.");
+        }
+        if (spec.IsImage && !artworkEnabled)
+        {
+            return (ArtworkDisabled, "Catalog artwork is turned off on this share. Turn it on before requiring images.");
         }
         return null;
     }

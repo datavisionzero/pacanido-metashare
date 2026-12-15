@@ -56,7 +56,7 @@ public sealed class CatalogRequirementsService(
     {
         Authorize(actor);
         var rules = await profiles.GetRulesAsync(cancellationToken);
-        var (parsed, errors) = CatalogRequirements.Parse(request.Requirements, rules.Profile.Definition);
+        var (parsed, errors) = CatalogRequirements.Parse(request.Requirements, rules.Profile.Definition, rules.ArtworkEnabled);
         var incomplete = new Dictionary<string, DependentSet>(StringComparer.Ordinal);
         if (parsed is not null)
         {
@@ -79,7 +79,7 @@ public sealed class CatalogRequirementsService(
         // The same lock as every settings change and profile publication: the profile cannot change underneath.
         await settings.LockAllAsync(cancellationToken);
         var rules = await profiles.GetRulesAsync(cancellationToken);
-        var (parsed, errors) = CatalogRequirements.Parse(request.Requirements, rules.Profile.Definition);
+        var (parsed, errors) = CatalogRequirements.Parse(request.Requirements, rules.Profile.Definition, rules.ArtworkEnabled);
         if (errors.Count > 0 || parsed is null)
         {
             throw MetashareException.Validation([.. errors.Select(e => e with { Field = $"requirements.{e.Field}" })]);
@@ -107,7 +107,7 @@ public sealed class CatalogRequirementsService(
         [
             .. RecordFields.For(type).Where(f => !f.Required).Select(f =>
             {
-                var problem = CatalogRequirements.CheckRequirable(type, f.Name, definition);
+                var problem = CatalogRequirements.CheckRequirable(type, f.Name, definition, rules.ArtworkEnabled);
                 return new RequirementOptionView(f.Name, f.Kind.ToString().ToLowerInvariant(), definition.Label(type, f.Name),
                     rules.Requirements.For(type).Contains(f.Name), problem is null, problem?.Message);
             }),
@@ -119,5 +119,19 @@ public sealed class CatalogRequirementsService(
     {
         actor.RequireWeb();
         actor.Require(Permission.ManageShareSettings);
+    }
+}
+
+/// <summary>
+/// The share requirements that make artwork mandatory, such as a required video cover. While any is active, catalog
+/// artwork cannot be turned off (vision: turning off artwork; decision record 0017).
+/// </summary>
+public sealed class CatalogArtworkRequirements(ProfileStore profiles) : Images.IArtworkRequirementSource
+{
+    public async Task<IReadOnlyList<Images.ArtworkRequirement>> ActiveAsync(CancellationToken cancellationToken)
+    {
+        var rules = await profiles.GetRulesAsync(cancellationToken);
+        return [.. rules.Requirements.ArtworkRequirements().Select(r => new Images.ArtworkRequirement(
+            $"requirements.{r.Type.ToWire()}.{r.Field.Name}", $"the share requirement {r.Field.Name} for new {r.Type.ToCollection()}"))];
     }
 }

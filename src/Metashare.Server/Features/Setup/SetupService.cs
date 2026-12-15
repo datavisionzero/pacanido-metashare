@@ -9,6 +9,7 @@ using Metashare.Core.Setup;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Audit;
 using Metashare.Server.Features.Email;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Settings;
 using Microsoft.AspNetCore.DataProtection;
@@ -69,10 +70,13 @@ public sealed record SetupCompleted(Guid AdministratorId, string AdministratorUs
 /// <summary>What <c>setup code</c> may reveal.</summary>
 public sealed record SetupCodeInfo(SetupStatus Status, string? Source, string? GeneratedCode);
 
-/// <summary>What the installation offers, which limits the settings setup may choose. Object storage comes later.</summary>
-public sealed class SetupEnvironmentProvider
+/// <summary>
+/// What the installation offers, which limits the settings setup and administration may choose: whether the object
+/// storage connection is configured and verified.
+/// </summary>
+public sealed class SetupEnvironmentProvider(ObjectStorageVerification storage)
 {
-    public SetupEnvironment Current => new(ObjectStorageConfigured: false);
+    public SetupEnvironment Current => new(ObjectStorageConfigured: storage.IsVerified);
 }
 
 /// <summary>
@@ -90,6 +94,7 @@ public sealed class SetupService(
     EmailDelivery email,
     IEnumerable<IShareSettingsRule> rules,
     AuditLog audit,
+    ObjectStorageService storage,
     ILogger<SetupService> logger)
 {
     private IDataProtector Protector => dataProtection.CreateProtector("Metashare.SetupCode.v1");
@@ -120,6 +125,8 @@ public sealed class SetupService(
             throw InvalidCode();
         }
 
+        // Guided and unattended setup enable artwork when a verified connection exists, so test a configured one now.
+        await storage.EnsureVerifiedForSetupAsync(cancellationToken);
         var setup = SetupValidator.Validate(request, environment.Current);
         var warnings = await CheckSettingsAsync(setup, cancellationToken);
         var passwordHash = passwords.Hash(setup.Password);
