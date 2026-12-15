@@ -130,10 +130,23 @@ describe('browse', () => {
     expect(screen.getByRole('button', { name: 'Reset sorting and paging' })).toBeInTheDocument();
   });
 
-  it('remembers the page size for the member', async () => {
+  it('remembers the page size for the member on the server', async () => {
+    let stored = {
+      pageSize: 50,
+      views: { videos: 'table', people: 'table', studios: 'table' },
+      defaultView: 'table',
+      artworkEnabled: false,
+      chosen: { pageSize: null, views: { videos: null, people: null, studios: null } },
+    };
     const calls = mockFetch({
       ...signedIn('reader'),
       'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 60)),
+      'GET /api/web/list-preferences': () => json(200, stored),
+      'PUT /api/web/list-preferences': (call) => {
+        const change = call.body as { pageSize?: number };
+        stored = { ...stored, pageSize: change.pageSize ?? stored.pageSize };
+        return json(200, stored);
+      },
     });
     const { unmount } = renderApp('/browse/videos');
     await userEvent.selectOptions(await screen.findByLabelText('Per page'), '100');
@@ -142,11 +155,19 @@ describe('browse', () => {
         true,
       ),
     );
+    expect(
+      calls.some(
+        (call) =>
+          call.method === 'PUT' &&
+          call.path === '/api/web/list-preferences' &&
+          (call.body as { pageSize?: number }).pageSize === 100,
+      ),
+    ).toBe(true);
     unmount();
 
     calls.length = 0;
     renderApp('/browse/videos');
-    expect(await screen.findByLabelText('Per page')).toHaveValue('100');
+    await waitFor(async () => expect(await screen.findByLabelText('Per page')).toHaveValue('100'));
     const catalogCalls = calls.filter((call) => call.path.includes('/catalog/'));
     expect(new URLSearchParams(catalogCalls.at(-1)?.query).get('pageSize')).toBe('100');
   });
@@ -212,6 +233,27 @@ describe('browse', () => {
     );
   });
 
+  it('shows how many records of each type match while searching', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+      'GET /api/web/search/suggestions': json(200, {
+        groups: [
+          { collection: 'videos', total: 1, items: [] },
+          { collection: 'people', total: 3, items: [] },
+          { collection: 'tags', total: 2, items: [] },
+        ],
+      }),
+    });
+    renderApp('/browse/videos?q=harbor');
+    const tabs = await screen.findByRole('navigation', { name: 'Record types' });
+    const people = await within(tabs).findByRole('link', { name: /^People/ });
+    await waitFor(() => expect(people).toHaveTextContent(/3\s*matches/));
+    expect(people).toHaveAttribute('href', '/browse/people?q=harbor');
+    expect(within(tabs).getByRole('link', { name: /^Studios/ })).toHaveTextContent(/0\s*matches/);
+    expect(within(tabs).getByRole('button', { name: 'More record types' })).toHaveTextContent('2');
+  });
+
   it('opens Browse → Videos with the header search text', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
@@ -220,7 +262,10 @@ describe('browse', () => {
     });
     renderApp('/');
     const header = await screen.findByRole('banner');
-    await userEvent.type(within(header).getByRole('searchbox'), 'harbor{Enter}');
+    await userEvent.type(
+      within(header).getByRole('combobox', { name: 'Search the catalog' }),
+      'harbor{Enter}',
+    );
     await waitFor(() => expect(testLocation().pathname).toBe('/browse/videos'));
     expect(testLocation().search).toBe('?q=harbor');
     await waitFor(() =>
@@ -277,6 +322,31 @@ describe('record page', () => {
     expect(await screen.findByText('A submission is waiting for review')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
+  });
+
+  it('lists the videos that link a studio and opens the full filtered list', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/records/s-1': json(
+        200,
+        record({ id: 's-1', type: 'studio', document: { name: 'North Pier' }, versions: [] }),
+      ),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 30)),
+    });
+    renderApp('/studios/s-1');
+
+    expect(await screen.findByRole('heading', { name: 'Videos (30)' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Videos with this studio' });
+    expect(within(table).getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+    expect(screen.getByRole('link', { name: 'Show all 30 videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?studio=s-1',
+    );
+    const request = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(request?.query).get('studio')).toBe('s-1');
   });
 
   it('states when a record is not available', async () => {

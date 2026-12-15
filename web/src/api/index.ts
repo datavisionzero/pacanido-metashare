@@ -27,3 +27,4 @@ export * from './imageHooks';
 export * from './contentReports';
 export type * from './contentReportTypes';
 export * from './community';
+export * from './search';

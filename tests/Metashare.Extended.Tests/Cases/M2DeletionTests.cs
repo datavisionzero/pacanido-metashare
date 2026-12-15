@@ -311,6 +311,9 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         var rejected = await zeph.SubmitForReviewAsync(M2Scenario.Create("r", "video", new { title = "Tin soldier" }));
         await admin.RejectAsync(rejected, 1);
         var draft = await zeph.CreateDraftAsync(M2Scenario.Create("d", "video", new { title = "Glass harbor" }));
+        // A saved search and list preferences (M5) leave with the member.
+        await zeph.PostAsync<JsonObject>("/api/web/saved-searches", new { name = "Harbor videos", collection = "videos", parameters = new { q = "harbor" } });
+        await zeph.PutAsync<JsonObject>("/api/web/list-preferences", new { pageSize = 25, views = new { videos = "table" } });
 
         // A second leaving member is an Administrator who was recovered from the console and reviewed Cleo's work.
         var maya = await share.AddMemberAsync(admin, "trusted_contributor", LeavingReviewer);
@@ -491,6 +494,8 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["submissions.preferred_reviewer_id"] = Treatment.Cleared,
         ["submission_comments.author_id"] = Treatment.Cleared,
         ["review_queue_preferences.member_id"] = Treatment.Removed,
+        ["saved_searches.member_id"] = Treatment.Removed,
+        ["list_preferences.member_id"] = Treatment.Removed,
         ["review_presence.member_id"] = Treatment.Removed,
         ["notifications.member_id"] = Treatment.Removed,
         ["notifications.subject_id"] = Treatment.Removed,
@@ -560,6 +565,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "admin_conversations.id",
         "admin_messages.id",
         "admin_messages.conversation_id",
+        "saved_searches.id",
     ];
 
     private static (string Table, string Column) Split(string column) => (column[..column.IndexOf('.')], column[(column.IndexOf('.') + 1)..]);

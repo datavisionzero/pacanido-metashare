@@ -87,10 +87,13 @@ public sealed class CatalogModule : IFeatureModule
     public void MapEndpoints(MetashareRoutes routes)
     {
         routes.Web.MapGet("/home", (RequestActor current, HomeService home, CancellationToken ct) => home.GetAsync(current.Require(), ct));
+        // Search text and filters arrive as further query parameters (decision record 0025).
         routes.Web.MapGet("/catalog/{collection}", (
-            string collection, string? q, int? page, int? pageSize, string? sort,
+            string collection, int? page, int? pageSize, string? sort, HttpRequest request,
             RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
-            catalog.ListAsync(current.Require(), collection, q, page, pageSize, sort, ct));
+            catalog.ListAsync(current.Require(), collection,
+                request.Query.Where(p => p.Key is not ("page" or "pageSize" or "sort")).ToDictionary(p => p.Key, p => p.Value.ToString(), StringComparer.Ordinal),
+                page, pageSize, sort, ct));
         routes.Web.MapGet("/records/search", (string? type, string? q, int? limit, RequestActor current, LinkSearchService search, CancellationToken ct) =>
             search.SearchAsync(current.Require(), type, q, limit, ct));
         // Identify a video: the OSHash travels only in the body, read with the strict 64 KiB reader of Remote Lookup.

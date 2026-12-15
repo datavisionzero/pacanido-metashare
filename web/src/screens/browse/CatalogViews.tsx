@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Layers } from 'lucide-react';
+import { Building2, Layers, UserRound } from 'lucide-react';
 import { useRecords, type NamedSummary, type VideoSummary } from '../../api';
 import { imagePaths } from '../../api';
 import { ListThumbnail, RecordCard, RecordGrid, Table, type Column } from '../../components';
@@ -11,6 +11,17 @@ import { documentTitle, recordPath, type CollectionInfo } from '../../lib/record
 /** Where "Back to results" on the record page returns to. */
 export interface ReturnState {
   from: string;
+}
+
+/** Set on the link back to a list, so the list restores the member's position. */
+export interface RestoreState {
+  restore: true;
+}
+
+/** The alternative name or title that matched a search, shown beside the primary one. */
+function Matched({ name }: { name?: string | null }) {
+  if (!name) return null;
+  return <span className="list-matched text-meta">Matches “{name}”</span>;
 }
 
 function StudioLinks({ video }: { video: VideoSummary }) {
@@ -56,6 +67,7 @@ export function VideoTable({
             >
               {video.title}
             </Link>
+            <Matched name={video.matchedName} />
             {video.studios.length > 0 && (
               <span className="cell-phone-only text-meta">
                 {video.studios.map((studio) => studio.name).join(', ')}
@@ -92,7 +104,15 @@ export function VideoTable({
       ),
     },
   ];
-  return <Table caption={caption} columns={columns} rows={videos} rowKey={(video) => video.id} />;
+  return (
+    <Table
+      caption={caption}
+      columns={columns}
+      rows={videos}
+      rowKey={(video) => video.id}
+      rowRecordId={(video) => video.id}
+    />
+  );
 }
 
 /** The image grid for videos, used when artwork is enabled. Missing images keep the title link. */
@@ -102,11 +122,13 @@ export function VideoGrid({ videos, from }: { videos: readonly VideoSummary[]; f
       {videos.map((video) => (
         <RecordCard
           key={video.id}
+          recordId={video.id}
           to={recordPath('video', video.id)}
           state={{ from } satisfies ReturnState}
           title={video.title}
           imageUrl={video.coverImageId ? imagePaths.thumbnail(video.coverImageId) : null}
           meta={[
+            video.matchedName ? `Matches “${video.matchedName}”` : null,
             video.studios.map((studio) => studio.name).join(', '),
             video.publishedOn ? formatCalendarDate(video.publishedOn) : null,
           ]}
@@ -148,13 +170,20 @@ export function NamedTable({
             {item.name}
           </Link>
         );
+        const matched = <Matched name={item.matchedName} />;
         return image ? (
           <span className="list-title-with-image">
             <ListThumbnail id={image.id} ratio={image.ratio} width={image.ratio < 1 ? 36 : 44} />
-            <span className="list-title-text">{link}</span>
+            <span className="list-title-text">
+              {link}
+              {matched}
+            </span>
           </span>
         ) : (
-          link
+          <span className="list-title-text">
+            {link}
+            {matched}
+          </span>
         );
       },
     },
@@ -177,7 +206,52 @@ export function NamedTable({
     });
   }
   return (
-    <Table caption={collection.label} columns={columns} rows={items} rowKey={(item) => item.id} />
+    <Table
+      caption={collection.label}
+      columns={columns}
+      rows={items}
+      rowKey={(item) => item.id}
+      rowRecordId={(item) => item.id}
+    />
+  );
+}
+
+/** People or studios as an image grid with portraits or logos, used while artwork is enabled. */
+export function NamedGrid({
+  collection,
+  items,
+  from,
+}: {
+  collection: CollectionInfo;
+  items: readonly NamedSummary[];
+  from: string;
+}) {
+  const person = collection.type === 'person';
+  return (
+    <RecordGrid>
+      {items.map((item) => {
+        const image = person ? item.portraitImageId : item.logoImageId;
+        return (
+          <RecordCard
+            key={item.id}
+            recordId={item.id}
+            to={recordPath(collection.type, item.id)}
+            state={{ from } satisfies ReturnState}
+            title={item.name}
+            imageUrl={image ? imagePaths.thumbnail(image) : null}
+            shape={person ? 'portrait' : 'square'}
+            placeholder={
+              person ? (
+                <UserRound aria-hidden="true" className="record-card-placeholder" />
+              ) : (
+                <Building2 aria-hidden="true" className="record-card-placeholder" />
+              )
+            }
+            meta={[item.matchedName ? `Matches “${item.matchedName}”` : null]}
+          />
+        );
+      })}
+    </RecordGrid>
   );
 }
 

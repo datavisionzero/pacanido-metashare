@@ -102,7 +102,12 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         var queries = new[] { "", "?q=Mooncrest", "?q=Harbor", "?q=Quillwort", "?q=Pictures" };
         var parameters = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["/api/web/catalog/{collection}"] = [.. collections.SelectMany(c => queries.Select(q => $"/api/web/catalog/{c}{q}"))],
+            ["/api/web/catalog/{collection}"] = [.. collections.SelectMany(c => queries.Select(q => $"/api/web/catalog/{c}{q}")),
+                // Filters by the withheld studio, the hidden person, and missing metadata (M5 search, decision record 0025).
+                $"/api/web/catalog/videos?studio={studio}", $"/api/web/catalog/videos?studioNot={studio}", $"/api/web/catalog/videos?person={person}",
+                "/api/web/catalog/videos?missing=description", "/api/web/catalog/videos?missing=studioIds&q=Harbor", "/api/web/catalog/videos?incomplete=true"],
+            ["/api/web/search/suggestions"] = [.. queries.Select(q => $"/api/web/search/suggestions{q}")],
+            ["/api/web/saved-searches/{id}"] = [$"/api/web/saved-searches/{Guid.Empty}"],
             ["/api/web/records/search"] = [.. new[] { "studio", "video" }.SelectMany(t => queries.Select(q => $"/api/web/records/search{(q.Length == 0 ? "?" : q + "&")}type={t}"))],
             ["/api/web/records/{id}"] = [$"/api/web/records/{harbor}", $"/api/web/records/{studio}", $"/api/web/records/{pier}"],
             ["/api/web/records/{id}/history"] = [$"/api/web/records/{harbor}/history", $"/api/web/records/{studio}/history"],

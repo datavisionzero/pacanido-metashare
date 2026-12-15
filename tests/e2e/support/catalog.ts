@@ -90,7 +90,7 @@ export async function browseVideoId(
 export async function headerSearch(page: Page, text: string): Promise<void> {
   const search = page
     .getByRole("banner")
-    .getByRole("searchbox", { name: "Search the catalog" });
+    .getByRole("combobox", { name: "Search the catalog" });
   await search.fill(text);
   await search.press("Enter");
   await expect(page).toHaveURL(/\/browse\/videos\?q=/);
@@ -152,13 +152,15 @@ export function sourceApi(
 export interface ProposalItemInput {
   ref: string;
   type: string;
-  action: 'create' | 'edit';
+  action: "create" | "edit";
   baseRevision?: number;
   document: Record<string, unknown>;
+  /** Why a new record like a published one is distinct; the duplicate check asks for it. */
+  explanation?: string;
 }
 
 export interface ProposalOutcome {
-  outcome: 'published' | 'submitted';
+  outcome: "published" | "submitted";
   /** The published record ID by proposal reference, after direct publication. */
   recordIds: Record<string, string>;
   submissionId?: string;
@@ -172,7 +174,9 @@ export async function propose(
   api: APIRequestContext,
   items: ProposalItemInput[],
 ): Promise<ProposalOutcome> {
-  const created = await api.post('/api/web/contributions/drafts', { data: { items } });
+  const created = await api.post("/api/web/contributions/drafts", {
+    data: { items },
+  });
   expect(created.status(), await created.text()).toBe(201);
   const draft = (await created.json()) as { id: string; version: number };
   const preview = await api.post(
@@ -183,9 +187,12 @@ export async function propose(
   );
   expect(preview.ok()).toBe(true);
   const { previewToken } = (await preview.json()) as { previewToken: string };
-  const submitted = await api.post(`/api/web/contributions/drafts/${draft.id}/submit`, {
-    data: { version: draft.version, previewToken },
-  });
+  const submitted = await api.post(
+    `/api/web/contributions/drafts/${draft.id}/submit`,
+    {
+      data: { version: draft.version, previewToken },
+    },
+  );
   expect(submitted.status(), await submitted.text()).toBe(201);
   const result = (await submitted.json()) as {
     outcome: "published" | "submitted";
@@ -206,13 +213,17 @@ export async function propose(
 export async function proposeVideo(
   api: APIRequestContext,
   title: string,
-): Promise<{ outcome: 'published' | 'submitted'; recordId?: string; submissionId?: string }> {
+): Promise<{
+  outcome: "published" | "submitted";
+  recordId?: string;
+  submissionId?: string;
+}> {
   const result = await propose(api, [
-    { ref: 'new-1', type: 'video', action: 'create', document: { title } },
+    { ref: "new-1", type: "video", action: "create", document: { title } },
   ]);
   return {
     outcome: result.outcome,
-    recordId: result.recordIds['new-1'],
+    recordId: result.recordIds["new-1"],
     submissionId: result.submissionId,
   };
 }
@@ -224,12 +235,15 @@ export async function publishedRecord(
 ): Promise<{ revision: number; document: Record<string, unknown> }> {
   const response = await api.get(`/api/web/records/${id}`);
   expect(response.ok()).toBe(true);
-  return (await response.json()) as { revision: number; document: Record<string, unknown> };
+  return (await response.json()) as {
+    revision: number;
+    document: Record<string, unknown>;
+  };
 }
 
 /** The status line of the open editor. */
 export function saveStatus(page: Page) {
-  return page.locator('.editor-bar').getByRole('status');
+  return page.locator(".editor-bar").getByRole("status");
 }
 
 /** The horizontal overflow of the page in pixels; zero or less means nothing scrolls sideways. */

@@ -15,7 +15,7 @@ test("Phone width: a Reader signs in and reaches Home at 390 px", async ({
   await expect(
     header.getByRole("button", { name: "Open navigation" }),
   ).toBeVisible();
-  await expect(header.getByRole("searchbox")).toBeVisible();
+  await expect(header.getByRole("combobox", { name: "Search the catalog" })).toBeVisible();
   await expect(
     header.getByRole("link", { name: "Notifications" }),
   ).toBeVisible();

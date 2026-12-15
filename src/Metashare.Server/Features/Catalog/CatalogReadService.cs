@@ -14,15 +14,20 @@ namespace Metashare.Server.Features.Catalog;
 public sealed record LinkedRecordRef(string Id, string Name);
 
 /// <summary>A video in a list; <c>coverImageId</c> is null without a visible cover or while artwork is switched off.</summary>
-public sealed record VideoSummary(string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount, string? CoverImageId = null);
+public sealed record VideoSummary(
+    string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount, string? CoverImageId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
 
-public sealed record NamedSummary(string Id, string Name);
+/// <summary>A record in a list. <c>matchedName</c> is the alternative name that matched a search instead of the primary one.</summary>
+public sealed record NamedSummary(string Id, string Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
 
 /// <summary>A person in a list; <c>portraitImageId</c> is null without a visible portrait or while artwork is switched off.</summary>
-public sealed record PersonSummary(string Id, string Name, string? PortraitImageId);
+public sealed record PersonSummary(string Id, string Name, string? PortraitImageId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
 
 /// <summary>A studio in a list; <c>logoImageId</c> is null without a visible logo or while artwork is switched off.</summary>
-public sealed record StudioSummary(string Id, string Name, string? LogoImageId);
+public sealed record StudioSummary(string Id, string Name, string? LogoImageId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
 
 public sealed record CatalogPage(IReadOnlyList<object> Items, int Total, int Page, int PageSize);
 
@@ -57,7 +62,7 @@ public sealed record RecordDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? RestrictedFields = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
-public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects, MemberReferences members, ContentReports.PublishedContent content)
+public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects, MemberReferences members, ContentReports.PublishedContent content, Search.CatalogSearch search)
 {
     public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
     public const int DefaultPageSize = 50;
@@ -65,8 +70,18 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
     /// <summary>The largest offset a list accepts, far beyond the capacity target, so page arithmetic never overflows.</summary>
     public const int MaxOffset = 10_000_000;
 
+    public Task<CatalogPage> ListAsync(
+        Actor actor, string collection, string? q, int? page, int? pageSize, string? sort, CancellationToken cancellationToken) =>
+        ListAsync(actor, collection, string.IsNullOrWhiteSpace(q) ? new Dictionary<string, string>() : new Dictionary<string, string> { ["q"] = q },
+            page, pageSize, sort, cancellationToken);
+
+    /// <summary>
+    /// One page of a collection with the search text and filters of <paramref name="parameters"/> (decision record
+    /// 0025). Every record appears once under its primary name or title; <c>matchedName</c> names the alternative that
+    /// matched instead.
+    /// </summary>
     public async Task<CatalogPage> ListAsync(
-        Actor actor, string collection, string? q, int? page, int? pageSize, string? sort, CancellationToken cancellationToken)
+        Actor actor, string collection, IReadOnlyDictionary<string, string> parameters, int? page, int? pageSize, string? sort, CancellationToken cancellationToken)
     {
         actor.Require(Permission.BrowseCatalog);
         if (!RecordTypes.TryParseCollection(collection, out var type))
@@ -87,8 +102,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_page", "This page is beyond the end of any catalog list. Choose an earlier page.");
         }
-        var search = !string.IsNullOrWhiteSpace(q);
-        var order = sort ?? (search ? "relevance" : "name");
+        var filter = await search.ParseAsync(type, parameters, cancellationToken);
+        var order = sort ?? filter.Sort ?? (filter.HasText ? "relevance" : "name");
         if (order is not ("name" or "recent" or "relevance") && !(order == "releaseDate" && type == RecordType.Video))
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_sort",
@@ -96,44 +111,49 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         }
         var offset = (number - 1) * size;
 
-        IReadOnlyList<RecordEntity> rows;
-        int total;
-        if (search)
-        {
-            // Every order is applied in SQL to the full set of matches.
-            var (ids, count) = await queries.SearchAsync(type, q!, null, null, offset, size, order, cancellationToken);
-            total = count;
-            rows = await queries.LoadAsync(ids, cancellationToken);
-        }
-        else
-        {
-            var withheld = (await content.SnapshotAsync(cancellationToken)).WithheldIds;
-            var all = db.Set<RecordEntity>().AsNoTracking().Where(r => r.Type == type.ToWire() && r.State == RecordStates.Published && !withheld.Contains(r.Id));
-            total = await all.CountAsync(cancellationToken);
-            rows = await Sort(all, order).Skip(offset).Take(size).ToListAsync(cancellationToken);
-        }
+        // Every order is applied in SQL to the full set of matches, with the record ID as the last tie-breaker.
+        var result = await search.RunAsync(type, filter, order, offset, size, cancellationToken);
+        var rows = await queries.LoadAsync([.. result.Hits.Select(h => h.Id)], cancellationToken);
+        var matched = result.Hits.ToDictionary(h => h.Id, h => h.MatchedName, StringComparer.Ordinal);
+        return new CatalogPage(await SummariesAsync(type, rows, matched, cancellationToken), result.Total, number, size);
+    }
 
-        IReadOnlyList<object> items;
+    /// <summary>
+    /// List items for published records, read from the member-facing (filtered) documents: a video's title, release
+    /// date, visible studios, and version count, or a record's name, with the list image where artwork allows it.
+    /// </summary>
+    public async Task<IReadOnlyList<object>> SummariesAsync(
+        RecordType type, IReadOnlyList<RecordEntity> rows, IReadOnlyDictionary<string, string?>? matched, CancellationToken cancellationToken)
+    {
+        var snapshot = await content.SnapshotAsync(cancellationToken);
         var images = await artwork.ListImagesAsync(rows, cancellationToken);
+        var documents = rows.ToDictionary(r => r.Id,
+            r => RecordDocuments.Deserialize(type, snapshot.Filter(r.Id, type, JsonNode.Parse(r.Document)!.AsObject()).ToJsonString()), StringComparer.Ordinal);
+        string? Matched(string id) => matched?.GetValueOrDefault(id);
         if (type == RecordType.Video)
         {
             var versions = await queries.LoadVersionsAsync([.. rows.Select(r => r.Id)], cancellationToken);
-            items = [.. rows.Select(r => (object)(VideoSummaryOf(r, versions[r.Id].Count()) with { CoverImageId = images.GetValueOrDefault(r.Id) }))];
-        }
-        else
-        {
-            items = [.. rows.Select(r =>
+            var studioIds = documents.Values.OfType<VideoDocument>().SelectMany(d => d.StudioIds ?? []).Distinct(StringComparer.Ordinal).ToArray();
+            var studios = (await queries.LoadAsync(studioIds, cancellationToken))
+                .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordType.Studio, r.Document).Label, StringComparer.Ordinal);
+            return [.. rows.Select(r =>
             {
-                var name = RecordDocuments.Deserialize(type, r.Document).Label;
-                return type switch
-                {
-                    RecordType.Person => (object)new PersonSummary(r.Id, name, images.GetValueOrDefault(r.Id)),
-                    RecordType.Studio => new StudioSummary(r.Id, name, images.GetValueOrDefault(r.Id)),
-                    _ => new NamedSummary(r.Id, name),
-                };
+                var document = (VideoDocument)documents[r.Id];
+                return (object)new VideoSummary(r.Id, document.Title, document.PublishedOn,
+                    [.. (document.StudioIds ?? []).Where(studios.ContainsKey).Select(id => new LinkedRecordRef(id, studios[id]))],
+                    versions[r.Id].Count(), images.GetValueOrDefault(r.Id), Matched(r.Id));
             })];
         }
-        return new CatalogPage(items, total, number, size);
+        return [.. rows.Select(r =>
+        {
+            var name = documents[r.Id].Label;
+            return type switch
+            {
+                RecordType.Person => (object)new PersonSummary(r.Id, name, images.GetValueOrDefault(r.Id), Matched(r.Id)),
+                RecordType.Studio => new StudioSummary(r.Id, name, images.GetValueOrDefault(r.Id), Matched(r.Id)),
+                _ => new NamedSummary(r.Id, name, Matched(r.Id)),
+            };
+        })];
     }
 
     public async Task<RecordDetail> GetAsync(Actor actor, string id, CancellationToken cancellationToken)
@@ -233,11 +253,4 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         live.Version.CreatedAt);
 
     public static MetashareException RecordNotFound() => MetashareException.NotFound("record_not_found", "This record does not exist or is not published.");
-
-    private static IQueryable<RecordEntity> Sort(IQueryable<RecordEntity> rows, string order) => order switch
-    {
-        "recent" => rows.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id),
-        "releaseDate" => rows.OrderBy(r => r.PublishedOn == null).ThenBy(r => r.PublishedOn).ThenBy(r => r.SortKey).ThenBy(r => r.Id),
-        _ => rows.OrderBy(r => r.SortKey).ThenBy(r => r.Id),
-    };
 }

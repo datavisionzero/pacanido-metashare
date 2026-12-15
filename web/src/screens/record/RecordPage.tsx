@@ -34,7 +34,7 @@ import {
   listValue,
   roleLabel,
 } from '../../lib/recordSchema';
-import type { ReturnState } from '../browse/CatalogViews';
+import type { RestoreState, ReturnState } from '../browse/CatalogViews';
 import { creditRoleLabel } from '../../lib/profileForms';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
@@ -45,6 +45,7 @@ import { ReportMatchDialog } from './ReportMatchDialog';
 import { ProfileDetailList } from './ProfileDetails';
 import { useStandardDetailRows } from './useStandardDetailRows';
 import { VersionList } from './VersionList';
+import { LinkedVideos } from './LinkedVideos';
 import { RecordPortrait, VideoCover, VideoGallery } from './RecordArtwork';
 import { useGalleryViewer } from './useGalleryViewer';
 import { coverOf, singleImageOf } from '../../lib/artwork';
@@ -107,7 +108,7 @@ function BackToResults() {
   const from = (location.state as Partial<ReturnState> | null)?.from;
   if (!from) return null;
   return (
-    <Link to={from} className="back-link">
+    <Link to={from} state={{ restore: true } satisfies RestoreState} className="back-link">
       <ArrowLeft aria-hidden="true" />
       Back to results
     </Link>
@@ -531,6 +532,7 @@ function NamedRecord({ record }: { record: RecordView }) {
           <NameList names={alternativeNames} />
         </section>
       )}
+      <LinkedVideos record={record} />
       <MoreDetails record={record} extra={[]} />
       <Attribution record={record} />
     </article>

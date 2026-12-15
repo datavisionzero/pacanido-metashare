@@ -19,10 +19,19 @@ interface TableProps<T> {
   columns: readonly Column<T>[];
   rows: readonly T[];
   rowKey: (row: T) => string;
+  /** Marks each row with the record it shows (`data-record-id`), so a list can return to it. */
+  rowRecordId?: (row: T) => string;
 }
 
 /** A compact data table with aligned columns and tabular numbers. */
-export function Table<T>({ caption, captionHidden = true, columns, rows, rowKey }: TableProps<T>) {
+export function Table<T>({
+  caption,
+  captionHidden = true,
+  columns,
+  rows,
+  rowKey,
+  rowRecordId,
+}: TableProps<T>) {
   const cellClass = (column: Column<T>) =>
     [column.align === 'end' && 'cell-end', column.hideOnPhone && 'cell-phone-hidden']
       .filter(Boolean)
@@ -43,7 +52,7 @@ export function Table<T>({ caption, captionHidden = true, columns, rows, rowKey 
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={rowKey(row)}>
+            <tr key={rowKey(row)} data-record-id={rowRecordId?.(row)}>
               {columns.map((column) =>
                 column.rowHeader ? (
                   <th key={column.key} scope="row" className={cellClass(column)}>
