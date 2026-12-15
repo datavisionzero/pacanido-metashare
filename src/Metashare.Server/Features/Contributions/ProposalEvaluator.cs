@@ -22,7 +22,8 @@ public sealed record PreviewIssue(
     string Code,
     string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Profiles.ClaimHolder? Holder = null);
 
 /// <summary>
 /// A file version of the proposal and what publication will do with it: <c>new</c>, <c>already_live</c> on this video,

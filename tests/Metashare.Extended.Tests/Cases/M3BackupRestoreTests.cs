@@ -207,6 +207,8 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal("administrator", session.Member.Role);
         var review = await admin.GetAsync<JsonObject>("/api/web/admin/restore-review");
         Assert.True(review["underReview"]!.GetValue<bool>());
+        // The banner learns from the review state whether keys were kept, without reading the audit log.
+        Assert.Equal(0, review["apiKeysKept"]!.GetValue<long>());
         Assert.Equal(BackupScenario.ReadManifest(path).CreatedAt, review["backupCreatedAt"]!.GetValue<DateTimeOffset>());
 
         // SMTP settings are intact and the encrypted password still decrypts.
@@ -268,7 +270,9 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
 
         var admin = fresh.NewMember();
         await admin.SignInWithTwoFactorAsync("founder", new TestAuthenticator(world.AdminFactor.Secret, world.AdminFactor.BackupCodes, fresh));
-        await admin.PostAsync<JsonObject>("/api/web/admin/restore-review/reopen", new { });
+        Assert.Equal(2, (await admin.GetAsync<JsonObject>("/api/web/admin/restore-review"))["apiKeysKept"]!.GetValue<long>());
+        var reopened = await admin.PostAsync<JsonObject>("/api/web/admin/restore-review/reopen", new { });
+        Assert.Equal((false, 2L), (reopened["underReview"]!.GetValue<bool>(), reopened["apiKeysKept"]!.GetValue<long>()));
         Assert.Equal(HttpStatusCode.OK, await fresh.KeyStatusAsync(world.RheaKey));
         Assert.Equal(IntegrationScenario.AllOk, await fresh.SourceApiAsync(world.RheaKey));
     }

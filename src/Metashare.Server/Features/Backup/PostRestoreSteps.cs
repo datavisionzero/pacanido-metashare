@@ -1,3 +1,4 @@
+using System.Globalization;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Audit;
 using Npgsql;
@@ -110,13 +111,14 @@ public sealed class EnterRestoreReviewStep : IPostRestoreStep
         var updated = await context.ExecuteAsync("""
             UPDATE setup_state
             SET restore_review_since = CASE WHEN completed_at IS NULL THEN NULL ELSE @now END,
-                last_restored_at = @now, restored_backup_created_at = @created, updated_at = @now,
+                last_restored_at = @now, restored_backup_created_at = @created, updated_at = @now, restored_api_keys_kept = @kept,
                 -- A backup taken before setup completion must not carry a usable setup code to the new server: the
                 -- next start applies the configured code or generates a new one.
                 code_hash = NULL, code_protected = NULL,
                 code_source = CASE WHEN completed_at IS NULL THEN NULL ELSE code_source END
             WHERE id = 1
-            """, new NpgsqlParameter("now", context.Now), new NpgsqlParameter("created", context.Manifest.CreatedAt));
+            """, new NpgsqlParameter("now", context.Now), new NpgsqlParameter("created", context.Manifest.CreatedAt),
+            new NpgsqlParameter("kept", Convert.ToInt64(context.Results.GetValueOrDefault("apiKeysKept", 0L), CultureInfo.InvariantCulture)));
         var review = updated == 1 && await BackupWriter.ScalarAsync<bool>(context.Connection, context.Transaction,
             "SELECT restore_review_since IS NOT NULL FROM setup_state WHERE id = 1", cancellationToken);
         context.Report("access", review ? "administrators_only" : "setup_pending");

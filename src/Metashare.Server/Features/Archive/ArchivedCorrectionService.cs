@@ -139,7 +139,7 @@ public sealed class ArchivedCorrectionService(
             {
                 throw new MetashareException(ErrorKind.Conflict, issue.Code, issue.Message)
                 {
-                    Details = new Dictionary<string, object?> { ["field"] = issue.Field, ["recordId"] = recordId },
+                    Details = new Dictionary<string, object?> { ["field"] = issue.Field, ["recordId"] = recordId, ["holder"] = issue.Holder },
                 };
             }
             var document = RecordDocuments.FromJson(type, corrected);

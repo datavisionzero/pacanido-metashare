@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Core.Profiles;
@@ -19,6 +20,22 @@ public sealed record ClaimCandidate(string Ref, RecordType Type, ProposalAction 
 /// locks and gives them up with them; a private draft claims nothing. Archival keeps a record's rows, so an archived
 /// ID stays assigned. Conflicts with another member's submission disclose only the kind and the next step.
 /// </summary>
+/// <summary>
+/// Who holds an external ID a proposal wants: a record (<c>kind = record</c>) with its type and state, and its display
+/// name when it is published, which every catalog reader may see; or another open submission (<c>kind =
+/// pending_proposal</c>) with nothing else, so pending work of other members is never disclosed.
+/// </summary>
+public sealed record ClaimHolder(
+    string Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Type = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null)
+{
+    public const string RecordKind = "record";
+    public const string PendingProposalKind = "pending_proposal";
+}
+
 public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider clock, ProfileStore profiles)
 {
     /// <summary>Claims the IDs an accepted submission revision introduces, under the active profile.</summary>
@@ -65,16 +82,19 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
                 {
                     continue;
                 }
-                issues.Add(new PreviewIssue(ExternalIdClaims.Taken, row.State == "published"
+                var published = row.State == "published";
+                issues.Add(new PreviewIssue(ExternalIdClaims.Taken, published
                     ? $"The {claim.System} ID {claim.Id} already belongs to the {Noun(claim.Type)} {holder}. Link to it or edit that record instead."
                     : $"The {claim.System} ID {claim.Id} belongs to the archived {Noun(claim.Type)} {holder}. Request its reactivation instead.",
-                    item.Ref, claim.Slot));
+                    item.Ref, claim.Slot,
+                    new ClaimHolder(ClaimHolder.RecordKind, holder, claim.Type.ToWire(), row.State, published ? NameOf(claim.Type, row.Document) : null)));
             }
             else
             {
                 // Another member's pending claim: only the conflict type and the next step.
                 issues.Add(new PreviewIssue(ExternalIdClaims.Pending,
-                    $"Another open submission claims this {claim.System} ID. Try again after it has been reviewed.", item.Ref, claim.Slot));
+                    $"Another open submission claims this {claim.System} ID. Try again after it has been reviewed.", item.Ref, claim.Slot,
+                    new ClaimHolder(ClaimHolder.PendingProposalKind)));
             }
         }
         return issues;
@@ -158,18 +178,23 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
         return released;
     }
 
-    private sealed record ClaimRow(string? RecordId, Guid? SubmissionId, string? State);
+    private sealed record ClaimRow(string? RecordId, Guid? SubmissionId, string? State, string? Document);
+
+    private static string? NameOf(RecordType type, string? document) =>
+        document is not null && JsonNode.Parse(document)?[type.PrimaryField()] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     private async Task<Dictionary<(RecordType, string, string), ClaimRow>> LoadAsync(IEnumerable<ExternalIdClaim> claims, CancellationToken cancellationToken)
     {
         var list = claims.ToList();
         var ids = list.Select(c => c.Id).Distinct(StringComparer.Ordinal).ToArray();
         var rows = await db.QueryAsync("""
-            SELECT c.record_type, c.system, c.external_id, c.record_id, c.submission_id, r.state
+            SELECT c.record_type, c.system, c.external_id, c.record_id, c.submission_id, r.state,
+                   CASE WHEN r.state = 'published' THEN r.document::text END
             FROM record_external_ids c LEFT JOIN records r ON r.id = c.record_id
             WHERE c.external_id = ANY(@ids)
             """, r => (Type: r.GetString(0), System: r.GetString(1), Id: r.GetString(2),
-                Row: new ClaimRow(r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.IsDBNull(5) ? null : r.GetString(5))),
+                Row: new ClaimRow(r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.IsDBNull(5) ? null : r.GetString(5),
+                    r.IsDBNull(6) ? null : r.GetString(6))),
             cancellationToken, RawSql.Param("ids", ids));
         var result = new Dictionary<(RecordType, string, string), ClaimRow>();
         foreach (var row in rows)

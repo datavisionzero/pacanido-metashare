@@ -64,6 +64,8 @@ public sealed class M3ArchivedCorrectionTests(PostgresFixture postgres)
         var taken = await ArchiveScenario.ExpectAsync(moderator.TryCorrectArchivedAsync(v, 1, new JsonObject { ["externalId1"] = "tt0000202" }), HttpStatusCode.Conflict);
         Assert.Equal("external_id_taken", taken.Code);
         Assert.Contains(w, taken.Message, StringComparison.Ordinal);
+        Assert.Equal(("record", w, "South shore"), (taken.Details!["holder"].GetProperty("kind").GetString(), taken.Details["holder"].GetProperty("recordId").GetString(),
+            taken.Details["holder"].GetProperty("name").GetString()));
         Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM audit_log WHERE action LIKE 'moderation.archived_%'"));
 
         // An open reactivation request holds the record: the correction respects the lock until it is withdrawn.
