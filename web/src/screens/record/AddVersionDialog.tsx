@@ -1,6 +1,15 @@
 import { useState, type SubmitEvent } from 'react';
-import { isApiError, useAddVersion, type AddVersionRequest, type FileVersion } from '../../api';
-import { Button, Dialog, Notice, TextField, useToast } from '../../components';
+import { Link } from 'react-router';
+import {
+  isApiError,
+  useAddVersion,
+  useRequestReassignment,
+  type AddVersionRequest,
+  type FileVersion,
+} from '../../api';
+import { Button, Dialog, Notice, TextArea, TextField, useToast } from '../../components';
+import { submissionPath } from '../../lib/records';
+import { REASON_MAX, reasonProblem } from '../archive/archiveLabels';
 import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { VersionSummary } from './VersionList';
@@ -68,9 +77,20 @@ export function AddVersionDialog({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [existing, setExisting] = useState<FileVersion | null>(null);
+  // The OSHash is reserved by an archived video: the member can ask a Moderator to move it here.
+  const [reserved, setReserved] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [requested, setRequested] = useState<string | null>(null);
+  const reassign = useRequestReassignment();
 
   const close = () => {
     add.reset();
+    reassign.reset();
+    setReserved(false);
+    setReason('');
+    setReasonError(null);
+    setRequested(null);
     setValues(EMPTY);
     setErrors({});
     setFormError(null);
@@ -83,6 +103,36 @@ export function AddVersionDialog({
     setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => withoutError(current, key));
     setFormError(null);
+    if (key === 'oshash') setReserved(false);
+  };
+
+  const requestReassignment = () => {
+    const problem = reasonProblem(reason, 'Explain why this file belongs to this video.');
+    setReasonError(problem);
+    if (problem) {
+      document.getElementById('reassignment-reason')?.focus();
+      return;
+    }
+    reassign.mutate(
+      {
+        oshash: values.oshash,
+        targetVideoId: recordId,
+        reason: reason.trim(),
+        ...(values.label.trim() ? { label: values.label.trim() } : {}),
+      },
+      {
+        onSuccess: (result) => setRequested(result.submissionId ?? null),
+        onError: (error) => {
+          const field = isApiError(error)
+            ? error.fields.find(
+                (entry) => entry.field === 'reason' || entry.field === 'explanation',
+              )
+            : undefined;
+          if (field) setReasonError(field.message);
+          else setFormError(isApiError(error) ? error.message : 'The request could not be sent.');
+        },
+      },
+    );
   };
 
   const validate = (): FieldErrors => {
@@ -127,6 +177,9 @@ export function AddVersionDialog({
       onError: (error) => {
         if (isApiError(error) && WHOLE_FORM_CODES.has(error.code)) {
           setFormError(error.message);
+          setReserved(
+            error.code === 'hash_reserved' && error.details.nextStep === 'request_reassignment',
+          );
           return;
         }
         const { fields, other } = splitServerErrors(error, FIELD_IDS);
@@ -256,6 +309,41 @@ export function AddVersionDialog({
           </div>
         </details>
         {formError && <Notice tone="danger">{formError}</Notice>}
+        {reserved && !requested && (
+          <section className="stack reassignment-request" aria-labelledby="reassignment-heading">
+            <h3 id="reassignment-heading">Request reassignment</h3>
+            <p className="text-secondary">
+              An archived video reserves this OSHash. A Moderator or Administrator can move it to
+              this video as a new file version. The request always needs their manual decision.
+            </p>
+            <TextArea
+              id="reassignment-reason"
+              label="Why does this file belong to this video?"
+              value={reason}
+              maxLength={REASON_MAX}
+              onChange={(event) => {
+                setReason(event.target.value);
+                setReasonError(null);
+              }}
+              error={reasonError ?? undefined}
+            />
+            <div className="row">
+              <Button
+                variant="secondary"
+                loading={reassign.isPending}
+                onClick={requestReassignment}
+              >
+                Send reassignment request
+              </Button>
+            </div>
+          </section>
+        )}
+        {requested && (
+          <Notice tone="success" title="Reassignment requested">
+            The request waits for a Moderator or Administrator.{' '}
+            <Link to={submissionPath(requested)}>View your request</Link>
+          </Notice>
+        )}
         <div className="dialog-footer">
           <Button variant="secondary" onClick={close} disabled={add.isPending}>
             Cancel

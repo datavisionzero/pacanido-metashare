@@ -72,6 +72,7 @@ export const archiveKeys = {
   archiveList: (query: ArchiveQuery) => ['review', 'archive', 'list', query] as const,
   archiveRecord: (recordId: string) => ['review', 'archive', 'detail', recordId] as const,
   archivalRequest: (recordId: string) => ['archival-request', recordId] as const,
+  archivedView: (recordId: string) => ['archived-record', recordId] as const,
   history: (recordId: string) => ['history', recordId] as const,
   historyAll: ['history'] as const,
   revision: (recordId: string, revision: number) =>
@@ -196,6 +197,17 @@ export function useArchivedRecord(recordId: string) {
   return useQuery({
     queryKey: archiveKeys.archiveRecord(recordId),
     queryFn: ({ signal }) => archiveApi.getArchived(recordId, signal),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** The permitted details of an archived record for a Contributor; disabled without an ID. */
+export function useArchivedForContributor(recordId: string | null) {
+  return useQuery({
+    queryKey: archiveKeys.archivedView(recordId ?? ''),
+    queryFn: ({ signal }) => archiveApi.getArchivedForContributor(recordId ?? '', signal),
+    enabled: Boolean(recordId),
     staleTime: 0,
     retry: false,
   });

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
+  ArchivedRecordView,
   ComparedRecord,
   MergeConflict,
   Preview,
@@ -14,6 +15,7 @@ import { ProposalComparison } from './comparison';
 import { comparisonNames } from './comparisonData';
 import { ConflictSummary, type RecordName } from './ConflictResolver';
 import { DuplicateReview } from './DuplicateReview';
+import { ArchivedReferenceIssue, OneDecisionNotice } from './Reactivation';
 import { duplicateId, explanationId } from './duplicates';
 import './DuplicateReview.css';
 
@@ -43,6 +45,10 @@ export interface PreviewBodyProps {
   explanations: Readonly<Record<string, string>>;
   onExplanationChange: (ref: string, text: string) => void;
   onUseExisting?: (ref: string, recordId: string, name: string) => void;
+  /** Replaces a new record with the reactivation of the archived record it duplicates. */
+  onRequestReactivation?: (ref: string, recordId: string) => void;
+  /** Adds a linked archived record to the proposal for reactivation. */
+  onIncludeForReactivation?: (view: ArchivedRecordView) => void;
   showExplanationErrors: boolean;
 }
 
@@ -59,6 +65,8 @@ export function PreviewBody({
   explanations,
   onExplanationChange,
   onUseExisting,
+  onRequestReactivation,
+  onIncludeForReactivation,
   showExplanationErrors,
 }: PreviewBodyProps) {
   const nameOf = comparisonNames(preview.records, preview.linkedRecords, items);
@@ -92,6 +100,18 @@ export function PreviewBody({
           >
             {text}
           </a>
+        </>
+      );
+    }
+    if (message.code === 'archived_reference') {
+      return (
+        <>
+          {prefix}
+          <ArchivedReferenceIssue
+            message={message}
+            items={items}
+            onInclude={onIncludeForReactivation}
+          />
         </>
       );
     }
@@ -173,11 +193,14 @@ export function PreviewBody({
             explanations={explanations}
             onExplanationChange={onExplanationChange}
             onUseExisting={onUseExisting}
+            onRequestReactivation={onRequestReactivation}
             mainRef={mainRef}
             showErrors={showExplanationErrors}
           />
         </section>
       )}
+
+      <OneDecisionNotice records={preview.records} />
 
       <section className="stack" aria-labelledby="records-heading">
         <h2 id="records-heading">
@@ -190,7 +213,9 @@ export function PreviewBody({
           nameOf={nameOf}
           headingLevel={3}
           link={(record: ComparedRecord) =>
-            record.action === 'edit' ? (
+            record.action === 'edit' ||
+            record.action === 'archive' ||
+            record.action === 'reassign' ? (
               <Link to={recordPath(record.type, record.ref)}>Open the published record</Link>
             ) : null
           }

@@ -8,6 +8,8 @@ import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/recor
 import { groupLabel, groupsOf, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
 import { RecordForm } from './RecordForm';
+import { ReactivateByIdForm } from '../contributions/Reactivation';
+import { includeForReactivation } from '../../lib/reactivation';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';
@@ -243,6 +245,9 @@ export function ProposalEditor({
             );
           })}
         </ul>
+        <ReactivateByIdForm
+          onInclude={(view) => setItems((current) => includeForReactivation(current, view))}
+        />
       </aside>
 
       {open && (

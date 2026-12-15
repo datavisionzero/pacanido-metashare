@@ -138,3 +138,8 @@
     padding: var(--space-4);
   }
 }
+
+.setting-help {
+  display: block;
+  margin-top: 4px;
+}

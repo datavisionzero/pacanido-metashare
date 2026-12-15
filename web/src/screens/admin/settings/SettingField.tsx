@@ -39,6 +39,7 @@ export function SettingField({
   const hint = (
     <>
       {setting.description}
+      {spec.help && <span className="setting-help">{spec.help}</span>}
       {!setting.secret && (
         <span className="setting-default">
           {' '}

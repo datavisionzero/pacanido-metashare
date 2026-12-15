@@ -31,7 +31,13 @@ export type Control =
 export interface FieldSpec {
   label: string;
   control: Control;
+  /** More help below the server's description, for settings whose effect is easy to misread. */
+  help?: string;
 }
+
+/** How the archive retention works, shown with the setting (decision record 0019). */
+export const ARCHIVE_RETENTION_HELP =
+  '0 keeps archived records indefinitely. A positive number deletes an archived record that many days after its latest archival. An open reactivation or reassignment request defers the deletion until it is decided. A change applies to records archived afterwards; existing deadlines stay.';
 
 export const SHARE_NAME_MAX = 100;
 
@@ -236,6 +242,11 @@ const KNOWN: Record<string, FieldSpec> = {
   'accounts.deletion_grace_days': {
     label: 'Deletion grace period (days)',
     control: { kind: 'number', min: 0, max: 365 },
+  },
+  'archive.retention_days': {
+    label: 'Keep archived records for (days)',
+    control: { kind: 'number', min: 0, max: 36500 },
+    help: ARCHIVE_RETENTION_HELP,
   },
   'audit.retention_days': {
     label: 'Keep audit entries for (days)',

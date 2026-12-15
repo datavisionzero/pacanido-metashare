@@ -339,3 +339,25 @@
     grid-template-columns: 1fr;
   }
 }
+
+.reactivate-by-id {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.reactivate-by-id summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.reactivate-by-id[open] summary {
+  margin-bottom: var(--space-3);
+}
+
+.reactivate-found {
+  margin-top: var(--space-3);
+}
+
+.reactivate-found p {
+  margin: 0;
+}

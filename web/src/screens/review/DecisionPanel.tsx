@@ -1,3 +1,4 @@
+import { isRequestAction, requestConsequence } from '../../lib/actions';
 import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { Check, Hand, MessageSquareWarning, X, XCircle } from 'lucide-react';
 import {
@@ -78,9 +79,23 @@ const DECISIONS: Record<DecisionKind, DecisionSpec> = {
     title: 'Approve this submission?',
     description: (submission) => {
       const archived = archivedTitles(submission);
-      return archived.length > 0
-        ? `All its records are published at once and the contributor is told. ${archived.join(', ')} ${archived.length === 1 ? 'loses its' : 'lose their'} last valid version and will be archived.`
-        : 'All its records are published at once and the contributor is told.';
+      const requests = submission.comparison
+        .filter((record) => isRequestAction(record.action))
+        .map((record) =>
+          requestConsequence(
+            record,
+            submission.items?.find((item) => item.ref === record.ref),
+          ),
+        );
+      return [
+        'All its records are published at once and the contributor is told.',
+        ...requests,
+        archived.length > 0
+          ? `${archived.join(', ')} ${archived.length === 1 ? 'loses its' : 'lose their'} last valid version and will be archived.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
     },
     text: { label: 'Comment', required: null },
   },
@@ -98,6 +113,11 @@ const HASH_REFUSALS: ReadonlySet<string> = new Set([
   'hash_conflict',
   'hash_blocked',
   'hash_reserved',
+  'hash_not_reserved',
+  'request_obsolete',
+  'record_referenced',
+  'archive_expired',
+  'oshash_required',
 ]);
 
 /** The decisions available in each phase, the most consequential last. */
