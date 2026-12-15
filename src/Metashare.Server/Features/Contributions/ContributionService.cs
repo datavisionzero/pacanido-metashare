@@ -29,7 +29,11 @@ public sealed record PreviewView(
     IReadOnlyList<MergeConflict>? Conflicts = null,
     IReadOnlyList<DuplicateFlag>? Duplicates = null,
     IReadOnlyDictionary<string, LinkedRecordView>? LinkedRecords = null,
-    ReviewRouteView? Review = null);
+    ReviewRouteView? Review = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProfileContextView? Profile = null);
+
+/// <summary>The profile ID and revision a proposal was evaluated under.</summary>
+public sealed record ProfileContextView(string Id, long? Revision);
 
 /// <summary>
 /// What confirming will do under the current policy: <c>publish_directly</c>, <c>timed_approval</c> after
@@ -62,7 +66,8 @@ public sealed record SubmissionItem(
     DateTimeOffset? AutomaticApprovalAt = null,
     DateTimeOffset? CorrectionRemindAt = null,
     DateTimeOffset? CorrectionCloseAt = null,
-    DateTimeOffset? RetainedUntil = null);
+    DateTimeOffset? RetainedUntil = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? UpdatedAt = null);
 
 public sealed record SubmissionDetail(
     Guid Id,
@@ -332,7 +337,13 @@ public sealed class ContributionService(
             new LimitUsage(WorkLimits.UnpublishedImages, WorkLimits.UnpublishedImageBudgetBytes, await images.UsageAsync(actor.MemberId, cancellationToken)));
     }
 
-    public async Task<SubmissionList> ListOwnAsync(Actor actor, string? status, CancellationToken cancellationToken)
+    /// <summary>
+    /// The author's retained submissions, newest first. <paramref name="after"/> continues a list after the submission
+    /// with that submission time and ID, for clients that page through it.
+    /// </summary>
+    public async Task<SubmissionList> ListOwnAsync(
+        Actor actor, string? status, CancellationToken cancellationToken, (DateTimeOffset SubmittedAt, Guid Id)? after = null, int limit = 500,
+        IReadOnlyCollection<Guid>? ids = null)
     {
         DraftService.RequireAuthor(actor);
         if (!string.IsNullOrEmpty(status) && !SubmissionStatuses.IsKnown(status))
@@ -345,7 +356,16 @@ public sealed class ContributionService(
         {
             query = query.Where(s => s.Status == status);
         }
-        var submissions = await query.OrderByDescending(s => s.SubmittedAt).Take(500).ToListAsync(cancellationToken);
+        if (ids is not null)
+        {
+            var wanted = ids.ToArray();
+            query = query.Where(s => wanted.Contains(s.Id));
+        }
+        if (after is { } position)
+        {
+            query = query.Where(s => s.SubmittedAt < position.SubmittedAt || (s.SubmittedAt == position.SubmittedAt && s.Id.CompareTo(position.Id) < 0));
+        }
+        var submissions = await query.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).Take(Math.Clamp(limit, 1, 500)).ToListAsync(cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
         var redactor = await redaction.ForAsync([], [], cancellationToken);
         return new SubmissionList([.. submissions.Select(s => views.Item(s)).Select(i => i with
@@ -643,7 +663,8 @@ public sealed class ContributionService(
 
     private static PreviewView ViewOf(EvaluatedProposal evaluation, string? token) => new(
         token, evaluation.Outcome, evaluation.Records, evaluation.Warnings, evaluation.Errors,
-        evaluation.Conflicts, [.. evaluation.Duplicates.Select(d => d.ForAuthor())], evaluation.LinkedRecords);
+        evaluation.Conflicts, [.. evaluation.Duplicates.Select(d => d.ForAuthor())], evaluation.LinkedRecords,
+        Profile: new ProfileContextView(evaluation.ProfileId, evaluation.ProfileRevision));
 
     private static string TokenPayload(Guid draftId, int version, Guid memberId, string digest) =>
         $"{draftId:N}|{version}|{memberId:N}|{digest}";

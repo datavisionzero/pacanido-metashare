@@ -93,7 +93,8 @@ public sealed class SubmissionViews
         submission.AutoApproveAt,
         submission.CorrectionRemindAt,
         submission.CorrectionCloseAt,
-        submission.RetainedUntil);
+        submission.RetainedUntil,
+        submission.UpdatedAt);
 
     public static MetashareException NotFound() => MetashareException.NotFound("submission_not_found", "This submission does not exist.");
 }
