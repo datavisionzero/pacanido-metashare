@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { ArrowLeft, ExternalLink, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
 import {
   isApiError,
+  useActiveProfile,
   useRecord,
   useRecords,
   type FileVersion,
@@ -32,9 +33,12 @@ import {
   roleLabel,
 } from '../../lib/recordSchema';
 import type { ReturnState } from '../browse/CatalogViews';
+import { creditRoleLabel } from '../../lib/profileForms';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
 import { ReportMatchDialog } from './ReportMatchDialog';
+import { ProfileDetailList } from './ProfileDetails';
+import { useStandardDetailRows } from './useStandardDetailRows';
 import { VersionList } from './VersionList';
 import './RecordPage.css';
 
@@ -215,6 +219,7 @@ function VideoRecord({ record }: { record: RecordView }) {
   const [confirming, setConfirming] = useState<FileVersion | null>(null);
   const [reporting, setReporting] = useState<FileVersion | null>(null);
   const nameOf = useLinkedNames(record);
+  const profile = useActiveProfile().data;
   const canContribute = hasRole(member.role, 'contributor');
   const versions = record.versions ?? [];
   const atLimit = versions.length >= VERSION_LIMIT;
@@ -233,7 +238,7 @@ function VideoRecord({ record }: { record: RecordView }) {
     return ids.length > 0
       ? [
           {
-            term: roleLabel(role),
+            term: creditRoleLabel(profile, role, roleLabel(role)),
             value: <RecordLinks ids={ids} type="person" nameOf={nameOf} ordered />,
           },
         ]
@@ -403,6 +408,7 @@ function NamedRecord({ record }: { record: RecordView }) {
   const canContribute = hasRole(member.role, 'contributor');
   const description = text(record.document, 'description');
   const alternativeNames = listValue(record.document, 'alternativeNames');
+  const standard = useStandardDetailRows(record);
   const links: DetailRow[] = fieldsOf(record.type).flatMap((field) => {
     if (field.kind !== 'reference' || !field.target) return [];
     const id = text(record.document, field.name);
@@ -431,7 +437,7 @@ function NamedRecord({ record }: { record: RecordView }) {
       </header>
       <LockNotice record={record} canContribute={canContribute} />
       {description && <p className="record-description">{description}</p>}
-      <DetailSection id="links-heading" title="Details" rows={links} />
+      <DetailSection id="links-heading" title="Details" rows={[...links, ...standard]} />
       {alternativeNames.length > 0 && (
         <section className="record-section" aria-labelledby="alternative-names-heading">
           <h2 id="alternative-names-heading">Alternative names</h2>
@@ -465,6 +471,7 @@ function MoreDetails({
             ))}
           </dl>
         )}
+        <ProfileDetailList record={record} />
         <CopyField
           label="Record ID"
           value={record.id}

@@ -71,12 +71,30 @@ const FIELD_LABELS: Record<string, string> = {
   ownerPersonId: 'Owner',
   parentId: 'Parent category',
   explanation: 'Explanation',
+  handle: 'Handle',
+  birthDate: 'Birth date',
+  websiteUrl: 'Website',
+  customSocialUrl1: 'Social link 1',
+  customSocialUrl2: 'Social link 2',
+  customSocialUrl3: 'Social link 3',
+  genderId: 'Gender',
+  countryId: 'Country',
+  orientationId: 'Orientation',
+};
+
+const SLOT_LABELS: Record<string, string> = {
+  externalId: 'External ID',
+  customInteger: 'Custom number',
+  customString: 'Custom text',
+  customBoolean: 'Custom yes or no',
 };
 
 /** A readable label for a document field such as "publishedOn". */
 export function fieldLabel(field: string): string {
   const known = FIELD_LABELS[field];
   if (known) return known;
+  const slot = /^(externalId|customInteger|customString|customBoolean)(\d+)$/.exec(field);
+  if (slot) return `${SLOT_LABELS[slot[1] ?? ''] ?? field} ${slot[2] ?? ''}`;
   const spaced = field
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[._-]+/g, ' ')

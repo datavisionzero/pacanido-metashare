@@ -4,10 +4,19 @@ import type { RecordDocument, RecordType } from '../api';
 // server validates every value; the editor uses this to lay out forms, comparisons, and conflicts.
 
 export type FieldKind =
-  'name' | 'text' | 'date' | 'url' | 'nameList' | 'reference' | 'referenceList' | 'credits';
+  | 'name'
+  | 'text'
+  | 'line'
+  | 'date'
+  | 'url'
+  | 'nameList'
+  | 'reference'
+  | 'referenceList'
+  | 'credits';
 
 /** Groups of fields by purpose. The editor shows them as sections with jump links. */
-export type FieldGroup = 'basics' | 'names' | 'people' | 'classification' | 'source' | 'links';
+export type FieldGroup =
+  'basics' | 'names' | 'people' | 'classification' | 'source' | 'links' | 'online' | 'profile';
 
 export interface FieldSpec {
   name: string;
@@ -28,6 +37,10 @@ export const LINK_MAX = 2000;
 export const MAX_ALTERNATIVES = 50;
 export const EXPLANATION_MAX = 2000;
 export const VERSION_LABEL_MAX = 100;
+export const HANDLE_MAX = 100;
+export const CUSTOM_STRING_MAX = 255;
+export const EXTERNAL_ID_MAX = 36;
+export const SOCIAL_LINKS = 3;
 export const CREDIT_ROLES = ['Actor', 'Director'] as const;
 export type CreditRole = (typeof CREDIT_ROLES)[number];
 
@@ -62,6 +75,32 @@ const alternativeNames: FieldSpec = {
   maxItems: MAX_ALTERNATIVES,
   hint: 'Pseudonyms, former names, or other spellings. Search finds the record by each of them.',
 };
+
+const handle: FieldSpec = {
+  name: 'handle',
+  kind: 'line',
+  label: 'Handle',
+  group: 'online',
+  maxLength: HANDLE_MAX,
+  hint: 'The usual username or short name, for example on social networks.',
+};
+
+const website: FieldSpec = {
+  name: 'websiteUrl',
+  kind: 'url',
+  label: 'Website',
+  group: 'online',
+  maxLength: LINK_MAX,
+  hint: 'Starting with https:// or http://.',
+};
+
+const socialLinks: FieldSpec[] = Array.from({ length: SOCIAL_LINKS }, (_, index) => ({
+  name: `customSocialUrl${index + 1}`,
+  kind: 'url' as const,
+  label: `Social link ${index + 1}`,
+  group: 'online' as const,
+  maxLength: LINK_MAX,
+}));
 
 export const RECORD_FIELDS: Record<RecordType, readonly FieldSpec[]> = {
   video: [
@@ -124,10 +163,21 @@ export const RECORD_FIELDS: Record<RecordType, readonly FieldSpec[]> = {
       hint: 'Other titles the video is known by. Search finds it by each of them.',
     },
   ],
-  person: [primaryName, description, alternativeNames],
+  person: [
+    primaryName,
+    { name: 'birthDate', kind: 'date', label: 'Birth date', group: 'basics' },
+    description,
+    handle,
+    website,
+    ...socialLinks,
+    alternativeNames,
+  ],
   studio: [
     primaryName,
     description,
+    handle,
+    website,
+    ...socialLinks,
     {
       name: 'ownerPersonId',
       kind: 'reference',
@@ -152,7 +202,11 @@ export const RECORD_FIELDS: Record<RecordType, readonly FieldSpec[]> = {
   ],
   genre: [primaryName, description],
   tag: [primaryName, description],
-  source: [primaryName, description],
+  source: [
+    primaryName,
+    description,
+    { ...website, group: 'links', hint: 'The website of the source, starting with https://.' },
+  ],
 };
 
 export const GROUP_LABELS: Record<FieldGroup, string> = {
@@ -162,6 +216,8 @@ export const GROUP_LABELS: Record<FieldGroup, string> = {
   classification: 'Classification',
   source: 'Source',
   links: 'Links',
+  online: 'Website and social links',
+  profile: 'More details',
 };
 
 /** The label of a group for a record type: videos have alternative titles. */
@@ -185,7 +241,15 @@ export function primaryField(type: RecordType): 'title' | 'name' {
 
 /** The field groups of a type in display order, each with at least one field. */
 export function groupsOf(type: RecordType): FieldGroup[] {
-  const order: FieldGroup[] = ['basics', 'people', 'classification', 'source', 'links', 'names'];
+  const order: FieldGroup[] = [
+    'basics',
+    'people',
+    'classification',
+    'source',
+    'links',
+    'online',
+    'names',
+  ];
   return order.filter((group) => RECORD_FIELDS[type].some((field) => field.group === group));
 }
 

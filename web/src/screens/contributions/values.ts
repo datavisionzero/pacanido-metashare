@@ -100,5 +100,8 @@ export function acceptsCorrection(
   const kind = fieldKind(field);
   if (field === 'explanation') return true;
   if (kind === 'nameList') return Boolean(item);
-  return !item && (kind === 'name' || kind === 'text' || kind === 'date' || kind === 'url');
+  return (
+    !item &&
+    (kind === 'name' || kind === 'text' || kind === 'line' || kind === 'date' || kind === 'url')
+  );
 }

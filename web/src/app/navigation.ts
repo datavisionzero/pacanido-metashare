@@ -91,8 +91,8 @@ export const NAVIGATION: readonly NavGroup[] = [
       },
       { to: '/admin/audit-log', label: 'Audit log', icon: ScrollText, minRole: 'administrator' },
       {
-        to: '/admin/metadata-profile',
-        label: 'Metadata profile',
+        to: '/admin/catalog',
+        label: 'Catalog',
         icon: FileSliders,
         minRole: 'administrator',
       },

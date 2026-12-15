@@ -1,5 +1,13 @@
 import { Link } from 'react-router';
-import { ChevronRight, FileText, Mail, ScrollText, Settings, type LucideIcon } from 'lucide-react';
+import {
+  ChevronRight,
+  FileSliders,
+  FileText,
+  Mail,
+  ScrollText,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react';
 import { useDocumentTitle } from '../../app/useSession';
 import './AdminHomePage.css';
 
@@ -18,6 +26,13 @@ const AREAS: readonly Area[] = [
     summary:
       'Registration, email delivery, the public landing page, moderation, and audit retention.',
     icon: Settings,
+  },
+  {
+    to: '/admin/catalog/profile',
+    title: 'Catalog',
+    summary:
+      'The metadata profile with its custom fields, external IDs, and codes, and the requirements for new records.',
+    icon: FileSliders,
   },
   {
     to: '/admin/documents',

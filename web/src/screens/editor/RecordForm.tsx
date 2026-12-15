@@ -1,17 +1,30 @@
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, PenLine, Plus, Trash2, X } from 'lucide-react';
-import type { ProposalItem, ProposedVersionInput, RecordType } from '../../api';
+import {
+  useActiveProfile,
+  type ProposalItem,
+  type ProposedVersionInput,
+  type RecordType,
+} from '../../api';
 import { Badge, Button, FormField, IconButton, TextArea, TextField } from '../../components';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { itemTitle, moveCredit, orderCredits, setField } from '../../lib/proposal';
 import { typeLabel } from '../../lib/records';
+import {
+  creditRoleLabel,
+  editorGroups,
+  fieldLabel,
+  formFor,
+  isRequiredByShare,
+  limitHint,
+  profileFieldsOf,
+} from '../../lib/profileForms';
 import {
   CREDIT_ROLES,
   MAX_ALTERNATIVES,
   creditsValue,
   fieldsOf,
   groupLabel,
-  groupsOf,
   listValue,
   roleLabel,
   textValue,
@@ -20,6 +33,7 @@ import {
   type FieldSpec,
 } from '../../lib/recordSchema';
 import { LinkPicker, type ProposedOption } from './LinkPicker';
+import { ProfileFieldControl } from './ProfileFields';
 import { fieldId, sectionId } from './fieldIds';
 import { RemovedVersions } from './RemovedVersions';
 import type { NameOf } from './useProposalNames';
@@ -59,14 +73,28 @@ export function RecordForm({
   headingLevel = 2,
 }: RecordFormProps) {
   const Heading = `h${headingLevel}` as const;
-  const shown = groupsOf(item.type).filter((group) => !groups || groups.includes(group));
+  const profile = useActiveProfile().data;
+  const profileFields = profileFieldsOf(formFor(profile, item.type));
+  const shown = editorGroups(item.type, profileFields.length > 0).filter(
+    (group) => !groups || groups.includes(group),
+  );
   const setDocumentField = (field: string, value: unknown) =>
     onChange({ ...item, document: setField(item.type, item.document, field, value) });
 
-  const renderField = (field: FieldSpec) => (
+  const renderField = (spec: FieldSpec) => {
+    // The share's additional requirements and the profile's labels shape the form; the server enforces both.
+    const field: FieldSpec = {
+      ...spec,
+      label: fieldLabel(profile, item.type, spec),
+      required: spec.required || isRequiredByShare(profile, item.type, spec.name),
+    };
+    return renderControl(field);
+  };
+  const renderControl = (field: FieldSpec) => (
     <FieldControl
       key={field.name}
       field={field}
+      roleLabel={(role) => creditRoleLabel(profile, role, roleLabel(role))}
       item={item}
       items={items}
       error={errors[field.name]}
@@ -80,10 +108,22 @@ export function RecordForm({
 
   const body = shown.map((group) => {
     const fields = fieldsOf(item.type).filter((field) => field.group === group);
+    const content =
+      group === 'profile'
+        ? profileFields.map((field) => (
+            <ProfileFieldControl
+              key={field.field}
+              field={field}
+              item={item}
+              error={errors[field.field]}
+              onValue={(value) => setDocumentField(field.field, value)}
+            />
+          ))
+        : null;
     if (!sections)
       return (
         <div key={group} className="record-form-group">
-          {fields.map(renderField)}
+          {content ?? fields.map(renderField)}
         </div>
       );
     return (
@@ -95,11 +135,18 @@ export function RecordForm({
         tabIndex={-1}
       >
         <Heading id={`${sectionId(item.ref, group)}-h`}>{groupLabel(item.type, group)}</Heading>
-        {group === 'basics' ? (
-          <BasicsLayout fields={fields} render={renderField} />
-        ) : (
-          fields.map(renderField)
+        {group === 'profile' && (
+          <p className="text-secondary editor-tip">
+            Fields this share defines, such as IDs in other databases. Enter IDs exactly as the
+            other system shows them.
+          </p>
         )}
+        {content ??
+          (group === 'basics' ? (
+            <BasicsLayout fields={fields} render={renderField} />
+          ) : (
+            fields.map(renderField)
+          ))}
       </section>
     );
   });
@@ -140,8 +187,21 @@ function BasicsLayout({
   );
 }
 
+const REQUIRED_HINT = 'Required by this share for new records.';
+
+/** The hints of a field: its own, a character count near the limit, and the share's requirement. */
+function hintsOf(field: FieldSpec, text?: string): string | undefined {
+  const hints = [
+    field.hint,
+    text === undefined ? undefined : limitHint(text, field.maxLength),
+    field.required && field.kind !== 'name' ? REQUIRED_HINT : undefined,
+  ].filter(Boolean);
+  return hints.length > 0 ? hints.join(' ') : undefined;
+}
+
 interface FieldControlProps {
   field: FieldSpec;
+  roleLabel: (role: CreditRole) => string;
   item: ProposalItem;
   items: readonly ProposalItem[];
   error?: string | undefined;
@@ -156,57 +216,81 @@ function FieldControl(props: FieldControlProps) {
   const { field, item, error, onValue } = props;
   const id = fieldId(item.ref, field.name);
   switch (field.kind) {
-    case 'name':
+    case 'name': {
+      const text = textValue(item.document, field.name);
       return (
         <TextField
           id={id}
           label={field.label}
-          value={textValue(item.document, field.name)}
+          hint={hintsOf(field, text)}
+          value={text}
           onChange={(event) => onValue(event.target.value)}
           error={error}
           autoComplete="off"
           required
         />
       );
-    case 'text':
+    }
+    case 'text': {
+      const text = textValue(item.document, field.name);
       return (
         <TextArea
           id={id}
           label={field.label}
-          optional
+          optional={!field.required}
+          hint={hintsOf(field, text)}
           rows={4}
-          value={textValue(item.document, field.name)}
+          value={text}
           onChange={(event) => onValue(event.target.value)}
           error={error}
         />
       );
+    }
+    case 'line': {
+      const text = textValue(item.document, field.name);
+      return (
+        <TextField
+          id={id}
+          label={field.label}
+          optional={!field.required}
+          hint={hintsOf(field, text)}
+          value={text}
+          onChange={(event) => onValue(event.target.value)}
+          error={error}
+          autoComplete="off"
+        />
+      );
+    }
     case 'date':
       return (
         <TextField
           id={id}
           label={field.label}
-          optional
+          optional={!field.required}
+          hint={hintsOf(field)}
           type="date"
           value={textValue(item.document, field.name)}
           onChange={(event) => onValue(event.target.value)}
           error={error}
         />
       );
-    case 'url':
+    case 'url': {
+      const text = textValue(item.document, field.name);
       return (
         <TextField
           id={id}
           label={field.label}
-          optional
+          optional={!field.required}
           type="url"
           inputMode="url"
-          hint={field.hint}
-          value={textValue(item.document, field.name)}
+          hint={hintsOf(field, text)}
+          value={text}
           onChange={(event) => onValue(event.target.value)}
           error={error}
           autoComplete="off"
         />
       );
+    }
     case 'nameList':
       return <NameListField {...props} id={id} />;
     case 'reference':
@@ -226,7 +310,13 @@ function NameListField({ field, item, error, onValue, id }: FieldControlProps & 
   const singular = field.name === 'alternativeTitles' ? 'alternative title' : 'alternative name';
   const full = values.length >= (field.maxItems ?? MAX_ALTERNATIVES);
   return (
-    <FormField id={id} label={field.label} optional hint={field.hint} error={error}>
+    <FormField
+      id={id}
+      label={field.label}
+      optional={!field.required}
+      hint={hintsOf(field)}
+      error={error}
+    >
       <div className="name-list">
         {values.length === 0 && (
           <p className="text-meta" id={id} tabIndex={-1}>
@@ -267,8 +357,9 @@ function NameListField({ field, item, error, onValue, id }: FieldControlProps & 
           >
             Add {singular}
           </Button>
-          <span className="text-meta">
+          <span className="text-meta" aria-live="polite">
             {values.length} of {field.maxItems ?? MAX_ALTERNATIVES}
+            {full && ' · the limit is reached'}
           </span>
         </div>
       </div>
@@ -343,7 +434,13 @@ function ReferenceField({
   const singular = typeLabel(target).toLowerCase();
   const add = (linked: string) => onValue(single ? linked : [...values, linked]);
   return (
-    <FormField id={id} label={field.label} optional hint={field.hint} error={error}>
+    <FormField
+      id={id}
+      label={field.label}
+      optional={!field.required}
+      hint={hintsOf(field)}
+      error={error}
+    >
       <div className="reference-field">
         {values.length > 0 && (
           <ul className="linked-list" aria-label={field.label}>
@@ -380,6 +477,7 @@ function ReferenceField({
 
 function CreditsField({
   field,
+  roleLabel,
   item,
   items,
   error,
@@ -396,7 +494,13 @@ function CreditsField({
     onValue(orderCredits([...credits, { personId, role }]));
   };
   return (
-    <FormField id={id} label={field.label} optional error={error}>
+    <FormField
+      id={id}
+      label={field.label}
+      optional={!field.required}
+      hint={hintsOf(field)}
+      error={error}
+    >
       <div className="credits-field">
         {CREDIT_ROLES.map((role) => {
           const ofRole = credits.filter((credit) => credit.role === role);

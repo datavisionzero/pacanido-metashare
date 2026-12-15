@@ -220,7 +220,8 @@
   }
 }
 
-.access-notice {
+.access-notice,
+.restore-review-banner {
   max-width: var(--content-max);
   margin-bottom: var(--space-6);
 }
