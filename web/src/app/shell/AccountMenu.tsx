@@ -1,4 +1,4 @@
-import { ChevronDown, CircleUser, KeyRound, LogOut } from 'lucide-react';
+import { ChevronDown, CircleUser, KeyRound, LogOut, Mail } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useProfilePicture, useSignOut, type Member } from '../../api';
 import { ArtworkImage, Menu, useToast } from '../../components';
@@ -50,6 +50,7 @@ export function AccountMenu({ member }: { member: Member }) {
       items={[
         { key: 'account', label: 'Account', icon: <CircleUser />, to: ACCOUNT_PATH },
         { key: 'api', label: 'API access', icon: <KeyRound />, to: API_ACCESS_PATH },
+        { key: 'messages', label: 'Messages', icon: <Mail />, to: '/messages' },
         {
           key: 'sign-out',
           label: 'Sign out',

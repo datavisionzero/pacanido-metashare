@@ -1,0 +1,331 @@
+import { useState, type SubmitEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, Lock, Mail, Plus } from 'lucide-react';
+import {
+  isApiError,
+  useConversation,
+  useConversations,
+  useReply,
+  useStartConversation,
+  type ConversationSummary,
+} from '../../api';
+import { useDocumentTitle } from '../../app/useSession';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  EmptyState,
+  LoadingState,
+  MemberName,
+  Notice,
+  ServiceFailureState,
+  TextArea,
+  TextField,
+  useToast,
+} from '../../components';
+import { formatCount, formatDateTime } from '../../lib/format';
+import {
+  ADMIN_MESSAGES_PATH,
+  MESSAGES_PATH,
+  communityErrorMessage,
+  communityFieldMessage,
+  messagePath,
+} from './communityText';
+import './Community.css';
+
+// Private administrative messages (decision record 0028). Administrators start a conversation with one member; the
+// member and every Administrator can read and answer it, nobody else. Notices and emails only link here.
+
+function ConversationList({ admin, items }: { admin: boolean; items: ConversationSummary[] }) {
+  return (
+    <ul className="conversation-list" aria-label="Conversations">
+      {items.map((item) => (
+        <li key={item.id} className="conversation">
+          <div className="conversation-head">
+            <Link to={messagePath(admin, item.id)} className="record-link">
+              {item.subject}
+            </Link>
+            {admin && item.lastFromMember && <Badge tone="accent">Member replied</Badge>}
+          </div>
+          <p className="text-meta">
+            {admin && (
+              <>
+                <MemberName member={item.member} /> ·{' '}
+              </>
+            )}
+            {formatCount(item.messages, 'message')} · last {formatDateTime(item.lastMessageAt)}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The member's messages from the Administrators. Members answer here but cannot start a conversation. */
+export function MessagesPage() {
+  useDocumentTitle('Messages');
+  const conversations = useConversations(false);
+  const items = conversations.data?.items ?? [];
+  return (
+    <div className="page page-narrow">
+      <div className="page-heading">
+        <h1>Messages</h1>
+        <p>Private messages between you and the Administrators. Nobody else can read them.</p>
+      </div>
+      {conversations.isPending ? (
+        <LoadingState label="Loading your messages" rows={2} />
+      ) : conversations.isError ? (
+        <ServiceFailureState
+          error={conversations.error}
+          onRetry={() => void conversations.refetch()}
+          retrying={conversations.isFetching}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Mail />} title="No messages">
+          <p>When an Administrator writes to you, the conversation appears here.</p>
+        </EmptyState>
+      ) : (
+        <ConversationList admin={false} items={items} />
+      )}
+    </div>
+  );
+}
+
+/** Every administrative conversation, for Administrators, with a filter by member and a form to start one. */
+export function AdminMessagesPage() {
+  useDocumentTitle('Member messages');
+  const [params, setParams] = useSearchParams();
+  const to = params.get('to') ?? '';
+  const [filter, setFilter] = useState(to);
+  const [composing, setComposing] = useState(to.length > 0);
+  const conversations = useConversations(true, filter.trim());
+  const items = conversations.data?.items ?? [];
+
+  return (
+    <div className="page page-narrow">
+      <div className="page-heading">
+        <h1>Member messages</h1>
+        {!composing && (
+          <Button variant="primary" icon={<Plus />} onClick={() => setComposing(true)}>
+            New message
+          </Button>
+        )}
+        <p>
+          Private conversations with single members. Every Administrator can read and answer them;
+          Moderators and other members cannot.
+        </p>
+      </div>
+      {composing && (
+        <StartConversationForm
+          initialUsername={to}
+          onCancel={() => {
+            setComposing(false);
+            if (to) setParams({}, { replace: true });
+          }}
+        />
+      )}
+      <TextField
+        id="admin-messages-filter"
+        label="Member"
+        optional
+        hint="Show the conversations with one username."
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+        autoComplete="off"
+      />
+      {conversations.isPending ? (
+        <LoadingState label="Loading conversations" rows={2} />
+      ) : conversations.isError ? (
+        <ServiceFailureState
+          error={conversations.error}
+          onRetry={() => void conversations.refetch()}
+          retrying={conversations.isFetching}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState compact icon={<Mail />} title="No conversations">
+          <p>Start one from here or from a member’s page.</p>
+        </EmptyState>
+      ) : (
+        <ConversationList admin items={items} />
+      )}
+    </div>
+  );
+}
+
+function StartConversationForm({
+  initialUsername,
+  onCancel,
+}: {
+  initialUsername: string;
+  onCancel: () => void;
+}) {
+  const start = useStartConversation();
+  const navigate = useNavigate();
+  const [username, setUsername] = useState(initialUsername);
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    start.mutate(
+      { username: username.trim(), subject: subject.trim(), body: body.trim() },
+      { onSuccess: (conversation) => void navigate(messagePath(true, conversation.id)) },
+    );
+  };
+  const errors = {
+    username: communityFieldMessage(start.error, 'username'),
+    subject: communityFieldMessage(start.error, 'subject'),
+    body: communityFieldMessage(start.error, 'body'),
+  };
+  return (
+    <form noValidate onSubmit={submit} className="stack announcement-form">
+      <TextField
+        id="message-username"
+        label="To (username)"
+        value={username}
+        onChange={(event) => setUsername(event.target.value)}
+        error={errors.username}
+        autoComplete="off"
+      />
+      <TextField
+        id="message-subject"
+        label="Subject"
+        maxLength={150}
+        value={subject}
+        onChange={(event) => setSubject(event.target.value)}
+        error={errors.subject}
+      />
+      <TextArea
+        id="message-body"
+        label="Message"
+        rows={5}
+        maxLength={5000}
+        hint="The member gets a notice. An email, if they chose one, only links here."
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        error={errors.body}
+      />
+      {start.isError && !errors.username && !errors.subject && !errors.body && (
+        <Notice tone="danger">{communityErrorMessage(start.error)}</Notice>
+      )}
+      <div className="row">
+        <Button type="submit" variant="primary" loading={start.isPending}>
+          Send
+        </Button>
+        <Button variant="quiet" onClick={onCancel} disabled={start.isPending}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** One conversation with its messages, oldest first, and a reply form. */
+export function ConversationPage({ admin }: { admin: boolean }) {
+  const { conversationId = '' } = useParams();
+  const conversation = useConversation(admin, conversationId);
+  const back = admin ? ADMIN_MESSAGES_PATH : MESSAGES_PATH;
+  const backLabel = admin ? 'Member messages' : 'Messages';
+  useDocumentTitle(conversation.data?.subject ?? 'Message');
+
+  if (conversation.isPending) return <LoadingState label="Loading the conversation" />;
+  if (conversation.isError) {
+    if (isApiError(conversation.error) && conversation.error.status === 404) {
+      return (
+        <EmptyState
+          icon={<Mail />}
+          headingLevel={1}
+          title="This conversation is not available"
+          actions={
+            <ButtonLink to={back} variant="secondary">
+              {backLabel}
+            </ButtonLink>
+          }
+        >
+          <p>It may belong to another member, or it was removed with an account.</p>
+        </EmptyState>
+      );
+    }
+    return (
+      <ServiceFailureState
+        headingLevel={1}
+        error={conversation.error}
+        onRetry={() => void conversation.refetch()}
+        retrying={conversation.isFetching}
+      />
+    );
+  }
+  const data = conversation.data;
+  return (
+    <div className="page page-narrow">
+      <Link to={back} className="back-link">
+        <ArrowLeft aria-hidden="true" />
+        {backLabel}
+      </Link>
+      <div className="page-heading">
+        <h1>{data.subject}</h1>
+        <p className="row">
+          <Lock aria-hidden="true" className="inline-icon" />
+          {admin ? (
+            <span>
+              Private conversation with <MemberName member={data.member} /> and the Administrators.
+            </span>
+          ) : (
+            <span>Only you and the Administrators can read this conversation.</span>
+          )}
+        </p>
+      </div>
+      <ol className="message-list" aria-label="Messages">
+        {data.messages.map((message) => (
+          <li
+            key={message.id}
+            className={`message ${message.fromMember ? 'message-member' : 'message-admin'}`}
+          >
+            <p className="text-meta">
+              <MemberName member={message.author} strong />
+              {!message.fromMember && ' · Administrator'} · {formatDateTime(message.createdAt)}
+            </p>
+            <p className="community-text">{message.body}</p>
+          </li>
+        ))}
+      </ol>
+      <ReplyForm admin={admin} id={data.id} />
+    </div>
+  );
+}
+
+function ReplyForm({ admin, id }: { admin: boolean; id: string }) {
+  const reply = useReply(admin, id);
+  const toast = useToast();
+  const [body, setBody] = useState('');
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    reply.mutate(body.trim(), {
+      onSuccess: () => {
+        setBody('');
+        toast.show({ message: 'Your reply was sent.', tone: 'success' });
+      },
+    });
+  };
+  const error = communityFieldMessage(reply.error, 'body');
+  return (
+    <form noValidate onSubmit={submit} className="stack">
+      <TextArea
+        id="message-reply"
+        label="Reply"
+        rows={4}
+        maxLength={5000}
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        error={error}
+      />
+      {reply.isError && !error && (
+        <Notice tone="danger">{communityErrorMessage(reply.error)}</Notice>
+      )}
+      <div className="row">
+        <Button type="submit" variant="primary" loading={reply.isPending}>
+          Send reply
+        </Button>
+      </div>
+    </form>
+  );
+}

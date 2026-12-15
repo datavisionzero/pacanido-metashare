@@ -1,0 +1,238 @@
+/* Community communication: profiles, announcements, administrative messages, onboarding, delivery settings. */
+
+.community-text {
+  max-width: 72ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.community-bio-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.inline-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* Member profile */
+.profile-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+.profile-heading {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.profile-heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.profile-bio {
+  font-size: var(--font-size-base);
+}
+
+.profile-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-8);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.profile-counts div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.profile-counts dd {
+  font-size: var(--font-size-section);
+  font-weight: 650;
+}
+
+.profile-counts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+/* Announcements and conversations */
+.announcement-list,
+.conversation-list,
+.message-list,
+.delivery-list {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.announcement,
+.conversation,
+.announcement-form {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.announcement-head,
+.conversation-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.announcement-head h2 {
+  font-size: var(--font-size-section);
+  overflow-wrap: anywhere;
+}
+
+.announcement-head h1 {
+  overflow-wrap: anywhere;
+}
+
+.announcement-byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.announcement-body {
+  max-width: 72ch;
+}
+
+.message {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.message-admin {
+  border-left-color: var(--color-accent-border);
+}
+
+/* Delivery settings */
+.delivery-row {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+/* Home: onboarding and the latest announcement */
+.onboarding {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.onboarding-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.onboarding-head h2 {
+  font-size: var(--font-size-title);
+}
+
+.onboarding-steps {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding-step,
+.home-announcement {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1) var(--space-3);
+}
+
+.home-announcement {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.onboarding-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+}
+
+.onboarding-step-done .onboarding-icon,
+.home-announcement .onboarding-icon {
+  color: var(--color-accent);
+}
+
+.onboarding-step-done strong {
+  color: var(--color-text-secondary);
+  font-weight: 560;
+}
+
+.onboarding-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onboarding-actions {
+  justify-content: flex-end;
+  font-size: var(--font-size-small);
+}
+
+@media (max-width: 640px) {
+  .profile-header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .profile-actions {
+    grid-column: 1 / -1;
+  }
+
+  .onboarding-step {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .onboarding-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .announcement,
+  .conversation,
+  .announcement-form,
+  .onboarding {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .community-bio-row {
+    flex-direction: column;
+  }
+}

@@ -11,6 +11,7 @@ import {
 import { ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
 import { formatCount } from '../../lib/format';
 import { VideoTable } from '../browse/CatalogViews';
+import { HomeCommunity } from '../community/HomeCommunity';
 import './HomePage.css';
 
 const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
@@ -78,6 +79,7 @@ export function HomePage() {
           Identify a video
         </ButtonLink>
       </div>
+      <HomeCommunity />
       {content}
     </div>
   );

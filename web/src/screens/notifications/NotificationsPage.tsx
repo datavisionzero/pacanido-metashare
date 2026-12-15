@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from 'react-router';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, Settings2 } from 'lucide-react';
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -9,6 +9,7 @@ import {
 import { useDocumentTitle } from '../../app/useSession';
 import {
   Button,
+  ButtonLink,
   EmptyState,
   LoadingState,
   ServiceFailureState,
@@ -50,6 +51,9 @@ export function NotificationsPage() {
         >
           Mark all as read
         </Button>
+        <ButtonLink to="/account/notifications" variant="quiet" icon={<Settings2 />}>
+          Delivery settings
+        </ButtonLink>
       </div>
       <Tabs
         label="Notifications"

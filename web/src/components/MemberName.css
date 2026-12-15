@@ -32,6 +32,12 @@
   font-size: 14px;
 }
 
+.member-avatar-large {
+  width: 88px;
+  height: 88px;
+  font-size: 28px;
+}
+
 .member-avatar[data-initials]::before {
   content: attr(data-initials);
 }
@@ -40,4 +46,12 @@
   width: 100%;
   height: 100%;
   border-radius: 50%;
+}
+
+.member-name-link {
+  color: inherit;
+}
+
+.member-name-link:hover {
+  color: var(--color-accent-hover);
 }

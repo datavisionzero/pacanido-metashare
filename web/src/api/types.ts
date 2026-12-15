@@ -23,6 +23,8 @@ export interface ShareInfo {
    * older servers, which offer the email option whenever the policy allows addresses.
    */
   emailRecoveryAvailable?: boolean;
+  /** Whether member profile pages are on. Absent from older servers, which have none. */
+  communityProfiles?: boolean;
 }
 
 export interface Member {
