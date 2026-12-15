@@ -52,7 +52,8 @@ public sealed class CatalogRequirementsService(
     ProfileDependencies dependencies,
     ShareSettingsStore settings,
     OpenSubmissionRecheck recheck,
-    AuditLog audit)
+    AuditLog audit,
+    ContentReports.ContributionRedaction redaction)
 {
     public async Task<CatalogRequirementsView> GetAsync(Actor actor, CancellationToken cancellationToken)
     {
@@ -121,13 +122,15 @@ public sealed class CatalogRequirementsService(
             return [];
         }
 
+        // A proposal that edits a withheld record is named by the record ID, like in every other list of submissions.
+        var redactor = await redaction.ForAsync([], [], cancellationToken);
         var affected = new List<AffectedProposal>();
         foreach (var (id, items) in proposals)
         {
             var failing = items.FirstOrDefault(i => Failures(next, i).Except(Failures(current, i)).Any());
             if (failing is not null)
             {
-                affected.Add(new AffectedProposal(id, failing.Label));
+                affected.Add(new AffectedProposal(id, redactor.Title(failing.Ref, failing.Label)));
             }
         }
         return new AffectedProposals(affected.Count, [.. affected.Take(ProfileDependencies.SampleSize)]);

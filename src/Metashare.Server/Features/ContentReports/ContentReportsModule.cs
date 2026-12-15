@@ -1,0 +1,66 @@
+using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Members;
+using Metashare.Server.Hosting;
+
+namespace Metashare.Server.Features.ContentReports;
+
+/// <summary>
+/// Community content reports and restrictions (decision record 0021). The services hold every rule, so the
+/// Contribution API can reuse them; the endpoints are thin. Catalog reports are decided in the review area, member
+/// profile reports in administration.
+/// </summary>
+public sealed class ContentReportsModule : IFeatureModule
+{
+    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<ContentRestrictions>();
+        services.AddScoped<PublishedContent>();
+        services.AddScoped<ContributionRedaction>();
+        services.AddScoped<ContentReportService>();
+        services.AddScoped<ContentReviewService>();
+        services.AddScoped<History.IRevisionRestorationCheck, ContentRestorationCheck>();
+        services.AddScoped<Merges.IRecordMergeHandler, ContentMergeHandler>();
+        services.AddScoped<IMemberLifecycleHandler, ContentReportLifecycleHandler>();
+    }
+
+    public void MapEndpoints(MetashareRoutes routes)
+    {
+        var own = routes.Web.MapGroup("/content-reports");
+        own.MapPost("", async (ContentReportRequest request, RequestActor current, ContentReportService service, CancellationToken ct) =>
+        {
+            var result = await service.ReportAsync(current.Require(), request, ct);
+            return Results.Json(result, statusCode: result.Outcome == "created" ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        });
+        own.MapGet("", (RequestActor current, ContentReportService service, CancellationToken ct) => service.ListOwnAsync(current.Require(), ct));
+        own.MapGet("/{id:guid}", (Guid id, RequestActor current, ContentReportService service, CancellationToken ct) => service.GetOwnAsync(current.Require(), id, ct));
+
+        // Catalog reports: Moderators and Administrators in the review area.
+        var review = routes.Web.MapGroup("/review/content-reports");
+        review.MapGet("", (RequestActor current, ContentReviewService service, CancellationToken ct) => service.ListAsync(current.Require(), profiles: false, ct));
+        review.MapGet("/{subjectKey}", (string subjectKey, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.GetAsync(current.Require(), subjectKey, ct));
+        review.MapPost("/{subjectKey}/decide", (string subjectKey, ContentDecisionRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.DecideAsync(current.Require(), subjectKey, request, ct));
+
+        var decisions = routes.Web.MapGroup("/review/content-decisions");
+        decisions.MapGet("", (string? recordId, bool? activeOnly, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ListDecisionsAsync(current.Require(), profiles: false, recordId, null, activeOnly ?? false, ct));
+        decisions.MapPost("/{id:guid}/reverse", (Guid id, ContentReversalRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ReverseAsync(current.Require(), id, request, ct));
+        routes.Web.MapGet("/review/content/records/{recordId}", (string recordId, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.InspectRecordAsync(current.Require(), recordId, ct));
+
+        // Member profile reports: Administrators only, in administration.
+        var profiles = routes.Web.MapGroup("/admin/profile-reports");
+        profiles.MapGet("", (RequestActor current, ContentReviewService service, CancellationToken ct) => service.ListAsync(current.Require(), profiles: true, ct));
+        profiles.MapGet("/{subjectKey}", (string subjectKey, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.GetAsync(current.Require(), subjectKey, ct));
+        profiles.MapPost("/{subjectKey}/decide", (string subjectKey, ContentDecisionRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.DecideAsync(current.Require(), subjectKey, request, ct));
+        var profileDecisions = routes.Web.MapGroup("/admin/profile-decisions");
+        profileDecisions.MapGet("", (string? username, bool? activeOnly, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ListDecisionsAsync(current.Require(), profiles: true, null, username, activeOnly ?? false, ct));
+        profileDecisions.MapPost("/{id:guid}/reverse", (Guid id, ContentReversalRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ReverseAsync(current.Require(), id, request, ct));
+    }
+}

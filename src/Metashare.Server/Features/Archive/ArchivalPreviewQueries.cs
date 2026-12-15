@@ -53,7 +53,8 @@ public static class ArchivalClosingKinds
 }
 
 /// <summary>Reads what blocks or follows the archival of a published record, before anyone tries it.</summary>
-public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ShareSettingsStore settings, MemberReferences members)
+public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ShareSettingsStore settings, MemberReferences members,
+    ContentReports.ContentRestrictions restrictions)
 {
     public const int MaxBlockers = 50;
 
@@ -66,7 +67,9 @@ public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider c
         {
             throw ArchiveService.AlreadyArchivedError();
         }
-        if (record is null || record.State != RecordStates.Published)
+        // A record withheld after a content report does not exist for members; Moderators review it (decision record 0021).
+        if (record is null || record.State != RecordStates.Published
+            || (!moderator && (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(record.Id)))
         {
             throw CatalogReadService.RecordNotFound();
         }

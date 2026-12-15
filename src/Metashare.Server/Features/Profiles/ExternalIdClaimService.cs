@@ -23,7 +23,9 @@ public sealed record ClaimCandidate(string Ref, RecordType Type, ProposalAction 
 /// <summary>
 /// Who holds an external ID a proposal wants: a record (<c>kind = record</c>) with its type and state, and its display
 /// name when it is published, which every catalog reader may see; or another open submission (<c>kind =
-/// pending_proposal</c>) with nothing else, so pending work of other members is never disclosed.
+/// pending_proposal</c>) with nothing else, so pending work of other members is never disclosed. A record withheld after a
+/// content report (<c>kind = unavailable_record</c>) gives only its type: members learn neither its ID, state, nor name
+/// (decision record 0021).
 /// </summary>
 public sealed record ClaimHolder(
     string Kind,
@@ -34,9 +36,10 @@ public sealed record ClaimHolder(
 {
     public const string RecordKind = "record";
     public const string PendingProposalKind = "pending_proposal";
+    public const string UnavailableRecordKind = "unavailable_record";
 }
 
-public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider clock, ProfileStore profiles)
+public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider clock, ProfileStore profiles, ContentReports.ContentRestrictions restrictions)
 {
     /// <summary>Claims the IDs an accepted submission revision introduces, under the active profile.</summary>
     public async Task ClaimForSubmissionAsync(Guid submissionId, EvaluatedProposal evaluation, CancellationToken cancellationToken)
@@ -70,6 +73,8 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
         }
         var rows = await LoadAsync(claims.Select(c => c.Claim), cancellationToken);
         var released = ReleasedByProposal(items, profile);
+        // A withheld record keeps its claims, but nothing identifies it (vision: community content reports).
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
         foreach (var (item, claim) in claims)
         {
             if (!rows.TryGetValue(claim.Key, out var row) || row.SubmissionId == submission && submission is not null)
@@ -80,6 +85,13 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
             {
                 if (holder == item.Ref || released.Contains((holder, claim.Key)))
                 {
+                    continue;
+                }
+                if (snapshot.IsWithheld(holder))
+                {
+                    issues.Add(new PreviewIssue(ExternalIdClaims.Taken,
+                        $"The {claim.System} ID {claim.Id} already belongs to another {Noun(claim.Type)}. Check the ID, or report the problem to a moderator.",
+                        item.Ref, claim.Slot, new ClaimHolder(ClaimHolder.UnavailableRecordKind, Type: claim.Type.ToWire())));
                     continue;
                 }
                 var published = row.State == "published";

@@ -27,7 +27,8 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         string RheaKey,
         string VideoId,
         Guid PendingSubmission,
-        Guid CorrectionSubmission);
+        Guid CorrectionSubmission,
+        string HiddenPersonId);
 
     private static async Task<World> PopulateAsync(TestShare share)
     {
@@ -84,11 +85,16 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var pending = await carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 2, new { title = "Lighthouse keepers", externalId1 = "tt0700001", tagIds = new[] { ids["t1"] } }));
         var correction = await carla.SubmitForReviewAsync(M2Scenario.Create("n", "video", new { title = "Harbour lights" }));
         await maya.RequestChangesAsync(correction, 1, "Add the release year.");
+        // Content reports: one decided with a restriction, one catalog report and one profile report still open.
+        var hidden = await rhea.ReportRecordAsync(ids["p"], "This person record is spam.");
+        await rhea.ReportRecordAsync(ids["v"], "The title is misspelled on purpose.");
+        await rhea.ReportProfileAsync("carla");
+        await maya.DecideAsync(hidden["subjectKey"]!.GetValue<string>(), "hide", "Spam record.");
 
         var adminKey = await admin.CreateApiKeyAsync("Admin tools");
         var rheaKey = await rhea.CreateApiKeyAsync("Library");
         Assert.Equal(IntegrationScenario.AllOk, await share.SourceApiAsync(rheaKey.Secret));
-        return new World(admin, adminFactor, maya, mayaFactor, carla, rhea, adminKey.Secret, rheaKey.Secret, ids["v"], pending, correction);
+        return new World(admin, adminFactor, maya, mayaFactor, carla, rhea, adminKey.Secret, rheaKey.Secret, ids["v"], pending, correction, ids["p"]);
     }
 
     /// <summary>Members keep using the share while the backup runs: reads, drafts, source API calls, and notices.</summary>
@@ -172,8 +178,11 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
         string[] strandTables = ["profile_revisions", "profile_drafts", "record_external_ids", "hash_confirmations", "hash_reports", "hash_blocks",
-            "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions"];
+            "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions",
+            "content_reports", "content_decisions", "content_restrictions"];
         Assert.All(strandTables, t => Assert.False(before[t].StartsWith("0:", StringComparison.Ordinal), $"{t} has no rows to compare"));
+        Assert.Equal("3|1|1", await DatabaseSnapshot.ScalarAsync<string>(target,
+            "SELECT (SELECT count(*) FROM content_reports) || '|' || (SELECT count(*) FROM content_decisions) || '|' || (SELECT count(*) FROM content_restrictions WHERE lifted_at IS NULL)"));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM sessions"));
 
         // The fresh environment starts on the restored database with its own server and no key material of its own.
@@ -211,6 +220,14 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal(0, review["apiKeysKept"]!.GetValue<long>());
         Assert.Equal(BackupScenario.ReadManifest(path).CreatedAt, review["backupCreatedAt"]!.GetValue<DateTimeOffset>());
 
+        // Content and profile reports follow the review access rule: the Administrator handles both queues, while the
+        // restored session of a reporter fails like every other member endpoint.
+        Assert.Single((await admin.GetAsync<JsonObject>("/api/web/review/content-reports"))["items"]!.AsArray());
+        Assert.Single((await admin.GetAsync<JsonObject>("/api/web/admin/profile-reports"))["items"]!.AsArray());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fresh.WithCookiesOf(world.Rhea).SendAsync(HttpMethod.Get, "/api/web/content-reports")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await fresh.WithCookiesOf(world.Rhea).SendAsync(HttpMethod.Post, "/api/web/content-reports",
+            new { kind = "record", recordId = world.VideoId, explanation = "Reported during review." })).StatusCode);
+
         // SMTP settings are intact and the encrypted password still decrypts.
         var settings = await admin.GetAsync<SettingsDto>("/api/web/admin/settings");
         var smtp = settings.Groups.SelectMany(g => g.Settings).ToDictionary(s => s.Key);
@@ -243,6 +260,15 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.Forbidden, (await rhea.SendAsync(HttpMethod.Get, "/api/web/admin/restore-review")).StatusCode);
         var maya = fresh.NewMember();
         await maya.SignInWithTwoFactorAsync("maya", new TestAuthenticator(world.MayaFactor.Secret, world.MayaFactor.BackupCodes, fresh));
+        // The restored share still enforces its restrictions: the hidden person stays withheld from members, and the
+        // Moderator, not the reader, reaches the catalog report queue; profile reports stay with Administrators.
+        Assert.Equal(HttpStatusCode.NotFound, (await rhea.SendAsync(HttpMethod.Get, $"/api/web/records/{world.HiddenPersonId}")).StatusCode);
+        Assert.DoesNotContain(world.HiddenPersonId, (await rhea.GetAsync<JsonObject>("/api/web/catalog/people")).ToJsonString(), StringComparison.Ordinal);
+        Assert.True((await maya.GetAsync<JsonObject>($"/api/web/review/content/records/{world.HiddenPersonId}"))["withheld"]!.GetValue<bool>());
+        Assert.Single(await ContentReportScenario.OwnReportsAsync(rhea), r => r.Str("status") == "hidden");
+        Assert.Equal(HttpStatusCode.Forbidden, (await rhea.SendAsync(HttpMethod.Get, "/api/web/review/content-reports")).StatusCode);
+        Assert.Single((await maya.GetAsync<JsonObject>("/api/web/review/content-reports"))["items"]!.AsArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await maya.SendAsync(HttpMethod.Get, "/api/web/admin/profile-reports")).StatusCode);
         // The revoked keys stay revoked after the reopening: members create new keys.
         Assert.Equal(HttpStatusCode.Unauthorized, await fresh.KeyStatusAsync(world.RheaKey));
         var audit = await admin.AuditAsync();

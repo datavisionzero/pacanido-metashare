@@ -17,7 +17,7 @@ public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEnti
 /// Read queries over the published catalog shared by the web app and the Metadata Source API. Drafts and pending
 /// proposals live in other tables, so nothing unpublished can appear here.
 /// </summary>
-public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore settings)
+public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore settings, ContentReports.ContentRestrictions restrictions)
 {
     /// <summary>
     /// Ranked search over primary and alternative names with the shared normalization. An exact record ID ranks first,
@@ -29,7 +29,8 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
 
     /// <summary>
     /// The same matches in another order over the whole match set: <c>name</c>, <c>recent</c>, or <c>releaseDate</c>,
-    /// with record IDs breaking ties. Sorting happens in SQL, so it stays correct for any number of matches.
+    /// with record IDs breaking ties. Sorting happens in SQL, so it stays correct for any number of matches. Withheld
+    /// records and hidden names never match (vision: community content reports).
     /// </summary>
     public async Task<(IReadOnlyList<string> Ids, int Total)> SearchAsync(
         RecordType type, string query, DateOnly? from, DateOnly? to, int offset, int limit, string order, CancellationToken cancellationToken)
@@ -44,6 +45,8 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         const string matches = """
             FROM records r JOIN record_names n ON n.record_id = r.id
             WHERE r.type = @type AND r.state = 'published'
+              AND NOT (r.id = ANY(@withheld))
+              AND NOT ((n.record_id || chr(31) || n.name_key) = ANY(@hiddenNames))
               AND (r.id = @raw OR r.id = @resolved OR (@key <> '' AND n.name_key LIKE @contains ESCAPE '\'))
               AND (@from::date IS NULL OR r.published_on >= @from::date)
               AND (@to::date IS NULL OR r.published_on <= @to::date)
@@ -51,8 +54,11 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         // An exact search for a retired ID finds the record it was merged into: one result, under the survivor's ID.
         var resolved = raw.Length == 0 ? null : await db.Set<Merges.RecordMergeEntity>().AsNoTracking()
             .Where(m => m.RetiredId == raw).Select(m => m.CurrentId).SingleOrDefaultAsync(cancellationToken);
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
         NpgsqlParameter[] Parameters() =>
         [
+            Param("withheld", snapshot.WithheldIds),
+            Param("hiddenNames", snapshot.HiddenNameKeys),
             Param("type", type.ToWire()),
             Param("raw", raw),
             Param("resolved", NpgsqlDbType.Text, resolved),
@@ -92,10 +98,11 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         return (ids, (int)total);
     }
 
-    /// <summary>Published records by ID, in the order given.</summary>
+    /// <summary>Published records by ID, in the order given, without withheld records.</summary>
     public async Task<IReadOnlyList<RecordEntity>> LoadAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
     {
-        var array = ids.ToArray();
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        var array = ids.Where(id => !snapshot.IsWithheld(id)).ToArray();
         var rows = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => array.Contains(r.Id) && r.State == RecordStates.Published)
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);

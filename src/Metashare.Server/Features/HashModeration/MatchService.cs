@@ -60,7 +60,8 @@ public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
 /// Lookups never confirm. A report is one open report per member and association; repeating it updates the
 /// explanation and suggestion. Pending reports change neither availability nor confidence.
 /// </summary>
-public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck)
+public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck,
+    ContentReports.ContentRestrictions restrictions)
 {
     public const string OwnMatch = "own_match";
     public const string MatchNotFound = "match_not_found";
@@ -129,7 +130,8 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         }
         var suggestion = string.IsNullOrWhiteSpace(request.SuggestedVideoId) ? null : request.SuggestedVideoId.Trim();
         errors.ThrowIfAny();
-        if (suggestion is not null && !await db.Set<RecordEntity>().AnyAsync(r => r.Id == suggestion && r.Type == "video" && r.State == RecordStates.Published, cancellationToken))
+        if (suggestion is not null && (!await db.Set<RecordEntity>().AnyAsync(r => r.Id == suggestion && r.Type == "video" && r.State == RecordStates.Published, cancellationToken)
+            || (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(suggestion)))
         {
             throw MetashareException.Validation([new FieldError("suggestedVideoId", "record_not_found", "Suggest a published video, or leave the suggestion empty.")]);
         }
@@ -162,7 +164,9 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             .OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
             .Take(500)
             .ToListAsync(cancellationToken);
-        var videoIds = rows.Select(x => x.a.VideoId).Distinct(StringComparer.Ordinal).ToArray();
+        // A video withheld after a content report reads like one that left publication: no title, no label.
+        var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
+        var videoIds = rows.Select(x => x.a.VideoId).Distinct(StringComparer.Ordinal).Where(id => !withheld.Contains(id)).ToArray();
         var videos = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => videoIds.Contains(r.Id) && r.State == RecordStates.Published)
             .ToDictionaryAsync(r => r.Id, r => ((VideoDocument)RecordDocuments.Deserialize(RecordType.Video, r.Document)).Title, StringComparer.Ordinal, cancellationToken);
@@ -193,7 +197,12 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
                 FOR SHARE OF a
                 """)
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        return association ?? throw MetashareException.NotFound(MatchNotFound, "This file version has no published match. It may have been removed or archived.");
+        // A withheld video has no match members can confirm or report (decision record 0021).
+        if (association is null || (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(videoId))
+        {
+            throw MetashareException.NotFound(MatchNotFound, "This file version has no published match. It may have been removed or archived.");
+        }
+        return association;
     }
 
     private async Task<VersionView> ViewAsync(string videoId, string versionId, CancellationToken cancellationToken)

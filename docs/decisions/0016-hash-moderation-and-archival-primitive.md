@@ -77,3 +77,5 @@ Counting, uniqueness, competing decisions, and competing archivals are decided b
 ## Notes from the M3 integration
 
 The status of this record is unchanged. Proposal 6 holds across the later strands: after final deletion of a Moderator, their reports and confirmations keep their effect with `NULL` references, while their archivals, reactivations, merges, blocks, and revisions show `Deleted User` through the tombstone. Proposal 5's transfer of a reserved hash is the reassignment request of 0019. A merge (0020) moves associations with their confirmations and open reports to the survivor; blocks are per hash and stay in effect. Restoring an earlier revision (0020) never revives a removed match and never lifts a block.
+
+Own match reports of a video withheld after a content report (0021) read like reports of a video that left publication: no title or label, `noLongerPublished: true`. Its matches cannot be confirmed or reported, and it cannot be suggested as the right video.
