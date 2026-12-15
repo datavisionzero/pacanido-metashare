@@ -254,7 +254,7 @@ These are proposal items, submitted with `POST /proposals` and followed like any
 
 - **Request archival.** `{"ref": "<recordId>", "type": "…", "action": "archive", "explanation": "…"}` alone in its proposal. The record stays published until approval. Only one archival request per record can be open; `GET /records/{id}` shows `archivalRequest.open`, and a second request gets `archival_request_open` without learning whose the first one is.
 - **Request reactivation.** When a duplicate check reports `archived_record`, `GET /archived-records/{id}` returns the permitted details and the revision. An item `{"ref": "<recordId>", "action": "reactivate", "baseRevision": n}` reactivates it, optionally with `changes` and `versions`, and may be combined with new records and edits. For a video archived after losing its last valid version, `requiresOshash` is true and the item needs a new valid OSHash in `versions` (`oshash_required` otherwise).
-- **Request reassignment** of a reserved OSHash: `{"ref": "<published videoId>", "type": "video", "action": "reassign", "versions": [{"oshash": "…"}], "explanation": "…"}` alone in its proposal. One request per hash can be open (`reassignment_request_open`).
+- **Request reassignment** of a reserved OSHash: `{"ref": "<published videoId>", "type": "video", "action": "reassign", "versions": [{"oshash": "…"}], "explanation": "…"}` alone in its proposal. One request per hash can be open (`reassignment_request_open`). Previews and submissions list the hash with the version status `reassign`.
 - **Links to archived records** are reported as `archived_reference` with a `target` that says whether reactivation is available. Include the record for reactivation, choose another, or remove the link.
 
 ## Account restrictions
@@ -408,4 +408,4 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. |
+| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. |
