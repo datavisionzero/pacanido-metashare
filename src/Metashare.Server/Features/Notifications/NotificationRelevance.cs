@@ -4,6 +4,7 @@ using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Community;
 using Metashare.Server.Features.ContentReports;
+using Metashare.Server.Features.HashModeration;
 using Metashare.Server.Features.Contributions;
 using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,11 @@ public sealed class NotificationRelevance(MetashareDbContext db, TimeProvider cl
             NotificationSubjects.Review => await ReviewAsync(notice, recipient, data, cancellationToken),
             NotificationSubjects.Draft => await DraftAsync(notice, recipient, now, cancellationToken),
             NotificationSubjects.ContentReview => await ContentReviewAsync(notice, recipient, cancellationToken),
+            NotificationSubjects.HashReview => !RolePermissions.Has(recipient.Role, Permission.ReviewSubmissions)
+                ? NoticeRelevance.No("permission_changed")
+                : long.TryParse(notice.SubjectId, out var association)
+                    && await db.Set<HashReportEntity>().AnyAsync(r => r.AssociationId == association && r.Status == HashReportStatuses.Open, cancellationToken)
+                    ? NoticeRelevance.Yes : NoticeRelevance.No("already_decided"),
             NotificationSubjects.Announcement => Guid.TryParse(notice.SubjectId, out var announcement)
                 && await db.Set<AnnouncementEntity>().AnyAsync(a => a.Id == announcement, cancellationToken)
                     ? NoticeRelevance.Yes : NoticeRelevance.No("subject_gone"),

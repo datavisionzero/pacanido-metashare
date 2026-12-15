@@ -36,6 +36,7 @@ public static class NotificationKinds
     public const string ReviewResubmittedToYou = "review_resubmitted_to_you";
     public const string ReviewContributorReply = "review_contributor_reply";
     public const string ReviewPotentialDuplicates = "review_potential_duplicates";
+    public const string ReviewHashReport = "hash_report_received";
 
     // Community communication (decision record 0028).
     public const string Announcement = "announcement";
@@ -58,6 +59,9 @@ public static class NotificationSubjects
 
     /// <summary>The reporter's view of their own report of an incorrect match.</summary>
     public const string HashReport = "hash_report";
+
+    /// <summary>A reported OSHash match in the review queue, identified by its association ID.</summary>
+    public const string HashReview = "hash_review";
 
     /// <summary>The reporter's view of their own content report.</summary>
     public const string ContentReport = "content_report";
@@ -85,6 +89,7 @@ public static class NotificationSubjects
         (Draft, { } id) => $"/contributions/drafts/{id}",
         (Document, { } id) => $"/documents/{id}",
         (HashReport, { } id) => $"/contributions/match-reports/{id}",
+        (HashReview, { } id) => $"/review/hash-reports/{id}",
         (ContentReport, { } id) => $"/contributions/content-reports/{Uri.EscapeDataString(id)}",
         (ContentReview, { } key) when key.StartsWith("profile:", StringComparison.Ordinal) => $"/admin/profile-reports/{Uri.EscapeDataString(key)}",
         (ContentReview, { } key) => $"/review/content-reports/{Uri.EscapeDataString(key)}",

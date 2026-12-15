@@ -317,4 +317,57 @@ public sealed class M5NotificationDeliveryTests(PostgresFixture postgres)
         Assert.Equal(3L, await ReviewScenario.CountAsync(share, "SELECT email_attempts::bigint FROM notifications WHERE kind = 'admin_message'"));
         Assert.Single(await world.Carla.NoticesAsync("admin_message"));
     }
+
+    [Fact]
+    [Trait("Case", "M5-08")]
+    public async Task Moderators_and_Administrators_learn_of_a_reported_OSHash_conflict_once_without_the_hash()
+    {
+        var (share, mail, world, video) = await StartAsync(postgres);
+        await using var _ = share;
+        var maya = await share.AddModeratorAsync(world.Admin, "maya");
+        await maya.VerifyOwnEmailAsync(mail, "maya@example.org");
+        await SetDeliveryAsync(maya, "hash_reports", "immediate");
+        var hash = HashScenario.Hash(40);
+        var versionId = await world.Carla.AddVersionAsync(video, hash);
+        var association = await HashScenario.LiveAssociationAsync(share, hash);
+        var sent = mail.Messages.Count;
+
+        async Task<List<JsonObject>> ReportNotices(MemberClient member) =>
+            [.. (await member.NoticesAsync()).Where(n => n["kind"]!.GetValue<string>() == "hash_report_received")];
+
+        // The first report notifies every Moderator and Administrator once, linking to the reported match by its ID.
+        await world.Cleo.ReportAsync(video, versionId, "This file is the trailer, not the film.");
+        await world.Reader.ReportAsync(video, versionId, "The file shows a different film.");
+        foreach (var handler in new[] { maya, world.Admin })
+        {
+            var notice = Assert.Single(await ReportNotices(handler));
+            Assert.Equal((association.ToString(System.Globalization.CultureInfo.InvariantCulture), $"/review/hash-reports/{association}"),
+                (notice["subjectId"]!.GetValue<string>(), notice["link"]!.GetValue<string>()));
+            Assert.DoesNotContain(hash, notice.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("trailer", notice.ToJsonString(), StringComparison.Ordinal);
+        }
+        foreach (var member in new[] { world.Carla, world.Cleo, world.Reader })
+        {
+            Assert.Empty(await ReportNotices(member));
+        }
+        await DispatchAsync(share);
+        var email = Assert.Single(mail.Messages.Skip(sent), m => m.To == "maya@example.org");
+        Assert.Contains("New match report to review", email.Subject, StringComparison.Ordinal);
+        Assert.Contains($"/review/hash-reports/{association}", email.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(hash, email.Body, StringComparison.OrdinalIgnoreCase);
+
+        // Once decided, a new report notifies again; a notice waiting for the digest is dropped when the report is
+        // decided before delivery.
+        await world.Admin.DecideAsync(association, new { decision = "dismiss", reason = "The match is correct." });
+        await SetDeliveryAsync(maya, "hash_reports", "digest");
+        await world.Cleo.ReportAsync(video, versionId, "Still the trailer.");
+        Assert.Equal(2, (await ReportNotices(maya)).Count);
+        await DispatchAsync(share);
+        await world.Admin.DecideAsync(association, new { decision = "dismiss", reason = "Checked again; the match is correct." });
+        share.Clock.Advance(TimeSpan.FromHours(24));
+        sent = mail.Messages.Count;
+        await DispatchAsync(share);
+        Assert.DoesNotContain(mail.Messages.Skip(sent), m => m.To == "maya@example.org");
+        Assert.EndsWith("skipped:already_decided", await EmailStateAsync(share, maya.Id(), "hash_report_received"), StringComparison.Ordinal);
+    }
 }

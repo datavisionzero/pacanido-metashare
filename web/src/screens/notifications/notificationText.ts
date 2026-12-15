@@ -115,6 +115,11 @@ export function notificationText(notification: AppNotification): NotificationTex
         title: 'Your content report was closed',
         detail: 'The reported content was removed before a decision.',
       };
+    case 'hash_report_received':
+      return {
+        title: 'New match report to review',
+        detail: 'A member reported that an OSHash identifies the wrong video or version.',
+      };
     case 'content_report_received':
       return { title: 'New content report to review' };
     case 'profile_report_received':
