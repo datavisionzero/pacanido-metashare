@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { useRecordSearch, type LinkCandidate } from '../../api';
+import { useRecordSearch, type LinkCandidate, type RecordType } from '../../api';
 import { IconButton, Spinner } from '../../components';
 import { looksLikeOshash } from '../../lib/oshash';
 import './Hashes.css';
@@ -20,6 +20,8 @@ interface VideoPickerProps {
   error?: string;
   /** The ID of the search input, for focusing it from an error. */
   id?: string;
+  /** The record type to search; videos by default. Merges pick a record of any type. */
+  type?: RecordType;
 }
 
 /**
@@ -34,7 +36,9 @@ export function VideoPicker({
   exclude = [],
   error,
   id: providedId,
+  type = 'video',
 }: VideoPickerProps) {
+  const noun = type === 'video' ? 'video' : type === 'person' ? 'person' : type;
   const generatedId = useId();
   const id = providedId ?? generatedId;
   const [text, setText] = useState('');
@@ -48,7 +52,7 @@ export function VideoPicker({
     return () => window.clearTimeout(timer);
   }, [text]);
 
-  const search = useRecordSearch('video', hashLike ? '' : query);
+  const search = useRecordSearch(type, hashLike ? '' : query);
   const results: LinkCandidate[] = (search.data?.items ?? []).filter(
     (candidate) => !exclude.includes(candidate.id),
   );
@@ -96,7 +100,7 @@ export function VideoPicker({
           className="input"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Search by title…"
+          placeholder={type === 'video' ? 'Search by title…' : 'Search by name…'}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy || undefined}
@@ -110,10 +114,15 @@ export function VideoPicker({
       {hashLike && <p className="field-hint">Search by the video’s title, not by an OSHash.</p>}
       {search.isFetching && query && <Spinner label="Searching" />}
       {query && !hashLike && search.data && results.length === 0 && (
-        <p className="text-secondary">No published video matches “{query}”.</p>
+        <p className="text-secondary">
+          No published {noun} matches “{query}”.
+        </p>
       )}
       {results.length > 0 && (
-        <ul className="video-picker-results" aria-label={`Videos matching ${query}`}>
+        <ul
+          className="video-picker-results"
+          aria-label={`${type === 'video' ? 'Videos' : 'Records'} matching ${query}`}
+        >
           {results.map((candidate) => (
             <li key={candidate.id}>
               <button
@@ -129,7 +138,7 @@ export function VideoPicker({
                     {candidate.context ?? ''}
                   </span>
                 )}
-                <span className="visually-hidden">, choose this video</span>
+                <span className="visually-hidden">, choose this {noun}</span>
               </button>
             </li>
           ))}

@@ -9,7 +9,6 @@ import {
   useRecords,
   useRestoreRevision,
   useRevisionComparison,
-  type FieldChange,
   type HistoryEntry,
   type HistoryView,
   type RecordType,
@@ -45,6 +44,7 @@ import { ProposalComparison } from '../contributions/comparison';
 import { describeItem, describeValue } from '../contributions/values';
 import { reviewReasonText } from '../review/reviewState';
 import { archivePath } from './archiveLabels';
+import { linkedIds } from './archiveLogic';
 import './Archive.css';
 
 const KIND_LABELS: Record<string, string> = {
@@ -134,7 +134,9 @@ function History({ data }: { data: HistoryView }) {
       {data.mergedInto && (
         <Notice tone="info" title="Merged into another record">
           This record was a duplicate.{' '}
-          <Link to={recordPath(data.type, data.mergedInto)}>Open the record it was merged into</Link>
+          <Link to={recordPath(data.type, data.mergedInto)}>
+            Open the record it was merged into
+          </Link>
         </Notice>
       )}
       {data.state === 'archived' && (
@@ -266,7 +268,9 @@ function RevisionRow({ entry, actions }: { entry: HistoryEntry; actions: ReactNo
     .join(', ');
   return (
     <li
-      className={['history-entry', entry.current && 'history-entry-current'].filter(Boolean).join(' ')}
+      className={['history-entry', entry.current && 'history-entry-current']
+        .filter(Boolean)
+        .join(' ')}
       aria-label={`Revision ${entry.revision}`}
     >
       <span className="history-entry-main">
@@ -282,42 +286,6 @@ function RevisionRow({ entry, actions }: { entry: HistoryEntry; actions: ReactNo
       {actions && <span className="archive-actions">{actions}</span>}
     </li>
   );
-}
-
-const LINK_FIELDS = new Set([
-  'studioIds',
-  'categoryIds',
-  'genreIds',
-  'tagIds',
-  'credits',
-  'sourceId',
-  'ownerPersonId',
-  'parentId',
-]);
-
-/** The record IDs a comparison mentions, so links read as names. */
-export function linkedIds(changes: readonly FieldChange[]): string[] {
-  const ids = new Set<string>();
-  const collect = (value: unknown) => {
-    if (typeof value === 'string') ids.add(value);
-    else if (Array.isArray(value)) value.forEach(collect);
-    else if (value && typeof value === 'object') {
-      const personId = (value as Record<string, unknown>).personId;
-      if (typeof personId === 'string') ids.add(personId);
-    }
-  };
-  for (const change of changes) {
-    if (!LINK_FIELDS.has(change.field)) continue;
-    collect(change.before);
-    collect(change.after);
-    for (const item of change.items ?? []) {
-      collect(item.before);
-      collect(item.after);
-      if (change.field === 'credits') ids.add(item.key.split(':').pop() ?? '');
-    }
-  }
-  ids.delete('');
-  return [...ids];
 }
 
 function RevisionComparisonView({
@@ -436,7 +404,9 @@ function RestoreDialog({
             return;
           }
           if (isApiError(failure) && failure.code === 'preview_outdated') {
-            setNotice('The record changed since the preview. Check the new preview and confirm again.');
+            setNotice(
+              'The record changed since the preview. Check the new preview and confirm again.',
+            );
             setBlocked(null);
             run(revision);
             return;
@@ -453,7 +423,9 @@ function RestoreDialog({
       onClose={onClose}
       dismissible={!restore.isPending}
       size="large"
-      title={submitted ? 'Restoration waits for review' : `Restore revision ${revision} of “${title}”?`}
+      title={
+        submitted ? 'Restoration waits for review' : `Restore revision ${revision} of “${title}”?`
+      }
       description={
         submitted ? undefined : (
           <p>
@@ -466,7 +438,9 @@ function RestoreDialog({
     >
       {submitted ? (
         <div className="stack">
-          <p>Another Moderator or Administrator decides it. The record stays as it is until then.</p>
+          <p>
+            Another Moderator or Administrator decides it. The record stays as it is until then.
+          </p>
           <div className="dialog-footer">
             {submitted.submissionId && (
               <ButtonLink to={submissionPath(submitted.submissionId)} variant="secondary">

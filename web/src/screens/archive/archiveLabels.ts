@@ -35,14 +35,17 @@ export const CAUSE_LABELS: Record<ArchiveCause, string> = {
 };
 
 export function causeLabel(cause: ArchiveCause): string {
-  return CAUSE_LABELS[cause] ?? cause;
+  return CAUSE_LABELS[cause];
 }
 
 /** The retention line of an archived record: the deletion deadline, or that it is kept without limit. */
-export function retentionText(item: Pick<ArchiveListItem, 'retainUntil' | 'expired' | 'deletionDeferred'>): string {
+export function retentionText(
+  item: Pick<ArchiveListItem, 'retainUntil' | 'expired' | 'deletionDeferred'>,
+): string {
   if (!item.retainUntil) return 'Kept indefinitely';
   const date = formatDate(item.retainUntil);
-  if (item.expired && item.deletionDeferred) return `Deadline ${date} passed · deletion deferred by an open request`;
+  if (item.expired && item.deletionDeferred)
+    return `Deadline ${date} passed · deletion deferred by an open request`;
   if (item.expired) return `Deadline ${date} passed · deleted at the next cleanup`;
   if (item.deletionDeferred) return `Deleted after ${date} · an open request defers deletion`;
   return `Deleted after ${date}`;

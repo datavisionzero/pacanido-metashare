@@ -23,7 +23,10 @@ export interface ComparisonChange {
 /** New and Edit, plus the requests to reactivate, archive, or reassign (decision record 0019). */
 export type ComparisonLabel = 'New' | 'Edit' | 'Reactivate' | 'Archive' | 'Reassign';
 
-const BADGES: Record<ComparisonLabel, { text: string; tone: 'accent' | 'neutral' | 'warning' | 'danger' }> = {
+const BADGES: Record<
+  ComparisonLabel,
+  { text: string; tone: 'accent' | 'neutral' | 'warning' | 'danger' }
+> = {
   New: { text: 'New record', tone: 'accent' },
   Edit: { text: 'Edit', tone: 'neutral' },
   Reactivate: { text: 'Reactivate', tone: 'warning' },
@@ -73,7 +76,7 @@ export function Comparison({
     <div className="comparison">
       {records.map((record) => {
         const isNew = record.label === 'New';
-        const badge = BADGES[record.label] ?? BADGES.Edit;
+        const badge = BADGES[record.label];
         return (
           <section key={record.ref} className="comparison-record" aria-label={record.title}>
             <div className="comparison-record-heading">

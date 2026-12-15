@@ -356,7 +356,10 @@ function RequestArchivalDialog({
         const field = isApiError(failure)
           ? failure.fields.find((entry) => entry.field.endsWith('explanation'))
           : undefined;
-        if (isApiError(failure) && failure.fields.some((entry) => entry.code === 'archival_request_open')) {
+        if (
+          isApiError(failure) &&
+          failure.fields.some((entry) => entry.code === 'archival_request_open')
+        ) {
           void status.refetch();
         }
         if (field) setError(field.message);

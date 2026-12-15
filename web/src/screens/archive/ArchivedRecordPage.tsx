@@ -29,7 +29,13 @@ import { formatCount, formatDateTime } from '../../lib/format';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { recordPath, reviewPath, technicalDetails, typeLabel } from '../../lib/records';
 import { VideoPicker, type PickedVideo } from '../hashes/VideoPicker';
-import { ARCHIVE_PATH, causeLabel, historyPath, reasonProblem, retentionText } from './archiveLabels';
+import {
+  ARCHIVE_PATH,
+  causeLabel,
+  historyPath,
+  reasonProblem,
+  retentionText,
+} from './archiveLabels';
 import { DocumentFields } from './DocumentFields';
 import { RemoveVersionDialog } from './RemoveVersionDialog';
 import './Archive.css';
@@ -52,7 +58,9 @@ export function ArchivedRecordPage() {
             </ButtonLink>
           }
         >
-          <p>It may have been reactivated, deleted after its retention period, or never archived.</p>
+          <p>
+            It may have been reactivated, deleted after its retention period, or never archived.
+          </p>
         </EmptyState>
       );
     }
@@ -135,7 +143,8 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
           <div>
             <dt>Archived</dt>
             <dd>
-              {formatDateTime(archival.archivedAt)} by {archival.archivedBy?.username ?? 'Metashare'}
+              {formatDateTime(archival.archivedAt)} by{' '}
+              {archival.archivedBy?.username ?? 'Metashare'}
             </dd>
           </div>
           <div>
@@ -207,7 +216,11 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
       <RemoveVersionDialog
         videoId={archival.recordId}
         title={title}
-        version={removing ? { id: removing.versionId, label: removing.label, oshash: removing.oshash } : null}
+        version={
+          removing
+            ? { id: removing.versionId, label: removing.label, oshash: removing.oshash }
+            : null
+        }
         archivesVideo={false}
         onClose={() => setRemoving(null)}
       />
@@ -401,7 +414,9 @@ function ReactivateDialog({
           </Notice>
         ) : (
           archival.type === 'video' && (
-            <p className="text-secondary">You can add a new file version with it, or leave it empty.</p>
+            <p className="text-secondary">
+              You can add a new file version with it, or leave it empty.
+            </p>
           )
         )}
         {archival.type === 'video' && (

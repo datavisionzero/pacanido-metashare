@@ -116,8 +116,8 @@ export function ArchivePage() {
       <div className="page-heading">
         <h1>Archived records</h1>
         <p>
-          Archived records left the published catalog. They keep their IDs and relationships and
-          can be reactivated while retained.
+          Archived records left the published catalog. They keep their IDs and relationships and can
+          be reactivated while retained.
         </p>
       </div>
       <div className="archive-filters" role="search" aria-label="Filter the archive">

@@ -117,9 +117,13 @@ export const archiveApi = {
       body,
     }),
   removeVersion: (videoId: string, versionId: string, body: RemoveVersionRequest) =>
-    apiRequest<RemoveVersionResult>('POST', archivePaths.moderateRemoveVersion(videoId, versionId), {
-      body,
-    }),
+    apiRequest<RemoveVersionResult>(
+      'POST',
+      archivePaths.moderateRemoveVersion(videoId, versionId),
+      {
+        body,
+      },
+    ),
   transferReservedHash: (associationId: number, body: TransferReservedHashRequest) =>
     apiRequest<TransferReservedHashResult>('POST', archivePaths.moderateTransfer(associationId), {
       body,
@@ -130,11 +134,9 @@ export const archiveApi = {
   getRevision: (recordId: string, revision: number, signal?: AbortSignal) =>
     apiRequest<RevisionView>('GET', archivePaths.revision(recordId, revision), { signal }),
   compareRevisions: (recordId: string, from: number, to: number | null, signal?: AbortSignal) =>
-    apiRequest<RevisionComparison>(
-      'GET',
-      withQuery(archivePaths.compare(recordId), { from, to }),
-      { signal },
-    ),
+    apiRequest<RevisionComparison>('GET', withQuery(archivePaths.compare(recordId), { from, to }), {
+      signal,
+    }),
   previewRestoration: (recordId: string, revision: number) =>
     apiRequest<RestorationPreview>('POST', archivePaths.restorePreview(recordId, revision)),
   restoreRevision: (
@@ -155,7 +157,9 @@ export const archiveApi = {
 /** Record IDs that a `record_referenced` refusal names: published records that still link to the record. */
 export function referencingRecords(error: { details: Record<string, unknown> }): string[] {
   const raw = error.details.recordIds;
-  return Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string') : [];
+  return Array.isArray(raw)
+    ? raw.filter((entry): entry is string => typeof entry === 'string')
+    : [];
 }
 
 /** Everything a change of the archive or a record's publication state can make stale. */

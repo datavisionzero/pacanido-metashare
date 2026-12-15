@@ -12,7 +12,7 @@ const LABELS: Record<ProposalAction, ProposalLabel> = {
 };
 
 export function actionLabel(action: ProposalAction): ProposalLabel {
-  return LABELS[action] ?? 'Edit';
+  return LABELS[action];
 }
 
 export function actionTone(action: ProposalAction): BadgeTone {
