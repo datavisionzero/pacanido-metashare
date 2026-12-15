@@ -295,8 +295,12 @@ test("M2-17 an upload past the 1 GB image budget is refused with the limit and u
   browser,
 }) => {
   const contributor = await share.page(browser, "contributor");
-  // Other unpublished work holds all but 1 KB of the budget.
-  await share.holdUnpublishedImages("contributor", 1024 ** 3 - 1024);
+  // Other unpublished work holds all but 1 KB of the budget, on top of what earlier tests left unpublished.
+  const limits = await contributor.request.get("/api/web/contributions/limits");
+  expect(limits.ok()).toBe(true);
+  const { unpublishedImages } = (await limits.json()) as { unpublishedImages: { maximum: number; usage: number } };
+  expect(unpublishedImages.maximum).toBe(1024 ** 3);
+  await share.holdUnpublishedImages("contributor", unpublishedImages.maximum - unpublishedImages.usage - 1024);
   try {
     await contributor.goto("/contributions");
     await expect(contributor.getByText("Images in unpublished work: 1,024 MB of 1 GB")).toBeVisible();
