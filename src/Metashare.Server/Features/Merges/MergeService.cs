@@ -132,7 +132,7 @@ public sealed class MergeService(
     public const string ChoicesRequired = "merge_choices_required";
     public const string TypeMismatch = "type_mismatch";
     public const string VersionLimit = "version_limit_reached";
-    public const string AuditAction = "record.merged";
+    public const string AuditAction = AuditActions.RecordMerged;
 
     private static readonly Permission[] Permissions = [Permission.ModerateCatalog];
 

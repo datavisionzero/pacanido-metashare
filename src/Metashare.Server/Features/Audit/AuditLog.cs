@@ -66,6 +66,9 @@ public static class AuditActions
     // Backup and restore (decision record 0018).
     public const string ShareRestored = "share.restored";
     public const string ShareReopenedAfterRestore = "share.reopened_after_restore";
+
+    // Catalog moderation (decision record 0020).
+    public const string RecordMerged = "record.merged";
 }
 
 public sealed class AuditEntryEntity
