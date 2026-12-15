@@ -273,6 +273,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M2-07")]
+    [Trait("Case", "M3-06")]
     public async Task Final_deletion_removes_every_personal_row_and_keeps_published_work_and_hash_associations()
     {
         var mail = new RecordingEmailTransport();

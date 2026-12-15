@@ -195,6 +195,9 @@ public sealed class PublicationService(
             await associations.EndAsync(ending, AssociationEndKinds.Removed, attribution.ReviewerId ?? attribution.AuthorId, null, cancellationToken);
         }
 
+        // Versions are saved before their associations: the model has no relationship between them, so EF Core would
+        // not order the inserts by the foreign key.
+        var pending = new List<(VideoVersionEntity Version, ProposedVersionView Proposed)>();
         foreach (var record in withVersions)
         {
             foreach (var proposed in record.Versions!.Where(v => v.Status == "new"))
@@ -213,18 +216,23 @@ public sealed class PublicationService(
                     CreatedAt = now,
                 };
                 db.Add(version);
-                db.Add(new HashAssociationEntity
-                {
-                    Algorithm = OsHash.Algorithm,
-                    Hash = proposed.Oshash,
-                    VideoId = version.VideoId,
-                    VersionId = version.Id,
-                    State = AssociationStates.Live,
-                    SuppliedBy = attribution.AuthorId,
-                    SupplierRole = attribution.AuthorRole,
-                    CreatedAt = now,
-                });
+                pending.Add((version, proposed));
             }
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var (version, proposed) in pending)
+        {
+            db.Add(new HashAssociationEntity
+            {
+                Algorithm = OsHash.Algorithm,
+                Hash = proposed.Oshash,
+                VideoId = version.VideoId,
+                VersionId = version.Id,
+                State = AssociationStates.Live,
+                SuppliedBy = attribution.AuthorId,
+                SupplierRole = attribution.AuthorRole,
+                CreatedAt = now,
+            });
         }
         try
         {

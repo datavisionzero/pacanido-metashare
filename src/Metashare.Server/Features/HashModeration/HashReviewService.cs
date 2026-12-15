@@ -303,6 +303,8 @@ public sealed class HashReviewService(
                         CreatedAt = now,
                     };
                     db.Add(version);
+                    // Saved first: EF Core does not order these inserts by the foreign key between them.
+                    await db.SaveChangesAsync(cancellationToken);
                     db.Add(new HashAssociationEntity
                     {
                         Algorithm = association.Algorithm,
