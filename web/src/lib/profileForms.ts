@@ -1,5 +1,6 @@
 import type { ActiveProfile, FormFieldView, FormView, RecordType } from '../api';
 import { characterCount } from './forms';
+import { fieldLabel as genericFieldLabel } from './records';
 import { groupsOf, type FieldGroup, type FieldSpec } from './recordSchema';
 
 // How the active profile shapes the editor and the record pages: labels, profile slots, code tables, and the
@@ -111,7 +112,7 @@ export function creditRoleLabel(
 export function profileFieldLabel(field: FormFieldView): string {
   if (field.label) return field.label;
   if (field.kind === 'external_id' && field.system) return `${field.system} ID`;
-  return field.field;
+  return genericFieldLabel(field.field);
 }
 
 /** A character count shown once the text approaches its limit, or undefined while it is far below. */

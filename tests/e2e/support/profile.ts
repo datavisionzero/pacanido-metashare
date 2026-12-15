@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 // Arranging profiles and requirements through the web API, for specs that test other screens than the editor.
@@ -141,4 +143,20 @@ export async function previewAndPublish(page: Page): Promise<string> {
   await page.getByRole("link", { name: "Open the published record" }).click();
   await expect(page).toHaveURL(/\/[a-z]+\/[a-z0-9]+$/);
   return new URL(page.url()).pathname;
+}
+
+/**
+ * Takes a full-page screenshot into <results>/screens and checks that nothing scrolls sideways. The page must already
+ * show the screen to check.
+ */
+export async function checkLayout(page: Page, name: string): Promise<void> {
+  const width = page.viewportSize()?.width ?? 0;
+  await page.evaluate(() => document.fonts.ready);
+  const folder = path.join(process.env.E2E_RESULTS_DIR ?? "test-results", "screens");
+  mkdirSync(folder, { recursive: true });
+  await page.screenshot({ path: path.join(folder, `m3-${name}-${width}.png`), fullPage: true });
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, `${name} at ${width} px`).toBeLessThanOrEqual(0);
 }
