@@ -370,4 +370,31 @@ public sealed class M5NotificationDeliveryTests(PostgresFixture postgres)
         Assert.DoesNotContain(mail.Messages.Skip(sent), m => m.To == "maya@example.org");
         Assert.EndsWith("skipped:already_decided", await EmailStateAsync(share, maya.Id(), "hash_report_received"), StringComparison.Ordinal);
     }
+
+    [Fact]
+    [Trait("Case", "M5-08")]
+    public async Task A_correction_reminder_in_the_daily_summary_shows_the_current_deadline()
+    {
+        var (share, mail, world, video) = await StartAsync(postgres);
+        await using var _ = share;
+        await SetDeliveryAsync(world.Carla, "correction_reminders", "digest");
+        await SetDeliveryAsync(world.Carla, "changes_requested", "in_app");
+        var submission = await world.Carla.SubmitForReviewAsync(EditTitle(video, "Salt marsh at dusk"));
+        await world.Admin.SetCorrectionHoursAsync(2, 30);
+        await world.Admin.RequestChangesAsync(submission, 1, "Which year?");
+        var closeAt = (await world.Carla.OwnAsync(submission))["correctionCloseAt"]!.GetValue<DateTimeOffset>();
+        share.Clock.Advance(TimeSpan.FromHours(3));
+        await share.RunDueActionsAsync();
+        Assert.Single(await world.Carla.NoticesAsync("submission_correction_reminder", submission));
+        var sent = mail.Messages.Count;
+        await DispatchAsync(share);
+        Assert.DoesNotContain(mail.Messages.Skip(sent), m => m.To == "carla@example.org");
+
+        // The summary of the next day still lists the reminder, because the revision is still due, with its deadline.
+        share.Clock.Advance(TimeSpan.FromHours(24));
+        await DispatchAsync(share);
+        var summary = Assert.Single(mail.Messages.Skip(sent), m => m.To == "carla@example.org");
+        Assert.Contains("Your daily summary", summary.Body, StringComparison.Ordinal);
+        Assert.Contains($"Resubmit by {NotificationEmailText.Format(closeAt)}", summary.Body, StringComparison.Ordinal);
+    }
 }
