@@ -1,5 +1,5 @@
-using System.Text.Json.Nodes;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
@@ -82,7 +82,19 @@ public sealed class ApiProposals(MetashareDbContext db, ContentReports.ContentRe
                 // A new item must be complete, like an item of a new proposal.
                 var item = Read(patch.Body, $"items[{index}]")!;
                 var input = item.ToInput(bases);
-                result.Add(Proposals.Parse([input])[0]);
+                try
+                {
+                    result.Add(Proposals.Parse([input])[0]);
+                }
+                catch (MetashareException ex) when (ex.Kind == ErrorKind.Validation)
+                {
+                    // The item was parsed alone; name it by its position in the request.
+                    throw new MetashareException(ex.Kind, ex.Code, ex.Message,
+                        [.. ex.Fields.Select(f => f.Field.StartsWith("items[0]", StringComparison.Ordinal) ? f with { Field = $"items[{index}]" + f.Field["items[0]".Length..] } : f)])
+                    {
+                        Details = ex.Details,
+                    };
+                }
                 continue;
             }
             result[position] = Apply(result[position], patch.Body, $"items[{index}]", errors);
