@@ -180,6 +180,43 @@ describe('onboarding', () => {
     );
     expect(calls.some((call) => call.path === '/api/web/onboarding/dismiss')).toBe(true);
   });
+
+  it('links each open step to the place where the member completes it', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/home': json(200, emptyHome()),
+      'GET /api/web/announcements': json(200, { items: [] }),
+      'GET /api/web/onboarding': json(200, {
+        dismissed: false,
+        steps: [
+          { key: 'profile', done: false, manual: false },
+          { key: 'security', done: false, manual: false },
+          { key: 'rules', done: false, manual: true },
+          { key: 'api_key', done: false, manual: false },
+          { key: 'contribution', done: false, manual: false },
+        ],
+      } satisfies Onboarding),
+    });
+    renderApp('/');
+    const section = (await screen.findByRole('heading', { name: 'Get started' })).closest(
+      'section',
+    );
+    expect(section).not.toBeNull();
+    const links = within(section as HTMLElement)
+      .getAllByRole('link')
+      .map((link) => [link.textContent, link.getAttribute('href')]);
+    expect(links).toEqual([
+      ['Open your account', '/account'],
+      ['Open security settings', '/account'],
+      ['Read the rules', '/help'],
+      ['Open the guide', '/help/connect-pacanido'],
+      ['Add something', '/add'],
+    ]);
+    // Only the step the server cannot detect is marked by hand.
+    expect(
+      within(section as HTMLElement).getAllByRole('button', { name: 'Mark as done' }),
+    ).toHaveLength(1);
+  });
 });
 
 describe('messages and announcements', () => {
