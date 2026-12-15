@@ -126,3 +126,13 @@ Uniqueness of requests, competing archivals and approvals, and competing cleanup
 4. **Deleted records as tombstones.** *Example:* a deleted video's ID appears in an old export. *Assumption:* the `records` row stays with state `deleted` and no metadata, so the ID is never reused and history rows keep their foreign keys. *Recommendation:* keep this. It also preserves archive history entries.
 5. **Expiry before cleanup runs.** *Example:* the deadline passed an hour ago and the worker has not yet run. *Assumption:* new reactivations are refused at once (`archive_expired`). Only requests that were open in time can still succeed. *Recommendation:* keep this, so the outcome does not depend on worker timing.
 6. **A reactivation submitted while cleanup deletes the record.** *Example:* a request is evaluated just before the deletion commits and takes its lock just after. *Assumption:* the request stays pending until a reviewer opens it. Evaluation then reports that the record no longer exists, and the reviewer rejects it. *Recommendation:* accept this rare case rather than locking every evaluation against cleanup.
+
+## Notes from the M3 integration
+
+The status of this record is unchanged.
+
+- **Merge audit name.** 0020 named the merge's audit entry `record.merged`, while this record reserves `moderation.duplicates_merged` for it. The vision lists merging duplicates among the direct moderation actions an Administrator carries out alone with a recorded reason, so the merge now runs through `DirectModeration.RunAsync` with `moderation.duplicates_merged`. 0020 is corrected in its own notes.
+- **Archived corrections.** `moderation.archived_external_id_corrected` is used as reserved. Removing obsolete profile values without setting one is `moderation.archived_profile_values_removed` (see 0015's notes).
+- **Retention deletion releases external ID claims** (see 0015's notes).
+- **Account changes.** Archival, reactivation, and reassignment requests are submissions, so a suspension keeps them for manual review or closes them like other open work, demotion to Reader closes them, and every closure releases their request claims and locks.
+- **The link trigger.** `zz_record_links_target_live` was checked against reactivation, restoration, merges, retention deletion, and archival. The trigger matches the vision; one service was fixed: a merge rewrote an archived incoming record's links by deleting and reinserting all of them, which the trigger refused when the record also linked a deleted record. It now changes only the links that move. An archived record may keep a link to a deleted record; reactivating it with that link is refused at the field.
