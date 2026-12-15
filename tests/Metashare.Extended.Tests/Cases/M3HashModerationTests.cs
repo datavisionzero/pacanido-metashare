@@ -295,8 +295,12 @@ public sealed class M3HashModerationTests(PostgresFixture postgres)
         // A Trusted Contributor's edit removes the reported version; the reports did not decide it.
         await tara.PublishDirectlyAsync(new
         {
-            @ref = videoId, type = "video", action = "edit", baseRevision = 1,
-            document = new JsonObject { ["title"] = "Granite quarry" }, removedVersions = new[] { versionId },
+            @ref = videoId,
+            type = "video",
+            action = "edit",
+            baseRevision = 1,
+            document = new JsonObject { ["title"] = "Granite quarry" },
+            removedVersions = new[] { versionId },
         });
         Assert.False(await HashScenario.ResolvesAsync(api, hash));
 

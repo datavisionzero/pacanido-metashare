@@ -142,11 +142,25 @@ public sealed class M3ConfirmationTests(PostgresFixture postgres)
         var (plainHash, trustedHash) = (HashScenario.Hash(7), HashScenario.Hash(8));
 
         // A Contributor's match approved by the Administrator stays probable and keeps the Contributor as supplier.
-        var plain = await world.Carla.SubmitForReviewAsync(new { @ref = ids["a"], type = "video", action = "edit", baseRevision = 1,
-            document = new JsonObject { ["title"] = "Quiet harbor" }, versions = new[] { new { oshash = plainHash } } });
+        var plain = await world.Carla.SubmitForReviewAsync(new
+        {
+            @ref = ids["a"],
+            type = "video",
+            action = "edit",
+            baseRevision = 1,
+            document = new JsonObject { ["title"] = "Quiet harbor" },
+            versions = new[] { new { oshash = plainHash } }
+        });
         // A Trusted Contributor's match waits for review; the author is demoted before the approval.
-        var trusted = await tara.SubmitForReviewAsync(new { @ref = ids["b"], type = "video", action = "edit", baseRevision = 1,
-            document = new JsonObject { ["title"] = "Lantern bridge" }, versions = new[] { new { oshash = trustedHash } } });
+        var trusted = await tara.SubmitForReviewAsync(new
+        {
+            @ref = ids["b"],
+            type = "video",
+            action = "edit",
+            baseRevision = 1,
+            document = new JsonObject { ["title"] = "Lantern bridge" },
+            versions = new[] { new { oshash = trustedHash } }
+        });
         await world.Admin.ChangeRoleAsync(tara.Id(), "contributor");
         await world.Admin.ApproveAsync(plain, 1);
         await world.Admin.ApproveAsync(trusted, 1);
