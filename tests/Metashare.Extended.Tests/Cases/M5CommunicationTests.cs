@@ -202,6 +202,13 @@ public sealed class M5CommunicationTests(PostgresFixture postgres)
             (profile["username"]!.GetValue<string>(), profile["role"]!.GetValue<string>(), profile["displayName"]!.GetValue<string>(), profile["bio"]!.GetValue<string>()));
         Assert.Equal((1, 1, 0), (profile["counts"]!["publishedContributions"]!.GetValue<int>(), profile["counts"]!["osHashesSubmitted"]!.GetValue<int>(),
             profile["counts"]!["matchesConfirmed"]!.GetValue<int>()));
+        Assert.True(profile["joinedAt"]!.GetValue<DateTimeOffset>() <= share.Clock.GetUtcNow());
+        // The page carries only these parts (an empty picture is left out): no email, library details, API usage,
+        // rejected work, or hash lists.
+        Assert.Subset(new HashSet<string>(["bio", "counts", "displayName", "isSelf", "joinedAt", "pictureImageId", "role", "username"]),
+            profile.Select(p => p.Key).ToHashSet());
+        Assert.Equal(["matchesConfirmed", "osHashesSubmitted", "publishedContributions"],
+            profile["counts"]!.AsObject().Select(p => p.Key).Order(StringComparer.Ordinal));
         var text = profile.ToJsonString();
         Assert.DoesNotContain("email", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(PacanidoFixture.KnownOsHash, text, StringComparison.OrdinalIgnoreCase);

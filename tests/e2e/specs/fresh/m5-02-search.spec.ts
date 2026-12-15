@@ -348,6 +348,11 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
     .click();
   await expect(reader).toHaveURL(/\/browse\/videos\?q=archive$/);
   await expect(resultTitles(reader).first()).toHaveText("Archive Reel 01");
+  await reader.goto(`/browse/videos?q=archive&studio=${ids.amberline}`);
+  await reader.getByRole("button", { name: "Reset search" }).click();
+  await expect(reader).toHaveURL(/\/browse\/videos$/);
+  await expect(resultTitles(reader).first()).toBeVisible();
+  await expect(reader.getByRole("group", { name: "Active filters" })).toHaveCount(0);
 
   // The filters fit a phone.
   await reader.setViewportSize({ width: 390, height: 844 });

@@ -22,6 +22,8 @@ public sealed class M5SearchTests(PostgresFixture postgres)
             M2Scenario.Create("p", "person", new { name = "Jürgen Müller", alternativeNames = new[] { "Jay Stonebridge" } }),
             M2Scenario.Create("q", "person", new { name = "Odette Varga" }),
             M2Scenario.Create("s", "studio", new { name = "Café Lumière" }),
+            M2Scenario.Create("g1", "studio", new { name = "Anchor Northgate Films" }),
+            M2Scenario.Create("g2", "studio", new { name = "Northgate" }),
             M2Scenario.Create("v", "video", new { title = "Harbor at Dawn", alternativeTitles = new[] { "Harbor Lights", "Morning Tide" } }),
             M2Scenario.Create("w", "video", new { title = "Quiet Fields" }));
 
@@ -60,7 +62,10 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         Assert.Equal(1, harbor.Total);
         Assert.Equal("Harbor at Dawn", harbor.Items.Single().Str("title"));
         Assert.Null(harbor.Items.Single()["matchedName"]);
-        // Exact matches rank first; a short query is not typo-matched.
+        // Exact matches rank first, ahead of a name that only contains the text and sorts earlier.
+        var northgate = await Search("studios", "northgate");
+        Assert.Equal([ids["g2"], ids["g1"]], northgate.Items.Select(i => i.Str("id")));
+        // A short query is not typo-matched.
         Assert.Equal(0, (await Search("videos", "Fiel")).Items.Count(i => i.Str("id") != ids["w"]));
         Assert.Equal(0, (await Search("people", "zzzz")).Total);
         // A four-character typo ("Vrga" for "Varga") finds nothing, while the same typo in a longer query does.
