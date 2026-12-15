@@ -62,8 +62,8 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
                 "Another backup, restore, or server start is using the database. Wait until it has finished, then retry.");
         }
 
-        var notEmpty = await BackupWriter.ScalarAsync<bool>(connection, null,
-            "SELECT to_regclass('public.members') IS NOT NULL AND EXISTS (SELECT 1 FROM public.members)", cancellationToken);
+        var notEmpty = await BackupWriter.ScalarAsync<bool>(connection, null, "SELECT to_regclass('public.members') IS NOT NULL", cancellationToken)
+            && await BackupWriter.ScalarAsync<bool>(connection, null, "SELECT EXISTS (SELECT 1 FROM public.members)", cancellationToken);
         if (notEmpty && !replaceExisting)
         {
             throw new BackupException(BackupProblem.ConfirmationRequired, "confirmation_required",
@@ -83,16 +83,21 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
             await MigrationRunner.ApplyScriptAsync(connection, transaction, available[migration.Name], migration.AppliedAt, cancellationToken);
         }
 
+        var existing = (await SchemaCatalog.ListTablesAsync(connection, transaction, cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        if (manifest.Tables.FirstOrDefault(t => !existing.Contains(t.Table)) is { } unknown)
+        {
+            throw BackupException.Damaged($"The backup contains table {unknown.Table}, which its own schema version does not have.");
+        }
+
+        // Migrations may seed rows, such as the default community documents. The backup's rows replace them.
+        await BackupWriter.ExecuteAsync(connection, transaction,
+            "TRUNCATE " + string.Join(", ", manifest.Tables.Select(t => "public." + BackupFormat.Quote(t.Table))) + " CASCADE", cancellationToken);
+
         var order = await SchemaCatalog.OrderByDependenciesAsync(connection, transaction, [.. manifest.Tables.Select(t => t.Table)], cancellationToken);
         var parts = manifest.Tables.ToDictionary(t => t.Table, StringComparer.Ordinal);
-        var existing = (await SchemaCatalog.ListTablesAsync(connection, transaction, cancellationToken)).ToHashSet(StringComparer.Ordinal);
         foreach (var table in order)
         {
             var part = parts[table];
-            if (!existing.Contains(table))
-            {
-                throw BackupException.Damaged($"The backup contains table {table}, which its own schema version does not have.");
-            }
             var columns = await SchemaCatalog.ListColumnsAsync(connection, transaction, table, cancellationToken);
             if (part.Columns.Except(columns, StringComparer.Ordinal).Any())
             {
@@ -100,8 +105,14 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
             }
             var columnList = string.Join(", ", part.Columns.Select(BackupFormat.Quote));
             await using var source = await BackupReader.OpenPartAsync(archive, part, cancellationToken);
-            await using var copy = await connection.BeginRawBinaryCopyAsync($"COPY public.{BackupFormat.Quote(table)} ({columnList}) FROM STDIN", cancellationToken);
-            await source.CopyToAsync(copy, cancellationToken);
+            using var reader = new StreamReader(source, BackupFormat.Utf8, detectEncodingFromByteOrderMarks: false, 1 << 16);
+            await using var copy = await connection.BeginTextImportAsync($"COPY public.{BackupFormat.Quote(table)} ({columnList}) FROM STDIN", cancellationToken);
+            var buffer = new char[1 << 15];
+            int read;
+            while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+            {
+                await copy.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
         }
 
         foreach (var sequence in manifest.Sequences)

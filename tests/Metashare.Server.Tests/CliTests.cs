@@ -70,18 +70,45 @@ public sealed class CliTests
         Assert.Equal(run.Out.Trim(), JsonDocument.Parse(json.Out).RootElement.GetProperty("version").GetString());
     }
 
-    [Theory]
-    [InlineData("backup", "create")]
-    [InlineData("backup", "verify", "file.tar")]
-    [InlineData("backup", "restore", "file.tar")]
-    public async Task Later_commands_parse_and_report_that_they_are_not_available(params string[] args)
+    [Fact]
+    public async Task Backup_verify_and_restore_check_the_file_before_needing_a_database()
     {
-        var run = await RunAsync(args);
-        Assert.Equal(ExitCodes.NotAvailable, run.ExitCode);
-        Assert.Contains("not available in this build yet", run.Error, StringComparison.Ordinal);
+        var missing = await RunAsync(["backup", "verify", "/nonexistent/backup.zip", "--json"]);
+        Assert.Equal(ExitCodes.InvalidInput, missing.ExitCode);
+        Assert.Equal("file_unreadable", JsonDocument.Parse(missing.Out).RootElement.GetProperty("error").GetProperty("code").GetString());
 
-        var json = await RunAsync([.. args, "--json"]);
-        Assert.Equal("not_available", JsonDocument.Parse(json.Out).RootElement.GetProperty("error").GetProperty("code").GetString());
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, "not a backup");
+            foreach (var command in new[] { "verify", "restore" })
+            {
+                var run = await RunAsync(["backup", command, file, "--json"]);
+                Assert.Equal(ExitCodes.BackupDamaged, run.ExitCode);
+                Assert.Equal("backup_damaged", JsonDocument.Parse(run.Out).RootElement.GetProperty("error").GetProperty("code").GetString());
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Backup_create_takes_either_a_directory_or_a_file()
+    {
+        var run = await RunAsync(["backup", "create", "--output-dir", "/tmp", "--output-file", "/tmp/x.zip", "--json"]);
+        Assert.Equal(ExitCodes.InvalidInput, run.ExitCode);
+    }
+
+    [Fact]
+    public void Backup_help_says_the_file_is_a_secret()
+    {
+        var root = CliApp.BuildRootCommand(CliEnvironment.Console());
+        var backup = root.Subcommands.Single(c => c.Name == "backup");
+        Assert.Contains("secret", backup.Description, StringComparison.Ordinal);
+        Assert.Contains("secret", backup.Subcommands.Single(c => c.Name == "create").Description, StringComparison.Ordinal);
+        Assert.Contains("--keep-api-keys", backup.Subcommands.Single(c => c.Name == "restore").Options.Select(o => o.Name));
     }
 
     [Fact]

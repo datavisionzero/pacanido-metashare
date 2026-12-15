@@ -39,7 +39,11 @@ public static class BackupWriter
         }
         finally
         {
-            await ExecuteAsync(connection, null, $"SELECT pg_advisory_unlock_shared({MigrationRunner.AdvisoryLockKey})", CancellationToken.None);
+            // After a failure that broke the connection, closing it releases the lock anyway.
+            if (connection.FullState == System.Data.ConnectionState.Open)
+            {
+                await ExecuteAsync(connection, null, $"SELECT pg_advisory_unlock_shared({MigrationRunner.AdvisoryLockKey})", CancellationToken.None);
+            }
         }
     }
 
@@ -78,10 +82,9 @@ public static class BackupWriter
                 await using var entryStream = await entry.OpenAsync(cancellationToken);
                 await using var measured = new MeasuringStream(entryStream);
                 var columnList = string.Join(", ", columns.Select(BackupFormat.Quote));
-                await using (var copy = await connection.BeginRawBinaryCopyAsync(
-                    $"COPY public.{BackupFormat.Quote(table)} ({columnList}) TO STDOUT", cancellationToken))
+                using (var copy = await connection.BeginTextExportAsync($"COPY public.{BackupFormat.Quote(table)} ({columnList}) TO STDOUT", cancellationToken))
                 {
-                    await copy.CopyToAsync(measured, cancellationToken);
+                    await CopyTextAsync(copy, measured, cancellationToken);
                 }
                 parts.Add(new BackupTablePart(table, path, columns, measured.LineFeeds, measured.Bytes, measured.FinishHash()));
             }
@@ -101,6 +104,19 @@ public static class BackupWriter
         }
         await file.FlushAsync(cancellationToken);
         return new BackupWritten(manifest, file.Bytes, file.FinishHash());
+    }
+
+    /// <summary>Copies <c>COPY</c> text as UTF-8 into a stream.</summary>
+    internal static async Task CopyTextAsync(TextReader reader, Stream output, CancellationToken cancellationToken)
+    {
+        await using var writer = new StreamWriter(output, BackupFormat.Utf8, 1 << 16, leaveOpen: true);
+        var buffer = new char[1 << 15];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+        {
+            await writer.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+        await writer.FlushAsync(cancellationToken);
     }
 
     /// <summary>Applies <see cref="BackupFormat.CopySettings"/> for the rest of the transaction.</summary>

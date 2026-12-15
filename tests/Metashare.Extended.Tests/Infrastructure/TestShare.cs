@@ -25,6 +25,12 @@ public sealed record TestShareOptions
 
     /// <summary>Extra service registrations applied after the server's, for example a test scheduled action handler.</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    /// <summary>An existing database to start on, for example the target of a restore. Null creates an empty one.</summary>
+    public TestDatabase? Database { get; init; }
+
+    /// <summary>The fake clock's starting time. Null uses <see cref="TestShare.Epoch"/>.</summary>
+    public DateTimeOffset? StartAt { get; init; }
 }
 
 /// <summary>The result of an in-process CLI invocation.</summary>
@@ -46,6 +52,7 @@ public sealed class TestShare : IAsyncDisposable
     private TestShare(TestDatabase database, TestShareOptions options, Dictionary<string, string?> configuration)
     {
         Database = database;
+        Clock = new FakeTimeProvider(options.StartAt ?? Epoch);
         _options = options;
         Configuration = configuration;
         _factory = new ShareFactory(this);
@@ -54,7 +61,7 @@ public sealed class TestShare : IAsyncDisposable
     public TestDatabase Database { get; }
 
     /// <summary>The fake clock shared by the server, so tests move time with <c>Clock.Advance(...)</c>.</summary>
-    public FakeTimeProvider Clock { get; } = new(Epoch);
+    public FakeTimeProvider Clock { get; }
 
     /// <summary>The server configuration (keys without the <c>METASHARE_</c> prefix). The CLI uses the same values.</summary>
     public IReadOnlyDictionary<string, string?> Configuration { get; }
@@ -69,19 +76,9 @@ public sealed class TestShare : IAsyncDisposable
     public static async Task<TestShare> StartAsync(PostgresFixture postgres, TestShareOptions? options = null)
     {
         options ??= new TestShareOptions();
-        var database = await postgres.CreateDatabaseAsync();
-        var configuration = new Dictionary<string, string?>
-        {
-            ["DATABASE_HOST"] = database.Host,
-            ["DATABASE_PORT"] = database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["DATABASE_NAME"] = database.Name,
-            ["DATABASE_USER"] = database.User,
-            ["DATABASE_PASSWORD"] = database.Password,
-            ["PUBLIC_URL"] = BaseAddress.ToString(),
-            ["WORKER_ENABLED"] = "false",
-            ["WEB_ROOT"] = Path.Combine(Path.GetTempPath(), "metashare-tests-no-web-app"),
-            ["SETUP_CODE"] = options.SetupCode,
-        };
+        var database = options.Database ?? await postgres.CreateDatabaseAsync();
+        var configuration = ConfigurationFor(database);
+        configuration["SETUP_CODE"] = options.SetupCode;
         foreach (var (key, value) in options.Settings)
         {
             configuration[key] = value;
@@ -90,6 +87,19 @@ public sealed class TestShare : IAsyncDisposable
         share.EnsureStarted();
         return share;
     }
+
+    /// <summary>The server configuration for a database, as the CLI and the server read it (keys without the prefix).</summary>
+    public static Dictionary<string, string?> ConfigurationFor(TestDatabase database) => new()
+    {
+        ["DATABASE_HOST"] = database.Host,
+        ["DATABASE_PORT"] = database.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["DATABASE_NAME"] = database.Name,
+        ["DATABASE_USER"] = database.User,
+        ["DATABASE_PASSWORD"] = database.Password,
+        ["PUBLIC_URL"] = BaseAddress.ToString(),
+        ["WORKER_ENABLED"] = "false",
+        ["WEB_ROOT"] = Path.Combine(Path.GetTempPath(), "metashare-tests-no-web-app"),
+    };
 
     /// <summary>Stops the server and starts a new one on the same database and clock, like a container restart.</summary>
     public async Task RestartAsync()

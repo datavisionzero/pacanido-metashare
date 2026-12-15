@@ -66,6 +66,9 @@ public static partial class BackupFormat
 
     public static string Sha256Hex(byte[] hash) => Convert.ToHexStringLower(hash);
 
+    /// <summary>UTF-8 without a byte order mark; invalid bytes fail instead of being replaced.</summary>
+    public static readonly System.Text.UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     public static IncrementalHash NewHash() => IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 }
 
