@@ -162,7 +162,7 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
 
     [Fact]
     [Trait("Case", "M3-16")]
-    public async Task Revisions_keep_replaced_images_and_drafts_keep_their_images()
+    public async Task Retained_revisions_keep_replaced_images_and_drafts_keep_their_images()
     {
         await using var images = await ImageShare.StartAsync(postgres, storage);
         var share = images.Share;
@@ -189,16 +189,7 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
         await AdvanceAndRunAsync(share, TimeSpan.FromDays(2));
         Assert.Null(await UnreferencedSinceAsync(share, draftedSha));
 
-        // The draft is deleted after its 30 days; its image follows 30 days later.
-        await AdvanceAndRunAsync(share, TimeSpan.FromDays(29));
-        await AdvanceAndRunAsync(share, TimeSpan.FromHours(1));
-        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM drafts"));
-        Assert.NotNull(await UnreferencedSinceAsync(share, draftedSha));
-        Assert.Equal(2, await StoredCountAsync(images, draftedSha));
-        await AdvanceAndRunAsync(share, TimeSpan.FromDays(31));
-        Assert.Equal(0, await StoredCountAsync(images, draftedSha));
-
-        // The replaced image stays for the revision history and only reviewers can open it.
+        // The replaced image stays while the revision history retains revision 1, and only reviewers can open it.
         await rhea.SignInAsync("rhea");
         await admin.SignInAsync(ShareScenario.AdministratorName);
         Assert.Equal(2, await StoredCountAsync(images, firstSha));
@@ -206,6 +197,22 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
         Assert.Equal(HttpStatusCode.NotFound, await rhea.ImageStatusAsync(first.Id));
         Assert.Equal(HttpStatusCode.OK, await admin.ImageStatusAsync(first.Id));
         Assert.Equal(HttpStatusCode.OK, await rhea.ImageStatusAsync(second.Id));
+
+        // The draft is deleted after its 30 days; its image follows 30 days later. Around the same time the history
+        // removes the detailed data of revision 1 and of the approvals (decision record 0020), so the replaced image
+        // loses its last reference and follows after the same delay; the current image stays.
+        await AdvanceAndRunAsync(share, TimeSpan.FromDays(29));
+        await AdvanceAndRunAsync(share, TimeSpan.FromHours(1));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM drafts"));
+        Assert.NotNull(await UnreferencedSinceAsync(share, draftedSha));
+        Assert.Equal(2, await StoredCountAsync(images, draftedSha));
+        Assert.Equal(2, await StoredCountAsync(images, firstSha));
+        await AdvanceAndRunAsync(share, TimeSpan.FromDays(31));
+        Assert.Equal(0, await StoredCountAsync(images, draftedSha));
+        Assert.Equal(0, await StoredCountAsync(images, firstSha));
+        await rhea.SignInAsync("rhea");
+        Assert.Equal(HttpStatusCode.OK, await rhea.ImageStatusAsync(second.Id));
+        Assert.Equal(second.Id, (await rhea.RecordAsync(video))["coverImageId"]!.GetValue<string>());
     }
 
     [Fact]

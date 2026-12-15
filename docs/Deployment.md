@@ -333,7 +333,7 @@ Standard input keeps the password out of the process list. To keep it out of she
 
 ## Backups and restore
 
-`backup create` writes one file with a consistent copy of the whole database while the share keeps serving requests: accounts, settings, the profile, the catalog, scheduled deadlines, the administration log, and later the logo. It also contains the application's own keys, which protect sign-in cookies and encrypt 2FA secrets and the SMTP password, so a restore on a new server needs nothing else from the old one. It does not contain `.env`, the `secrets/` directory, the object storage credentials, or the images in object storage; keep those as described in [step 3](#3-create-the-protected-files).
+`backup create` writes one file with a consistent copy of the whole database while the share keeps serving requests: accounts, settings, the profile, the catalog, scheduled deadlines, the administration log, the share logo, and which images each record and member uses. It also contains the application's own keys, which protect sign-in cookies and encrypt 2FA secrets and the SMTP password, so a restore on a new server needs nothing else from the old one. It does not contain `.env`, the `secrets/` directory, the object storage credentials, or the images in object storage; keep those as described in [step 3](#3-create-the-protected-files).
 
 **Treat every backup file as a secret.** It is not encrypted and holds password hashes, 2FA secrets, and email addresses. Metashare creates it readable only by the application user (mode 0600) in `/data/backups`, which is the host directory `backups/` (`METASHARE_BACKUP_DIR`). Encrypt it before it leaves the server, for example with your off-site backup tool, and delete old files with your own retention. Metashare has no built-in scheduler; run the command from cron or a systemd timer.
 
@@ -377,7 +377,14 @@ docker compose exec -T app metashare status --json
 - The share is **under review**: only Administrators can sign in, with their restored second factor or through [emergency recovery](#emergency-administrator-recovery). Other members, their API keys, and new registrations are refused with the code `share_under_review`. Deadlines that passed while the share was down (account deletions, suspension ends, review timers) run once the server starts, except that automatic approval of members' contributions waits for the reopening.
 - After reviewing accounts and credentials, an Administrator reopens the share for all members: `POST /api/web/admin/restore-review/reopen` with an Administrator's web session (`GET /api/web/admin/restore-review` shows the state). The administration log records the restore and the reopening.
 
-The report also names the post-restore steps that ran (`postRestoreSteps`). Images in object storage are not part of the backup; with a backup older than 30 days individual images can be missing, which a later version reports to Administrators.
+The report also names the post-restore steps that ran (`postRestoreSteps`) and the number of stored image files the backup knows (`imageFiles`).
+
+**Images after a restore.** The image files themselves stay in object storage and are not part of the backup. Keep the same bucket and storage credentials in `.env`, then verify the connection again as an Administrator (`POST /api/web/admin/storage/verify`). Stored images are delivered at once, but the restored share shows the connection as not verified until it has checked the connection itself, and switching artwork or profile pictures on waits for that check. Shortly after the server starts, Metashare compares the restored database with the bucket:
+
+- An image the backup knows but the bucket no longer holds, for example because the backup is older than the 30-day deletion delay, is listed for Administrators at `GET /api/web/admin/images/missing` with the records and profile pictures that used it. The records stay readable without it; contributors can upload the image again.
+- A file in the bucket that the restored share does not know, for example an image uploaded after the backup was created, is removed 30 days after the check first found it. Restoring a newer backup within that time keeps it.
+
+If object storage is unreachable at that moment, the check retries every hour.
 
 ### Move to a new server or a new PostgreSQL major version
 
