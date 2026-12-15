@@ -87,7 +87,8 @@ public sealed class CatalogModule : IFeatureModule
             search.SearchAsync(current.Require(), type, q, limit, ct));
         // Identify a video: the OSHash travels only in the body, read with the strict 64 KiB reader of Remote Lookup.
         routes.Web.MapPost("/identify", async (HttpRequest request, RequestActor current, IdentifyService identify, CancellationToken ct) =>
-            await identify.IdentifyAsync(current.Require(), await SourceApi.SourceApiModule.ReadBodyAsync(request, ct), ct));
+            await identify.IdentifyAsync(current.Require(), await SourceApi.SourceApiModule.ReadBodyAsync(request, ct), ct))
+            .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Lookup));
         routes.Web.MapGet("/records/{id}", (string id, RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
             catalog.GetAsync(current.Require(), id, ct));
         routes.Web.MapPost("/records/{id}/versions", async (

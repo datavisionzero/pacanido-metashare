@@ -105,7 +105,8 @@ public sealed class ImagesModule : IFeatureModule
 
         // Catalog artwork: upload into the member's work, discard a fresh upload, and deliver one use.
         web.MapPost("/images", (string? purpose, HttpRequest request, RequestActor current, ImageStore store, CancellationToken ct) =>
-            store.UploadAsync(current.Require(), purpose, request.Body, ct));
+            store.UploadAsync(current.Require(), purpose, request.Body, ct))
+            .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Upload));
         web.MapDelete("/images/{id}", async (string id, RequestActor current, ImageStore store, CancellationToken ct) =>
         {
             await store.DiscardAsync(current.Require(), id, ct);
@@ -123,7 +124,8 @@ public sealed class ImagesModule : IFeatureModule
         // The signed-in member's profile picture.
         web.MapGet("/account/picture", (RequestActor current, ProfilePictureService service, CancellationToken ct) => service.GetAsync(current.Require(), ct));
         web.MapPut("/account/picture", (HttpRequest request, RequestActor current, ProfilePictureService service, CancellationToken ct) =>
-            service.SetAsync(current.Require(), request.Body, ct));
+            service.SetAsync(current.Require(), request.Body, ct))
+            .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Upload));
         web.MapDelete("/account/picture", async (RequestActor current, ProfilePictureService service, CancellationToken ct) =>
         {
             await service.RemoveAsync(current.Require(), ct);
@@ -145,7 +147,8 @@ public sealed class ImagesModule : IFeatureModule
             return Results.Bytes(logo.Content, "image/webp");
         });
         web.MapPut("/admin/share-logo", (HttpRequest request, RequestActor current, ShareLogoService service, CancellationToken ct) =>
-            service.SetAsync(current.Require(), request.Body, ct));
+            service.SetAsync(current.Require(), request.Body, ct))
+            .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Upload));
         web.MapDelete("/admin/share-logo", async (RequestActor current, ShareLogoService service, CancellationToken ct) =>
         {
             await service.RemoveAsync(current.Require(), ct);
