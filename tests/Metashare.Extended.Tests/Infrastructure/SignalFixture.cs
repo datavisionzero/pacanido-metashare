@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
-using Metashare.Testing;
 using Metashare.TestHost;
+using Metashare.Testing;
 
 namespace Metashare.Extended.Tests.Infrastructure;
 

@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 using Metashare.Core.Catalog;
 using Metashare.Extended.Tests.Infrastructure;
 using Metashare.Server.Features.Catalog;
-using Metashare.Testing;
 using Metashare.TestHost;
+using Metashare.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
