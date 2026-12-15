@@ -1,26 +1,32 @@
 # Deploying pacanido Metashare
 
-This guide installs a share with Docker Compose on a VPS or dedicated server and verifies it over HTTPS. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
+This guide installs a share with Docker Compose on a VPS or dedicated server, verifies it over HTTPS, and keeps it running through updates, backups, and recovery. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
 
-**Status of this guide** — First version. It covers installation, both proxy modes, object storage for member images, setup, verification, safe reruns, version selection, and backups with restore, rollback, and PostgreSQL major upgrades.
+**Status of this guide** — Covers installation in both proxy modes, object storage with Bunny Storage as the reference provider, unattended setup, verification, safe reruns, the check of an already configured share, the eight commands, updates with failed migrations, backups, restore, rollback, and PostgreSQL major upgrades. The ops suites execute the marked command blocks word for word; see [Verification of this guide](#verification-of-this-guide).
 
 ## Contents
 
 - [What gets installed](#what-gets-installed)
 - [Prerequisites](#prerequisites)
+- [Inputs to prepare](#inputs-to-prepare)
 - [1. Get the deployment files](#1-get-the-deployment-files)
 - [2. Configure](#2-configure)
 - [3. Create the protected files](#3-create-the-protected-files)
 - [4. Choose the proxy mode](#4-choose-the-proxy-mode)
-- [Optional: object storage for member images](#optional-object-storage-for-member-images)
-- [5. Start](#5-start)
-- [6. Wait for the right state](#6-wait-for-the-right-state)
-- [7. Complete setup without a browser](#7-complete-setup-without-a-browser)
-- [8. Verify over HTTPS](#8-verify-over-https)
+- [5. Object storage for member images](#5-object-storage-for-member-images)
+- [6. Start](#6-start)
+- [7. Wait for the right state](#7-wait-for-the-right-state)
+- [8. Complete setup without a browser](#8-complete-setup-without-a-browser)
+- [9. Verify over HTTPS](#9-verify-over-https)
+- [Checking a share that is already configured](#checking-a-share-that-is-already-configured)
+- [Safe reruns](#safe-reruns)
+- [When a step fails](#when-a-step-fails)
+- [The eight commands](#the-eight-commands)
 - [Emergency Administrator recovery](#emergency-administrator-recovery)
 - [Backups and restore](#backups-and-restore)
-- [Safe reruns](#safe-reruns)
-- [Selecting a version](#selecting-a-version)
+- [Updates](#updates)
+- [Rollback to an earlier release](#rollback-to-an-earlier-release)
+- [Moving to a new PostgreSQL major version or a new server](#moving-to-a-new-postgresql-major-version-or-a-new-server)
 - [Building the image locally from a tag](#building-the-image-locally-from-a-tag)
 - [Trying it locally without a domain](#trying-it-locally-without-a-domain)
 - [Not available yet](#not-available-yet)
@@ -41,23 +47,43 @@ The files live in [deploy/](../deploy/):
 | `compose.yaml` | `app` and `postgres`, networks, volumes, and secrets |
 | `compose.caddy.yaml` | Adds Caddy (bundled proxy mode, the default) |
 | `compose.proxy.yaml` | Publishes the application on a private address for an existing reverse proxy |
+| `compose.storage.yaml` | Optional: connects S3-compatible object storage for member images |
 | `Caddyfile` | Caddy configuration |
 | `example.env` | Every input with an explanation. Copy it to `.env` |
 
-The share always runs at the root of a domain or subdomain, such as `https://metashare.example.com/`. A path prefix such as `https://example.com/metashare/` is not supported.
+The share always runs at the root of a domain or subdomain, such as `https://metashare.example.com/`. A path prefix such as `https://example.com/metashare/` is not supported. The web app and both APIs keep their own routes under that address.
 
 ## Prerequisites
 
-- A Linux server with Docker Engine and the Docker Compose plugin (`docker compose version` must work). The ops suite runs with Docker 29 and Compose 5. Capacity figures follow in a later milestone.
+- A Linux server with Docker Engine and the Docker Compose plugin (`docker compose version` must work). The ops suites run with Docker 29 and Compose 5 on 64-bit ARM and x86. Released images are built for `linux/amd64`; on another architecture [build the image locally](#building-the-image-locally-from-a-tag). Capacity figures follow with the load scenario.
 - A domain or subdomain whose DNS A record (and AAAA record, if the server has IPv6) points at the server. Set the records before the first start, because Caddy requests the certificate immediately.
 - Bundled proxy mode: TCP ports 80 and 443 and UDP port 443 reachable from the internet and not used by another service.
-- Existing proxy mode: a reverse proxy on the same server (or one that reaches it over a private network) that terminates HTTPS.
-- `openssl` to generate secrets. `jq` is needed only for the standard input variant of unattended setup.
-- Shell access as a user who may run `docker`.
+- Existing proxy mode: a reverse proxy on the same server, or one that reaches it over a private network, that terminates HTTPS.
+- `openssl` to generate secrets and `jq` to read and write JSON. Both are in the package repositories of every common distribution.
+- Shell access as a user who may run `docker`, and `sudo` for one command that prepares the backup directory.
+
+## Inputs to prepare
+
+Collect these before you start. An agent receives them from the operator; nothing else is needed.
+
+| Input | Example in this guide | Where it goes |
+|---|---|---|
+| Public address | `https://metashare.example.com/` | `.env`: `METASHARE_PUBLIC_URL` and `METASHARE_DOMAIN` |
+| Proxy mode | bundled Caddy | `.env`: `COMPOSE_FILE` |
+| Share name | `My Share` | Setup |
+| Administrator user name | `admin` | Setup |
+| Release to install | `0.1.0-rc.1` | Step 1 and [Updates](#updates) |
+| Optional object storage: endpoint, region, bucket | `https://storage.example.com`, `example-region`, `metashare-images` | `.env`, see [step 5](#5-object-storage-for-member-images) |
+| Optional object storage keys, as two files | `/path/to/s3-access-key`, `/path/to/s3-secret-key` | Protected files |
+
+The commands below use exactly these example values. Replace them with your own and nothing else. Passwords and the setup code are created on the server and never need to be typed.
 
 ## 1. Get the deployment files
 
-Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version.
+<!-- Link target docs/releases.md: the release instructions written by the release automation strand (decision record
+0029). Reconcile the two links to it in this guide when that strand merges. -->
+
+Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
 
 ```sh
 git clone --depth 1 --branch v0.1.0-rc.1 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
@@ -70,19 +96,20 @@ Replace `v0.1.0-rc.1` with the release tag you install. Run every later command 
 
 ## 2. Configure
 
+<!-- ops-test: configure -->
 ```sh
-cp example.env .env
+[ -e .env ] || cp example.env .env
 ```
 
-Edit `.env`. It holds no secrets. The most important inputs:
+The command never overwrites an existing `.env`, so it is safe to repeat. Edit `.env` with the values of your [inputs](#inputs-to-prepare). It holds no secrets. The most important settings:
 
 | Input | Example | Meaning |
 |---|---|---|
-| `COMPOSE_FILE` | `compose.yaml:compose.caddy.yaml` | Proxy mode. See [step 4](#4-choose-the-proxy-mode) |
+| `COMPOSE_FILE` | `compose.yaml:compose.caddy.yaml` | Proxy mode and optional object storage. See [step 4](#4-choose-the-proxy-mode) and [step 5](#5-object-storage-for-member-images) |
 | `COMPOSE_PROJECT_NAME` | `metashare` | Prefix of containers, volumes, and networks. Keep it stable: the database volume is named after it |
 | `METASHARE_PUBLIC_URL` | `https://metashare.example.com/` | Public root address. Invitation links, redirects, secure cookies, and the API base URL use it. Include a port only if it is not 443 |
 | `METASHARE_DOMAIN` | `metashare.example.com` | Host name of the public address. Caddy requests the certificate for it (bundled mode only) |
-| `METASHARE_IMAGE` | unset | Image override. Unset uses the version pinned in `compose.yaml`. See [Selecting a version](#selecting-a-version) |
+| `METASHARE_IMAGE` | unset | Image override. Unset uses the version pinned in `compose.yaml`. See [Updates](#updates) |
 | `METASHARE_SECRETS_DIR` | `./secrets` | Directory of the protected files |
 | `METASHARE_BACKUP_DIR` | `./backups` | Host directory mounted at `/data/backups` for the backup commands |
 | `CADDY_TLS` | `acme` | `acme` for a public certificate, `internal` for Caddy's local certificate authority (local trials only) |
@@ -91,35 +118,46 @@ Edit `.env`. It holds no secrets. The most important inputs:
 | `METASHARE_TRUSTED_PROXIES` | `10.84.84.1` | Existing proxy mode: addresses whose forwarded headers the application trusts |
 | `METASHARE_EDGE_SUBNET`, `METASHARE_CADDY_ADDRESS` | `10.84.84.0/24`, `10.84.84.10` | Network between proxy and application. Change both only if the subnet overlaps a network on the host |
 
-`example.env` explains every input in place. Compose stops with a message naming the variable when a required input is missing, for example `METASHARE_PUBLIC_URL`.
+`example.env` explains every input in place. Compose stops with a message naming the variable when a required input is missing, for example `METASHARE_PUBLIC_URL`. Check the result without starting anything:
+
+```sh
+docker compose config --quiet
+```
 
 ## 3. Create the protected files
 
 Secrets reach the containers as Compose secrets, which are files mounted at `/run/secrets/`. They never appear in `.env`, in command arguments, in image layers, or in the container environment (`docker inspect` shows only the file paths).
 
+<!-- ops-test: protected-files -->
 ```sh
 install -d -m 0700 secrets
-(umask 022 && openssl rand -hex 24 > secrets/db_password)
-(umask 022 && : > secrets/setup_code)
+[ -s secrets/db_password ] || (umask 022 && openssl rand -hex 24 > secrets/db_password)
+[ -e secrets/setup_code ] || (umask 022 && : > secrets/setup_code)
 sudo install -d -m 0700 -o 1654 -g 1654 backups
 ```
 
+Each line leaves an existing file alone, so the block is safe to repeat. Never generate `secrets/db_password` a second time: PostgreSQL stores the password in its volume at the first start, and a new file breaks the connection.
+
 | File | Content |
 |---|---|
-| `secrets/db_password` | The PostgreSQL password. Generated once. PostgreSQL stores it in its volume at the first start, so changing the file later breaks the connection |
+| `secrets/db_password` | The PostgreSQL password |
 | `secrets/setup_code` | Optional one-time setup code. **Empty** means the server generates a code that you retrieve with `metashare setup code`. To supply your own, write it instead: `(umask 022 && openssl rand -hex 12 > secrets/setup_code)` |
+| `backups/` | Backup files, owned by the application user 1654 |
 
 **Why the files are mode 0644 inside a 0700 directory.** Each container reads its secrets under its own user (the application as 1654, PostgreSQL as 70), so the files must be readable by those users. The directory, readable only by you, keeps other users of the host away from them.
 
-Keep `.env` and the `secrets/` directory in your own safe storage as well. A backup of the share does not contain the server configuration: the domain, the database password, the proxy mode, and the object storage credentials. Member images are not part of the backup either; see [object storage](#optional-object-storage-for-member-images).
+**Keep the server configuration yourself.** Copy `.env` and the `secrets/` directory to your own safe storage. A backup of the share does not contain them: the domain, the database password, the proxy mode, and the object storage credentials stay outside. Member images are not part of the backup either; see [step 5](#5-object-storage-for-member-images).
 
 ## 4. Choose the proxy mode
 
 ### Bundled Caddy (default)
 
+<!-- ops-test: env-caddy -->
 ```sh
 COMPOSE_FILE=compose.yaml:compose.caddy.yaml
 CADDY_TLS=acme
+METASHARE_PUBLIC_URL=https://metashare.example.com/
+METASHARE_DOMAIN=metashare.example.com
 ```
 
 - Caddy is the only service with published ports (80, 443, and 443/UDP for HTTP/3). The application and PostgreSQL publish none.
@@ -131,15 +169,17 @@ CADDY_TLS=acme
 
 Use this mode when another proxy (Traefik, Nginx Proxy Manager, nginx, or your own Caddy) already owns ports 80 and 443.
 
+<!-- ops-test: env-proxy -->
 ```sh
 COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+METASHARE_PUBLIC_URL=https://metashare.example.com/
 APP_BIND_ADDRESS=127.0.0.1
 APP_PORT=8080
 METASHARE_TRUSTED_PROXIES=10.84.84.1
 ```
 
 - The stack publishes no public HTTP or HTTPS port. The application listens on `APP_BIND_ADDRESS:APP_PORT` over plain HTTP for your proxy. Never bind a public address.
-- Your proxy terminates HTTPS for the public address and forwards everything under `/` to the application. It must keep the `Host` header, append the client address to `X-Forwarded-For`, and set `X-Forwarded-Proto: https`. An nginx example for a proxy on the same host (the ops suite runs the same directives with `proxy_pass http://app:8080` from a container on the edge network):
+- Your proxy terminates HTTPS for the public address at the root of the domain and forwards everything under `/` to the application, without a path prefix. It must keep the `Host` header, append the client address to `X-Forwarded-For`, and set `X-Forwarded-Proto: https`. An nginx example for a proxy on the same host (the ops suite runs the same directives with `proxy_pass http://app:8080` from a container on the edge network):
 
   ```nginx
   location / {
@@ -152,53 +192,80 @@ METASHARE_TRUSTED_PROXIES=10.84.84.1
 
 - **`METASHARE_TRUSTED_PROXIES`** lists the addresses or networks (CIDR, comma-separated) whose forwarded headers the application trusts. Every other sender's `X-Forwarded-For` is ignored, so it cannot change the address used for throttling. Set it to the address the application sees for your proxy:
   - A proxy on the same host that connects to `127.0.0.1:APP_PORT` reaches the application through the gateway of the edge network: `10.84.84.1` with the default subnet.
-  - A proxy container attached to the edge network (`<COMPOSE_PROJECT_NAME>_edge`) with a fixed address, for example `docker network connect --ip 10.84.84.20 metashare_edge my-proxy`, is trusted with that address. It then forwards to `http://app:8080`. The ops suite uses this setup.
+  - A proxy container attached to the edge network (`<COMPOSE_PROJECT_NAME>_edge`) with a fixed address, for example `docker network connect --ip 10.84.84.20 metashare_edge my-proxy`, is trusted with that address. It then forwards to `http://app:8080`. The ops suites use this setup.
   - Compose refuses to start this mode without the setting and names it.
 - Your proxy should not write access logs that contain query strings, or should drop them, because third-party clients may put tokens in URLs.
 
-## Optional: object storage for member images
+## 5. Object storage for member images
 
-Catalog artwork and member profile pictures live only in S3-compatible object storage, never on the server's disk. A share runs without it: the share logo is stored in the database and always works, and artwork and profile pictures stay disabled until a connection is configured and verified. You can add the storage before the first start or later, followed by `docker compose up -d`.
+Catalog artwork and member profile pictures live only in S3-compatible object storage, never on the server's disk. The storage is optional: without it the share runs, the share logo (stored in the database) works, and artwork and profile pictures stay disabled. You can add it before the first start or later, followed by `docker compose up -d`.
 
-**Provider.** Metashare uses only basic S3 object operations (upload, read, list, delete) with AWS Signature Version 4, no multipart uploads, no presigned links, and no provider-specific extensions. [Bunny Storage](https://docs.bunny.net/storage/s3) is the reference provider; other S3-compatible services work without a compatibility assurance. Create a storage zone (a bucket) only for this share:
+**Provider.** Metashare uses only basic S3 object operations (upload, read, list, delete) with AWS Signature Version 4: no multipart uploads, no presigned links, no object versioning or object lock, and no provider-specific extensions. [Bunny Storage](https://docs.bunny.net/storage/s3) is the reference provider; other S3-compatible services work without a compatibility assurance. Whatever the provider:
 
-- **Keep it private.** Do not attach a pull zone, CDN, website hosting, or public access policy. Metashare checks each viewer's permission and streams the image itself; the connection test fails with `bucket_public` when the bucket serves files without a signature.
-- **Replicate it across at least two regions.** Member images are not part of the share's backup, which keeps only their IDs and record associations, so the provider's replication is their only safeguard. With Bunny Storage, choose replication regions for the zone.
-- Use credentials with read, write, list, and delete rights on this bucket only.
+- **Keep the bucket private.** Do not attach a CDN, pull zone, website hosting, or public access policy. Metashare is the bucket's only client: it checks each viewer's permission and streams the image itself. The connection test fails with `bucket_public` when the bucket serves files without a signature.
+- **Replicate it across at least two regions.** Member images are not part of the share's backup, which keeps only their IDs and record associations, so the provider's replication is their only safeguard.
+- **Use it for this share only**, with credentials that can upload, read, list, and delete in this bucket.
 
-**Configuration.** Add `compose.storage.yaml` to `COMPOSE_FILE` and set the endpoint, region, and bucket in `.env`; the keys go into protected files like the database password:
+### Bunny Storage
 
+Bunny Storage offers its S3-compatible API only on storage zones created with it. Following [Bunny's S3 documentation](https://docs.bunny.net/storage/s3) (a public preview at the time of writing):
+
+1. In the bunny.net dashboard, open **Storage → Add Storage Zone**. Enter a name of at least four letters, digits, or dashes, for example `metashare-images`. The zone name is the bucket name.
+2. Turn on **S3 Compatibility**. It can only be chosen when the zone is created; an existing zone without it cannot be switched over.
+3. Choose the main region and at least one **replication region**. Replication cannot be added to the S3 API of an existing zone later, so decide now.
+4. Do **not** connect a pull zone. A pull zone is Bunny's CDN and would serve the files publicly.
+5. Open the zone's **Access** tab. For the S3 API the **access key is the zone name** and the **secret key is the zone password**. Store the password as a file in your password manager or on the server, never in a command line.
+
+The values for `.env`:
+
+| Input | Bunny Storage value |
+|---|---|
+| `METASHARE_S3_ENDPOINT` | `https://<region>-s3.storage.bunnycdn.com`, with the main region's code, for example `https://de-s3.storage.bunnycdn.com` (Frankfurt). Other codes: `ny`, `la`, `sg`, `syd`, `uk`, `se`, `jh` |
+| `METASHARE_S3_REGION` | The same region code, for example `de` |
+| `METASHARE_S3_BUCKET` | The zone name |
+| `METASHARE_S3_PATH_STYLE` | `true` (the default) |
+
+Bunny limits a zone to 500 requests per second, far above what a community share needs. The live check of the reference provider is described in the [release policy](../Vision.md#releases-and-updates); it runs only with credentials for a dedicated test zone.
+
+### Configuration
+
+Add `compose.storage.yaml` to `COMPOSE_FILE` and set the endpoint, region, and bucket in `.env`:
+
+<!-- ops-test: env-storage -->
 ```sh
-# .env
 COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.storage.yaml
 METASHARE_S3_ENDPOINT=https://storage.example.com
 METASHARE_S3_REGION=example-region
 METASHARE_S3_BUCKET=metashare-images
 ```
 
+In existing proxy mode the first line is `COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.storage.yaml`. Put the two keys into protected files. Copy them from the files you received, so they never appear on a command line or in the shell history:
+
+<!-- ops-test: storage-keys -->
 ```sh
-(umask 022 && printf '%s' 'ACCESS-KEY-FROM-THE-PROVIDER' > secrets/s3_access_key)
-(umask 022 && printf '%s' 'SECRET-KEY-FROM-THE-PROVIDER' > secrets/s3_secret_key)
+(umask 022 && cp /path/to/s3-access-key secrets/s3_access_key)
+(umask 022 && cp /path/to/s3-secret-key secrets/s3_secret_key)
 ```
 
-Paste the values in an editor rather than on the command line if your shell keeps a history.
+To type a key instead, run `(umask 022 && cat > secrets/s3_secret_key)`, paste the key, and press Ctrl-D. Both forms write into an existing file in place. Do not replace a secret file with a new one (for example with `install` or `mv`) while the share runs: Docker mounts the file itself, and the running containers keep seeing the old, deleted file. After changing a key, run `docker compose up -d --force-recreate app`.
 
 | Input | Meaning |
 |---|---|
-| `METASHARE_S3_ENDPOINT` | HTTPS address of the provider's S3 API, as the provider documents it for the zone |
+| `METASHARE_S3_ENDPOINT` | HTTPS address of the provider's S3 API |
 | `METASHARE_S3_REGION` | Region name used for request signing |
 | `METASHARE_S3_BUCKET` | The bucket (storage zone) name |
 | `METASHARE_S3_PATH_STYLE` | `true` (default) for `https://endpoint/bucket/key` addresses, `false` for `https://bucket.endpoint/key` |
-| `secrets/s3_access_key`, `secrets/s3_secret_key` | The access key and secret key. They reach the application as files (`METASHARE_S3_ACCESS_KEY_FILE`, `METASHARE_S3_SECRET_KEY_FILE`) and never enter the database, the backup, the web app, or the logs |
+| `secrets/s3_access_key`, `secrets/s3_secret_key` | The keys. They reach the application as files (`METASHARE_S3_ACCESS_KEY_FILE`, `METASHARE_S3_SECRET_KEY_FILE`) and never enter the database, the backup, the web app, or the logs |
 
 Compose stops with a message naming the variable when one of the three values is missing. An incomplete configuration in the application environment (for example a key file without an endpoint) stops the application at start with a message that names only the missing variables.
 
-**Verify.** Setup checks the connection with signed requests: upload, read, list, an anonymous read that must fail, and deletion of a test object under `metashare-verification/`. When the check passes, setup enables artwork and profile pictures. Afterwards an Administrator reruns the check and sees the state, the connection details without keys, and the usage through the administration endpoints `POST /api/web/admin/storage/verify` and `GET /api/web/admin/storage` (the web administration page builds on them). `state` is `not_configured`, `unverified`, `available`, or `unreachable`. When the storage is unreachable, records stay readable without images, uploads fail with `storage_unavailable`, and the status reports the failure until a request succeeds again. After changing the endpoint, region, bucket, or keys, run the check again: until it passes for the new connection, artwork and profile pictures cannot be switched on.
+**Verify.** Setup checks the connection with signed requests: upload, read, list, an anonymous read that must fail, and deletion of a test object under `metashare-verification/`. When the check passes, setup enables artwork and profile pictures. [Step 9](#9-verify-over-https) shows the state. Afterwards an Administrator reruns the check and sees the state, the connection details without keys, and the usage on the administration page, or through `POST /api/web/admin/storage/verify` and `GET /api/web/admin/storage`. `state` is `not_configured`, `unverified`, `available`, or `unreachable`. When the storage is unreachable, records stay readable without images, uploads fail with `storage_unavailable`, and the status reports the failure until a request succeeds again. After changing the endpoint, region, bucket, or keys, run the check again: until it passes for the new connection, artwork and profile pictures cannot be switched on.
 
 **Deletion.** Metashare deletes a stored file 30 days after its last reference ended, so a restore of a backup up to 30 days old finds its images. Replaced and removed profile pictures are deleted at once. A daily sweep also removes files under `images/` and `thumbnails/` that Metashare does not know, 30 days after it first saw them, for example after a restore of an older backup. Do not put other data in this bucket.
 
-## 5. Start
+## 6. Start
 
+<!-- ops-test: start -->
 ```sh
 docker compose pull
 docker compose up -d
@@ -206,19 +273,23 @@ docker compose up -d
 
 `docker compose up -d` returns once the containers are created. The application then waits for PostgreSQL, applies all pending database migrations, and prepares the setup code before it listens. A failed migration stops the application with a nonzero status and one log line naming the migration and the cause (`docker compose logs app`). Logs never contain secrets, setup codes, or lookup hashes.
 
-## 6. Wait for the right state
+## 7. Wait for the right state
 
 `metashare status` reports the state. Run it inside the application container. Use `-T` in scripts so no terminal is allocated.
 
+<!-- ops-test: wait -->
 ```sh
-docker compose exec -T app metashare status --json
+until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
 ```
+
+The loop repeats while the server is starting and stops at the first other result. Then look at the exit code of one more `docker compose exec -T app metashare status --json`:
 
 | Exit code | `state` in JSON | Meaning | Next step |
 |---|---|---|---|
-| 4 | `starting` (or `unavailable`) | The server is starting, applying migrations, or cannot reach its database | Wait and repeat. Check `docker compose logs app` if it lasts more than a few minutes |
-| 6 | `awaiting_setup` | Ready, but initial setup is pending | [Complete setup](#7-complete-setup-without-a-browser) |
-| 0 | `ready` | Configured and ready for sign-in | [Verify](#8-verify-over-https) |
+| 4 | `starting` or `unavailable` | The server is starting, applying migrations, or cannot reach its database | Wait and repeat. Check `docker compose logs app` if it lasts more than a few minutes |
+| 6 | `awaiting_setup` | Ready, but initial setup is pending | [Complete setup](#8-complete-setup-without-a-browser) |
+| 0 | `ready` | Configured and ready for sign-in | [Verify](#9-verify-over-https) |
+| 1 | none | The container is not running, for example after a [failed migration](#when-a-step-fails) | `docker compose ps app` and `docker compose logs --tail 50 app` |
 
 ```json
 {"state":"starting","version":"0.1.0-rc.1"}
@@ -226,52 +297,64 @@ docker compose exec -T app metashare status --json
 {"state":"ready","setup":"complete","version":"0.1.0-rc.1"}
 ```
 
-A loop that waits until the server leaves the starting state:
+**Health and readiness endpoints.** The server answers two unauthenticated endpoints, also through the proxy at the public address. Monitoring can use them.
 
-```sh
-until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
-```
+| Endpoint | Answer |
+|---|---|
+| `/healthz` | `200 {"status":"alive"}` whenever the server listens |
+| `/readyz` | `200 {"status":"ready","setup":"pending"\|"complete","version":…}` after every migration is applied. `503` with `"status":"unavailable"` while PostgreSQL cannot be reached. The server does not listen before its migrations finish, so during startup the proxy answers `502` |
 
-All commands share one table of exit codes: 0 success or ready, 1 failure, 2 invalid input, 3 setup already complete, 4 starting or database unavailable, 5 setup code rejected or not revealable, 6 awaiting setup, 7 not available in this build (no command uses it now), 8 backup damaged, 9 backup incompatible, 10 confirmation required, 11 share in use. [Backups and restore](#backups-and-restore) lists them per backup command. Every command has `--help` and `--json`. JSON output never contains secrets. `docker compose ps` also shows the application as `healthy` once it is ready (setup pending or complete).
+`docker compose ps` shows the application as `healthy` once `/readyz` succeeds (setup pending or complete).
 
-## 7. Complete setup without a browser
+## 8. Complete setup without a browser
 
-Setup creates the first Administrator, activates the built-in Standard metadata profile, and invalidates the setup code in one transaction. The defaults are invitation-only registration, optional email addresses, no SMTP needed, and artwork disabled. You can also complete setup in the web wizard at the public address with the same code.
+Setup creates the first Administrator, activates the built-in Standard metadata profile, and invalidates the setup code in one transaction. The defaults are invitation-only registration, optional email addresses, no SMTP needed, and artwork enabled only with a verified object storage connection. You can also complete setup in the web wizard at the public address with the same code.
 
 ### Get the setup code
 
 With an empty `secrets/setup_code`, retrieve the generated code explicitly. It is printed only by this command, only while setup is pending, and only as a bare line on standard output so a script can capture it.
 
+<!-- ops-test: setup-code -->
 ```sh
 umask 077
-docker compose exec -T app metashare setup code > setup-code
+docker compose exec -T app metashare setup code > setup-code.new && mv setup-code.new setup-code
 ```
 
-With a code in `secrets/setup_code`, use that file instead. `setup code` never reveals a configured code (exit 5).
+With a code in `secrets/setup_code`, use that file instead (`cp secrets/setup_code setup-code`). `setup code` never reveals a configured code (exit 5), and after setup it exits 3 and leaves `setup-code` as it was.
+
+### Choose the Administrator password
+
+<!-- ops-test: admin-password -->
+```sh
+umask 077
+[ -s admin-password ] || openssl rand -base64 24 > admin-password
+```
+
+Use your own password file instead if you prefer. Keep the password in your password manager.
 
 ### Option A: standard input
 
-Build the setup document from protected files with `jq` and pipe it into `setup init`. Nothing secret appears on a command line.
+Build the setup document from the protected files with `jq` and pipe it into `setup init`. Nothing secret appears on a command line.
 
+<!-- ops-test: setup-stdin -->
 ```sh
-umask 077
-openssl rand -base64 24 > admin-password
 jq -n --rawfile c setup-code --rawfile p admin-password \
   '{setupCode: ($c | rtrimstr("\n")), shareName: "My Share",
     administrator: {username: "admin", password: ($p | rtrimstr("\n"))}}' \
   | docker compose exec -T app metashare setup init --input - --json
 ```
 
-The document has the same fields as the web wizard: `setupCode`, `shareName`, `administrator` (`username`, `password`, optional `email` and `displayName`), and optional `settings`. Use your own password file instead of generating one if you prefer. Keep `admin-password` in your password manager and delete the local copies afterwards.
+The document has the same fields as the web wizard: `setupCode`, `shareName`, `administrator` (`username`, `password`, optional `email` and `displayName`), and optional `settings`.
 
 ### Option B: files
 
 Mount the files read-only into a one-off container. The files must be readable by the container user, so place them, mode 0644, in a directory that only you can read.
 
+<!-- ops-test: setup-files -->
 ```sh
 install -d -m 0700 setup-input
 install -m 0644 setup-code setup-input/code
-(umask 022 && openssl rand -base64 24 > setup-input/password)
+install -m 0644 admin-password setup-input/password
 docker compose run --rm --no-deps -T \
   -v "$PWD/setup-input/code:/run/setup/code:ro" \
   -v "$PWD/setup-input/password:/run/setup/password:ro" \
@@ -284,7 +367,7 @@ Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`op
 ### Result
 
 ```json
-{"result":"configured","shareName":"My Share","administrator":"admin","signInUrl":"https://metashare.example.com/"}
+{"result":"configured","shareName":"My Share","administrator":"admin","signInUrl":"https://metashare.example.com/","warnings":[]}
 ```
 
 | Exit code | Meaning |
@@ -295,57 +378,150 @@ Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`op
 | 4 | The server is still starting. Wait and retry |
 | 5 | The setup code is not valid |
 
-Afterwards `status` exits 0 and `setup code` exits 3. Delete `setup-code` and `setup-input/`.
+Afterwards `status` exits 0 and `setup code` exits 3. Delete `setup-code`, `setup-code.new`, and `setup-input/` once you have verified the share.
 
-## 8. Verify over HTTPS
+## 9. Verify over HTTPS
 
+<!-- ops-test: verify -->
 ```sh
 docker compose exec -T app metashare status
 docker compose exec -T app metashare version
+curl -fsS https://metashare.example.com/readyz
 curl -fsS https://metashare.example.com/api/web/bootstrap
 ```
 
-The bootstrap document reports `"setup":"complete"` and the share name. Then sign in at the public address as the Administrator.
+`/readyz` reports `"setup":"complete"` and the bootstrap document the share name. Then sign in at the public address as the Administrator.
 
-**Check the public URLs.** In the web app, create an invitation under **Administration** and open **Account → API keys**: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same check through the web app's own API (private, used here for verification only):
+**Check the public URLs and the object storage.** In the web app, create an invitation under **Administration** and open **Account → API keys**: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same checks go through the web app's own API (private, used here for verification only):
 
+<!-- ops-test: verify-urls -->
 ```sh
 jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
   | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
       https://metashare.example.com/api/web/session > session.json
-curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys
+curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys | jq '{apiBaseUrl}'
 curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
-  -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations
+  -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations | jq '{link: (.link | split("#")[0] + "#…")}'
+curl -fsS -b cookies https://metashare.example.com/api/web/admin/storage | jq '{state, artworkEnabled, profilePicturesEnabled}'
+curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+  https://metashare.example.com/api/web/session
 rm cookies session.json
 ```
 
-The second command prints `apiBaseUrl`. The third creates a Reader invitation and prints its `link`. If either shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it.
+The second command prints `apiBaseUrl`, the third creates a Reader invitation and prints its link without the secret token, the fourth prints the object storage state and whether artwork and profile pictures are on, and the last signs out again. If an address shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it. With object storage, `state` must be `available`; `not_configured` means `compose.storage.yaml` is missing from `COMPOSE_FILE`, and `unverified` or `unreachable` means the [connection](#5-object-storage-for-member-images) needs attention.
+
+## Checking a share that is already configured
+
+An agent that finds an existing installation, or comes back to one, checks it before it changes anything. The check reads only and is safe to repeat at any time:
+
+<!-- ops-test: check-configured -->
+```sh
+docker compose ps
+docker compose exec -T app metashare status --json
+docker compose exec -T app metashare version --json
+curl -fsS https://metashare.example.com/readyz
+```
+
+`status` exit 0 with `"setup":"complete"` means the share is configured: skip [setup](#8-complete-setup-without-a-browser) entirely. Running it anyway changes nothing (exit 3), but there is no reason to. Exit 6 means setup is still pending; exit 4 means wait. Never run `docker compose down --volumes` to "start fresh": it deletes the database.
+
+## Safe reruns
+
+Every step of this guide can be repeated against a configured share without changing it. The ops suites repeat steps 2 to 9 and compare the accounts, password hashes, settings, and setup state before and after.
+
+- Steps 2 and 3 and the password step keep existing files.
+- `docker compose up -d` again only recreates containers whose configuration changed. The database volume stays.
+- `docker compose restart`, `docker compose down` followed by `docker compose up -d`, or a new image never reopens setup, even when `secrets/setup_code` still holds a code.
+- `setup code` against a configured share exits 3 and keeps `setup-code` as it was.
+- `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code.
+- The checks of step 9 create one more invitation each time and change nothing else.
+
+`docker compose down --volumes` deletes the database. Never use it on a share you want to keep.
+
+## When a step fails
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| `docker compose config` or `up` names a variable such as `METASHARE_PUBLIC_URL` | A required input is missing in `.env` | Set it and repeat the command |
+| `docker compose up` reports a port already allocated | Another service uses 80/443 (Caddy mode) or `APP_PORT` | Stop that service, use the [existing proxy mode](#existing-reverse-proxy), or change the port |
+| `status` keeps exiting 4 with `unavailable`; the log says the database is unavailable | PostgreSQL is not running or rejects the password | `docker compose ps postgres`, `docker compose logs postgres`. A changed `secrets/db_password` does not match the password stored in the volume: put back the original file |
+| `status` exits 1 and `docker compose ps app` shows `restarting` or `exited` | Startup stopped, for example after a failed migration or an incomplete object storage configuration | `docker compose logs --tail 50 app` names the cause. For a failed migration see [Updates](#if-an-update-fails) |
+| `setup init` exits 5 | Wrong setup code | Retrieve it again with `setup code`, or copy `secrets/setup_code` if you supplied one |
+| `setup init` exits 2 | Invalid input, for example a short password | The JSON error lists each field. Fix the input and repeat |
+| HTTPS fails or shows a certificate warning in Caddy mode | DNS does not point at the server yet, or ports 80/443 are blocked | Fix DNS or the firewall; Caddy retries on its own. `docker compose logs caddy` shows the ACME errors |
+| `curl https://…/readyz` answers 502 | The application is not listening: still migrating, or stopped | Use `status` and the application log as above |
+| Invitation link or API base URL shows the wrong address | `METASHARE_PUBLIC_URL` is wrong | Correct it in `.env` and run `docker compose up -d` |
+| The storage `state` is `unverified` or `unreachable` | Wrong endpoint, region, bucket, or keys, or the bucket is public (`bucket_public`) | Correct `.env` or the key files, `docker compose up -d`, then rerun the check in **Administration** |
+| After an update `status` reports `awaiting_setup` for a share that was configured | The database volume does not hold the share, typically because PostgreSQL was switched to a new major version in place | Do **not** run setup. Stop the application and follow [Moving to a new PostgreSQL major version](#moving-to-a-new-postgresql-major-version-or-a-new-server) |
+
+Every step can be repeated after the fix; see [Safe reruns](#safe-reruns).
+
+## The eight commands
+
+The `metashare` command line runs inside the application container. It has exactly these eight commands. Each has `--help` and `--json`; JSON output never contains secrets, and secrets come only from files or standard input (`-`).
+
+| Command | Purpose | Run it with |
+|---|---|---|
+| `setup code` | Retrieve the generated one-time code while initial setup is pending | `docker compose exec -T app metashare setup code` |
+| `setup init` | Complete initial setup with the code and the supplied settings. Leaves an existing share unchanged | [Step 8](#8-complete-setup-without-a-browser) |
+| `status` | Report health, setup status, and readiness for sign-in | `docker compose exec -T app metashare status --json` |
+| `version` | Show the installed Metashare version | `docker compose exec -T app metashare version` |
+| `backup create` | Write a backup of the share's database and logo | [Backups](#backups-and-restore) |
+| `backup verify` | Check a backup's integrity without changing the share | [Backups](#backups-and-restore) |
+| `backup restore` | Restore the entire share from a backup | [Restore](#restore) |
+| `admin recover` | Restore access to an existing Administrator in an emergency | [Emergency recovery](#emergency-administrator-recovery) |
+
+All commands share one table of exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Success, or ready |
+| 1 | Failure, for example an account that is not an existing Administrator, or a database error |
+| 2 | Invalid input: unknown command or option, missing or unreadable file, a password that breaks the rules, a secret given as an argument |
+| 3 | Setup is already complete; nothing was changed |
+| 4 | The server is starting or the database is unavailable |
+| 5 | Setup code rejected, or a code from the configuration that `setup code` does not reveal |
+| 6 | Setup is still pending |
+| 7 | Reserved, no longer used |
+| 8 | Backup damaged |
+| 9 | Backup incompatible: from a newer version or another build |
+| 10 | Confirmation required (`--replace-existing`) |
+| 11 | Share in use: the server is running, or a migration or restore holds the lock |
 
 ## Emergency Administrator recovery
 
-When an Administrator has lost their password and their recovery codes, and no other Administrator can issue a temporary code, reset the password from the server console. The command works only for an existing Administrator. It never creates an account or changes a role.
+When an Administrator has lost their password and their recovery codes, and no other Administrator can issue a temporary code, reset the password from the server console. The command works only for an existing Administrator, even when the share has only one. It never creates an account, changes a role, or reopens setup.
 
+<!-- ops-test: admin-recover -->
 ```sh
-printf '%s\n' 'a new long passphrase' | docker compose exec -T app metashare admin recover --username founder --password-file - --json
+umask 077
+[ -s new-password ] || openssl rand -base64 24 > new-password
+docker compose exec -T app metashare admin recover --username admin --password-file - --json < new-password
 ```
 
-Standard input keeps the password out of the process list. To keep it out of shell history as well, pipe it from a protected file (`docker compose exec -T app metashare admin recover --username founder --password-file - < new-password`). The command ends every session of that Administrator, invalidates their recovery and backup codes, logs the event with the server console as source, and notifies the other Administrators. Their authenticator stays enrolled. Add `--reset-2fa` only when the authenticator is lost too; the Administrator must then enroll a new one at the next sign-in. Exit codes: 0 recovered, 1 not an existing Administrator, 2 invalid input or a password that breaks the password rules, 6 setup still pending.
+The password travels on standard input, so it stays out of the process list and the shell history. The command:
+
+- ends every session of that Administrator;
+- invalidates their password recovery codes and their 2FA backup codes;
+- logs the event in the administration log with the time, the account, the server console as source, and whether 2FA was reset, never the password;
+- notifies the other Administrators.
+
+The authenticator stays enrolled, so the next sign-in still asks for the second factor. Add `--reset-2fa` only when the authenticator is lost too: the old authenticator stops working and the Administrator must enroll and verify a new one at the next sign-in before reaching anything else, even when 2FA is optional on the share. Exit codes: 0 recovered, 1 not an existing Administrator, 2 invalid input or a password that breaks the password rules, 4 database unavailable, 6 setup still pending. Give the new password to the Administrator through a safe channel and delete `new-password`.
 
 ## Backups and restore
 
 `backup create` writes one file with a consistent copy of the whole database while the share keeps serving requests: accounts, settings, the profile, the catalog, scheduled deadlines, the administration log, the share logo, and which images each record and member uses. It also contains the application's own keys, which protect sign-in cookies and encrypt 2FA secrets and the SMTP password, so a restore on a new server needs nothing else from the old one. It does not contain `.env`, the `secrets/` directory, the object storage credentials, or the images in object storage; keep those as described in [step 3](#3-create-the-protected-files).
 
-**Treat every backup file as a secret.** It is not encrypted and holds password hashes, 2FA secrets, and email addresses. Metashare creates it readable only by the application user (mode 0600) in `/data/backups`, which is the host directory `backups/` (`METASHARE_BACKUP_DIR`). Encrypt it before it leaves the server, for example with your off-site backup tool, and delete old files with your own retention. Metashare has no built-in scheduler; run the command from cron or a systemd timer.
+**Treat every backup file as a secret.** It is not encrypted and holds password hashes, 2FA secrets, and email addresses. Metashare creates it readable only by the application user (mode 0600) in `/data/backups`, which is the host directory `backups/` (`METASHARE_BACKUP_DIR`). Encrypt it before it leaves the server, for example with your off-site backup tool, and delete old files with your own retention. Metashare never makes a backup on its own: it has no scheduler, and updates do not back up. Run the command from cron or a systemd timer if you want regular backups.
 
 ### Create and verify
 
+<!-- ops-test: backup -->
 ```sh
-docker compose exec -T app metashare backup create --json
-docker compose run --rm --no-deps -T app backup verify /data/backups/metashare-backup-20270301T090000Z.zip \
-  --sha256 3f5c...e1 --json
+docker compose exec -T app metashare backup create --json > backup.json
+docker compose run --rm --no-deps -T app backup verify "$(jq -r .file backup.json)" --sha256 "$(jq -r .sha256 backup.json)" --json
 ```
 
-`backup create` prints the file name, size, SHA-256, creation time, version, and row counts, and nothing secret. Options: `--output-dir DIR` (default `/data/backups`; the file is named `metashare-backup-<UTC time>.zip`) or `--output-file PATH`; `--output-file -` writes the file to standard output for a pipe into your own tool, with messages on standard error:
+`backup create` prints the file name, size, SHA-256, creation time, version, and row counts, and nothing secret; `backup.json` keeps them for the later commands. Options: `--output-dir DIR` (default `/data/backups`; the file is named `metashare-backup-<UTC time>.zip`) or `--output-file PATH`; `--output-file -` writes the file to standard output for a pipe into your own tool, with messages on standard error:
 
 ```sh
 docker compose exec -T app metashare backup create --output-file - | age -r age1... > metashare-$(date +%F).zip.age
@@ -357,88 +533,128 @@ docker compose exec -T app metashare backup create --output-file - | age -r age1
 
 A restore replaces the entire share with the backup and never merges. It needs the server stopped, because the share serves no requests during a restore, and runs through `docker compose run`:
 
+<!-- ops-test: restore -->
 ```sh
 docker compose stop app
-docker compose run --rm --no-deps -T app backup restore /data/backups/metashare-backup-20270301T090000Z.zip --json
+docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json
 docker compose up -d app
-docker compose exec -T app metashare status --json
 ```
 
-- On a database that already holds a share, add `--replace-existing`. Without it the command exits 10 and changes nothing. An empty database, or one where setup is still pending, needs no confirmation.
+Then wait with the loop of [step 7](#7-wait-for-the-right-state); `status` exits 0.
+
+- `--replace-existing` confirms that the database already holds a share. Without it the command exits 10 and changes nothing. An empty database, or one where setup is still pending, needs no confirmation.
 - The command first warns that **accounts deleted and API keys revoked since the backup was created may reappear**. Review them before reopening the share.
-- A backup from an older version restores and is migrated forward in the same step; the report lists `migrationsApplied`. A backup from a newer version, or from a different build of the same version, is refused with exit 9. Update Metashare first.
+- A backup from the same or an older version restores and is migrated forward in the same step; the report lists `migrationsApplied`. A backup from a newer version, or from a different build of the same version, is refused with exit 9. Update Metashare first.
 - If anything fails, the restore changes nothing: it runs in one database transaction.
 
 **After a restore:**
 
 - Setup stays closed and every account keeps its password and second factor.
 - Every restored session has ended (`sessionsEnded`).
-- Every restored API key is revoked permanently (`apiKeysRevoked`); members create new keys. For a planned move to a new server, add `--keep-api-keys` so integrations keep working.
+- Every restored API key is revoked permanently (`apiKeysRevoked`); members create new keys. For a planned move to a new server or a PostgreSQL major upgrade, add `--keep-api-keys` so integrations keep working.
 - The share is **under review**: only Administrators can sign in, with their restored second factor or through [emergency recovery](#emergency-administrator-recovery). Other members, their API keys, and new registrations are refused with the code `share_under_review`. Deadlines that passed while the share was down (account deletions, suspension ends, review timers) run once the server starts, except that automatic approval of members' contributions waits for the reopening.
-- After reviewing accounts and credentials, an Administrator reopens the share for all members: `POST /api/web/admin/restore-review/reopen` with an Administrator's web session (`GET /api/web/admin/restore-review` shows the state). The administration log records the restore and the reopening.
+- After reviewing accounts and credentials, an Administrator reopens the share for all members in **Administration**, or with `POST /api/web/admin/restore-review/reopen` and an Administrator's web session (`GET /api/web/admin/restore-review` shows the state). The administration log records the restore and the reopening.
 
 The report also names the post-restore steps that ran (`postRestoreSteps`) and the number of stored image files the backup knows (`imageFiles`).
 
-**Images after a restore.** The image files themselves stay in object storage and are not part of the backup. Keep the same bucket and storage credentials in `.env`, then verify the connection again as an Administrator (`POST /api/web/admin/storage/verify`). Stored images are delivered at once, but the restored share shows the connection as not verified until it has checked the connection itself, and switching artwork or profile pictures on waits for that check. Shortly after the server starts, Metashare compares the restored database with the bucket:
+**Images after a restore.** The image files themselves stay in object storage and are not part of the backup. Keep the same bucket and storage credentials in `.env`, then verify the connection again as an Administrator. Stored images are delivered at once, but the restored share shows the connection as not verified until it has checked the connection itself, and switching artwork or profile pictures on waits for that check. Shortly after the server starts, Metashare compares the restored database with the bucket:
 
 - An image the backup knows but the bucket no longer holds, for example because the backup is older than the 30-day deletion delay, is listed for Administrators at `GET /api/web/admin/images/missing` with the records and profile pictures that used it. The records stay readable without it; contributors can upload the image again.
 - A file in the bucket that the restored share does not know, for example an image uploaded after the backup was created, is removed 30 days after the check first found it. Restoring a newer backup within that time keeps it.
 
 If object storage is unreachable at that moment, the check retries every hour.
 
-### Move to a new server or a new PostgreSQL major version
+## Updates
 
-1. On the old server, `backup create`, then `backup verify --sha256` on the copied file.
-2. On the new server, install as in steps 1 to 5, with the same release, but do not run setup. For a PostgreSQL major upgrade on the same server, keep `.env` and `secrets/`, run `docker compose down`, remove only the database volume (`docker volume rm <project>_pgdata`), update to the release that pins the new major version, and run `docker compose up -d postgres`.
-3. Restore as above, with `--keep-api-keys` for a planned move, and start the application.
+Metashare never checks for updates or installs them on its own. You choose a release, apply it with Docker Compose, and confirm the result. The [release instructions](releases.md) explain the version numbers, the moving tags, and the pinned deployment files of each release.
 
-### Updates and rollback
+**Before every update, back up.** Run [Create and verify](#create-and-verify) and keep `backup.json` and the file. The update itself makes **no** backup, and without one there is no way back: Metashare has no in-place downgrade.
 
-Before every update, run `backup create` and `backup verify`. There is no in-place downgrade, even when the schema did not change. To return to the earlier release after an update, set the earlier `METASHARE_IMAGE`, stop the application, restore the backup from before the update with `--replace-existing`, and start it again. Everything that changed after the backup is lost. Without such a backup, rollback is impossible.
+Select the release in `.env` (or replace the deployment files with those of the new release, keeping `.env`, `secrets/`, and `backups/`):
 
-If an update stops at startup with a failed migration, the failed migration left no trace, because each migration runs in its own transaction, but migrations of the same update that ran before it stay applied, and the previous release refuses a schema it does not know. Keep the new release stopped, report the failure, and either wait for a fixed release or roll back as above with the backup from before the update.
-
-### Exit codes
-
-| Code | `backup create` | `backup verify` | `backup restore` |
-|---|---|---|---|
-| 0 | Backup written | Intact and restorable by this version | Restored |
-| 1 | Database error, or a table this version does not know | — | Database error or failed migration; nothing changed |
-| 2 | Invalid options, missing directory, or existing file | Missing or unreadable file | Missing or unreadable file |
-| 4 | Database unavailable, or the server is still migrating | — | Database unavailable |
-| 8 | — | Damaged: structure, checksum, row count, or `--sha256` mismatch | Damaged file |
-| 9 | — | Newer format or version, or a different build | Newer format or version, or a different build |
-| 10 | — | — | The target holds a share and `--replace-existing` is missing |
-| 11 | A migration or a restore is running | — | The server is running, or another restore or a migration holds the lock |
-
-## Safe reruns
-
-Everything above can be repeated against a configured share without changing it.
-
-- `docker compose up -d` again only recreates containers whose configuration changed. The database volume stays.
-- `docker compose restart`, `docker compose down` followed by `docker compose up -d`, or a new image never reopens setup, even when `secrets/setup_code` still holds a code.
-- `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code.
-- `status` exits 0 for a configured share, so an agent can confirm the state before doing anything else.
-
-`docker compose down --volumes` deletes the database. Never use it on a share you want to keep.
-
-## Selecting a version
-
-`compose.yaml` of each release pins `ghcr.io/datavisionzero/pacanido-metashare:<version>` to that release. Image tags carry the version without the leading `v` of the Git tag, for example `0.1.0-rc.1`. The moving tags `latest` (newest stable release) and `rc` (newest release candidate) exist, but pin an exact version in production.
-
-To select another version, set it in `.env` and apply it:
-
+<!-- ops-test: env-update -->
 ```sh
 METASHARE_IMAGE=ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2
 ```
 
+Image tags carry the version without the leading `v` of the Git tag. The moving tags `latest` (newest stable release) and `rc` (newest release candidate) exist, but pin an exact version. Then apply it and wait:
+
+<!-- ops-test: update -->
 ```sh
 docker compose pull app
 docker compose up -d
+until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
 docker compose exec -T app metashare version
 ```
 
-Startup applies pending migrations automatically. There is no in-place downgrade: returning to an earlier version needs a backup from before the update (see [Updates and rollback](#updates-and-rollback)). Read the release notes first. A release that changes the PostgreSQL major version says so; move as in [Move to a new server or a new PostgreSQL major version](#move-to-a-new-server-or-a-new-postgresql-major-version).
+The new container applies every pending migration **before** it listens, so neither `/readyz` nor the web app or the APIs answer until the schema is complete: `status` reports `starting` (exit 4) and the proxy answers 502 meanwhile. Then `status` exits 0 and `version` shows the new version. A release that changes the PostgreSQL major version says so in its release notes; follow [Moving to a new PostgreSQL major version](#moving-to-a-new-postgresql-major-version-or-a-new-server) instead.
+
+### If an update fails
+
+When a migration fails, the application stops with a nonzero exit status, and Docker restarts it again and again without success; the share stays unavailable and never serves requests on a half-migrated database. `status` exits 1 because the container is not running, `docker compose ps app` shows `restarting`, and the log names the migration and the cause, without credentials:
+
+```sh
+docker compose logs --tail 50 app
+```
+
+```text
+Database migration 202612152500_community_communication.sql failed and was rolled back. Cause: 42P07: relation "notification_preferences" already exists
+```
+
+The failed migration left no trace, because each migration runs in its own transaction, but migrations of the same update that ran before it stay applied. The earlier release therefore refuses this database (see below). Keep the new release stopped, report the failure, and either wait for a fixed release or [roll back](#rollback-to-an-earlier-release) with the backup from before the update.
+
+**No in-place downgrade.** Pointing `METASHARE_IMAGE` back at an earlier release does not work, even when the schema did not change: the earlier release refuses a database that a newer release has migrated, exits with a nonzero status, and logs `in-place downgrades are not supported`.
+
+## Rollback to an earlier release
+
+To return to an earlier release, deploy it and restore a compatible backup from before the update: one created by that release or an earlier one. The restored share reflects the state at backup time; everything that changed afterward is lost. Without such a backup, rollback is impossible.
+
+<!-- ops-test: env-rollback -->
+```sh
+METASHARE_IMAGE=ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.1
+```
+
+If you updated by replacing the deployment files, put back those of the earlier release instead (keep `.env`, `secrets/`, and `backups/`). Then:
+
+<!-- ops-test: rollback -->
+```sh
+docker compose stop app
+docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json
+docker compose up -d app
+until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
+docker compose exec -T app metashare version
+```
+
+`backup.json` describes the backup from before the update. The earlier release refuses a backup that a newer release created (exit 9). After the restore the share is [under review](#restore) until an Administrator reopens it.
+
+## Moving to a new PostgreSQL major version or a new server
+
+Each release pins the PostgreSQL major version in `compose.yaml`. A release that changes it says so in its release notes, and the data must move through a backup: PostgreSQL cannot open a database volume of an older major version.
+
+**Never only switch the image.** The PostgreSQL 18 image keeps its data in a version-specific directory inside the volume. Started on a volume of PostgreSQL 17, it creates a new, empty database next to the old one, and the share then reports `awaiting_setup` as if it were new. The old data is still in the volume, but do not run setup: stop and follow this procedure.
+
+1. With the running share on the old release, [create and verify a backup](#create-and-verify), and copy the file and `backup.json` off the server.
+2. Stop the share and remove the database volume. This deletes the database; the backup is now the only copy.
+
+   <!-- ops-test: pg-major-remove -->
+   ```sh
+   docker compose down
+   docker volume rm "$(docker compose config --format json | jq -r .name)_pgdata"
+   ```
+
+3. Put the deployment files of the release with the new PostgreSQL version in place (keep `.env`, `secrets/`, and `backups/`), or set its `METASHARE_IMAGE`. Then start PostgreSQL on a fresh volume, restore, and start the share:
+
+   <!-- ops-test: pg-major-restore -->
+   ```sh
+   docker compose up -d --wait postgres
+   docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --keep-api-keys --json
+   docker compose up -d
+   until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
+   ```
+
+4. Reopen the share for all members as described under [After a restore](#restore).
+
+The fresh volume needs no `--replace-existing`. `--keep-api-keys` keeps members' integrations working, because the data did not leave your control. **Moving to a new server** works the same way: install the same release on the new server as in steps 1 to 6, without setup, copy `backup.json` and the backup file into its `backups/` directory, and restore as in step 3 (the volume there is already fresh).
 
 ## Building the image locally from a tag
 
@@ -447,13 +663,15 @@ git clone --depth 1 --branch v0.1.0-rc.1 https://github.com/datavisionzero/pacan
 docker build -t metashare:0.1.0-rc.1 --build-arg METASHARE_VERSION=0.1.0-rc.1 metashare-src
 ```
 
-Then set `METASHARE_IMAGE=metashare:0.1.0-rc.1` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share.
+Then set `METASHARE_IMAGE=metashare:0.1.0-rc.1` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
 
 ## Trying it locally without a domain
 
-The same files run on a workstation with a locally trusted certificate from Caddy's internal authority:
+The same files run on a workstation with a locally trusted certificate from Caddy's internal authority. In `.env`:
 
+<!-- ops-test: env-local -->
 ```sh
+COMPOSE_FILE=compose.yaml:compose.caddy.yaml
 CADDY_TLS=internal
 CADDY_BIND_ADDRESS=127.0.0.1
 CADDY_HTTP_PORT=18480
@@ -464,9 +682,10 @@ METASHARE_PUBLIC_URL=https://metashare.test:18443/
 
 After `docker compose up -d`, copy the root certificate and use it for every request, without `--insecure`:
 
+<!-- ops-test: trust-local-ca -->
 ```sh
-docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./root.crt
-curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/api/web/bootstrap
+until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./root.crt 2>/dev/null; do sleep 1; done
+curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/healthz
 ```
 
 Before testing a build that has no published image yet, build it from the checkout (`docker build -t metashare:local .`) and set `METASHARE_IMAGE=metashare:local`. Remove the trial with `docker compose down --volumes`.
@@ -475,13 +694,29 @@ Before testing a build that has no published image yet, build it from the checko
 
 | Feature | State in this version |
 |---|---|
-| SMTP | Not supported yet. Setup works without it |
 | Prebuilt image on GHCR | Published by the release workflow from the first release tag. Until then, build locally |
 
 ## Verification of this guide
 
-The ops suite (`scripts/extended-tests.sh ops`, in [tests/ops/](../tests/ops/)) performs this installation in disposable Compose projects on a development machine with Docker alone. It copies `deploy/` and `example.env` the way [step 1](#1-get-the-deployment-files) and [step 2](#2-configure) describe, creates the protected files as in [step 3](#3-create-the-protected-files), and runs both proxy modes: bundled Caddy with Caddy's internal authority, and the existing-proxy mode behind a throwaway nginx on the edge network. It executes, as documented: `docker build` of the release and testhost targets, `docker compose config`, `up -d`, `restart`, `down`, `down --volumes`, `exec -T app metashare status --json`, `setup code` (also with `--output-file` and `--json`), `setup init --input -` from standard input, `setup init` with file options through `docker compose run`, `version`, every command's `--help`, and the HTTPS checks of [step 8](#8-verify-over-https) with the locally trusted root certificate. It also checks private PostgreSQL, published ports, the missing access log, forwarded-header trust, secrets in output and logs, and the reruns of [Safe reruns](#safe-reruns). In the existing-proxy share it also runs [Backups and restore](#backups-and-restore): `backup create --json` in the running container while requests arrive, `--output-file`, `backup verify --sha256` through `docker compose run`, the refusals of `backup restore` while the server runs (exit 11) and without `--replace-existing` (exit 10), `docker compose stop app`, removing the database volume, `backup restore` into the fresh volume, `up -d app`, the ended session, and the reopening over HTTPS. The run on 2026-12-14 passed on OrbStack (Docker 29.8, Compose 5.5, arm64).
+Three extended suites perform this guide in disposable Compose projects on a development machine with Docker alone, with a locally trusted certificate and an S3-compatible storage container instead of a VPS, a public domain, and a storage provider. In CI they run only in the nightly workflow.
 
-The remaining commands of this guide were executed by hand on 2026-12-14 with the local values of [Trying it locally](#trying-it-locally-without-a-domain), word for word apart from the domain and the `curl --cacert root.crt --resolve` options: the setup-code capture, Option A, Option B (as a rerun, exit 3), the status wait loop, the `curl` checks of step 8 with `jq` and `--data-binary @-`, `docker build` with `METASHARE_VERSION` and switching `METASHARE_IMAGE` between two locally built versions with `docker compose up -d` and `metashare version`, and `docker network connect --ip` for a proxy container on the edge network.
+**Marked blocks run word for word.** Every command block preceded by an `ops-test` marker in the source of this page is extracted and executed by the suites, so the guide and the tests cannot drift apart: a renamed, removed, or broken block fails the run. The suites apply only these substitutions, which stand for the operator's inputs and the local environment:
 
-Not executed yet, because no release exists: `git clone --branch <tag>`, `docker compose pull` from GHCR, and switching between published versions. The `install -d` for `/opt/metashare` ran without `sudo` in a scratch directory. `sudo install -d -o 1654 -g 1654 backups` was not executed because it needs root; the suite gives the directory to user 1654 with a root container instead and then writes backups into it. The ops suite with the backup steps passed on 2026-12-15. Not exercised: the `age` pipe (any tool reading standard input works the same way), verifying with `docker run` on another machine, an actual PostgreSQL major upgrade (no release pins a second major version yet), and rollback between two published releases. Trusting a proxy on the host through the edge gateway address (`10.84.84.1`) is documented but not exercised: the suite trusts a proxy container with a fixed address and sends the untrusted requests from the host. The steps against a real domain with a public certificate (`CADDY_TLS=acme`) need a public server and are outside the local test policy.
+| In the guide | In the test |
+|---|---|
+| `metashare.example.com`, `https://metashare.example.com` | `metashare.test` and `https://metashare.test:<test port>` |
+| `10.84.84.` (edge subnet) | A random private subnet per run |
+| `https://storage.example.com`, `example-region`, `metashare-images`, `/path/to/s3-access-key`, `/path/to/s3-secret-key` | An S3-compatible storage container (RustFS) on the edge network with a private bucket and throwaway keys |
+| `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` and `…:0.1.0-rc.1` | The image built from the checkout and an image built from an earlier milestone commit |
+| `curl` | `curl` with the throwaway root certificate (`--cacert`) and `--resolve` to 127.0.0.1 |
+| `sudo install -d -m 0700 -o 1654 -g 1654 backups` | The same ownership and mode, set by a root container, so the suite needs no `sudo` |
+| `docker compose pull` | Pulls every image except the locally built application image |
+| `.env` values from the `env-…` blocks | Written with the test's ports, project name, and image as additional overrides |
+
+| Suite | What it runs |
+|---|---|
+| `ops` scenario `guide` (M6-01, M6-02) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block of steps 2 to 9, comparing accounts, password hashes, settings, and setup state before and after |
+| `ops` scenarios `image`, `cli`, `caddy`, `proxy` | The release image, the command surface of the eight commands against the [vision](../Vision.md#command-line-setup-and-recovery) and this guide, restarts and replacements of containers, configured setup codes, forwarded-header trust, the missing access log, and [backup and restore](#backups-and-restore) into a fresh volume |
+| `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier milestone commit, populated through the APIs, backed up with the `backup` block, then: a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), a successful update with readiness held back until the migrations finish, and the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 (`pg-major-remove`, `pg-major-restore`) |
+
+Not executed, because no release exists yet or because they need a public server: `git clone --branch <tag>` and `docker compose pull` of a published image from GHCR, the Bunny Storage dashboard steps (the optional reference provider check exercises the same storage code against a Bunny test zone when its credentials are present), `CADDY_TLS=acme` with a public certificate, trusting a proxy on the host through the edge gateway address (`10.84.84.1`), the `age` pipe, and `docker run … backup verify` on another machine. The exact results are in the [M6 verification record](verification/M6.md).
