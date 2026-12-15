@@ -110,7 +110,9 @@ public sealed class M2CorrectionTests(PostgresFixture postgres)
         share.Clock.Advance(TimeSpan.FromHours(5));
         await world.Carla.ReviseAsync(id, 1, EditTitle(videoId, "Lighthouse keeper (original)"));
         actions = await ReviewScenario.ActionsAsync(share, id);
-        Assert.Contains("submission.correction_reminder:cancelled", actions);
+        // The closure cancels the reminder, or a competing runner that picked the reminder first finds it obsolete
+        // because the closing deadline has passed; either way no reminder is sent.
+        Assert.Contains(actions, a => a is "submission.correction_reminder:cancelled" or "submission.correction_reminder:done:obsolete");
         Assert.Contains("submission.correction_closure:cancelled", actions);
         Assert.DoesNotContain("submission.automatic_approval:pending", actions);
         var detail = await world.Admin.ReviewAsync(id);
@@ -183,7 +185,10 @@ public sealed class M2CorrectionTests(PostgresFixture postgres)
         share.Clock.Advance(TimeSpan.FromHours(72));
         var carla = share.NewMember();
         await carla.SignInAsync("carla");
-        await share.RunDueActionsAsync();
+
+        // Two runners resume at once, as when a second server instance starts, and still act once per action.
+        var runs = await Task.WhenAll(share.RunDueActionsAsync(), share.RunDueActionsAsync());
+        Assert.True(runs.Sum() >= 1);
 
         // The overdue submission closes once with only the closure notice and releases its lock.
         Assert.Equal("closed/awaiting_review/changes_requested", await ReviewScenario.SubmissionStateAsync(share, overdue));
@@ -192,7 +197,9 @@ public sealed class M2CorrectionTests(PostgresFixture postgres)
         Assert.Empty(await M2Scenario.LockedRecordsAsync(share, overdue));
         var actions = await ReviewScenario.ActionsAsync(share, overdue);
         Assert.Contains("submission.correction_closure:done:done", actions);
-        Assert.Contains("submission.correction_reminder:cancelled", actions);
+        // The closure cancels the reminder, or a competing runner that picked the reminder first finds it obsolete
+        // because the closing deadline has passed; either way no reminder is sent.
+        Assert.Contains(actions, a => a is "submission.correction_reminder:cancelled" or "submission.correction_reminder:done:obsolete");
         // Resolved work stays as it was.
         Assert.Equal("pending/awaiting_review/changes_requested", await ReviewScenario.SubmissionStateAsync(share, resubmitted));
         Assert.Equal([ids["b"]], await M2Scenario.LockedRecordsAsync(share, resubmitted));
