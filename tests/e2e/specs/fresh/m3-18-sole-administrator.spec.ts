@@ -172,7 +172,7 @@ test("M3-18 a sole Administrator's direct actions take effect and record their r
     ["moderation.record_reactivated", "Archived by mistake."],
     ["moderation.version_removed", "Corrupt file."],
     ["moderation.reserved_hash_transferred", "The file is the restored cut."],
-    ["record.merged", "Same studio."],
+    ["moderation.duplicates_merged", "Same studio."],
   ] as const) {
     const row = await auditRow(page, action);
     await expect(row, action).toContainText(reason);

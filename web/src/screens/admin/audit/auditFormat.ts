@@ -17,7 +17,9 @@ const ACTION_LABELS: Record<string, string> = {
   'moderation.record_reactivated': 'Record reactivated',
   'moderation.version_removed': 'Version removed',
   'moderation.reserved_hash_transferred': 'Reserved OSHash transferred',
-  'record.merged': 'Duplicates merged',
+  'moderation.duplicates_merged': 'Duplicates merged',
+  'moderation.archived_external_id_corrected': 'Archived external ID corrected',
+  'moderation.archived_profile_values_removed': 'Archived profile values removed',
 };
 
 /** Known actions for the filter, in a sensible order. */
