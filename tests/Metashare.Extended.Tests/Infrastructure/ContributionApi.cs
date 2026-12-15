@@ -169,7 +169,10 @@ public static partial class ContributionContract
         var documented = operation["responses"]![status];
         Assert.True(documented is not null, $"{where} answered HTTP {status}, which the contract does not document: {call.Text}");
         var response = Resolve(documented!);
-        if (call.Status != HttpStatusCode.Unauthorized && call.Code is not ("api_access_disabled" or "daily_limit_reached"))
+        // The allowance answers every counted request with its headers; refusals before the count and outages carry none.
+        if (call.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.ServiceUnavailable)
+            && call.Code is not ("api_access_disabled" or "daily_limit_reached" or "account_suspended" or "deletion_pending" or "share_under_review"
+                or "two_factor_enrollment_required" or "email_verification_required"))
         {
             Assert.True(call.Header("X-RateLimit-Limit") is not null, $"{where} answered without the daily allowance headers.");
             Assert.True(call.Header("X-RateLimit-Remaining") is not null, $"{where} answered without X-RateLimit-Remaining.");

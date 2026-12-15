@@ -15,9 +15,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9999",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9999",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "apiVersion": "1",
@@ -476,9 +476,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9998",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9998",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "valid": true,
@@ -661,9 +661,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9997",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9997",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "submitted",
@@ -692,9 +692,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9996",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9996",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "items": [
@@ -756,9 +756,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9980",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9980",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "items": [
@@ -869,9 +869,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9970",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9970",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "items": [
@@ -944,9 +944,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9969",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9969",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "id": "3f0c2a8e-0000-4000-8000-000000000001",
@@ -1195,9 +1195,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9968",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9968",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "revised",
@@ -1226,9 +1226,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9950",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9950",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "items": [
@@ -1321,9 +1321,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9949",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9949",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "id": "3f0c2a8e-0000-4000-8000-000000000001",
@@ -1565,9 +1565,9 @@
       "response": {
         "status": 410,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9948",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9948",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "checkpoint_expired",

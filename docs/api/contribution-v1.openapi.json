@@ -74,14 +74,14 @@
           "200": {
             "description": "Discovery for this key and member.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -185,14 +185,14 @@
           "200": {
             "description": "A page of matching published records.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -272,14 +272,14 @@
           "200": {
             "description": "The editable record.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -304,14 +304,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -374,14 +374,14 @@
           "200": {
             "description": "The archived record.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -418,14 +418,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -510,14 +510,14 @@
           "200": {
             "description": "The preview.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -648,14 +648,14 @@
           "201": {
             "description": "Submitted for review or published.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -707,14 +707,14 @@
           "409": {
             "description": "A conflict with the current state: stale and unresolved revisions, locks, limits, claims, hashes, open requests, or a reused operation ID.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -777,14 +777,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -832,14 +832,14 @@
           "200": {
             "description": "The caller's drafts.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -907,14 +907,14 @@
           "201": {
             "description": "The saved draft.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -945,14 +945,14 @@
           "409": {
             "description": "A draft of the caller already edits a record, or the draft limit is reached.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -989,14 +989,14 @@
           "422": {
             "description": "The draft is structurally invalid. Field requirements are not checked for drafts.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1056,14 +1056,14 @@
           "200": {
             "description": "The draft.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -1088,14 +1088,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1198,14 +1198,14 @@
           "200": {
             "description": "The saved draft.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -1236,14 +1236,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1269,14 +1269,14 @@
           "409": {
             "description": "The draft changed since `version`, or the change would make it edit a record another draft of the caller edits.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1311,14 +1311,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1390,14 +1390,14 @@
           "204": {
             "description": "Discarded.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -1416,14 +1416,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1449,14 +1449,14 @@
           "409": {
             "description": "The draft changed since `version`.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1542,14 +1542,14 @@
           "200": {
             "description": "The preview.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -1577,14 +1577,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1610,14 +1610,14 @@
           "409": {
             "description": "The draft changed since `version`.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1705,14 +1705,14 @@
           "201": {
             "description": "Submitted or published.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -1754,14 +1754,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1787,14 +1787,14 @@
           "409": {
             "description": "The draft changed, or the proposal conflicts with the current state.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1841,14 +1841,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -1939,14 +1939,14 @@
           "200": {
             "description": "A page of submissions.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -2012,14 +2012,14 @@
           "200": {
             "description": "The submission.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -2044,14 +2044,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2139,14 +2139,14 @@
           "200": {
             "description": "A page of changes.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -2174,14 +2174,14 @@
           "410": {
             "description": "The checkpoint expired. List `/submissions` again to get a fresh checkpoint.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2286,14 +2286,14 @@
           "200": {
             "description": "The preview.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -2321,14 +2321,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2354,14 +2354,14 @@
           "409": {
             "description": "The submission is no longer open, or the revision is stale and conflicts.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2473,14 +2473,14 @@
           "200": {
             "description": "Revised.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -2522,14 +2522,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2555,14 +2555,14 @@
           "409": {
             "description": "The revision is stale and conflicts, the submission is no longer open, or the proposal conflicts with the catalog.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2603,14 +2603,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2691,14 +2691,14 @@
           "200": {
             "description": "Withdrawn.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -2729,14 +2729,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2762,14 +2762,14 @@
           "409": {
             "description": "The submission was already decided, withdrawn, or closed.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2844,14 +2844,14 @@
           "201": {
             "description": "The new draft.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -2882,14 +2882,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2915,14 +2915,14 @@
           "409": {
             "description": "The submission is still open or approved, a draft already edits one of its records, or the draft limit is reached.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -2989,14 +2989,14 @@
           "200": {
             "description": "The feedback thread.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -3021,14 +3021,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3111,14 +3111,14 @@
           "201": {
             "description": "The new comment.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -3161,14 +3161,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3194,14 +3194,14 @@
           "409": {
             "description": "The operation ID was already used with a different request.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3230,14 +3230,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3348,14 +3348,14 @@
           "201": {
             "description": "The optimized upload.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -3401,14 +3401,14 @@
           "409": {
             "description": "Artwork is disabled, or the image budget of 1 GiB for unpublished work is used up.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3436,14 +3436,14 @@
           "413": {
             "description": "The image exceeds 20 MiB.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3469,14 +3469,14 @@
           "422": {
             "description": "The file is not a supported image or could not be processed.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3541,14 +3541,14 @@
           "200": {
             "description": "The WebP file.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "ETag": {
                 "schema": {
@@ -3578,14 +3578,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3649,14 +3649,14 @@
           "204": {
             "description": "Discarded.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -3675,14 +3675,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3708,14 +3708,14 @@
           "409": {
             "description": "A draft or submission still references the image.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3780,14 +3780,14 @@
           "200": {
             "description": "The WebP file.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "ETag": {
                 "schema": {
@@ -3817,14 +3817,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -3916,14 +3916,14 @@
           "200": {
             "description": "The hash is already a version of this video.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -3962,14 +3962,14 @@
           "201": {
             "description": "The version is live.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -4016,14 +4016,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4049,14 +4049,14 @@
           "409": {
             "description": "The hash belongs elsewhere, is blocked, or the video has 100 versions.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4093,14 +4093,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4214,14 +4214,14 @@
           "200": {
             "description": "The member's confirmation already counts.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -4260,14 +4260,14 @@
           "201": {
             "description": "Confirmed.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -4314,14 +4314,14 @@
           "403": {
             "description": "Not permitted: the key lacks Confirm, an account restriction applies, or the caller supplied this match.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4354,14 +4354,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4387,14 +4387,14 @@
           "409": {
             "description": "The operation ID was already used with a different request.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4423,14 +4423,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4531,14 +4531,14 @@
           "200": {
             "description": "The member's open report was updated.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -4563,14 +4563,14 @@
           "201": {
             "description": "Reported.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               },
               "Idempotency-Replayed": {
                 "$ref": "#/components/headers/Idempotency-Replayed"
@@ -4604,14 +4604,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4637,14 +4637,14 @@
           "409": {
             "description": "The operation ID was already used with a different request.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4673,14 +4673,14 @@
           "422": {
             "description": "Validation failed. `fields` lists every actionable problem at once, located by request path and record reference.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4738,14 +4738,14 @@
           "200": {
             "description": "The caller's reports.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -4808,14 +4808,14 @@
           "200": {
             "description": "The report.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "content": {
@@ -4840,14 +4840,14 @@
           "404": {
             "description": "Not found, not the caller's, or not visible to members. The response never says which.",
             "headers": {
-              "Metashare-Daily-Limit": {
-                "$ref": "#/components/headers/Metashare-Daily-Limit"
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
               },
-              "Metashare-Daily-Remaining": {
-                "$ref": "#/components/headers/Metashare-Daily-Remaining"
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
               },
-              "Metashare-Daily-Reset": {
-                "$ref": "#/components/headers/Metashare-Daily-Reset"
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
               }
             },
             "x-metashare-error-codes": [
@@ -4902,24 +4902,23 @@
       }
     },
     "headers": {
-      "Metashare-Daily-Limit": {
+      "X-RateLimit-Limit": {
         "schema": {
           "type": "integer"
         },
-        "description": "The member's daily request limit under the current role. Shared with the Metadata Source API."
+        "description": "The member's daily request limit under the current role. Shared with the Metadata Source API (decision record 0023)."
       },
-      "Metashare-Daily-Remaining": {
+      "X-RateLimit-Remaining": {
         "schema": {
           "type": "integer"
         },
         "description": "Requests left today after this one."
       },
-      "Metashare-Daily-Reset": {
+      "X-RateLimit-Reset": {
         "schema": {
-          "type": "string",
-          "format": "date-time"
+          "type": "integer"
         },
-        "description": "The next reset, midnight UTC, as an RFC 3339 UTC timestamp."
+        "description": "The next reset, midnight UTC, in Unix seconds."
       },
       "Retry-After": {
         "schema": {
@@ -4939,14 +4938,14 @@
       "BadRequest": {
         "description": "The request is malformed: invalid JSON, a wrong envelope member, a bad parameter, or a missing or invalid `Idempotency-Key`.",
         "headers": {
-          "Metashare-Daily-Limit": {
-            "$ref": "#/components/headers/Metashare-Daily-Limit"
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
           },
-          "Metashare-Daily-Remaining": {
-            "$ref": "#/components/headers/Metashare-Daily-Remaining"
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
           },
-          "Metashare-Daily-Reset": {
-            "$ref": "#/components/headers/Metashare-Daily-Reset"
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
           }
         },
         "x-metashare-error-codes": [
@@ -5006,14 +5005,14 @@
       "Forbidden": {
         "description": "The key or the member's current role lacks a required permission, an account restriction applies, or the role's daily limit is 0.",
         "headers": {
-          "Metashare-Daily-Limit": {
-            "$ref": "#/components/headers/Metashare-Daily-Limit"
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
           },
-          "Metashare-Daily-Remaining": {
-            "$ref": "#/components/headers/Metashare-Daily-Remaining"
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
           },
-          "Metashare-Daily-Reset": {
-            "$ref": "#/components/headers/Metashare-Daily-Reset"
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
           }
         },
         "x-metashare-error-codes": [
@@ -5054,14 +5053,14 @@
       "PayloadTooLarge": {
         "description": "The request body exceeds 1 MiB.",
         "headers": {
-          "Metashare-Daily-Limit": {
-            "$ref": "#/components/headers/Metashare-Daily-Limit"
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
           },
-          "Metashare-Daily-Remaining": {
-            "$ref": "#/components/headers/Metashare-Daily-Remaining"
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
           },
-          "Metashare-Daily-Reset": {
-            "$ref": "#/components/headers/Metashare-Daily-Reset"
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
           }
         },
         "x-metashare-error-codes": [
@@ -5087,14 +5086,14 @@
       "TooManyRequests": {
         "description": "The member's daily request allowance is exhausted. `Retry-After` gives the seconds until midnight UTC.",
         "headers": {
-          "Metashare-Daily-Limit": {
-            "$ref": "#/components/headers/Metashare-Daily-Limit"
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
           },
-          "Metashare-Daily-Remaining": {
-            "$ref": "#/components/headers/Metashare-Daily-Remaining"
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
           },
-          "Metashare-Daily-Reset": {
-            "$ref": "#/components/headers/Metashare-Daily-Reset"
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
           },
           "Retry-After": {
             "$ref": "#/components/headers/Retry-After"
@@ -5112,12 +5111,8 @@
               "daily_limit_reached": {
                 "value": {
                   "code": "daily_limit_reached",
-                  "message": "You have used all 10,000 API requests for today. The allowance resets at 00:00 UTC. The web app stays available.",
-                  "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
-                  "details": {
-                    "limit": 10000,
-                    "resetAt": "2026-12-16T00:00:00Z"
-                  }
+                  "message": "The daily API allowance of 10,000 requests is used up. It resets at midnight UTC. The web app stays available.",
+                  "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
                 }
               }
             }
@@ -5125,14 +5120,15 @@
         }
       },
       "ServiceUnavailable": {
-        "description": "The service is temporarily unavailable, for example while the database is down or a restore runs. Retry later; `Retry-After` may be set.",
+        "description": "The service is temporarily unavailable: the database is unreachable or a restore runs (`temporarily_unavailable`), or object storage is unreachable for an image operation (`storage_unavailable`). Retry after `Retry-After` seconds.",
         "headers": {
           "Retry-After": {
             "$ref": "#/components/headers/Retry-After"
           }
         },
         "x-metashare-error-codes": [
-          "service_unavailable"
+          "temporarily_unavailable",
+          "storage_unavailable"
         ],
         "content": {
           "application/json": {
@@ -5140,10 +5136,17 @@
               "$ref": "#/components/schemas/Error"
             },
             "examples": {
-              "service_unavailable": {
+              "temporarily_unavailable": {
                 "value": {
-                  "code": "service_unavailable",
-                  "message": "The share is temporarily unavailable. Try again in a few minutes.",
+                  "code": "temporarily_unavailable",
+                  "message": "The service is temporarily unavailable. Try again shortly.",
+                  "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+                }
+              },
+              "storage_unavailable": {
+                "value": {
+                  "code": "storage_unavailable",
+                  "message": "Image storage is temporarily unavailable. Try again later.",
                   "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
                 }
               }
@@ -11189,7 +11192,7 @@
               "effect": "read_only",
               "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
               "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
-              "webPath": "/account/acknowledgments"
+              "webPath": "/help/acknowledgments"
             }
           ],
           "profile": {
