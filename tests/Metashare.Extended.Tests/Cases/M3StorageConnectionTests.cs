@@ -283,12 +283,20 @@ public sealed class M3StorageConnectionTests(PostgresFixture postgres, ObjectSto
         Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
             "SELECT count(*) FROM audit_log WHERE action = 'object_storage.verification_failed' AND outcome = 'failure'"));
 
+        // The administration dashboard's system health reports the failure and links to the storage page (M5).
+        static JsonNode StorageHealth(JsonObject dashboard) =>
+            dashboard["health"]!.AsArray().Single(h => h!["key"]!.GetValue<string>() == "object_storage")!;
+        var failing = StorageHealth(await admin.GetAsync<JsonObject>("/api/web/admin/dashboard?range=30"));
+        Assert.Equal(("failing", "/admin/storage"), (failing["state"]!.GetValue<string>(), failing["link"]!.GetValue<string>()));
+        Assert.Contains("unreachable", failing["summary"]!.GetValue<string>(), StringComparison.Ordinal);
+
         // Once the storage answers again, a new test verifies it and images are delivered again.
         images.Switch.Reachable = true;
         Assert.Equal("unverified", (await admin.StorageStatusAsync()).State);
         Assert.True((await admin.VerifyStorageAsync()).Verified);
         Assert.Equal("available", (await admin.StorageStatusAsync()).State);
         Assert.Equal(HttpStatusCode.OK, await carla.ImageStatusAsync(cover.Id));
+        Assert.Equal("ok", StorageHealth(await admin.GetAsync<JsonObject>("/api/web/admin/dashboard?range=30"))["state"]!.GetValue<string>());
     }
 
     [Fact]
