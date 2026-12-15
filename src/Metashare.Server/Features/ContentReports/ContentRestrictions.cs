@@ -47,6 +47,9 @@ public sealed class RestrictionSnapshot
 
     public RecordRestrictions? For(string recordId) => _byRecord.GetValueOrDefault(recordId);
 
+    /// <summary>The records with field restrictions, for read paths that evaluate fields in SQL (catalog filters).</summary>
+    public IReadOnlyCollection<string> RestrictedRecordIds => [.. _byRecord.Keys];
+
     public bool HidesName(string recordId, string nameKey) => _hiddenNames.Contains(NameKey(recordId, nameKey));
 
     /// <summary>The document without hidden values and without links to withheld records.</summary>
