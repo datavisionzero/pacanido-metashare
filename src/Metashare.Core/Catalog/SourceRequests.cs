@@ -272,6 +272,12 @@ public static class BatchBudget
     public const int SingleResultLimit = 2 * 1024 * 1024;
     public const int BatchResponseLimit = 8 * 1024 * 1024;
 
+    /// <summary>
+    /// The most a complete video document may take, so that it fits a single lookup with the match envelope and the
+    /// profile ID, and a catalog page of its own with the page envelope and a cursor of up to 1,024 characters.
+    /// </summary>
+    public const int DocumentLimit = SingleResultLimit - 2048;
+
     /// <summary>The largest status-only entry, <c>{"id":99,"status":"missing"},</c>, rounded up.</summary>
     public const int StatusEntryReserve = 32;
 

@@ -411,7 +411,7 @@ public sealed class PublicationService(
             foreach (var (id, document) in documents)
             {
                 var complete = SourceDocuments.CompleteVideo(id, document, linked, versions[id].Select(CatalogQueries.Published));
-                if (SourceDocuments.ByteSize(complete) > BatchBudget.SingleResultLimit)
+                if (SourceDocuments.ByteSize(complete) > BatchBudget.DocumentLimit)
                 {
                     throw new MetashareException(ErrorKind.Validation, "document_too_large",
                         "This change would make a video's document with its linked records larger than 2 MiB, the most a library can receive. Remove links or shorten texts.")

@@ -7,7 +7,6 @@ using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
-using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -29,7 +28,7 @@ public sealed record SourcePayload(byte[] Utf8)
 /// No collection is indexed by a submitted value, so no lookup exception names one, and <see cref="LookupBoundary"/>
 /// strips the messages of any unexpected exception before it can be logged.
 /// </summary>
-public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, ProfileStore profiles, ContentReports.ContentRestrictions restrictions)
+public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, SourceDocumentLoader loader)
 {
     public const int RetryAfterSeconds = 5;
 
@@ -148,7 +147,11 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         return new SourcePayload(Encoding.UTF8.GetBytes(builder.ToString()));
     }
 
-    /// <summary>The match document for each known hash. Unknown hashes simply have no entry.</summary>
+    /// <summary>
+    /// The match for each known hash: the complete video document with its linked records and artwork, carrying only
+    /// the matching version. Unknown hashes simply have no entry. Every database read of the lookup happens here, so a
+    /// temporary failure anywhere becomes 503 or item <c>retry</c>, never a miss.
+    /// </summary>
     private async Task<IReadOnlyDictionary<string, JsonObject>> FindAsync(string[] hashes, CancellationToken cancellationToken)
     {
         if (hashes.Length == 0)
@@ -168,24 +171,19 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             return new Dictionary<string, JsonObject>();
         }
-        // A withheld video misses like an unknown one; hidden values leave the match document.
-        var snapshot = await restrictions.CurrentAsync(cancellationToken);
-        rows = [.. rows.Where(r => !snapshot.IsWithheld(r.r.Id))];
+        // A withheld video misses like an unknown one; hidden values and hidden artwork leave the match document.
+        var view = await loader.ViewAsync(cancellationToken);
+        rows = [.. rows.Where(r => !view.Restrictions.IsWithheld(r.r.Id))];
+        var videos = rows.Select(r => r.r).DistinctBy(r => r.Id).ToList();
+        var complete = await loader.CompleteVideosAsync(view, videos, versions: null, cancellationToken);
         var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
         var counts = await queries.ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
-        var profile = await profiles.GetActiveAsync(cancellationToken);
         // A live hash is unique, so TryAdd never skips a row; unlike ToDictionary it cannot name a hash in an exception.
         var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             var live = new LiveVersion(row.v, row.a, counts.GetValueOrDefault(row.a.Id));
-            found.TryAdd(row.a.Hash, SourceDocuments.Match(
-                row.r.Id,
-                (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, SourceRestrictions.Visible(snapshot, row.r.Id, RecordType.Video, row.r.Document)),
-                CatalogQueries.Published(live),
-                CatalogQueries.ConfidenceOf(live, minimum),
-                profile.Id,
-                profile.PublisherRevision));
+            found.TryAdd(row.a.Hash, SourceDocuments.MatchOf(complete[row.r.Id], CatalogQueries.Published(live), CatalogQueries.ConfidenceOf(live, minimum)));
         }
         return found;
     }
@@ -215,7 +213,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
 /// undated videos last, then title and ID; other collections by name and ID; search by relevance with the ID as
 /// tie-breaker. Cursors are bound to the selection. A page stays within 2 MiB and may end early with a cursor.
 /// </summary>
-public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries, ProfileStore profiles, ContentReports.ContentRestrictions restrictions)
+public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries, SourceDocumentLoader loader, ContentReports.ContentRestrictions restrictions)
 {
     public const int PageByteLimit = 2 * 1024 * 1024;
 
@@ -243,18 +241,17 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
 
         var more = rows.Count > query.Limit;
         var page = rows.Take(query.Limit).ToList();
-        var versions = query.Type == RecordType.Video
-            ? await queries.LoadVersionsAsync([.. page.Select(r => r.Id)], cancellationToken)
-            : null;
+        var view = await loader.ViewAsync(cancellationToken);
+        var built = query.Type == RecordType.Video
+            ? await loader.CompleteVideosAsync(view, page, versions: null, cancellationToken)
+            : await loader.NamedItemsAsync(view, page, cancellationToken);
 
-        var profile = await profiles.GetActiveAsync(cancellationToken);
-        var snapshot = await restrictions.CurrentAsync(cancellationToken);
         var items = new JsonArray();
         var used = PageReserve;
         RecordEntity? last = null;
         foreach (var row in page)
         {
-            var item = ItemFor(query.Type, row, snapshot, versions, profile);
+            var item = built[row.Id];
             var size = SourceDocuments.ByteSize(item) + 1;
             if (items.Count > 0 && used + size > PageByteLimit)
             {
@@ -327,14 +324,6 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
                 """;
         }
         return await db.Set<RecordEntity>().FromSqlRaw(sql, [.. parameters]).AsNoTracking().ToListAsync(cancellationToken);
-    }
-
-    private static JsonObject ItemFor(RecordType type, RecordEntity row, ContentReports.RestrictionSnapshot snapshot, ILookup<string, LiveVersion>? versions, ActiveProfile profile)
-    {
-        var document = RecordDocuments.Deserialize(type, SourceRestrictions.Visible(snapshot, row.Id, type, row.Document));
-        return document is VideoDocument video
-            ? SourceDocuments.CatalogVideo(row.Id, video, versions![row.Id].Select(CatalogQueries.Published), profile.Id, profile.PublisherRevision)
-            : SourceDocuments.Named(row.Id, (NamedRecordDocument)document);
     }
 
     private static JsonArray KeysetOf(RecordType type, RecordEntity row) => type == RecordType.Video
