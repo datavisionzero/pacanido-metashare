@@ -139,7 +139,7 @@ function DashboardContent({ dashboard }: { dashboard: AdminDashboard }) {
             />
             <BacklogFigure
               to="/review/hash-reports"
-              label="Match reports"
+              label="Hash reports"
               value={backlog.matchReports}
             />
           </dl>

@@ -39,7 +39,7 @@ function renderHome(
   role: Role,
   home: Partial<HomeSummary>,
   submissions: Submission[] = [],
-  community: Record<string, Response> = {},
+  community: Parameters<typeof mockFetch>[0] = {},
 ) {
   const summary = emptyHome(home);
   const { members, ...catalog } = summary.totals;

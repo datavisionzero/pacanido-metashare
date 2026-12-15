@@ -426,7 +426,9 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   );
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
   await expect(announcement).toContainText("Catalog cleanup week");
-  await expect(updated.getByRole("link", { name: "Northern Ferry" })).toBeVisible();
+  await expect(
+    updated.getByRole("link", { name: "Northern Ferry" }),
+  ).toBeVisible();
   await expect(updated).not.toContainText("Coastal Morning Run");
   // Help improve the catalog: each link opens the filtered list.
   await expect(
