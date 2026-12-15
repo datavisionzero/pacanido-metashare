@@ -34,8 +34,9 @@ scenario_caddy() {
   capture status-starting cli status --json
   expect_rc 4 "status reports a share that is still starting"
   expect_json status-starting '.state == "starting"' "status --json says state=starting"
-  capture setup-code-starting cli setup code --json
+  capture setup-code-starting cli setup code
   expect_rc 4 "setup code while the database is unavailable exits 4 (M6-02)"
+  expect_eq "$(wc -c <"$OUT_DIR/setup-code-starting.out" | tr -d ' ')" "0" "and prints nothing on standard output"
   local starting_input="$WORK/caddy-starting-input.json"
   jq -n --arg c "STARTING-$(random_secret 8)" --arg p "$(random_secret 16)" \
     '{setupCode: $c, shareName: "Ops Share", administrator: {username: "opsadmin", password: $p}}' >"$starting_input"
