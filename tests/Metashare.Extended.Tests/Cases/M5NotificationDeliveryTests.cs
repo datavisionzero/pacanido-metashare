@@ -368,7 +368,9 @@ public sealed class M5NotificationDeliveryTests(PostgresFixture postgres)
         sent = mail.Messages.Count;
         await DispatchAsync(share);
         Assert.DoesNotContain(mail.Messages.Skip(sent), m => m.To == "maya@example.org");
-        Assert.EndsWith("skipped:already_decided", await EmailStateAsync(share, maya.Id(), "hash_report_received"), StringComparison.Ordinal);
+        // Both notices share one instant on the fixture clock, so compare their states without their order.
+        Assert.Equal(["sent", "skipped:already_decided"],
+            (await EmailStateAsync(share, maya.Id(), "hash_report_received")).Split(',').Order(StringComparer.Ordinal));
     }
 
     [Fact]
