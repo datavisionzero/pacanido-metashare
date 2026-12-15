@@ -12,14 +12,21 @@ namespace Metashare.Server.Features.Images;
 /// </summary>
 public sealed class ArchivedRecordImages(MetashareDbContext db, TimeProvider clock) : IArchivedRecordReferences
 {
-    public async Task ReleaseAsync(string recordId, CancellationToken cancellationToken)
+    public Task ReleaseAsync(string recordId, CancellationToken cancellationToken) =>
+        RecordImageRelease.ReleaseAsync(db, recordId, ["record", "revision"], clock.GetUtcNow(), cancellationToken);
+}
+
+/// <summary>Removes image references a record holds and starts the deletion delay of files left without any.</summary>
+public static class RecordImageRelease
+{
+    public static async Task ReleaseAsync(MetashareDbContext db, string recordId, string[] holderKinds, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var files = await db.QueryAsync("""
             WITH released AS (
-                DELETE FROM image_references WHERE record_id = @record AND holder_kind IN ('record', 'revision') RETURNING use_id
+                DELETE FROM image_references WHERE record_id = @record AND holder_kind = ANY(@kinds) RETURNING use_id
             )
             SELECT DISTINCT u.file_sha256 FROM released r JOIN image_uses u ON u.id = r.use_id
-            """, r => r.GetString(0), cancellationToken, RawSql.Param("record", recordId));
+            """, r => r.GetString(0), cancellationToken, RawSql.Param("record", recordId), RawSql.Param("kinds", holderKinds));
         if (files.Count == 0)
         {
             return;
@@ -28,6 +35,6 @@ public sealed class ArchivedRecordImages(MetashareDbContext db, TimeProvider clo
             UPDATE image_files f SET unreferenced_since = @now
             WHERE f.sha256 = ANY(@files) AND f.unreferenced_since IS NULL
               AND NOT EXISTS (SELECT 1 FROM image_references r JOIN image_uses u ON u.id = r.use_id WHERE u.file_sha256 = f.sha256)
-            """, cancellationToken, RawSql.Param("now", clock.GetUtcNow()), RawSql.Param("files", files.ToArray()));
+            """, cancellationToken, RawSql.Param("now", now), RawSql.Param("files", files.ToArray()));
     }
 }

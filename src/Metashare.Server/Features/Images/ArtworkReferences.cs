@@ -18,8 +18,11 @@ public sealed record ArtworkIssue(string Ref, string Field, string Code, string 
 /// Which image uses a proposal may reference (decision record 0017). The same rules apply to drafts, previews,
 /// submissions, revisions, and publication, for the web app and the Contribution API alike. An image the edited record
 /// already shows can always stay. A newly referenced image must exist, fit the field's purpose, be visible, and be
-/// either the author's own upload or an image a published record already uses for the same purpose. While artwork is
-/// switched off, no image field may change.
+/// the author's own upload, an image a published record already uses, or an image a retained revision of the edited
+/// record used, which a restoration brings back. While artwork is switched off, no image field may change.
+/// The moderation write of a merge of published duplicates (decision record 0020) only moves uses that the two
+/// records already show: the uses of the retired record are available, a hidden use moves and stays hidden, and the
+/// artwork switch does not block it.
 /// </summary>
 public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore settings)
 {
@@ -32,8 +35,9 @@ public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore 
     /// <param name="authorId">The proposal's author, or null when unknown, which allows only published images.</param>
     /// <param name="enforceSetting">Whether a switched-off artwork setting blocks image changes. Drafts may keep them.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    /// <param name="mergeRewrite">Whether this is the write of a merge, which moves the uses of the retired record.</param>
     public async Task<IReadOnlyList<ArtworkIssue>> CheckAsync(
-        IReadOnlyList<ArtworkItem> items, Guid? authorId, bool enforceSetting, CancellationToken cancellationToken)
+        IReadOnlyList<ArtworkItem> items, Guid? authorId, bool enforceSetting, CancellationToken cancellationToken, bool mergeRewrite = false)
     {
         var issues = new List<ArtworkIssue>();
         var fresh = new List<(ArtworkItem Item, string Field, string Id)>();
@@ -44,7 +48,7 @@ public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore 
             {
                 continue;
             }
-            if (enforceSetting && !enabled && ImageIds.ArtworkDiffers(item.Type, item.Current, item.Document))
+            if (enforceSetting && !enabled && !mergeRewrite && ImageIds.ArtworkDiffers(item.Type, item.Current, item.Document))
             {
                 foreach (var field in RecordFields.Images(item.Type).Where(f => !SameField(item, f.Name)))
                 {
@@ -72,17 +76,22 @@ public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore 
         }
 
         var ids = fresh.Select(f => f.Id).Distinct(StringComparer.Ordinal).ToArray();
+        // Within a merge, the retired record is already 'retired' and still holds its uses until the merge ends.
+        var shownStates = mergeRewrite ? new[] { "published", "retired" } : ["published"];
         var uses = (await db.QueryAsync("""
             SELECT u.id, u.purpose, u.uploaded_by, u.hidden_at IS NOT NULL,
                    EXISTS (SELECT 1 FROM image_references r JOIN records rec ON rec.id = r.record_id
-                           WHERE r.use_id = u.id AND r.holder_kind = 'record' AND rec.state = 'published')
+                           WHERE r.use_id = u.id AND r.holder_kind = 'record' AND rec.state = ANY(@states)),
+                   ARRAY(SELECT DISTINCT r.record_id FROM image_references r WHERE r.use_id = u.id AND r.holder_kind = 'revision')
             FROM image_uses u WHERE u.id = ANY(@ids)
-            """, r => new UseRow(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetBoolean(3), r.GetBoolean(4)),
-            cancellationToken, RawSql.Param("ids", ids))).ToDictionary(u => u.Id, StringComparer.Ordinal);
+            """, r => new UseRow(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetBoolean(3), r.GetBoolean(4),
+                r.GetFieldValue<string[]>(5).ToHashSet(StringComparer.Ordinal)),
+            cancellationToken, RawSql.Param("ids", ids), RawSql.Param("states", shownStates))).ToDictionary(u => u.Id, StringComparer.Ordinal);
         foreach (var (item, field, id) in fresh)
         {
             var purpose = RecordFields.Images(item.Type).First(f => f.Name == field).ImagePurpose;
-            if (!uses.TryGetValue(id, out var use) || !(use.UploadedBy is { } uploader && uploader == authorId || use.Published))
+            if (!uses.TryGetValue(id, out var use)
+                || !(use.UploadedBy is { } uploader && uploader == authorId || use.Published || use.RevisionsOf.Contains(item.Ref)))
             {
                 issues.Add(new ArtworkIssue(item.Ref, field, ImageNotFound, "This image does not exist or is not available to you. Upload it again."));
             }
@@ -91,7 +100,7 @@ public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore 
                 issues.Add(new ArtworkIssue(item.Ref, field, ImagePurposeMismatch,
                     $"This image was uploaded as a {use.Purpose} image. Upload it again as a {purpose} image."));
             }
-            else if (use.Hidden)
+            else if (use.Hidden && !mergeRewrite)
             {
                 issues.Add(new ArtworkIssue(item.Ref, field, ImageHidden, "A reviewer has hidden this image. Choose another image."));
             }
@@ -108,7 +117,7 @@ public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore 
 
     private static JsonNode? Empty(JsonNode? node) => node is JsonArray { Count: 0 } ? null : node;
 
-    private sealed record UseRow(string Id, string Purpose, Guid? UploadedBy, bool Hidden, bool Published);
+    private sealed record UseRow(string Id, string Purpose, Guid? UploadedBy, bool Hidden, bool Published, IReadOnlySet<string> RevisionsOf);
 }
 
 /// <summary>Applies the artwork rules inside proposal evaluation.</summary>

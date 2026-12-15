@@ -492,7 +492,7 @@ public sealed class ProposalEvaluator(
 
         // 4b. Artwork: the images the author may reference, and no image changes while artwork is switched off.
         var author = await ArtworkEvaluation.AuthorOfAsync(db, options.AuthorId, options.Submission, cancellationToken);
-        foreach (var issue in await artwork.CheckAsync([.. normalized.Select(i => ArtworkEvaluation.ItemOf(i, known))], author, enforceSetting: true, cancellationToken))
+        foreach (var issue in await artwork.CheckAsync([.. normalized.Select(i => ArtworkEvaluation.ItemOf(i, known))], author, enforceSetting: true, cancellationToken, options.MergeRewrite))
         {
             errors.Add(new PreviewIssue(issue.Code, issue.Message, issue.Ref, issue.Field));
         }
