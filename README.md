@@ -110,7 +110,8 @@ The server binary also runs the operator commands, for example `metashare setup 
 | `setup init` | Complete setup with `--input FILE` (same JSON as the web wizard), `--setup-code-file`, `--share-name`, `--admin-username`, `--admin-email`, `--admin-password-file` | 3 already set up (nothing changed), 4 not ready, 5 invalid code |
 | `status` | Report starting, awaiting setup, or ready | 6 awaiting setup, 4 starting or unavailable |
 | `version` | Show the installed version | |
-| `backup create`, `backup verify`, `backup restore`, `admin recover` | Arrive in later milestones | 7 not available in this build |
+| `admin recover` | Emergency recovery of an existing Administrator: `--username`, `--password-file PATH` or `-` for standard input, optional `--reset-2fa`. Ends their sessions, invalidates their recovery and backup codes, logs the event with the server console as source, and notifies the other Administrators. It never creates an account or changes a role | 6 awaiting setup |
+| `backup create`, `backup verify`, `backup restore` | Arrive in later milestones | 7 not available in this build |
 
 ### pacanido references
 
