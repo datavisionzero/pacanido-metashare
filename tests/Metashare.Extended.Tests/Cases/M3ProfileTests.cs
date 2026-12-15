@@ -246,6 +246,12 @@ public sealed class M3ProfileTests(PostgresFixture postgres)
         Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ada));
         Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}'"));
 
+        // An open reactivation request that would bring a profile value back blocks.
+        var reactivation = await world.Carla.SubmitForReviewAsync(ArchiveScenario.Reactivate(ada, "person", 2, new { name = "Ada", externalId1 = "nm1" }));
+        impact = await BlockedAsync();
+        Assert.Equal((0, 0, 1), (impact["publishedRecords"]!["count"]!.GetValue<int>(), impact["archivedRecords"]!["count"]!.GetValue<int>(), impact["openProposals"]!["count"]!.GetValue<int>()));
+        await world.Carla.WithdrawAsync(reactivation);
+
         // An open proposal blocks.
         var carlas = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Mary", externalId1 = "nm2" }));
         impact = await BlockedAsync();
