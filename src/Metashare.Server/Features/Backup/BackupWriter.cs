@@ -64,6 +64,12 @@ public static class BackupWriter
         var included = tables.Where(BackupTables.Included.Contains).Order(StringComparer.Ordinal).ToList();
         var sequences = await ReadSequencesAsync(connection, transaction, included, cancellationToken);
         var schemaVersion = migrations.Count > 0 ? migrations[^1].Name : null;
+        var exclusions = new List<BackupExclusion>();
+        foreach (var (table, reason) in BackupTables.Excluded.Where(e => tables.Contains(e.Key)).OrderBy(e => e.Key, StringComparer.Ordinal))
+        {
+            var rows = await ScalarAsync<long>(connection, transaction, $"SELECT count(*) FROM public.{BackupFormat.Quote(table)}", cancellationToken);
+            exclusions.Add(new BackupExclusion(table, reason, rows));
+        }
 
         await using var file = new MeasuringStream(output, leaveOpen: true);
         var parts = new List<BackupTablePart>();
@@ -98,7 +104,7 @@ public static class BackupWriter
                 new BackupSchema(schemaVersion, migrations),
                 parts,
                 sequences,
-                [.. BackupTables.Excluded.Where(e => tables.Contains(e.Key)).Select(e => new BackupExclusion(e.Key, e.Value))],
+                exclusions,
                 BackupFormat.CopySettings.ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal));
             await WriteJsonEntryAsync(archive, BackupFormat.ManifestPath, manifest, createdAt, cancellationToken);
         }

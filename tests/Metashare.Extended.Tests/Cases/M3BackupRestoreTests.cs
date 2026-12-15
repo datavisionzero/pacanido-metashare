@@ -139,6 +139,10 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
             restored["apiKeysKept"]!.GetValue<long>(),
             restored["access"]!.GetValue<string>()));
         Assert.Empty(restored["migrationsApplied"]!.AsArray());
+        // Sessions are never in the file; the report counts the sessions the backed-up share had, all of them ended.
+        var sessionsInBackup = BackupScenario.ReadManifest(path).ExcludedTables.Single(e => e.Table == "sessions").Rows;
+        Assert.True(sessionsInBackup >= 4);
+        Assert.Equal(sessionsInBackup, restored["sessionsEnded"]!.GetValue<long>());
         Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM sessions"));
@@ -279,6 +283,28 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         {
         }
         Assert.False((await BackupScenario.RestoreAsync(started, path))["replacedExisting"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    [Trait("Case", "M3-17")]
+    public async Task A_backup_taken_before_setup_restores_with_setup_pending_and_without_the_old_setup_code()
+    {
+        // The source generated its own setup code; the backup must not carry it to the new server.
+        await using var source = await TestShare.StartAsync(postgres, new TestShareOptions { SetupCode = null });
+        Assert.True(await DatabaseSnapshot.ScalarAsync<bool>(source.Database, "SELECT code_hash IS NOT NULL FROM setup_state"));
+        using var directory = new BackupDirectory();
+        var (path, _) = await source.CreateBackupAsync(directory);
+
+        var target = await postgres.CreateDatabaseAsync();
+        var restored = await BackupScenario.RestoreAsync(target, path);
+        Assert.Equal("setup_pending", restored["access"]!.GetValue<string>());
+        Assert.Equal(["||"], await DatabaseSnapshot.TakeAsync(target,
+            "SELECT coalesce(code_source, '') || '|' || coalesce(restore_review_since::text, '') || '|' || coalesce(code_protected, '') FROM setup_state"));
+
+        // The new server applies its configured code, and setup completes with it.
+        await using var fresh = await TestShare.StartAsync(postgres, new TestShareOptions { Database = target });
+        await fresh.CompleteSetupAsync();
+        Assert.Equal((HttpStatusCode.OK, null), await fresh.TrySignInAsync(ShareScenario.AdministratorName));
     }
 
     [Fact]

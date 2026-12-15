@@ -151,7 +151,11 @@ public sealed record BackupTablePart(string Table, string Path, IReadOnlyList<st
 /// <summary>A sequence position. Identity sequences name their table and column, so a restore finds them by owner.</summary>
 public sealed record BackupSequenceState(string Name, string? Table, string? Column, long LastValue, bool IsCalled);
 
-public sealed record BackupExclusion(string Table, string Reason);
+/// <summary>
+/// A table left out on purpose, with the number of rows it had in the snapshot, so a restore can report for example
+/// how many sessions of the backed-up share ended.
+/// </summary>
+public sealed record BackupExclusion(string Table, string Reason, long Rows);
 
 /// <summary>Why a backup cannot be used. The CLI maps the kind to an exit code.</summary>
 public enum BackupProblem

@@ -108,14 +108,22 @@ scenario_cli() {
   capture unknown docker run --rm "$IMAGE" frobnicate
   expect_rc 2 "an unknown command is invalid input"
 
-  for command in "backup create"; do
-    name="na-$(printf '%s' "$command" | cut -d' ' -f1-2 | tr ' ' '-')"
-    # shellcheck disable=SC2086
-    capture "$name" docker run --rm "$IMAGE" $command --json
-    if [[ $RC -eq 7 ]] && jq -e '.error.code == "not_available"' "$OUT_DIR/$name.out" >/dev/null; then
-      pass "metashare $command reports 'not available in this build' (exit 7)"
-    else
-      fail "metashare $command: exit $RC"
-    fi
-  done
+  step "Backup commands in the image check the file before they need a database"
+  if grep -qi "secret" "$OUT_DIR/help-backup-create.out" && grep -qi "secret" "$OUT_DIR/help-backup.out"; then
+    pass "the backup help tells the operator to treat the file as a secret"
+  else
+    fail "the backup help does not mention that the file is a secret"
+  fi
+  capture backup-both docker run --rm "$IMAGE" backup create --output-dir /data/backups --output-file /tmp/x.zip --json
+  expect_rc 2 "backup create refuses --output-dir together with --output-file"
+  capture verify-missing docker run --rm "$IMAGE" backup verify /data/backups/missing.zip --json
+  expect_rc 2 "backup verify of a missing file is invalid input"
+  expect_json verify-missing '.error.code == "file_unreadable"' "the error names the unreadable file"
+  capture verify-damaged docker run --rm --entrypoint sh "$IMAGE" -c \
+    'printf "not a backup" > /tmp/damaged.zip && metashare backup verify /tmp/damaged.zip --json'
+  expect_rc 8 "backup verify reports a file that is not a backup as damaged"
+  expect_json verify-damaged '.error.code == "backup_damaged"' "the error code is backup_damaged"
+  capture restore-damaged docker run --rm --entrypoint sh "$IMAGE" -c \
+    'printf "not a backup" > /tmp/damaged.zip && metashare backup restore /tmp/damaged.zip --replace-existing --json'
+  expect_rc 8 "backup restore checks the file before it connects to a database"
 }

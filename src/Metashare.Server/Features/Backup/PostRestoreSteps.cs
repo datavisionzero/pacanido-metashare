@@ -64,8 +64,15 @@ public sealed class EndRestoredSessionsStep : IPostRestoreStep
 
     public int Order => 100;
 
-    public async Task RunAsync(PostRestoreContext context, CancellationToken cancellationToken) =>
-        context.Report("sessionsEnded", await context.ExecuteAsync("DELETE FROM sessions"));
+    /// <summary>
+    /// Sessions are never copied into a backup, so the restore ends every session the backed-up share had (counted in
+    /// the manifest) and deletes any session that exists by now.
+    /// </summary>
+    public async Task RunAsync(PostRestoreContext context, CancellationToken cancellationToken)
+    {
+        var inBackup = context.Manifest.ExcludedTables.Where(e => e.Table == "sessions").Sum(e => e.Rows);
+        context.Report("sessionsEnded", inBackup + await context.ExecuteAsync("DELETE FROM sessions"));
+    }
 }
 
 /// <summary>Restored API keys are revoked permanently unless the operator keeps them for a planned server move.</summary>
@@ -103,7 +110,11 @@ public sealed class EnterRestoreReviewStep : IPostRestoreStep
         var updated = await context.ExecuteAsync("""
             UPDATE setup_state
             SET restore_review_since = CASE WHEN completed_at IS NULL THEN NULL ELSE @now END,
-                last_restored_at = @now, restored_backup_created_at = @created, updated_at = @now
+                last_restored_at = @now, restored_backup_created_at = @created, updated_at = @now,
+                -- A backup taken before setup completion must not carry a usable setup code to the new server: the
+                -- next start applies the configured code or generates a new one.
+                code_hash = NULL, code_protected = NULL,
+                code_source = CASE WHEN completed_at IS NULL THEN NULL ELSE code_source END
             WHERE id = 1
             """, new NpgsqlParameter("now", context.Now), new NpgsqlParameter("created", context.Manifest.CreatedAt));
         var review = updated == 1 && await BackupWriter.ScalarAsync<bool>(context.Connection, context.Transaction,

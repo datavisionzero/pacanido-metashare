@@ -5,7 +5,8 @@
 # for the existing-proxy mode, a throwaway nginx with a certificate from a throwaway local authority.
 #
 # Usage: tests/ops/run.sh [scenario ...]
-#   scenarios: image (build and image checks), cli (command surface), caddy (bundled Caddy), proxy (existing proxy)
+#   scenarios: image (build and image checks), cli (command surface), caddy (bundled Caddy), proxy (existing proxy,
+#   followed by backup create, verify, and restore into a fresh volume)
 #   default: all, in that order
 #
 # Environment:
@@ -29,6 +30,8 @@ source "$OPS_ROOT/image.sh"
 source "$OPS_ROOT/caddy.sh"
 # shellcheck source=proxy.sh
 source "$OPS_ROOT/proxy.sh"
+# shellcheck source=backup.sh
+source "$OPS_ROOT/backup.sh"
 
 for tool in docker curl jq openssl; do
   command -v "$tool" >/dev/null || { echo "The ops suite needs $tool." >&2; exit 3; }
