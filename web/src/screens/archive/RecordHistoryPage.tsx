@@ -1,3 +1,4 @@
+import { restrictionRefusal } from '../reports/reportLabels';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, FileQuestion, GitCompare, RotateCcw } from 'lucide-react';
@@ -475,6 +476,7 @@ function RestoreDialog({
           )}
           {obstacles.length > 0 && (
             <Notice tone="danger" title="This revision cannot be restored as a whole">
+              {restrictionRefusal(obstacles) && <p>{restrictionRefusal(obstacles)}</p>}
               <ul className="message-list">
                 {obstacles.map((obstacle, index) => (
                   <li key={`${obstacle.code}-${index}`}>

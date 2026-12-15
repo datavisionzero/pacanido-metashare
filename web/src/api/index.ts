@@ -24,3 +24,5 @@ export * from './archive';
 export type * from './archiveTypes';
 export * from './images';
 export * from './imageHooks';
+export * from './contentReports';
+export type * from './contentReportTypes';

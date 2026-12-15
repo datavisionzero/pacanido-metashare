@@ -1,0 +1,181 @@
+/* Community content reports: the Report dialog, My reports, the review queue and detail, and restricted content. */
+
+.report-subject {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-raised);
+}
+
+.report-subject-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.report-section-button {
+  flex: none;
+}
+
+.image-viewer-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
+.restricted-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.restricted-marker svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.unavailable-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.content-report-list,
+.content-decision-list,
+.own-content-report-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.content-report-item,
+.content-decision,
+.own-content-report {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.content-decision-active {
+  border-color: var(--color-border-strong);
+}
+
+.content-decision-head,
+.own-content-report-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.content-decision-head h3,
+.own-content-report-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.content-text {
+  max-width: 72ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.subject-material {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.subject-image {
+  max-width: 640px;
+}
+
+.subject-value {
+  max-width: 72ch;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.subject-value ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.restricted-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.consequence-list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.inspect-document {
+  margin: 0;
+}
+
+.inspect-document > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inspect-document dd {
+  margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inspect-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspect-images li {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (max-width: 560px) {
+  .inspect-document > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
