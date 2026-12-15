@@ -10,7 +10,7 @@ All records, names, and images are synthetic. Hashes are synthetic or generated 
 
 Local runs on 2026-12-15 on branch `t3/metadata-source-api`:
 - `scripts/check.sh` passed: Core 333, Server 118, and web 225 tests.
-- `scripts/extended-tests.sh integration` passed 292 of 292 tests, none skipped, including the 8 new tests of this strand.
+- `scripts/extended-tests.sh integration` passed 292 of 292 tests, none skipped, including the 9 new tests of this strand.
 - `scripts/extended-tests.sh conformance` passed 1 of 1 test: the pinned suite reported "Metadata source v1 examples passed." and "Source conformance passed for bearer ['hashLookup', 'batchLookup', 'catalog', 'search', 'artwork']".
 
 | Case | Evidence | Local | Nightly | Remaining work |
