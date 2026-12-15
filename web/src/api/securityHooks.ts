@@ -102,9 +102,7 @@ export function useVerifyEnrollment() {
   return useMutation({
     mutationFn: (code: string) => securityApi.verifyEnrollment(code),
     gcTime: 0,
-    onSuccess: () => {
-      queryClient.removeQueries({ queryKey: queryKeys.accountSecurity });
-    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.accountSecurity }),
   });
 }
 
