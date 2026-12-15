@@ -383,9 +383,9 @@ public sealed class DraftService(
             foreach (var item in toLoad)
             {
                 var stored = revisions.FirstOrDefault(r => r.RecordId == item.Ref && r.Revision == item.BaseRevision);
-                if (stored is not null)
+                if (stored?.Document is { } baseDocument)
                 {
-                    root[item.Ref] = Entry(item.BaseRevision!.Value, DraftBases.FromBase(JsonNode.Parse(stored.Document)!.AsObject(), item.Document));
+                    root[item.Ref] = Entry(item.BaseRevision!.Value, DraftBases.FromBase(JsonNode.Parse(baseDocument)!.AsObject(), item.Document));
                 }
             }
         }

@@ -43,9 +43,9 @@ public sealed class PublicationService(
     HashModeration.AssociationLifecycle associations,
     ExternalIdClaimService claims,
     ProfileStore profiles,
-
     Archive.ArchiveService archive,
-    Archive.RequestPublisher requests)
+    Archive.RequestPublisher requests,
+    History.HistoryTimers history)
 {
     /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
     public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
@@ -156,6 +156,18 @@ public sealed class PublicationService(
         {
             throw new MetashareException(ErrorKind.Conflict, "name_taken",
                 "A published record of this type already uses one of these names. Names are unique regardless of case.");
+        }
+        catch (DbUpdateException ex) when (DatabaseErrors.IsConstraint(ex, DatabaseErrors.LinkTargetLive))
+        {
+            throw ReferenceMerged();
+        }
+
+        // History retention: each earlier revision of an edited record is no longer current and expires 30 days after its
+        // own publication; an approval keeps its detailed comparison and feedback for 30 days from now.
+        await history.ScheduleRevisionExpiryAsync([.. written.Where(w => w.Before is not null).Select(w => (w.Record.Id, w.Record.Revision - 1))], cancellationToken);
+        if (attribution.SubmissionId is { } approved)
+        {
+            await history.ScheduleApprovalDetailsExpiryAsync(approved, now, cancellationToken);
         }
 
         // External IDs: the submission's claims pass to the published records in the same transaction. The primary key of
@@ -304,6 +316,11 @@ public sealed class PublicationService(
     /// Every written video, and every published video linking to a written shared record whose own document grew,
     /// must still fit the 2 MiB single-result limit of the Metadata Source API with all its linked records.
     /// </summary>
+    /// <summary>A link to a record that a merge retired while this publication was running.</summary>
+    public static MetashareException ReferenceMerged() =>
+        new(ErrorKind.Conflict, ProposalEvaluator.ReferenceMerged,
+            "A linked record was merged into another record in the meantime. Nothing was published. Preview again to see the surviving record.");
+
     private async Task CheckSourceSizesAsync(
         List<(RecordEntity Record, RecordDocument Document, RecordDocument? Before, ProposalItem Item)> written, Dictionary<string, string> ids, CancellationToken cancellationToken)
     {
@@ -326,6 +343,15 @@ public sealed class PublicationService(
                 .Where(l => intermediates.Contains(l.TargetId) && (l.Kind == "studio" || l.Kind == "category"))
                 .Select(l => l.RecordId).ToListAsync(cancellationToken));
         }
+        await CheckVideoSizesAsync(videos, refById, cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks that each published video's complete source document with its linked records and versions fits the 2 MiB
+    /// single-result limit, for publication and for a merge that moves file versions onto a video.
+    /// </summary>
+    public async Task CheckVideoSizesAsync(IReadOnlyCollection<string> videos, IReadOnlyDictionary<string, string>? refById, CancellationToken cancellationToken)
+    {
         foreach (var chunk in videos.Order(StringComparer.Ordinal).Chunk(200))
         {
             var rows = await db.Set<RecordEntity>().AsNoTracking().Where(r => chunk.Contains(r.Id) && r.Type == "video").ToListAsync(cancellationToken);
@@ -340,7 +366,7 @@ public sealed class PublicationService(
                     throw new MetashareException(ErrorKind.Validation, "document_too_large",
                         "This change would make a video's document with its linked records larger than 2 MiB, the most a library can receive. Remove links or shorten texts.")
                     {
-                        Details = new Dictionary<string, object?> { ["recordId"] = id, ["ref"] = refById.GetValueOrDefault(id) },
+                        Details = new Dictionary<string, object?> { ["recordId"] = id, ["ref"] = refById?.GetValueOrDefault(id) },
                     };
                 }
             }
@@ -371,7 +397,7 @@ public sealed class PublicationService(
     }
 }
 
-/// <summary>The derived index rows of a published document. Publication is the only writer.</summary>
+/// <summary>The derived index rows of a published document. Publication and the merge of duplicates are the only writers.</summary>
 public static class IndexRows
 {
     public static IEnumerable<RecordNameEntity> Names(string recordId, RecordDocument document)

@@ -74,6 +74,9 @@ public static class AuditActions
     public const string ShareLogoRemoved = "share_logo.removed";
     public const string ImageHidden = "image.hidden";
     public const string ImageRevealed = "image.revealed";
+
+    // Catalog moderation (decision record 0020).
+    public const string RecordMerged = "record.merged";
 }
 
 public sealed class AuditEntryEntity

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
@@ -13,7 +13,8 @@ describe('boot', () => {
     });
     renderApp('/browse');
     expect(await screen.findByRole('heading', { name: 'Set up Metashare' })).toBeInTheDocument();
-    expect(testLocation().pathname).toBe('/setup');
+    // The redirect lands after the wizard's heading can already be found, so wait for the location.
+    await waitFor(() => expect(testLocation().pathname).toBe('/setup'));
   });
 
   it('shows only the sign-in form when signed out in invitation mode', async () => {
@@ -54,7 +55,7 @@ describe('boot', () => {
     expect(
       await screen.findByRole('heading', { name: 'API access', level: 1 }),
     ).toBeInTheDocument();
-    expect(testLocation().pathname).toBe('/account/api-access');
+    await waitFor(() => expect(testLocation().pathname).toBe('/account/api-access'));
     const signIn = calls.find((call) => call.method === 'POST');
     expect(signIn?.body).toEqual({ username: 'tester', password: 'correct horse' });
 
