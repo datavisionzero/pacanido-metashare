@@ -130,6 +130,7 @@ export class FreshShare {
   private port = 0;
   private process: ChildProcess | null = null;
   private logFile = "";
+  private codeFile = "";
   private readonly contexts: BrowserContext[] = [];
 
   constructor(private readonly options: FreshShareOptions) {}
@@ -145,6 +146,7 @@ export class FreshShare {
     mkdirSync(work, { recursive: true });
     mkdirSync(path.join(results, "shares"), { recursive: true });
     const codeFile = path.join(work, `${this.database}.setup-code`);
+    this.codeFile = codeFile;
     const setupCode = randomBytes(12).toString("hex");
     writeFileSync(codeFile, setupCode, { mode: 0o600 });
     this.logFile = path.join(
@@ -337,6 +339,27 @@ export class FreshShare {
       `INSERT INTO share_settings (key, value, updated_at) VALUES ('${key}', '${json}', now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
     );
+  }
+
+  /**
+   * Puts the share into the review state that `backup restore` leaves behind and restarts the server on the same port,
+   * as the operator does after a restore: only Administrators can sign in until one reopens the share. The
+   * administration log gets the restore entry the command writes, with the given choice about API keys. Restored
+   * sessions are not ended here; the access check ends members' sessions on their next request.
+   */
+  async restartInRestoreReview(apiKeysKept: boolean): Promise<void> {
+    for (const context of this.contexts.splice(0))
+      await context.close().catch(() => {});
+    await this.kill();
+    await psql(
+      this.database,
+      `UPDATE setup_state SET restore_review_since = now(), last_restored_at = now(),
+         restored_backup_created_at = now() - interval '1 day', updated_at = now() WHERE id = 1;
+       INSERT INTO audit_log (occurred_at, category, action, outcome, source, subject_type, details)
+         VALUES (now(), 'administration', 'share.restored', 'success', 'cli', 'share',
+           '{"apiKeysKept": ${apiKeysKept}}'::jsonb)`,
+    );
+    await this.launch(this.port, this.codeFile);
   }
 
   /** The server log, attached to a failed test. Playwright itself keeps screenshots and traces of the pages. */
