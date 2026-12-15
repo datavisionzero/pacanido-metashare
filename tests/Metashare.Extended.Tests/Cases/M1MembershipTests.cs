@@ -60,7 +60,10 @@ public sealed class M1MembershipTests(PostgresFixture postgres)
         {
             var raw = await listResponse.Content.ReadAsStringAsync();
             Assert.DoesNotContain(created.Secret, raw, StringComparison.Ordinal);
-            Assert.DoesNotContain(created.Secret[(created.Secret.LastIndexOf('_') + 1)..], raw, StringComparison.Ordinal);
+            // The secret part comes from the key parser: it is base64url and can itself contain or end with '_', so the text
+            // after the last '_' would be a fragment or empty, and an empty string is contained in every response.
+            Assert.True(Metashare.Core.ApiKeys.ApiKeyToken.TryParse(created.Secret, out var token));
+            Assert.DoesNotContain(token.Secret, raw, StringComparison.Ordinal);
         }
         var keys = await reader.GetAsync<ApiKeyListDto>("/api/web/account/api-keys");
         Assert.Equal("https://share.test/api/", keys.ApiBaseUrl);
