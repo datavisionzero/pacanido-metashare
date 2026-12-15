@@ -44,8 +44,13 @@ import './Contributions.css';
 export function RevisionPage() {
   const { submissionId = '' } = useParams();
   const submission = useSubmission(submissionId);
+  // Kept above the editor: sending refreshes the submission, and the new revision remounts the editor.
+  const [sent, setSent] = useState<Sent | null>(null);
   useDocumentTitle('Revise submission');
 
+  if (sent?.submissionId === submissionId) {
+    return <SubmitSuccess result={sent.result} types={sent.types} />;
+  }
   if (submission.isPending) return <LoadingState label="Loading the submission" />;
   if (submission.isError) {
     if (isApiError(submission.error) && submission.error.status === 404) {
@@ -76,10 +81,22 @@ export function RevisionPage() {
       </div>
     );
   }
-  return <RevisionEditor key={`${data.id}-${data.revision}`} submission={data} />;
+  return <RevisionEditor key={`${data.id}-${data.revision}`} submission={data} onSent={setSent} />;
 }
 
-function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
+interface Sent {
+  submissionId: string;
+  result: SubmitResult;
+  types: Record<string, RecordType>;
+}
+
+function RevisionEditor({
+  submission,
+  onSent,
+}: {
+  submission: SubmissionDetail;
+  onSent: (sent: Sent) => void;
+}) {
   const initialItems = submission.items ?? [];
   const [items, setItemsState] = useState<ProposalItem[]>(initialItems);
   const [initial] = useState(() => serializeItems(initialItems));
@@ -90,8 +107,6 @@ function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
   const [limitError, setLimitError] = useState<ApiError | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [previewedItems, setPreviewedItems] = useState<string | null>(null);
-  const [result, setResult] = useState<SubmitResult | null>(null);
-  const [types, setTypes] = useState<Record<string, RecordType>>({});
   const revise = useReviseSubmission(submission.id);
   const done = useRef(false);
   const changed = serializeItems(items) !== initial;
@@ -108,8 +123,6 @@ function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
 
   const setItems = (update: (current: ProposalItem[]) => ProposalItem[]) =>
     setItemsState((current) => update(current));
-
-  if (result) return <SubmitSuccess result={result} types={types} />;
 
   const runPreview = async (next: ProposalItem[] = items) => {
     setProblem(null);
@@ -153,8 +166,11 @@ function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
       {
         onSuccess: (sent) => {
           done.current = true;
-          setTypes(Object.fromEntries(preview.records.map((record) => [record.ref, record.type])));
-          setResult(sent);
+          onSent({
+            submissionId: submission.id,
+            result: sent,
+            types: Object.fromEntries(preview.records.map((record) => [record.ref, record.type])),
+          });
         },
         onError: (error) => {
           if (isApiError(error) && error.code === 'limit_reached') setLimitError(error);
