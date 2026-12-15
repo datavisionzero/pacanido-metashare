@@ -181,7 +181,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             var live = new LiveVersion(row.v, row.a, counts.GetValueOrDefault(row.a.Id));
             found.TryAdd(row.a.Hash, SourceDocuments.Match(
                 row.r.Id,
-                (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, snapshot.Filter(row.r.Id, RecordType.Video, JsonNode.Parse(row.r.Document)!.AsObject()).ToJsonString()),
+                (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, SourceRestrictions.Visible(snapshot, row.r.Id, RecordType.Video, row.r.Document)),
                 CatalogQueries.Published(live),
                 CatalogQueries.ConfidenceOf(live, minimum),
                 profile.Id,
@@ -331,7 +331,7 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
 
     private static JsonObject ItemFor(RecordType type, RecordEntity row, ContentReports.RestrictionSnapshot snapshot, ILookup<string, LiveVersion>? versions, ActiveProfile profile)
     {
-        var document = RecordDocuments.Deserialize(type, snapshot.Filter(row.Id, type, JsonNode.Parse(row.Document)!.AsObject()).ToJsonString());
+        var document = RecordDocuments.Deserialize(type, SourceRestrictions.Visible(snapshot, row.Id, type, row.Document));
         return document is VideoDocument video
             ? SourceDocuments.CatalogVideo(row.Id, video, versions![row.Id].Select(CatalogQueries.Published), profile.Id, profile.PublisherRevision)
             : SourceDocuments.Named(row.Id, (NamedRecordDocument)document);
@@ -371,4 +371,18 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
 
     private static MetashareException InvalidCursor() =>
         new(ErrorKind.BadRequest, "invalid_cursor", "The cursor is invalid or belongs to a different collection, operation, query, or filter.");
+}
+
+/// <summary>The stored document as the Metadata Source API returns it, without content hidden after a report.</summary>
+internal static class SourceRestrictions
+{
+    /// <summary>
+    /// Unchanged while nothing is restricted. A stored document that is not an object fails as a
+    /// <see cref="System.Text.Json.JsonException"/>, like deserialization does, so the lookup boundary treats it alike.
+    /// </summary>
+    public static string Visible(ContentReports.RestrictionSnapshot snapshot, string recordId, RecordType type, string document) =>
+        snapshot.IsEmpty
+            ? document
+            : snapshot.Filter(recordId, type, JsonNode.Parse(document) as JsonObject
+                ?? throw new System.Text.Json.JsonException("The stored record document is not an object.")).ToJsonString();
 }

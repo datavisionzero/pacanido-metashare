@@ -134,4 +134,22 @@ public sealed class RestrictedContentTests
         Assert.False(RestrictedContent.IsRestrictable(Spec(RecordType.Video, "coverImageId")));
         Assert.True(RestrictedContent.IsRestrictable(Spec(RecordType.Video, "credits")));
     }
+
+    [Fact]
+    public void Comparisons_drop_links_to_withheld_records_and_hidden_image_uses()
+    {
+        const string Cover = "aaaaaaaaaaaaaaaaaaaaaa";
+        const string Still = "bbbbbbbbbbbbbbbbbbbbbb";
+        var before = Doc($$"""{"title":"Harbor","studioIds":["s_hidden","s_open"],"imageIds":["{{Cover}}","{{Still}}"],"coverImageId":"{{Cover}}"}""");
+        var after = Doc($$"""{"title":"Harbor","studioIds":["s_open"],"imageIds":["{{Still}}"],"coverImageId":"{{Still}}"}""");
+        var changes = RecordComparison.Compare(RecordDocuments.Deserialize(RecordType.Video, before.ToJsonString()), RecordDocuments.Deserialize(RecordType.Video, after.ToJsonString()));
+        var redacted = RestrictedContent.Redact(RecordType.Video, changes, null, id => id == "s_hidden", id => id == Cover);
+        var text = string.Join("|", redacted.Select(c => $"{c.Field}:{c.Before?.ToJsonString()}:{c.After?.ToJsonString()}:{string.Join(",", c.Items?.Select(i => i.Key) ?? [])}"));
+        Assert.DoesNotContain("s_hidden", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Cover, text, StringComparison.Ordinal);
+        // Removing only hidden content is no visible change; a new cover still shows as one.
+        Assert.DoesNotContain(redacted, c => c.Field is "studioIds" or "imageIds");
+        Assert.Equal(Still, Assert.Single(redacted, c => c.Field == "coverImageId").After!.GetValue<string>());
+        Assert.Same(changes, RestrictedContent.Redact(RecordType.Video, changes, null));
+    }
 }
