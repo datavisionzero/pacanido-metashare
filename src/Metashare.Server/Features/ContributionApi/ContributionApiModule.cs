@@ -66,6 +66,7 @@ public sealed class ContributionApiModule : IFeatureModule
         services.AddScoped<CapabilitiesService>();
         services.AddScoped<IScheduledActionHandler, ContributionApiCleanupHandler>();
         services.AddScoped<IStartupTask, ContributionApiCleanupStartupTask>();
+        services.AddScoped<Members.IMemberLifecycleHandler, ContributionApiLifecycleHandler>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)

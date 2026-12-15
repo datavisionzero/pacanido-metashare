@@ -50,3 +50,19 @@ public sealed class ContributionApiCleanupStartupTask(MetashareDbContext db, Sch
         }
     }
 }
+
+/// <summary>Final account deletion removes the member's operation receipts and status journal with their other account data.</summary>
+public sealed class ContributionApiLifecycleHandler(MetashareDbContext db) : Members.IMemberLifecycleHandler
+{
+    public Task OnSuspendedAsync(Guid memberId, Members.SuspensionWorkPolicy policy, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task OnRoleChangedAsync(Guid memberId, Core.Members.Role previousRole, Core.Members.Role newRole, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task OnDeletionRequestedAsync(Guid memberId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public async Task OnDeletedAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        await db.Set<ApiOperationReceiptEntity>().Where(r => r.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        await db.Set<Contributions.SubmissionEventEntity>().Where(e => e.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+    }
+}

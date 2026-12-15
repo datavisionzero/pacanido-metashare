@@ -181,11 +181,11 @@ public sealed class M1CatalogWorkflowTests(PostgresFixture postgres)
         Assert.Null(batch.Results.Single(r => r.Id == 2).Match);
         Assert.Equal(HttpStatusCode.NotFound, (await SourceApi.LookupAsync(api, unknown)).Status);
 
-        // The Read key cannot write: the source API has no write operation, the Contribution API does not exist yet,
-        // and no web write accepts a bearer key.
+        // The Read key cannot write: the source API has no write operation, the Contribution API refuses writes without
+        // their permission, and no web write accepts a bearer key.
         var (lookupWrite, _) = await SourceApi.PostRawAsync(api, "v1/versions", "{}");
         Assert.Equal(HttpStatusCode.NotFound, lookupWrite);
-        Assert.Equal(HttpStatusCode.NotFound, (await SourceApi.PostRawAsync(api, "contributions/v1/drafts", "{\"items\":[]}")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SourceApi.PostRawAsync(api, "contributions/v1/drafts", "{\"items\":[]}")).Status);
         foreach (var (path, body) in new[]
         {
             ($"web/records/{videoId}/versions", $"{{\"oshash\":\"{PacanidoFixture.NewUnknownOsHash()}\"}}"),

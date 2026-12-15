@@ -88,3 +88,34 @@ public sealed class OperationReceipts(MetashareDbContext db, TimeProvider clock,
     private static IResult Respond(int status, object? body) =>
         status == StatusCodes.Status204NoContent ? Results.NoContent() : ApiJson.Result(body, status);
 }
+
+/// <summary>
+/// A row of <c>api_operation_receipts</c>. <see cref="OperationReceipts"/> reads and writes it with SQL under its advisory
+/// lock; the mapping keeps the schema check and backups aware of the table.
+/// </summary>
+public sealed class ApiOperationReceiptEntity
+{
+    public Guid MemberId { get; set; }
+
+    public string OperationKey { get; set; } = "";
+
+    public string Operation { get; set; } = "";
+
+    public string PayloadDigest { get; set; } = "";
+
+    public int Status { get; set; }
+
+    public string? Result { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+internal sealed class ApiOperationReceiptEntityConfiguration : IEntityTypeConfiguration<ApiOperationReceiptEntity>
+{
+    public void Configure(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApiOperationReceiptEntity> builder)
+    {
+        builder.ToTable("api_operation_receipts");
+        builder.HasKey(r => new { r.MemberId, r.OperationKey });
+        builder.Property(r => r.Result).HasColumnType("jsonb");
+    }
+}
