@@ -45,6 +45,10 @@ import { MatchReportPage } from '../screens/hashes/MatchReportPage';
 import { MatchReportsPage } from '../screens/hashes/MatchReportsPage';
 import { OwnMatchReportPage, OwnMatchReportsPage } from '../screens/hashes/OwnMatchReports';
 import { RecordPage } from '../screens/record/RecordPage';
+import { ArchivePage } from '../screens/archive/ArchivePage';
+import { ArchivedRecordPage } from '../screens/archive/ArchivedRecordPage';
+import { MergePage } from '../screens/archive/MergePage';
+import { RecordHistoryPage } from '../screens/archive/RecordHistoryPage';
 import { ReviewQueuePage } from '../screens/review/ReviewQueuePage';
 import { ReviewSubmissionPage } from '../screens/review/ReviewSubmissionPage';
 import { SetupWizard } from '../screens/setup/SetupWizard';
@@ -150,6 +154,13 @@ export function SignedInRoutes() {
         {COLLECTIONS.map(({ id }) => (
           <Route key={`${id}-edit`} path={`${id}/:id/edit`} element={editor(<EditRecordPage />)} />
         ))}
+        {COLLECTIONS.map(({ id }) => (
+          <Route
+            key={`${id}-history`}
+            path={`${id}/:id/history`}
+            element={<RecordHistoryPage collection={id} />}
+          />
+        ))}
         <Route path="add" element={editor(<AddPage />)} />
         <Route path="add/:type" element={editor(<AddRecordPage />)} />
         <Route path="contributions" element={contributor(<ContributionsPage />)} />
@@ -186,6 +197,10 @@ export function SignedInRoutes() {
         <Route path="review/hash-reports/:associationId" element={moderator(<MatchReportPage />)} />
         <Route path="review/blocked-hashes" element={moderator(<HashBlocksPage />)} />
         <Route path="review/match-cleanup" element={moderator(<MatchCleanupPage />)} />
+        {/* Archival, reactivation, and merges of published duplicates. */}
+        <Route path="review/archive" element={moderator(<ArchivePage />)} />
+        <Route path="review/archive/:recordId" element={moderator(<ArchivedRecordPage />)} />
+        <Route path="review/merge" element={moderator(<MergePage />)} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path={API_ACCESS_PATH.slice(1)} element={<ApiAccessPage />} />
         {/* Membership: account, help and community documents, and administration. */}

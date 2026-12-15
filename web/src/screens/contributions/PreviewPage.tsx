@@ -2,12 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, CircleCheck, FileQuestion, Send, Upload } from 'lucide-react';
 import {
+  archiveApi,
   isApiError,
   useDraft,
   usePreview,
   useSaveDraft,
   useSubmitDraft,
   type ApiError,
+  type ArchivedRecordView,
   type Preview,
   type ProposalItem,
   type RecordType,
@@ -23,6 +25,10 @@ import {
   ServiceFailureState,
 } from '../../components';
 import { normalizeItems, rewriteLinks } from '../../lib/proposal';
+import {
+  includeForReactivation as withReactivation,
+  replaceWithReactivation,
+} from '../../lib/reactivation';
 import { draftPath, recordPath, submissionPath } from '../../lib/records';
 import { conflictId } from './conflicts';
 import { explanationProblem } from './duplicates';
@@ -208,6 +214,34 @@ export function PreviewPage() {
     );
   };
 
+  const requestReactivation = (ref: string, recordId: string) => {
+    setProblem(null);
+    archiveApi
+      .getArchivedForContributor(recordId)
+      .then((view) => {
+        if (view.reactivationOpen) {
+          setProblem({
+            tone: 'warning',
+            text: `A reactivation of “${view.title}” is already waiting for review. Link it after that decision, or explain why your record is different.`,
+          });
+          return;
+        }
+        saveItems(
+          replaceWithReactivation(items, ref, view),
+          `The proposal now reactivates the archived record ${view.title} instead of creating a new one.`,
+        );
+      })
+      .catch((error: unknown) =>
+        setProblem({
+          tone: 'danger',
+          text: isApiError(error) ? error.message : 'The archived record could not be loaded.',
+        }),
+      );
+  };
+
+  const includeForReactivation = (view: ArchivedRecordView) =>
+    saveItems(withReactivation(items, view), `The proposal now also reactivates ${view.title}.`);
+
   const confirm = () => {
     if (!data.previewToken) return;
     setProblem(null);
@@ -289,6 +323,8 @@ export function PreviewPage() {
         explanations={explanations}
         onExplanationChange={(ref, text) => setEdited((current) => ({ ...current, [ref]: text }))}
         onUseExisting={useExisting}
+        onRequestReactivation={requestReactivation}
+        onIncludeForReactivation={includeForReactivation}
         showExplanationErrors={showErrors}
       />
 

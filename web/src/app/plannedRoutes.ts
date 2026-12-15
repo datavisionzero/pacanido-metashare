@@ -26,12 +26,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'moderator',
   },
   {
-    path: 'review/archive/*',
-    title: 'Archived records',
-    purpose: 'Review and reactivate archived catalog records.',
-    minRole: 'moderator',
-  },
-  {
     path: 'admin/profile-reports/*',
     title: 'Profile reports',
     purpose: 'Resolve reports about member profiles.',

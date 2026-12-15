@@ -26,6 +26,7 @@ import { itemTitle } from '../../lib/proposal';
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
 import { DraftEditor } from './DraftEditor';
 import { clearHandoff, peekHandoff } from './editorHandoff';
+import { actionLabel, actionTone } from '../../lib/actions';
 
 interface FocusState {
   focusRef?: string;
@@ -165,9 +166,7 @@ export function EditRecordPage() {
           <ul className="dialog-list">
             {confirmDiscard?.records.map((entry) => (
               <li key={entry.ref}>
-                <Badge tone={entry.action === 'create' ? 'accent' : 'neutral'}>
-                  {entry.action === 'create' ? 'New' : 'Edit'}
-                </Badge>{' '}
+                <Badge tone={actionTone(entry.action)}>{actionLabel(entry.action)}</Badge>{' '}
                 {entry.title || 'Untitled'} ({typeLabel(entry.type)})
               </li>
             ))}

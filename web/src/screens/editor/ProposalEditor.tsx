@@ -16,9 +16,12 @@ import { editorGroups, formFor, profileFieldsOf } from '../../lib/profileForms';
 import { groupLabel, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
 import { RecordForm } from './RecordForm';
+import { ReactivateByIdForm } from '../contributions/Reactivation';
+import { includeForReactivation } from '../../lib/reactivation';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';
+import { actionLabel, actionTone } from '../../lib/actions';
 
 export interface ProposalEditorProps {
   items: readonly ProposalItem[];
@@ -238,9 +241,7 @@ export function ProposalEditor({
         <ul className="proposal-record-list">
           <li className="proposal-record">
             <span className="proposal-record-title">
-              <Badge tone={main.action === 'create' ? 'accent' : 'neutral'}>
-                {main.action === 'create' ? 'New' : 'Edit'}
-              </Badge>
+              <Badge tone={actionTone(main.action)}>{actionLabel(main.action)}</Badge>
               <span className="text-meta">{typeLabel(main.type)}</span>
             </span>
             <strong>{itemTitle(main) || 'Untitled'}</strong>
@@ -251,8 +252,8 @@ export function ProposalEditor({
             return (
               <li key={item.ref} className="proposal-record">
                 <span className="proposal-record-title">
-                  <Badge tone={item.action === 'create' ? 'accent' : 'warning'}>
-                    {item.action === 'create' ? 'New' : 'Edited'}
+                  <Badge tone={item.action === 'edit' ? 'warning' : actionTone(item.action)}>
+                    {item.action === 'edit' ? 'Edited' : actionLabel(item.action)}
                   </Badge>
                   <span className="text-meta">{typeLabel(item.type)}</span>
                 </span>
@@ -284,6 +285,9 @@ export function ProposalEditor({
             );
           })}
         </ul>
+        <ReactivateByIdForm
+          onInclude={(view) => setItems((current) => includeForReactivation(current, view))}
+        />
       </aside>
 
       {open && (

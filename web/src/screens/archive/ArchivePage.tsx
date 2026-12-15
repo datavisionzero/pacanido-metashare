@@ -1,0 +1,213 @@
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Archive } from 'lucide-react';
+import {
+  useArchiveList,
+  type ArchiveCause,
+  type ArchiveListItem,
+  type RecordType,
+} from '../../api';
+import { useDocumentTitle } from '../../app/useSession';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  LoadingState,
+  Select,
+  ServiceFailureState,
+  Table,
+  TextField,
+  type Column,
+} from '../../components';
+import { formatDateTime } from '../../lib/format';
+import { COLLECTIONS, typeLabel } from '../../lib/records';
+import { archivePath, causeLabel, retentionText } from './archiveLabels';
+import './Archive.css';
+
+const TYPES = new Set<string>(COLLECTIONS.map((collection) => collection.type));
+const CAUSES = new Set<string>(['manual', 'last_version_lost']);
+
+/** Review → Archived records: every archived record with its reason, cause, acting member, and retention deadline. */
+export function ArchivePage() {
+  useDocumentTitle('Archived records');
+  const [params, setParams] = useSearchParams();
+  const typeParam = params.get('type') ?? '';
+  const causeParam = params.get('cause') ?? '';
+  const type = TYPES.has(typeParam) ? (typeParam as RecordType) : null;
+  const cause = CAUSES.has(causeParam) ? (causeParam as ArchiveCause) : null;
+  const q = params.get('q') ?? '';
+  const [text, setText] = useState(q);
+  const archive = useArchiveList({ type, cause, q: q || null });
+  const items = archive.data?.pages.flatMap((page) => page.items) ?? [];
+
+  // Search as the reviewer types, after a short pause.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (text.trim() === q) return;
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (text.trim()) next.set('q', text.trim());
+          else next.delete('q');
+          return next;
+        },
+        { replace: true },
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [text, q, setParams]);
+
+  const setFilter = (key: 'type' | 'cause', value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const columns: Column<ArchiveListItem>[] = [
+    {
+      key: 'record',
+      header: 'Record',
+      rowHeader: true,
+      render: (item) => (
+        <span className="archive-cell">
+          <Link to={archivePath(item.recordId)} className="record-link">
+            {item.title || 'Untitled'}
+          </Link>
+          <span className="text-meta">{typeLabel(item.type)}</span>
+          <RequestBadges item={item} />
+        </span>
+      ),
+    },
+    {
+      key: 'reason',
+      header: 'Reason',
+      render: (item) => (
+        <span className="archive-cell">
+          <span className="archive-reason">{item.reason}</span>
+          <span className="text-meta">{causeLabel(item.cause)}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'archived',
+      header: 'Archived',
+      hideOnPhone: true,
+      render: (item) => (
+        <span className="archive-cell">
+          <span>{item.archivedBy?.username ?? 'Metashare'}</span>
+          <span className="text-meta">{formatDateTime(item.archivedAt)}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'retention',
+      header: 'Retention',
+      render: (item) => <span className="text-meta">{retentionText(item)}</span>,
+    },
+  ];
+
+  return (
+    <div className="page">
+      <div className="page-heading">
+        <h1>Archived records</h1>
+        <p>
+          Archived records left the published catalog. They keep their IDs and relationships and can
+          be reactivated while retained.
+        </p>
+      </div>
+      <div className="archive-filters" role="search" aria-label="Filter the archive">
+        <TextField
+          label="Search"
+          type="search"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          autoComplete="off"
+        />
+        <Select
+          label="Type"
+          value={type ?? ''}
+          onChange={(event) => setFilter('type', event.target.value)}
+          options={[
+            { value: '', label: 'All types' },
+            ...COLLECTIONS.map((collection) => ({
+              value: collection.type,
+              label: typeLabel(collection.type),
+            })),
+          ]}
+        />
+        <Select
+          label="Cause"
+          value={cause ?? ''}
+          onChange={(event) => setFilter('cause', event.target.value)}
+          options={[
+            { value: '', label: 'Any cause' },
+            { value: 'manual', label: causeLabel('manual') },
+            { value: 'last_version_lost', label: causeLabel('last_version_lost') },
+          ]}
+        />
+      </div>
+      {archive.isPending ? (
+        <LoadingState label="Loading the archive" rows={4} />
+      ) : archive.isError ? (
+        <ServiceFailureState
+          compact
+          error={archive.error}
+          onRetry={() => void archive.refetch()}
+          retrying={archive.isFetching}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Archive />} title="No archived records">
+          <p>
+            {type || cause || q
+              ? 'Nothing in the archive matches these filters.'
+              : 'Records appear here when a reviewer archives them or a video loses its last valid version.'}
+          </p>
+        </EmptyState>
+      ) : (
+        <>
+          <Table
+            caption="Archived records"
+            columns={columns}
+            rows={items}
+            rowKey={(item) => item.recordId}
+          />
+          {archive.hasNextPage && (
+            <div className="row">
+              <Button
+                variant="secondary"
+                loading={archive.isFetchingNextPage}
+                onClick={() => void archive.fetchNextPage()}
+              >
+                Show more
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function RequestBadges({ item }: { item: ArchiveListItem }) {
+  if (!item.reactivationOpen && item.openReassignmentRequests === 0 && !item.requiresOshash) {
+    return null;
+  }
+  return (
+    <span className="archive-badges">
+      {item.reactivationOpen && <Badge tone="warning">Reactivation requested</Badge>}
+      {item.openReassignmentRequests > 0 && (
+        <Badge tone="warning">
+          {item.openReassignmentRequests === 1
+            ? 'Reassignment requested'
+            : `${item.openReassignmentRequests} reassignments requested`}
+        </Badge>
+      )}
+      {item.requiresOshash && <Badge>Needs a new OSHash</Badge>}
+    </span>
+  );
+}

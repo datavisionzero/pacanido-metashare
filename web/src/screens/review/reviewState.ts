@@ -50,6 +50,9 @@ export const CLOSED_REASONS: Record<string, string> = {
   demotion: 'Closed when the author became a Reader.',
   archival: 'Closed because a record it edits was archived.',
   account_deletion: 'Closed when the author’s account was deleted.',
+  request_obsolete:
+    'Closed because the reserved OSHash or the target video changed, so the request no longer applies.',
+  record_merged: 'Closed because a record it edits was merged into another record.',
 };
 
 export function closedReasonText(code: string | null | undefined): string | null {

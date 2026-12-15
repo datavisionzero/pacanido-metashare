@@ -20,3 +20,5 @@ export type * from './hashModerationTypes';
 export * from './profile';
 export * from './profileHooks';
 export type * from './profileTypes';
+export * from './archive';
+export type * from './archiveTypes';

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ExternalLink, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
 import {
   isApiError,
@@ -36,6 +36,9 @@ import type { ReturnState } from '../browse/CatalogViews';
 import { creditRoleLabel } from '../../lib/profileForms';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
+import { RemoveVersionDialog } from '../archive/RemoveVersionDialog';
+import { archivePath } from '../archive/archiveLabels';
+import { RecordManagementActions, RecordManagementNotices } from './RecordManagement';
 import { ReportMatchDialog } from './ReportMatchDialog';
 import { ProfileDetailList } from './ProfileDetails';
 import { useStandardDetailRows } from './useStandardDetailRows';
@@ -218,9 +221,12 @@ function VideoRecord({ record }: { record: RecordView }) {
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<FileVersion | null>(null);
   const [reporting, setReporting] = useState<FileVersion | null>(null);
+  const [removing, setRemoving] = useState<FileVersion | null>(null);
+  const navigate = useNavigate();
   const nameOf = useLinkedNames(record);
   const profile = useActiveProfile().data;
   const canContribute = hasRole(member.role, 'contributor');
+  const canModerate = hasRole(member.role, 'moderator');
   const versions = record.versions ?? [];
   const atLimit = versions.length >= VERSION_LIMIT;
   const document = record.document;
@@ -301,14 +307,14 @@ function VideoRecord({ record }: { record: RecordView }) {
             </p>
           )}
         </div>
-        {canContribute && (
-          <div className="record-actions">
-            <EditAction record={record} />
-          </div>
-        )}
+        <div className="record-actions">
+          {canContribute && <EditAction record={record} />}
+          <RecordManagementActions record={record} />
+        </div>
       </header>
 
       <LockNotice record={record} canContribute={canContribute} />
+      <RecordManagementNotices record={record} />
 
       {description && <p className="record-description">{description}</p>}
 
@@ -351,7 +357,11 @@ function VideoRecord({ record }: { record: RecordView }) {
         {versions.length > 0 ? (
           <VersionList
             versions={versions}
-            actions={{ onConfirm: setConfirming, onReport: setReporting }}
+            actions={{
+              onConfirm: setConfirming,
+              onReport: setReporting,
+              onRemove: canModerate ? setRemoving : undefined,
+            }}
           />
         ) : (
           <p className="text-secondary">
@@ -395,6 +405,18 @@ function VideoRecord({ record }: { record: RecordView }) {
         version={reporting}
         onClose={() => setReporting(null)}
       />
+      {canModerate && (
+        <RemoveVersionDialog
+          videoId={record.id}
+          title={title}
+          version={removing}
+          archivesVideo={versions.length === 1}
+          onClose={() => setRemoving(null)}
+          onRemoved={(archived) => {
+            if (archived) void navigate(archivePath(record.id));
+          }}
+        />
+      )}
     </article>
   );
 }
@@ -429,13 +451,13 @@ function NamedRecord({ record }: { record: RecordView }) {
           <p className="record-type">{typeLabel(record.type)}</p>
           <h1>{title}</h1>
         </div>
-        {canContribute && (
-          <div className="record-actions">
-            <EditAction record={record} />
-          </div>
-        )}
+        <div className="record-actions">
+          {canContribute && <EditAction record={record} />}
+          <RecordManagementActions record={record} />
+        </div>
       </header>
       <LockNotice record={record} canContribute={canContribute} />
+      <RecordManagementNotices record={record} />
       {description && <p className="record-description">{description}</p>}
       <DetailSection id="links-heading" title="Details" rows={[...links, ...standard]} />
       {alternativeNames.length > 0 && (

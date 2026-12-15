@@ -20,9 +20,23 @@ export interface ComparisonChange {
   items?: readonly ComparisonItemChange[] | null;
 }
 
+/** New and Edit, plus the requests to reactivate, archive, or reassign (decision record 0019). */
+export type ComparisonLabel = 'New' | 'Edit' | 'Reactivate' | 'Archive' | 'Reassign';
+
+const BADGES: Record<
+  ComparisonLabel,
+  { text: string; tone: 'accent' | 'neutral' | 'warning' | 'danger' }
+> = {
+  New: { text: 'New record', tone: 'accent' },
+  Edit: { text: 'Edit', tone: 'neutral' },
+  Reactivate: { text: 'Reactivate', tone: 'warning' },
+  Archive: { text: 'Archive', tone: 'danger' },
+  Reassign: { text: 'Reassign', tone: 'warning' },
+};
+
 export interface ComparisonRecord {
   ref: string;
-  label: 'New' | 'Edit';
+  label: ComparisonLabel;
   title: string;
   /** For example "Video". */
   typeLabel: string;
@@ -62,10 +76,11 @@ export function Comparison({
     <div className="comparison">
       {records.map((record) => {
         const isNew = record.label === 'New';
+        const badge = BADGES[record.label];
         return (
           <section key={record.ref} className="comparison-record" aria-label={record.title}>
             <div className="comparison-record-heading">
-              <Badge tone={isNew ? 'accent' : 'neutral'}>{isNew ? 'New record' : 'Edit'}</Badge>
+              <Badge tone={badge.tone}>{badge.text}</Badge>
               <span className="text-meta">{record.typeLabel}</span>
               <Heading className="comparison-title">{record.title}</Heading>
               {record.link && <span className="comparison-link">{record.link}</span>}

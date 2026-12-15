@@ -26,7 +26,11 @@ import { ProposalComparison } from '../contributions/comparison';
 import { comparisonNames } from '../contributions/comparisonData';
 import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
+import { hasRole } from '../../app/roles';
 import { DecisionPanel, type Decided } from './DecisionPanel';
+import { RequestSummary } from './RequestSummary';
+import { requestLink } from '../../lib/actions';
+import { archivePath } from '../archive/archiveLabels';
 import { closedReasonText, reviewReasonText, timerState } from './reviewState';
 import { joinNames, usePresence } from './usePresence';
 import '../contributions/Contributions.css';
@@ -101,7 +105,8 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
   const duplicates = data.duplicates ?? [];
   const nameOf = comparisonNames(data.comparison, data.linkedRecords, items);
   const edits = data.comparison.filter((record) => record.action === 'edit');
-  const creates = data.comparison.filter((record) => record.action !== 'edit');
+  const creates = data.comparison.filter((record) => record.action === 'create');
+  const reactivations = data.comparison.filter((record) => record.action === 'reactivate');
   const linked = Object.entries(data.linkedRecords ?? {}).filter(
     ([id]) => !data.comparison.some((record) => record.ref === id),
   );
@@ -175,6 +180,23 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             the author’s explanation.
           </p>
           <DuplicateReview mode="reviewer" flags={duplicates} />
+        </section>
+      )}
+
+      <RequestSummary
+        records={data.comparison}
+        items={items}
+        archived={(record) =>
+          record.action === 'reactivate' && hasRole(member.role, 'moderator')
+            ? archivePath(record.ref)
+            : requestLink(record)
+        }
+      />
+
+      {reactivations.length > 0 && (
+        <section className="section-group" aria-labelledby="review-reactivations">
+          <h2 id="review-reactivations">Archived records to reactivate</h2>
+          <ProposalComparison records={reactivations} nameOf={nameOf} headingLevel={3} />
         </section>
       )}
 

@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ExternalLink } from 'lucide-react';
 import type { DuplicateFlag, DuplicateMatch } from '../../api';
 import { Badge, Button, TextArea } from '../../components';
 import { recordPath, reviewPath, typeLabel } from '../../lib/records';
+import { archivePath } from '../archive/archiveLabels';
 import { EXPLANATION_MAX } from '../../lib/recordSchema';
 import { duplicateId, explanationId, explanationLength, explanationProblem } from './duplicates';
 import './DuplicateReview.css';
@@ -22,6 +24,8 @@ interface AuthorProps {
   onUseExisting?: (ref: string, recordId: string, name: string) => void;
   /** The record the editor was opened for, which cannot be replaced by another record. */
   mainRef?: string;
+  /** Replaces the new record with the reactivation of the archived record it duplicates. */
+  onRequestReactivation?: (ref: string, recordId: string) => void;
   /** Show missing explanations as errors, after the member tried to continue. */
   showErrors: boolean;
 }
@@ -29,6 +33,8 @@ interface AuthorProps {
 interface ReviewerProps {
   mode: 'reviewer';
   flags: readonly DuplicateFlag[];
+  /** A link to merge a published duplicate once both records are published, for example after approval. */
+  mergeLink?: (flag: DuplicateFlag, match: DuplicateMatch) => ReactNode;
 }
 
 function MatchActions({
@@ -75,6 +81,7 @@ export function DuplicateReview(props: AuthorProps | ReviewerProps) {
         const singular = typeLabel(flag.type).toLowerCase();
         const published = flag.matches.filter((match) => match.kind === 'published_record');
         const pending = flag.matches.filter((match) => match.kind === 'pending_submission');
+        const archived = flag.matches.filter((match) => match.kind === 'archived_record');
         const author = props.mode === 'author' ? props : null;
         const text = author ? (author.explanations[flag.ref] ?? '') : (flag.explanation ?? '');
         const problem = author?.showErrors ? explanationProblem(flag, text) : null;
@@ -125,6 +132,47 @@ export function DuplicateReview(props: AuthorProps | ReviewerProps) {
                         recordId={match.recordId}
                         name={match.name ?? ''}
                       />
+                    )}
+                    {props.mode === 'reviewer' && props.mergeLink?.(flag, match)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {archived.length > 0 && (
+              <ul
+                className="duplicate-matches"
+                aria-label={`Archived records like ${flag.proposedName}`}
+              >
+                {archived.map((match) => (
+                  <li key={match.recordId} className="duplicate-match">
+                    <span className="duplicate-match-name">
+                      <span>
+                        {props.mode === 'reviewer' && match.recordId ? (
+                          <Link to={archivePath(match.recordId)} target="_blank" rel="noopener">
+                            {match.name}
+                          </Link>
+                        ) : (
+                          <strong>{match.name}</strong>
+                        )}{' '}
+                        <Badge tone="danger">Archived</Badge>
+                      </span>
+                      <span className="text-meta">
+                        {STRENGTH[match.strength]} · ID {match.recordId}
+                        {match.requiresOshash === true && ' · reactivation needs a new OSHash'}
+                      </span>
+                    </span>
+                    {author?.onRequestReactivation && match.recordId && (
+                      <span className="duplicate-actions">
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() =>
+                            author.onRequestReactivation?.(flag.ref, match.recordId ?? '')
+                          }
+                        >
+                          Request reactivation instead
+                        </Button>
+                      </span>
                     )}
                   </li>
                 ))}

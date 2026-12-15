@@ -1,4 +1,4 @@
-import { CheckCheck, Flag, MoreHorizontal } from 'lucide-react';
+import { CheckCheck, Flag, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { FileVersion } from '../../api';
 import { Badge, Button, CopyValue, Menu } from '../../components';
 import { formatCount, formatDate } from '../../lib/format';
@@ -7,6 +7,8 @@ import { technicalDetails } from '../../lib/records';
 export interface VersionActions {
   onConfirm: (version: FileVersion) => void;
   onReport: (version: FileVersion) => void;
+  /** Direct removal with a reason, for Moderators and Administrators. */
+  onRemove?: (version: FileVersion) => void;
 }
 
 /**
@@ -49,6 +51,17 @@ export function VersionList({
                       icon: <Flag />,
                       onSelect: () => actions.onReport(version),
                     },
+                    ...(actions.onRemove
+                      ? [
+                          {
+                            key: 'remove',
+                            label: 'Remove version',
+                            icon: <Trash2 />,
+                            danger: true,
+                            onSelect: () => actions.onRemove?.(version),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </div>

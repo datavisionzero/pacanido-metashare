@@ -13,6 +13,11 @@ const ACTION_LABELS: Record<string, string> = {
   'invitation.revoked': 'Invitation revoked',
   'document.published': 'Document published',
   'document.settings_changed': 'Document setting changed',
+  'moderation.record_archived': 'Record archived',
+  'moderation.record_reactivated': 'Record reactivated',
+  'moderation.version_removed': 'Version removed',
+  'moderation.reserved_hash_transferred': 'Reserved OSHash transferred',
+  'record.merged': 'Duplicates merged',
 };
 
 /** Known actions for the filter, in a sensible order. */
@@ -41,6 +46,9 @@ const SUBJECT_LABELS: Record<string, string> = {
   document: 'Document',
   member: 'Account',
   share: 'Share',
+  record: 'Record',
+  video_version: 'File version',
+  hash_association: 'OSHash association',
 };
 
 /** The affected account or resource. */
