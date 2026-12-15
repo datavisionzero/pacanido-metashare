@@ -302,6 +302,37 @@ test("M5-04 a Contributor creates a video without a file and proposes another fr
     }),
   ).toBeVisible();
 
+  // The server stored the video without a version, and publishes it that way once approved.
+  const submissionId = (
+    await contributor
+      .getByRole("link", { name: "View the submission" })
+      .getAttribute("href")
+  )
+    ?.split("/")
+    .pop();
+  expect(submissionId).toBeTruthy();
+  const reviewer = await share.api("admin");
+  const lantern = await reviewState(reviewer, submissionId!);
+  expect(lantern.items).toHaveLength(1);
+  expect(lantern.items[0]!.document.title).toBe("Lantern Row");
+  expect(lantern.items[0]!.document.versions ?? []).toEqual([]);
+  const approved = await reviewer.post(
+    `/api/web/review/submissions/${submissionId}/approve`,
+    { data: { revision: lantern.revision } },
+  );
+  expect(approved.ok(), await approved.text()).toBe(true);
+  const listed = (await (
+    await reviewer.get("/api/web/catalog/videos?q=Lantern%20Row")
+  ).json()) as { items: { id: string; title: string; versionCount: number }[] };
+  const published = listed.items.filter((item) => item.title === "Lantern Row");
+  expect(published).toHaveLength(1);
+  expect(published[0]!.versionCount).toBe(0);
+  const record = (await (
+    await reviewer.get(`/api/web/records/${published[0]!.id}`)
+  ).json()) as { versions: unknown[] };
+  expect(record.versions).toEqual([]);
+  await reviewer.dispose();
+
   // A file without a match becomes the first version of a new video; the hash moves in memory only.
   const data = syntheticMedia();
   const hash = oshash(data);

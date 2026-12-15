@@ -64,6 +64,31 @@ async function checkScreen(page: Page, name: string): Promise<void> {
   ).toBeLessThanOrEqual(0);
 }
 
+/** The names of Home's sections from top to bottom, as the member sees them. */
+async function homeSections(page: Page): Promise<string[]> {
+  await expect(
+    page.getByRole("region", { name: "Changes requested" }),
+  ).toBeVisible();
+  return page
+    .getByRole("main")
+    .locator("section[aria-labelledby]")
+    .evaluateAll((sections) =>
+      sections
+        .map((section) => {
+          const box = section.getBoundingClientRect();
+          const id = section.getAttribute("aria-labelledby") ?? "";
+          return {
+            name: document.getElementById(id)?.textContent?.trim() ?? "",
+            top: box.top,
+            visible: box.height > 0,
+          };
+        })
+        .filter((section) => section.visible)
+        .sort((a, b) => a.top - b.top)
+        .map((section) => section.name),
+    );
+}
+
 let returnedSubmission = "";
 
 test.beforeAll(async () => {
@@ -88,6 +113,8 @@ test("M5-06 on a tablet a Contributor browses and corrects a field of a publishe
   await expect(
     contributor.getByRole("region", { name: "Changes requested" }),
   ).toContainText(RETURNED);
+  // The requested correction is the first thing on Home.
+  expect((await homeSections(contributor))[0]).toBe("Changes requested");
   // The returned submission waits for the member, so it is not also counted as awaiting review.
   await expect(contributor.getByText(/awaiting review/)).toHaveCount(0);
   await checkScreen(contributor, "home");
@@ -134,7 +161,11 @@ test("M5-06 on a tablet a Contributor browses and corrects a field of a publishe
   const comparison = contributor.getByRole("table", {
     name: new RegExp(`Changes to ${CORRECTED}`),
   });
-  await expect(comparison).toContainText("Description");
+  // Only the description changed, and the preview lists nothing else.
+  await expect(
+    contributor.getByRole("table", { name: /^Changes to / }),
+  ).toHaveCount(1);
+  await expect(comparison.getByRole("rowheader")).toHaveText(["Description"]);
   await expect(comparison).toContainText("Lights come on along the pier.");
   await checkScreen(contributor, "preview");
   await contributor.getByRole("button", { name: "Submit for review" }).click();
@@ -170,6 +201,7 @@ test("M5-06 on a phone a Contributor signs in, searches, reads details and notif
   });
   await expect(corrections).toContainText(RETURNED);
   await expect(corrections).toContainText(REASON);
+  expect((await homeSections(contributor))[0]).toBe("Changes requested");
   await checkScreen(contributor, "home");
 
   await headerSearch(contributor, "coastal");
