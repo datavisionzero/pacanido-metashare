@@ -1,6 +1,5 @@
 using Metashare.Core.Catalog;
 using Metashare.Server.Data;
-using Metashare.Server.Features.Scheduling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -13,6 +12,8 @@ public static class CloseReasons
     public const string Demotion = "demotion";
     public const string Archival = "archival";
     public const string CorrectionDeadline = "correction_deadline";
+    public const string ReviewerClosure = "reviewer_closure";
+    public const string Deletion = "account_deletion";
 }
 
 /// <summary>
@@ -21,9 +22,10 @@ public static class CloseReasons
 /// It requires the caller's transaction, locks the submission row, and does nothing when the submission is no longer
 /// open, so a repeated or competing call never acts twice. It releases all record locks and name claims and cancels
 /// every scheduled action for the submission (kinds starting with <c>submission.</c>, subject = submission ID).
-/// Published records stay unchanged, and the submission's revisions are kept for the retention period.
+/// Published records stay unchanged, and the submission's revisions are kept for the retention period: it schedules
+/// the deletion reminder and the deletion, and reads hide the submission once <c>retained_until</c> has passed.
 /// </summary>
-public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks)
+public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks, SubmissionTimers timers)
 {
     public const string ScheduledKindPrefix = "submission.";
 
@@ -38,7 +40,8 @@ public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, 
 
     /// <summary>
     /// Closes an open submission with <paramref name="status"/> <c>withdrawn</c>, <c>rejected</c>, or <c>closed</c>.
-    /// Returns false when it was not open. A rejection names the reviewer and reason; the other states a close reason.
+    /// Returns false when it was not open. A rejection names the reviewer and reason; the other states a close reason,
+    /// and an early closure by a reviewer also names the reviewer and reason.
     /// </summary>
     public async Task<bool> CloseAsync(
         Guid submissionId, string status, string? closeReason, Guid? reviewerId, string? decisionReason, CancellationToken cancellationToken)
@@ -70,22 +73,37 @@ public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, 
         else
         {
             submission.ClosedReason = closeReason ?? (status == SubmissionStatuses.Withdrawn ? CloseReasons.Withdrawn : "closed");
+            if (reviewerId is not null)
+            {
+                submission.DecidedBy = reviewerId;
+                submission.DecisionKind = "manual";
+                submission.DecisionReason = decisionReason;
+            }
         }
+        ClearOpenState(submission);
+        submission.RetainedUntil = Retention.DeleteAt(now);
         await db.SaveChangesAsync(cancellationToken);
         await ReleaseAsync(submissionId, cancellationToken);
+        await timers.ScheduleSubmissionRetentionAsync(submissionId, now, cancellationToken);
         return true;
+    }
+
+    /// <summary>Clears the queue state that only an open submission has: timers, correction deadlines, and the phase.</summary>
+    public static void ClearOpenState(SubmissionEntity submission)
+    {
+        submission.Phase = SubmissionPhases.AwaitingReview;
+        submission.AutoApproveAt = null;
+        submission.CorrectionRemindAt = null;
+        submission.CorrectionCloseAt = null;
     }
 
     /// <summary>Releases locks and name claims and cancels scheduled actions, for every way a submission leaves the open state.</summary>
     public async Task ReleaseAsync(Guid submissionId, CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow();
         await locks.ReleaseAsync(submissionId, cancellationToken);
         await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
-        var subject = SubjectId(submissionId);
-        await db.Set<ScheduledActionEntity>()
-            .Where(a => a.SubjectId == subject && a.Kind.StartsWith(ScheduledKindPrefix) && a.State == ScheduledActionState.Pending)
-            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ScheduledActionState.Cancelled).SetProperty(a => a.CompletedAt, now), cancellationToken);
+        await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
+        await timers.CancelByPrefixAsync(SubjectId(submissionId), ScheduledKindPrefix, cancellationToken);
     }
 
     /// <summary>Rewrites the names an open submission introduces, for duplicate checks of other proposals.</summary>

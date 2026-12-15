@@ -1,5 +1,9 @@
 using Metashare.Core.Catalog;
+using Metashare.Core.Settings;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Members;
+using Metashare.Server.Features.Scheduling;
+using Metashare.Server.Features.Settings;
 using Metashare.Server.Hosting;
 
 namespace Metashare.Server.Features.Contributions;
@@ -26,7 +30,17 @@ public sealed record ApproveRequest(int? Revision, string? Comment);
 
 public sealed record RejectRequest(int? Revision, string? Reason);
 
-/// <summary>Web endpoints for drafts, preview, submission, revision, withdrawal, limits, and the review queue.</summary>
+public sealed record RequestChangesRequest(int? Revision, string? Reason);
+
+public sealed record RequireManualReviewRequest(int? Revision);
+
+public sealed record CloseSubmissionRequest(int? Revision, string? Reason);
+
+/// <summary>
+/// Web endpoints for drafts, preview, submission, revision, withdrawal, limits, reuse of unsuccessful work, the
+/// submission thread, the review queue and its decisions, queue preferences, and reviewer presence. Also registers the
+/// review policy's settings, scheduled actions, and account and settings change handlers.
+/// </summary>
 public sealed class ContributionModule : IFeatureModule
 {
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
@@ -38,6 +52,32 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<RecordLockService>();
         services.AddScoped<SubmissionCloser>();
         services.AddScoped<UnpublishedImageUsage>();
+        services.AddScoped<SubmissionTimers>();
+        services.AddScoped<ReviewPolicyService>();
+        services.AddScoped<ReviewQueueService>();
+        services.AddScoped<OpenSubmissionRecheck>();
+        services.AddScoped<SubmissionCommentService>();
+        services.AddScoped<IMemberLifecycleHandler, ReviewLifecycleHandler>();
+        services.AddScoped<IShareSettingsChangeHandler, ReviewSettingsChangeHandler>();
+        services.AddScoped<IScheduledActionHandler, AutomaticApprovalHandler>();
+        services.AddScoped<IScheduledActionHandler, CorrectionReminderHandler>();
+        services.AddScoped<IScheduledActionHandler, CorrectionClosureHandler>();
+        services.AddScoped<IScheduledActionHandler, DraftRetentionReminderHandler>();
+        services.AddScoped<IScheduledActionHandler, DraftRetentionDeletionHandler>();
+        services.AddScoped<IScheduledActionHandler, SubmissionRetentionReminderHandler>();
+        services.AddScoped<IScheduledActionHandler, SubmissionRetentionDeletionHandler>();
+        services.AddSingleton(new SettingsGroup("review", "Review policy", 55,
+        [
+            ShareSettings.AutomaticApprovalEnabled,
+            ShareSettings.AutomaticApprovalHours,
+            ShareSettings.AutomaticApprovalWithDuplicates,
+            ShareSettings.CorrectionReminderHours,
+            ShareSettings.CorrectionCloseHours,
+        ]));
+        foreach (var rule in ReviewSettingsRules.All)
+        {
+            services.AddSingleton<IShareSettingsRule>(rule);
+        }
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -82,11 +122,45 @@ public sealed class ContributionModule : IFeatureModule
             service.ReviseAsync(current.Require(), id, request.Revision, request.Items, request.PreviewToken, requirePreview: true, ct));
         submissions.MapPost("/{id:guid}/withdraw", (Guid id, RequestActor current, ContributionService service, CancellationToken ct) =>
             service.WithdrawAsync(current.Require(), id, ct));
+        submissions.MapPost("/{id:guid}/copy", async (Guid id, RequestActor current, ContributionService service, CancellationToken ct) =>
+            Results.Json(await service.CopyToDraftAsync(current.Require(), id, ct), statusCode: StatusCodes.Status201Created));
+        submissions.MapGet("/{id:guid}/comments", (Guid id, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), id, asReviewer: false, ct));
+        submissions.MapPost("/{id:guid}/comments", async (Guid id, AddCommentRequest request, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>
+            Results.Json(await service.AddAsync(current.Require(), id, asReviewer: false, request, ct), statusCode: StatusCodes.Status201Created));
+
+        var queue = routes.Web.MapGroup("/review");
+        queue.MapGet("/preferences", (RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+            service.GetPreferencesAsync(current.Require(), ct));
+        queue.MapPut("/preferences", (QueuePreferences request, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+            service.SavePreferencesAsync(current.Require(), request, ct));
 
         var review = routes.Web.MapGroup("/review/submissions");
-        review.MapGet("", (RequestActor current, ReviewService service, CancellationToken ct) => service.ListQueueAsync(current.Require(), ct));
-        review.MapGet("/{id:guid}", (Guid id, RequestActor current, ReviewService service, CancellationToken ct) =>
+        review.MapGet("", (
+            string? sort, string? contributor, string? recordType, DateTimeOffset? submittedFrom, DateTimeOffset? submittedTo,
+            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase,
+            RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+            service.ListQueueAsync(current.Require(),
+                new QueuePreferences(sort, contributor, recordType, submittedFrom, submittedTo, potentialDuplicates, resubmission, manualReview, phase), ct));
+        review.MapGet("/{id:guid}", (Guid id, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
+        review.MapPost("/{id:guid}/request-changes", (Guid id, RequestChangesRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
+            service.RequestChangesAsync(current.Require(), id, request.Revision, request.Reason, ct));
+        review.MapPost("/{id:guid}/require-manual-review", (Guid id, RequireManualReviewRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
+            service.RequireManualReviewAsync(current.Require(), id, request.Revision, ct));
+        review.MapPost("/{id:guid}/close", (Guid id, CloseSubmissionRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
+            service.CloseAsync(current.Require(), id, request.Revision, request.Reason, ct));
+        review.MapGet("/{id:guid}/comments", (Guid id, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), id, asReviewer: true, ct));
+        review.MapPost("/{id:guid}/comments", async (Guid id, AddCommentRequest request, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>
+            Results.Json(await service.AddAsync(current.Require(), id, asReviewer: true, request, ct), statusCode: StatusCodes.Status201Created));
+        review.MapPost("/{id:guid}/presence", (Guid id, PresenceRequest request, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+            service.HeartbeatAsync(current.Require(), id, request.Revision, ct));
+        review.MapDelete("/{id:guid}/presence", async (Guid id, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+        {
+            await service.LeaveAsync(current.Require(), id, ct);
+            return Results.NoContent();
+        });
         review.MapPost("/{id:guid}/approve", (Guid id, ApproveRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
             service.ApproveAsync(current.Require(), id, request.Revision, request.Comment, ct));
         review.MapPost("/{id:guid}/reject", (Guid id, RejectRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>

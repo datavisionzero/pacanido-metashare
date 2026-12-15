@@ -19,7 +19,8 @@ public sealed class SubmissionViews
         _usernames = usernames;
     }
 
-    public static async Task<SubmissionViews> LoadAsync(MetashareDbContext db, IReadOnlyList<SubmissionEntity> submissions, CancellationToken cancellationToken)
+    public static async Task<SubmissionViews> LoadAsync(
+        MetashareDbContext db, IReadOnlyList<SubmissionEntity> submissions, CancellationToken cancellationToken, IEnumerable<Guid?>? extraMembers = null)
     {
         var keys = submissions.Select(s => s.Id).ToArray();
         var revisions = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
@@ -28,14 +29,19 @@ public sealed class SubmissionViews
         var current = revisions
             .Where(r => submissions.Any(s => s.Id == r.SubmissionId && s.CurrentRevision == r.Revision))
             .ToDictionary(r => (r.SubmissionId, r.Revision));
-        var memberIds = submissions.SelectMany(s => new[] { s.AuthorId, s.DecidedBy ?? Guid.Empty }).Distinct().ToArray();
+        var memberIds = submissions.SelectMany(s => new[] { s.AuthorId, s.DecidedBy ?? Guid.Empty })
+            .Concat((extraMembers ?? []).Select(id => id ?? Guid.Empty))
+            .Distinct().ToArray();
         var usernames = await db.Set<MemberEntity>().AsNoTracking()
             .Where(m => memberIds.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
         return new SubmissionViews(current, usernames);
     }
 
-    public string Username(Guid memberId) => _usernames.GetValueOrDefault(memberId, "former member");
+    /// <summary>The attribution shown for a member whose account no longer exists.</summary>
+    public const string DeletedUser = "Deleted User";
+
+    public string Username(Guid memberId) => _usernames.GetValueOrDefault(memberId, DeletedUser);
 
     public IReadOnlyList<ProposalItem> Proposal(SubmissionEntity submission) =>
         Proposals.FromJson(_revisions[(submission.Id, submission.CurrentRevision)].Proposal);
@@ -84,7 +90,13 @@ public sealed class SubmissionViews
         Records(submission),
         Decision(submission),
         submission.HasPotentialDuplicates,
-        submission.ClosedReason);
+        submission.ClosedReason,
+        submission.Phase,
+        submission.Status == SubmissionStatuses.Pending ? submission.ReviewReason : null,
+        submission.AutoApproveAt,
+        submission.CorrectionRemindAt,
+        submission.CorrectionCloseAt,
+        submission.RetainedUntil);
 
     public static MetashareException NotFound() => MetashareException.NotFound("submission_not_found", "This submission does not exist.");
 }

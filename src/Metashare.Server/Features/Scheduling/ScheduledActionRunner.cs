@@ -47,10 +47,21 @@ public sealed class ScheduledActionRunner(IServiceScopeFactory scopes, TimeProvi
             try
             {
                 var outcome = await handlers[action.Kind].HandleAsync(action, db, cancellationToken);
-                action.State = ScheduledActionState.Done;
-                action.Outcome = outcome == ScheduledActionOutcome.Done ? "done" : "obsolete";
                 action.Attempts++;
-                action.CompletedAt = now;
+                if (outcome == ScheduledActionOutcome.Postponed)
+                {
+                    // The handler moved the due time; make sure the loop cannot pick the action again right away.
+                    if (action.DueAt <= now)
+                    {
+                        action.DueAt = now + TimeSpan.FromMinutes(1);
+                    }
+                }
+                else
+                {
+                    action.State = ScheduledActionState.Done;
+                    action.Outcome = outcome == ScheduledActionOutcome.Done ? "done" : "obsolete";
+                    action.CompletedAt = now;
+                }
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 processed++;

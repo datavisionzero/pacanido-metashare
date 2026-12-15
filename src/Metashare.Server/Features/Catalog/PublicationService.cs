@@ -28,7 +28,8 @@ public sealed record PublicationAttribution(
 /// document size of every affected video, and releases the submission's locks. Unique indexes are the last line of
 /// defense.
 /// </summary>
-public sealed class PublicationService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, RecordLockService locks, CatalogQueries queries)
+public sealed class PublicationService(
+    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, RecordLockService locks, CatalogQueries queries, OpenSubmissionRecheck recheck)
 {
     public const int RecordIdLength = 16;
 
@@ -136,6 +137,10 @@ public sealed class PublicationService(MetashareDbContext db, TimeProvider clock
             await locks.ReleaseAsync(submissionId, cancellationToken);
             await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         }
+
+        // Open submissions the new state may affect are rechecked in the same transaction (conflicts found during review).
+        var publishedHashes = evaluation.Records.SelectMany(r => r.Versions ?? []).Where(v => v.Status == "new").Select(v => v.Oshash).ToList();
+        await recheck.AfterPublicationAsync([.. ids.Values], publishedHashes, attribution.SubmissionId, cancellationToken);
         return ids;
     }
 

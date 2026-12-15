@@ -95,6 +95,13 @@ public static partial class ShareSettings
         // Account security: 2FA policy and deletion grace period (ShareSettings.Security.cs).
         TwoFactorPolicy,
         DeletionGraceDays,
+
+        // Review policy (ShareSettings.Review.cs)
+        AutomaticApprovalEnabled,
+        AutomaticApprovalHours,
+        AutomaticApprovalWithDuplicates,
+        CorrectionReminderHours,
+        CorrectionCloseHours,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

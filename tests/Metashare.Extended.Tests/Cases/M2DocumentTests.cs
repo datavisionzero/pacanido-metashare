@@ -175,7 +175,63 @@ public sealed class M2DocumentTests(PostgresFixture postgres)
             $"SELECT count(*) FROM document_acknowledgments WHERE member_id = '{session.Member.Id}' AND kind = 'community_rules' AND revision = 1"));
     }
 
-    [Fact(Skip = "Automatic approval belongs to the contribution engine built in parallel; this case part is tested after the merge.")]
+    [Fact]
     [Trait("Case", "M2-05")]
-    public Task Automatic_approval_stays_blocked_until_acknowledgment_and_rechecks_eligibility_on_return() => Task.CompletedTask;
+    public async Task Automatic_approval_stays_blocked_until_acknowledgment_and_rechecks_eligibility_on_return()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.EnableAutomaticApprovalAsync(24);
+        var first = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("a", "video", new { title = "Moss bridge" }));
+        var second = await world.Cleo.SubmitForReviewAsync(M2Scenario.Create("b", "video", new { title = "Iron gate" }));
+
+        // A read-only acknowledgment request restricts both authors before their approvals are due.
+        share.Clock.Advance(TimeSpan.FromHours(1));
+        var rules = await world.Admin.PublishDocumentAsync(Rules, "# Rules\n\nCite your sources.", "read_only");
+
+        // The due approvals wait: nothing publishes while the restriction lasts, however often the worker runs.
+        share.Clock.Advance(TimeSpan.FromHours(17));
+        for (var check = 0; check < 8; check++)
+        {
+            share.Clock.Advance(TimeSpan.FromHours(6));
+            await share.RunDueActionsAsync();
+        }
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE type = 'video'"));
+        foreach (var id in new[] { first, second })
+        {
+            Assert.Equal("pending/awaiting_review/automatic_approval", await ReviewScenario.SubmissionStateAsync(share, id));
+            Assert.Equal(["submission.automatic_approval:pending"], await ReviewScenario.ActionsAsync(share, id));
+            Assert.Equal(share.Clock.GetUtcNow() + AutomaticApprovalRecheck, (await ReviewScenario.PendingDueAsync(share, id))["submission.automatic_approval"]);
+        }
+
+        // While the authors are away, Cleo becomes a Trusted Contributor and direct publication is switched off without
+        // the change handlers seeing it, so only the recheck at the due time can notice.
+        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE members SET role = 'trusted_contributor' WHERE id = '{world.Cleo.Id()}'");
+        await M2Scenario.SetSettingAsync(share, "contributions.direct_publication", "false");
+
+        // On return both acknowledge; the next check rechecks everything before publishing.
+        await world.Carla.SignInAsync("carla");
+        await world.Cleo.SignInAsync("cleo");
+        await world.Carla.AcknowledgeAsync(Rules, rules.Revision);
+        await world.Cleo.AcknowledgeAsync(Rules, rules.Revision);
+        share.Clock.Advance(AutomaticApprovalRecheck);
+        await share.RunDueActionsAsync();
+
+        // Carla's work publishes automatically once.
+        Assert.Equal("approved", (await world.Carla.OwnAsync(first))["status"]!.GetValue<string>());
+        Assert.Equal("automatic", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT decision_kind FROM submissions WHERE id = '{first}'"));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE document->>'title' = 'Moss bridge'"));
+        // Cleo's work now needs a different reviewer: the timer is gone and the submission stays in the queue.
+        Assert.Equal("pending/awaiting_review/trusted_review_required", await ReviewScenario.SubmissionStateAsync(share, second));
+        Assert.DoesNotContain("submission.automatic_approval:pending", await ReviewScenario.ActionsAsync(share, second));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE document->>'title' = 'Iron gate'"));
+        var queued = (await world.Admin.QueueAsync())["items"]!.AsArray().Single(i => i!["id"]!.GetValue<Guid>() == second)!;
+        Assert.True(queued["manualReview"]!.GetValue<bool>());
+        Assert.Null(queued["automaticApprovalAt"]);
+        share.Clock.Advance(TimeSpan.FromDays(3));
+        await share.RunDueActionsAsync();
+        Assert.Equal("pending/awaiting_review/trusted_review_required", await ReviewScenario.SubmissionStateAsync(share, second));
+    }
+
+    private static readonly TimeSpan AutomaticApprovalRecheck = TimeSpan.FromMinutes(15);
 }

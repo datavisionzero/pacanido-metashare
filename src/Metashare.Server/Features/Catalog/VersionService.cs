@@ -4,6 +4,7 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
+using Metashare.Server.Features.Contributions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Catalog;
@@ -19,7 +20,7 @@ public sealed record AddVersionResult(string Outcome, VersionView Version);
 /// the video's metadata revision. The video row lock serializes additions per video for the version limit; the
 /// unique index on live hashes guarantees one association per OSHash across concurrent additions.
 /// </summary>
-public sealed class VersionService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard)
+public sealed class VersionService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck)
 {
     public const int VersionIdLength = 10;
 
@@ -96,6 +97,8 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
         };
         db.Add(association);
         await db.SaveChangesAsync(cancellationToken);
+        // An open submission that proposes this hash for another video can no longer pass.
+        await recheck.AfterPublicationAsync([], [association.Hash], null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new AddVersionResult("added", CatalogReadService.VersionViewOf(new LiveVersion(version, association), minimum));
     }
