@@ -49,8 +49,10 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
 
         var now = clock.GetUtcNow();
         var contributor = actor.Can(Permission.ManageOwnSubmissions);
+        // Submissions waiting for the author's corrections are listed first on Home, not counted as awaiting review.
         var ownPending = contributor
-            ? await db.Set<SubmissionEntity>().CountAsync(s => s.AuthorId == actor.MemberId && s.Status == SubmissionStatuses.Pending, cancellationToken)
+            ? await db.Set<SubmissionEntity>().CountAsync(s => s.AuthorId == actor.MemberId && s.Status == SubmissionStatuses.Pending
+                && s.Phase != SubmissionPhases.AwaitingCorrections, cancellationToken)
             : 0;
         var ownDrafts = contributor
             ? await db.Set<DraftEntity>().CountAsync(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now, cancellationToken)

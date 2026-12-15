@@ -137,7 +137,7 @@ public sealed class M5IdentifyTests(PostgresFixture postgres)
     }
     [Fact]
     [Trait("Case", "M5-04")]
-    public async Task The_author_list_carries_the_reviewer_reason_only_while_corrections_are_awaited()
+    public async Task The_author_list_and_home_tell_corrections_apart_from_waiting_for_review()
     {
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
@@ -146,14 +146,18 @@ public sealed class M5IdentifyTests(PostgresFixture postgres)
             list["items"]!.AsArray().Select(i => i!.AsObject()).Single(i => i["id"]!.GetValue<Guid>() == id);
 
         Assert.Null(Item(await world.Cleo.GetAsync<JsonObject>("/api/web/contributions/submissions"), id)["changesRequestedReason"]);
+        Assert.Equal(1, (await world.Cleo.GetAsync<HomeDto>("/api/web/home")).Tasks.OwnPending);
         await world.Admin.PostAsync<JsonObject>($"/api/web/review/submissions/{id}/request-changes", new { revision = 1, reason = "Please add the release date." });
         var item = Item(await world.Cleo.GetAsync<JsonObject>("/api/web/contributions/submissions"), id);
         Assert.Equal("awaiting_corrections", item["phase"]!.GetValue<string>());
         Assert.Equal("Please add the release date.", item["changesRequestedReason"]!.GetValue<string>());
         Assert.NotNull(item["correctionCloseAt"]);
+        // Home lists it under requested corrections, so it no longer counts as awaiting review.
+        Assert.Equal(0, (await world.Cleo.GetAsync<HomeDto>("/api/web/home")).Tasks.OwnPending);
 
         // Once the author resubmits, the reason leaves the list item; the submission page keeps the history.
         await world.Cleo.ReviseAsync(id, 1, M2Scenario.Create("v", "video", new { title = "Harbor lights", publishedOn = "2020-05-01" }));
         Assert.Null(Item(await world.Cleo.GetAsync<JsonObject>("/api/web/contributions/submissions"), id)["changesRequestedReason"]);
+        Assert.Equal(1, (await world.Cleo.GetAsync<HomeDto>("/api/web/home")).Tasks.OwnPending);
     }
 }
