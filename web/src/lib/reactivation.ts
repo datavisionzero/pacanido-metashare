@@ -43,25 +43,3 @@ export function replaceWithReactivation(
   const position = index === -1 ? rest.length : Math.min(index, rest.length);
   return [...rest.slice(0, position), reactivationItem(view), ...rest.slice(position)];
 }
-
-/**
- * The record ID a field path of a preview message points to, such as `studioIds[0]`, `credits[1].personId`, or
- * `sourceId`. Null when the path does not name a link of the document.
- */
-export function targetAtPath(
-  item: ProposalItem | undefined,
-  path: string | null | undefined,
-): string | null {
-  if (!item || !path) return null;
-  const match = /^([A-Za-z]+)(?:\[(\d+)\])?(?:\.([A-Za-z]+))?$/.exec(path);
-  if (!match) return null;
-  const [, field, index, member] = match;
-  let value: unknown = item.document[field ?? ''];
-  if (index !== undefined)
-    value = Array.isArray(value) ? (value as unknown[])[Number(index)] : undefined;
-  if (member !== undefined) {
-    value =
-      value && typeof value === 'object' ? (value as Record<string, unknown>)[member] : undefined;
-  }
-  return typeof value === 'string' && value ? value : null;
-}

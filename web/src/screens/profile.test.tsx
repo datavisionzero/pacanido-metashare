@@ -169,11 +169,8 @@ describe('review after a restore', () => {
           underReview,
           since: '2026-12-14T09:00:00Z',
           lastRestoredAt: '2026-12-14T09:00:00Z',
+          apiKeysKept: 3,
         }),
-      'GET /api/web/admin/audit': json(200, {
-        items: [{ id: 1, action: 'share.restored', details: { apiKeysKept: true } }],
-        retentionDays: 365,
-      }),
       'POST /api/web/admin/restore-review/reopen': () => {
         underReview = false;
         return json(200, { underReview: false });
@@ -187,9 +184,8 @@ describe('review after a restore', () => {
     expect(notice).toHaveTextContent('Every restored session has ended.');
     await waitFor(() => expect(notice).toHaveTextContent('kept the restored API keys'));
     expect(notice).toHaveTextContent('Automatic approval of members’ submissions is paused');
-    expect(calls.find((call) => call.path === '/api/web/admin/audit')?.query).toContain(
-      'action=share.restored',
-    );
+    expect(notice).toHaveTextContent('(3 active)');
+    expect(calls.some((call) => call.path === '/api/web/admin/audit')).toBe(false);
 
     await user.click(within(notice).getByRole('button', { name: 'Reopen share' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reopen the share for all members?' });

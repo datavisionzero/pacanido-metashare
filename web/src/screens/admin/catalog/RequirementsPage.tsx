@@ -12,6 +12,7 @@ import {
   type FieldError,
   type RecordType,
   type RequirementOption,
+  type AffectedProposals,
   type RequirementsPreview,
 } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
@@ -26,7 +27,7 @@ import {
 } from '../../../components';
 import { formatCount } from '../../../lib/format';
 import { RECORD_TYPES } from '../../../lib/profileForms';
-import { documentTitle, fieldLabel, recordPath, typeLabel } from '../../../lib/records';
+import { documentTitle, fieldLabel, recordPath, reviewPath, typeLabel } from '../../../lib/records';
 import { fieldSpec } from '../../../lib/recordSchema';
 import { CatalogNav, PROFILE_PATH } from './CatalogNav';
 import './CatalogAdmin.css';
@@ -165,8 +166,9 @@ function RequirementsEditor({ view }: { view: CatalogRequirementsView }) {
     });
   };
 
-  const incomplete =
-    result && sameSelection(result.selection, selection) ? result.preview.incompletePublished : {};
+  const current = result && sameSelection(result.selection, selection) ? result.preview : null;
+  const incomplete = current?.incompletePublished ?? {};
+  const openProposals = current?.openProposals ?? null;
 
   return (
     <div className="requirements-editor">
@@ -237,6 +239,7 @@ function RequirementsEditor({ view }: { view: CatalogRequirementsView }) {
           );
         })}
       </div>
+      {openProposals && openProposals.count > 0 && <OpenProposals affected={openProposals} />}
       <div className="profile-actions">
         <Button variant="primary" onClick={review} loading={preview.isPending} disabled={!dirty}>
           Review and save
@@ -270,6 +273,14 @@ function RequirementsEditor({ view }: { view: CatalogRequirementsView }) {
           New records must meet them from now on. Open proposals are checked again; those that no
           longer pass wait for a reviewer’s decision.
         </p>
+        {openProposals && openProposals.count > 0 && (
+          <p>
+            {openProposals.count === 1
+              ? 'One open proposal no longer passes and goes'
+              : `${openProposals.count.toLocaleString('en-US')} open proposals no longer pass and go`}{' '}
+            to manual review.
+          </p>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -292,6 +303,30 @@ function ImpactSummary({ incomplete }: { incomplete: RequirementsPreview['incomp
         ))}
       </ul>
     </>
+  );
+}
+
+/** Open submissions that newly fail a requirement, with links to their review pages. */
+function OpenProposals({ affected }: { affected: AffectedProposals }) {
+  const more = affected.count - affected.items.length;
+  return (
+    <section className="requirements-impact" aria-labelledby="requirements-open-proposals">
+      <h2 id="requirements-open-proposals" className="requirements-impact-heading">
+        Open proposals that would need a manual decision ({affected.count.toLocaleString('en-US')})
+      </h2>
+      <p className="text-secondary">
+        They no longer meet the requirements. Saving keeps them open and sends them to manual
+        review; their authors can still correct them.
+      </p>
+      <ul className="dependent-links">
+        {affected.items.map((item) => (
+          <li key={item.submissionId}>
+            <Link to={reviewPath(item.submissionId)}>{item.title || 'Untitled proposal'}</Link>
+          </li>
+        ))}
+        {more > 0 && <li className="text-meta">and {formatCount(more, 'more proposal')}</li>}
+      </ul>
+    </section>
   );
 }
 

@@ -450,6 +450,35 @@ export interface PreviewMessage {
   message: string;
   ref?: string | null;
   field?: string | null;
+  /** Who holds an external ID a claim issue refuses. */
+  holder?: ClaimHolder | null;
+  /** The archived record an `archived_reference` links to. */
+  target?: ArchivedReferenceTarget | null;
+}
+
+/**
+ * The holder of a taken external ID. A record gives its ID, type, and state, and its name only while it is published;
+ * another member's open submission gives only `kind: pending_proposal`.
+ */
+export interface ClaimHolder {
+  kind: 'record' | 'pending_proposal';
+  recordId?: string | null;
+  type?: RecordType | null;
+  state?: string | null;
+  name?: string | null;
+}
+
+/**
+ * The archived record behind an `archived_reference`, and whether a reactivation can be requested for it now. When it
+ * cannot, `reactivationUnavailable` says why: `reactivation_open` or `archive_expired`.
+ */
+export interface ArchivedReferenceTarget {
+  recordId: string;
+  type: RecordType;
+  name: string;
+  reactivationAvailable: boolean;
+  reactivationUnavailable?: string | null;
+  requiresOshash?: boolean | null;
 }
 
 export type PreviewOutcome = 'submit_for_review' | 'publish_now';
@@ -570,6 +599,8 @@ export interface ReviewIssue {
   ref?: string | null;
   field?: string | null;
   recordIds?: string[] | null;
+  /** The archived record an `archived_reference` links to. */
+  target?: ArchivedReferenceTarget | null;
 }
 
 export interface ReviewIssues {

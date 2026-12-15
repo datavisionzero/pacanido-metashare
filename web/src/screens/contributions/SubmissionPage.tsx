@@ -292,7 +292,19 @@ function StatusNotice({ data }: { data: SubmissionDetail }) {
             <Notice tone="warning" title="The catalog changed under this submission">
               <ul className="message-list">
                 {data.issues.issues.map((issue, index) => (
-                  <li key={`${issue.code}-${index}`}>{issue.message}</li>
+                  <li key={`${issue.code}-${index}`}>
+                    {issue.message}
+                    {issue.target && (
+                      <>
+                        {' '}
+                        The linked {typeLabel(issue.target.type).toLowerCase()} “
+                        {issue.target.name}” is archived;{' '}
+                        {issue.target.reactivationAvailable
+                          ? 'a revision can request its reactivation.'
+                          : 'choose another record or remove the link.'}
+                      </>
+                    )}
+                  </li>
                 ))}
               </ul>
               <p>Revise it to resolve the problem, or withdraw it.</p>

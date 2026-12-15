@@ -10,7 +10,7 @@ import type {
   Setting,
 } from '../api';
 import { ApiError, archiveApi, archivePaths, referencingRecords } from '../api';
-import { includeForReactivation, replaceWithReactivation, targetAtPath } from '../lib/reactivation';
+import { includeForReactivation, replaceWithReactivation } from '../lib/reactivation';
 import { requestConsequence } from '../lib/actions';
 import { mergePath, reasonProblem, retentionText } from './archive/archiveLabels';
 import { mergeSummary, withFieldChoice } from './archive/archiveLogic';
@@ -237,19 +237,6 @@ describe('reactivation in a proposal', () => {
   it('includes an archived record once', () => {
     const once = includeForReactivation(items, archived);
     expect(includeForReactivation(once, archived)).toHaveLength(3);
-  });
-
-  it('finds the linked record a preview message points to', () => {
-    const item: ProposalItem = {
-      ref: 'new-1',
-      type: 'video',
-      action: 'create',
-      document: { studioIds: ['s-1', 's-9'], credits: [{ personId: 'p-4' }], sourceId: 'src-1' },
-    };
-    expect(targetAtPath(item, 'studioIds[1]')).toBe('s-9');
-    expect(targetAtPath(item, 'credits[0].personId')).toBe('p-4');
-    expect(targetAtPath(item, 'sourceId')).toBe('src-1');
-    expect(targetAtPath(item, 'title')).toBeNull();
   });
 });
 

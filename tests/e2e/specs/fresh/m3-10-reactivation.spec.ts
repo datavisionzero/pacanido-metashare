@@ -99,7 +99,7 @@ test("M3-10 a published incoming link blocks archival; a reactivation, a new vid
     author.getByRole("button", { name: "Submit for review" }),
   ).toHaveCount(0);
   await author
-    .getByRole("button", { name: `Include “${studio}” for reactivation` })
+    .getByRole("button", { name: `Request reactivation of “${studio}”` })
     .click();
   await expect(
     author.getByText("One manual decision covers this proposal"),

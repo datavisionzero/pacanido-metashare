@@ -30,6 +30,7 @@ import {
   replaceWithReactivation,
 } from '../../lib/reactivation';
 import { draftPath, recordPath, submissionPath } from '../../lib/records';
+import { holderText } from './ClaimHolder';
 import { conflictId } from './conflicts';
 import { explanationProblem } from './duplicates';
 import { LimitNotice } from './LimitNotice';
@@ -306,7 +307,11 @@ export function PreviewPage() {
             state={{
               focusRef: message.ref ?? undefined,
               focusField: message.field ?? undefined,
-              focusMessage: message.field ? message.message : undefined,
+              focusMessage: message.field
+                ? message.holder
+                  ? `${message.message} ${holderText(message.holder)}`
+                  : message.message
+                : undefined,
             }}
           >
             {text}

@@ -376,7 +376,8 @@ export class FreshShare {
   /**
    * Puts the share into the review state that `backup restore` leaves behind and restarts the server on the same port,
    * as the operator does after a restore: only Administrators can sign in until one reopens the share. The
-   * administration log gets the restore entry the command writes, with the given choice about API keys. Restored
+   * review state records the kept keys (one when kept, none when revoked) and the administration log gets the restore
+   * entry the command writes, with the given choice about API keys. Restored
    * sessions are not ended here; the access check ends members' sessions on their next request.
    */
   async restartInRestoreReview(apiKeysKept: boolean): Promise<void> {
@@ -386,7 +387,8 @@ export class FreshShare {
     await psql(
       this.database,
       `UPDATE setup_state SET restore_review_since = now(), last_restored_at = now(),
-         restored_backup_created_at = now() - interval '1 day', updated_at = now() WHERE id = 1;
+         restored_backup_created_at = now() - interval '1 day',
+         restored_api_keys_kept = ${apiKeysKept ? 1 : 0}, updated_at = now() WHERE id = 1;
        INSERT INTO audit_log (occurred_at, category, action, outcome, source, subject_type, details)
          VALUES (now(), 'administration', 'share.restored', 'success', 'cli', 'share',
            '{"apiKeysKept": ${apiKeysKept}}'::jsonb)`,

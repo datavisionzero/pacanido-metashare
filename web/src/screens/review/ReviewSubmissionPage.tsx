@@ -381,6 +381,13 @@ function ReviewState({ data, memberName }: { data: ReviewSubmission; memberName:
             {data.issues.issues.map((issue, index) => (
               <li key={`${issue.code}-${index}`}>
                 {issue.message}
+                {issue.target && (
+                  <>
+                    {' '}
+                    Archived {typeLabel(issue.target.type).toLowerCase()}:{' '}
+                    <Link to={archivePath(issue.target.recordId)}>{issue.target.name}</Link>.
+                  </>
+                )}
                 {issue.recordIds && issue.recordIds.length > 0 && (
                   <> Affected records: {issue.recordIds.join(', ')}.</>
                 )}

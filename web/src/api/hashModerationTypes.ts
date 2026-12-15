@@ -51,6 +51,12 @@ export interface OwnMatchReport {
   updatedAt: string;
   decidedAt?: string | null;
   decisionReason?: string | null;
+  /** The reported video's title while it is published. */
+  videoTitle?: string | null;
+  /** The reported version's label, when it has one. */
+  versionLabel?: string | null;
+  /** The video left the published catalog; no archive details are given. */
+  noLongerPublished?: boolean;
 }
 
 export interface OwnMatchReportList {

@@ -187,6 +187,13 @@ export interface RequirementsPreview {
   errors: FieldError[];
   /** Published records that would not meet the added requirements, by record type. */
   incompletePublished: Partial<Record<RecordType, DependentSet>>;
+  /** Open submissions that newly fail a requirement and go to manual review on save (up to 50 listed). */
+  openProposals?: AffectedProposals | null;
+}
+
+export interface AffectedProposals {
+  count: number;
+  items: { submissionId: string; title: string }[];
 }
 
 /** Whether the share is in the review state after a restore. */
@@ -195,4 +202,6 @@ export interface RestoreReview {
   since?: string | null;
   lastRestoredAt?: string | null;
   backupCreatedAt?: string | null;
+  /** The number of active API keys the most recent restore kept: 0 when it revoked them, absent without a restore. */
+  apiKeysKept?: number | null;
 }
