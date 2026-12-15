@@ -201,6 +201,8 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version }),
             ($"/api/web/contributions/drafts/{claiming.Id}/preview", new { version = claiming.Version }),
             ($"/api/web/contributions/submissions/{submission}/preview", new { revision = 1, items = new object[] { M2Scenario.Edit(harbor, "video", 1, visible) } }),
+            // Identify a video (M5-04): the answer carries only IDs; a withheld video misses.
+            ("/api/web/identify", new { oshash = PacanidoFixture.KnownOsHash }),
         })
         {
             using var response = await cleo.SendAsync(HttpMethod.Post, path, body);
