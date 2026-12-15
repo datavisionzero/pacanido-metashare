@@ -27,3 +27,6 @@ web/dist/
 
 # Operating system files
 .DS_Store
+
+# Release files written by scripts/ci/package-deploy.sh
+/dist/
