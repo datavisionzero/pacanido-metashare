@@ -1,85 +1,41 @@
-import { useState, type ReactNode, type SubmitEvent } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, Check, FileQuestion, X } from 'lucide-react';
+import { ArrowLeft, Eye, FileQuestion, RefreshCw } from 'lucide-react';
 import {
   isApiError,
-  useDecideSubmission,
   useReviewQueue,
   useReviewSubmission,
   type ReviewSubmission,
+  type SubmissionStatus,
 } from '../../api';
-import { useDocumentTitle } from '../../app/useSession';
+import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
   Badge,
   Button,
   ButtonLink,
-  Dialog,
   EmptyState,
   LoadingState,
   Notice,
   ServiceFailureState,
-  TextArea,
 } from '../../components';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatRelative } from '../../lib/format';
 import { recordPath, reviewPath, typeLabel } from '../../lib/records';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
+import { CommentThread } from '../contributions/CommentThread';
 import { ProposalComparison } from '../contributions/comparison';
 import { comparisonNames } from '../contributions/comparisonData';
 import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
+import { DecisionPanel, type Decided } from './DecisionPanel';
+import { closedReasonText, reviewReasonText, timerState } from './reviewState';
+import { joinNames, usePresence } from './usePresence';
 import '../contributions/Contributions.css';
 import './Review.css';
 
-type Decided = { status: 'approved' | 'rejected' };
-
-/**
- * The decisions a reviewer can take. Requesting changes, comments, and timers can join this list
- * later without changing the page structure.
- */
-type DecisionKind = 'approve' | 'reject';
-
-const DECISIONS: Record<
-  DecisionKind,
-  {
-    label: string;
-    variant: 'primary' | 'danger';
-    icon: ReactNode;
-    title: string;
-    description: string;
-    textLabel: string;
-    textRequired: boolean;
-  }
-> = {
-  reject: {
-    label: 'Reject',
-    variant: 'danger',
-    icon: <X />,
-    title: 'Reject this submission?',
-    description: 'Nothing is published. The contributor sees your reason.',
-    textLabel: 'Reason',
-    textRequired: true,
-  },
-  approve: {
-    label: 'Approve',
-    variant: 'primary',
-    icon: <Check />,
-    title: 'Approve this submission?',
-    description: 'All its records are published at once and the contributor is told.',
-    textLabel: 'Comment',
-    textRequired: false,
-  },
-};
-
-/** The order of the decision buttons, the most consequential last. */
-const DECISION_ORDER: readonly DecisionKind[] = ['reject', 'approve'];
-
-/** One submission with the comparison first and a single decision for the current revision. */
+/** One submission with the comparison first, the review state, the thread, and a single decision for the revision. */
 export function ReviewSubmissionPage() {
   const { submissionId = '' } = useParams();
   const submission = useReviewSubmission(submissionId);
-  const queue = useReviewQueue();
-  const [decided, setDecided] = useState<Decided | null>(null);
-  const [stale, setStale] = useState<string | null>(null);
   useDocumentTitle('Review submission');
 
   if (submission.isPending) return <LoadingState label="Loading the submission" />;
@@ -96,7 +52,7 @@ export function ReviewSubmissionPage() {
             </ButtonLink>
           }
         >
-          <p>It may have been withdrawn.</p>
+          <p>It may have been withdrawn and deleted after its retention period.</p>
         </EmptyState>
       );
     }
@@ -109,10 +65,37 @@ export function ReviewSubmissionPage() {
       />
     );
   }
+  return (
+    <ReviewBody
+      key={submission.data.id}
+      data={submission.data}
+      reload={() => submission.refetch().then((result) => result.data ?? null)}
+      reloading={submission.isFetching}
+    />
+  );
+}
 
-  const data = submission.data;
-  const next = queue.data?.items.find((item) => item.id !== data.id);
-  const status = SUBMISSION_STATUS[decided?.status ?? data.status];
+interface ReviewBodyProps {
+  data: ReviewSubmission;
+  reload: () => Promise<ReviewSubmission | null>;
+  reloading: boolean;
+}
+
+function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
+  const member = useSignedInMember();
+  const queue = useReviewQueue();
+  const [decided, setDecided] = useState<Decided | null>(null);
+  const reviewing = data.status === 'pending' && data.phase !== 'awaiting_corrections';
+  const presence = usePresence(
+    data.id,
+    data.revision,
+    reviewing && data.canDecide && !decided,
+    member.username,
+  );
+
+  const next = queue.data?.items.find((item) => item.id !== data.id && item.canDecide !== false);
+  const shownStatus: SubmissionStatus = decided?.status ?? data.status;
+  const status = SUBMISSION_STATUS[shownStatus];
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
   const items = data.items ?? [];
   const duplicates = data.duplicates ?? [];
@@ -127,6 +110,8 @@ export function ReviewSubmissionPage() {
       record.recordId ? [[record.ref, { type: record.type, id: record.recordId }] as const] : [],
     ),
   );
+  const revisions = data.revisions ?? [];
+  const others = presence.others.length > 0 ? presence.others : [];
 
   return (
     <div className="page page-narrow">
@@ -137,11 +122,38 @@ export function ReviewSubmissionPage() {
       <div className="page-heading">
         <h1>{title}</h1>
         <p>
-          <Badge tone={status.tone}>{status.label}</Badge> Submitted by{' '}
-          <strong>{data.author.username}</strong> on {formatDateTime(data.submittedAt)} · Revision{' '}
-          {data.revision}
+          <Badge tone={status.tone}>
+            {data.status === 'pending' && data.phase === 'awaiting_corrections' && !decided
+              ? 'Awaiting corrections'
+              : status.label}
+          </Badge>{' '}
+          Submitted by <strong>{data.author.username}</strong> on {formatDateTime(data.submittedAt)}{' '}
+          · Revision {data.revision}
         </p>
       </div>
+
+      {others.length > 0 && (
+        <p className="presence-line" role="status">
+          <Eye aria-hidden="true" /> Also reviewing now: <strong>{joinNames(others)}</strong>. You
+          can still decide; the first decision counts.
+        </p>
+      )}
+
+      {presence.outdated && !decided && (
+        <Notice
+          tone="warning"
+          title="This revision is no longer the one in the queue"
+          actions={
+            <Button size="small" icon={<RefreshCw />} loading={reloading} onClick={() => void reload()}>
+              Load the latest state
+            </Button>
+          }
+        >
+          The author revised or withdrew it, or another reviewer decided it, while you were reading.
+        </Notice>
+      )}
+
+      {!decided && <ReviewState data={data} memberName={member.username} />}
 
       <p className="text-secondary">
         {data.comparison.length === 1
@@ -189,7 +201,7 @@ export function ReviewSubmissionPage() {
             headingLevel={3}
             link={(record) => {
               const target = published.get(record.ref);
-              return target && (decided?.status ?? data.status) === 'approved' ? (
+              return target && shownStatus === 'approved' ? (
                 <Link to={recordPath(target.type, target.id)}>Open the published record</Link>
               ) : null;
             }}
@@ -212,12 +224,33 @@ export function ReviewSubmissionPage() {
         </section>
       )}
 
+      {revisions.length > 1 && (
+        <section className="stack" aria-labelledby="review-revisions">
+          <h2 id="review-revisions">Revisions</h2>
+          <ol className="revision-list">
+            {revisions.map((revision) => (
+              <li key={revision.revision}>
+                Revision {revision.revision} · {formatDateTime(revision.createdAt)}
+                {revision.revision === data.revision && ' · current, shown above'}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <CommentThread
+        submissionId={data.id}
+        asReviewer
+        currentRevision={data.revision}
+        records={data.records}
+        canWrite={data.status === 'pending' && !decided}
+        headingId="review-comments"
+      />
+
       {decided ? (
         <div className="decision-done">
-          <Notice tone="success" title={decided.status === 'approved' ? 'Approved' : 'Rejected'}>
-            {decided.status === 'approved'
-              ? 'The changes are published and the contributor sees the approval.'
-              : 'Nothing was published. The contributor sees your reason.'}
+          <Notice tone="success" title={decided.title}>
+            {decided.message}
           </Notice>
           <div className="row">
             {next && (
@@ -231,175 +264,108 @@ export function ReviewSubmissionPage() {
           </div>
         </div>
       ) : (
-        <DecisionPanel
-          submission={data}
-          stale={stale}
-          onDecided={setDecided}
-          onStale={(message) => {
-            setStale(message);
-            void submission.refetch();
-          }}
-        />
+        <DecisionPanel submission={data} reload={reload} onDecided={setDecided} />
       )}
     </div>
   );
 }
 
-interface DecisionPanelProps {
-  submission: ReviewSubmission;
-  /** The server's explanation after a decision lost against a newer one, or null. */
-  stale: string | null;
-  onDecided: (decided: Decided) => void;
-  onStale: (message: string) => void;
-}
-
-function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelProps) {
-  const decide = useDecideSubmission(submission.id);
-  const [dialog, setDialog] = useState<DecisionKind | null>(null);
-  const [text, setText] = useState('');
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [ownSubmission, setOwnSubmission] = useState(false);
-
-  if (submission.status !== 'pending') {
-    const status = SUBMISSION_STATUS[submission.status];
-    const decision = submission.decision;
-    const reviewer = decision?.reviewer?.username;
-    return (
-      <Notice
-        tone={stale ? 'warning' : 'info'}
-        title={
-          stale
-            ? 'Your decision was not applied'
-            : `${status.label}${reviewer ? ` by ${reviewer}` : ''}`
-        }
-      >
-        {stale ?? 'This submission is no longer waiting for a decision.'}
-        {stale && reviewer && ` It was ${submission.status} by ${reviewer}.`}
-        {submission.status === 'rejected' && decision?.reason && <> Reason: {decision.reason}</>}
-        {submission.status === 'approved' && decision?.comment && <> Comment: {decision.comment}</>}
-      </Notice>
-    );
+/** The timer, why manual review is needed, earlier requests for changes, and conflicts found during review. */
+function ReviewState({ data, memberName }: { data: ReviewSubmission; memberName: string }) {
+  if (data.status !== 'pending') {
+    const closed = data.status === 'closed' ? closedReasonText(data.closedReason) : null;
+    return closed ? <Notice tone="info">{closed}</Notice> : null;
   }
-
-  if (!submission.canDecide || ownSubmission) {
-    const own = submission.cannotDecideReason === 'own_submission' || ownSubmission;
-    return (
-      <Notice tone="info" title="You cannot decide your own submission">
-        {own
-          ? 'Authors never approve or reject their own proposals, so every change is checked by a second person. It stays in the queue until another Moderator or Administrator decides it.'
-          : 'Your role cannot decide submissions.'}
-      </Notice>
+  const timer = timerState(data);
+  const lines: ReactNode[] = [];
+  if (timer.kind === 'automatic') {
+    lines.push(
+      <p key="timer" className="review-state-main">
+        <strong>{timer.label}</strong> <span className="text-meta">({timer.at})</span>
+      </p>,
     );
-  }
-
-  const open = (kind: DecisionKind) => {
-    decide.reset();
-    setText('');
-    setFieldError(null);
-    setProblem(null);
-    setDialog(kind);
-  };
-
-  const confirm = (event: SubmitEvent) => {
-    event.preventDefault();
-    const value = text.trim();
-    if (dialog && DECISIONS[dialog].textRequired && !value) {
-      setFieldError('Explain to the contributor why the proposal is rejected.');
-      document.getElementById('decision-text')?.focus();
-      return;
+    lines.push(
+      <p key="timer-note" className="text-meta">
+        Viewing or commenting leaves the timer running. Require Manual Review cancels it.
+      </p>,
+    );
+  } else if (timer.kind === 'corrections') {
+    lines.push(
+      <p key="timer" className="review-state-main">
+        <strong>{timer.label}</strong>{' '}
+        <span className="text-meta">(closes {timer.relative} if no revision arrives)</span>
+      </p>,
+    );
+    if (data.correctionRemindAt) {
+      lines.push(
+        <p key="remind" className="text-meta">
+          The author is reminded {formatRelative(data.correctionRemindAt)} (
+          {formatDateTime(data.correctionRemindAt)}).
+        </p>,
+      );
     }
-    const decision =
-      dialog === 'approve'
-        ? {
-            kind: 'approve' as const,
-            revision: submission.revision,
-            ...(value ? { comment: value } : {}),
-          }
-        : { kind: 'reject' as const, revision: submission.revision, reason: value };
-    decide.mutate(decision, {
-      onSuccess: (result) => {
-        setDialog(null);
-        onDecided({ status: result.status });
-      },
-      onError: (error) => {
-        if (isApiError(error) && error.code === 'stale_decision') {
-          setDialog(null);
-          onStale(error.message);
-          return;
-        }
-        if (isApiError(error) && error.code === 'own_submission') {
-          setDialog(null);
-          setOwnSubmission(true);
-          return;
-        }
-        const reasonError = isApiError(error)
-          ? error.fields.find((field) => field.field === 'reason' || field.field === 'comment')
-          : undefined;
-        if (reasonError) setFieldError(reasonError.message);
-        else setProblem(isApiError(error) ? error.message : 'The decision could not be saved.');
-      },
-    });
-  };
-
+  } else {
+    lines.push(
+      <p key="timer" className="review-state-main">
+        <strong>Manual review required</strong> · {reviewReasonText(data.reviewReason)}
+      </p>,
+    );
+    lines.push(
+      <p key="timer-note" className="text-meta">
+        Manual review has no time limit. The submission waits here until someone decides it.
+      </p>,
+    );
+  }
+  if (data.manualReviewRequirement && data.manualReviewRequirement !== data.reviewReason) {
+    lines.push(
+      <p key="sticky" className="text-meta">
+        Every later revision also needs a manual decision: {reviewReasonText(data.manualReviewRequirement).toLowerCase()}.
+      </p>,
+    );
+  }
+  if (data.preferredReviewer && data.phase === 'awaiting_review') {
+    lines.push(
+      <p key="preferred">
+        {data.preferredReviewer.username === memberName
+          ? 'Resubmitted after your request for changes. You are the preferred reviewer, but anyone eligible can decide.'
+          : `Resubmitted after ${data.preferredReviewer.username} requested changes. Anyone eligible can decide.`}
+      </p>,
+    );
+  }
   return (
-    <>
-      {stale && (
-        <Notice tone="warning" title="The submission changed while you reviewed it">
-          {stale} The page now shows the latest revision.
+    <section className="review-state" aria-label="Review state">
+      {lines}
+      {data.changesRequested && (
+        <div className="review-state-feedback">
+          <p className="text-meta">
+            {data.changesRequested.count > 1
+              ? `Changes requested ${data.changesRequested.count} times. Latest`
+              : 'Changes requested'}{' '}
+            by {data.changesRequested.reviewer?.username ?? 'a reviewer'} on{' '}
+            {formatDateTime(data.changesRequested.at)}:
+          </p>
+          <p className="decision-reason">{data.changesRequested.reason}</p>
+        </div>
+      )}
+      {data.issues && data.issues.issues.length > 0 && (
+        <Notice tone="warning" title="Conflicts found during review">
+          <ul className="message-list">
+            {data.issues.issues.map((issue, index) => (
+              <li key={`${issue.code}-${index}`}>
+                {issue.message}
+                {issue.recordIds && issue.recordIds.length > 0 && (
+                  <> Affected records: {issue.recordIds.join(', ')}.</>
+                )}
+              </li>
+            ))}
+          </ul>
         </Notice>
       )}
-      <div className="decision-bar">
-        <p>Your decision applies to every record of this submission together.</p>
-        <div className="row">
-          {DECISION_ORDER.map((kind) => (
-            <Button
-              key={kind}
-              variant={DECISIONS[kind].variant}
-              icon={DECISIONS[kind].icon}
-              onClick={() => open(kind)}
-            >
-              {DECISIONS[kind].label}
-            </Button>
-          ))}
-        </div>
-      </div>
-      <Dialog
-        open={dialog !== null}
-        onClose={() => setDialog(null)}
-        dismissible={!decide.isPending}
-        title={dialog ? DECISIONS[dialog].title : ''}
-        description={dialog ? <p>{DECISIONS[dialog].description}</p> : null}
-      >
-        <form className="stack" noValidate onSubmit={confirm}>
-          <TextArea
-            id="decision-text"
-            label={dialog ? DECISIONS[dialog].textLabel : ''}
-            optional={dialog ? !DECISIONS[dialog].textRequired : false}
-            rows={4}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              setFieldError(null);
-            }}
-            error={fieldError ?? undefined}
-            data-autofocus
-          />
-          {problem && <Notice tone="danger">{problem}</Notice>}
-          <div className="dialog-footer">
-            <Button variant="secondary" onClick={() => setDialog(null)} disabled={decide.isPending}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant={dialog ? DECISIONS[dialog].variant : 'primary'}
-              loading={decide.isPending}
-            >
-              {dialog ? DECISIONS[dialog].label : ''}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-    </>
+      {data.noEligibleReviewer && (
+        <Notice tone="warning">
+          No Moderator or Administrator other than the author can decide this submission right now.
+        </Notice>
+      )}
+    </section>
   );
 }

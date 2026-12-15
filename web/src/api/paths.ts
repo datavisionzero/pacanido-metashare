@@ -34,10 +34,27 @@ export const paths = {
     `${web}/contributions/submissions/${encodeURIComponent(id)}/revise`,
   submissionWithdraw: (id: string) =>
     `${web}/contributions/submissions/${encodeURIComponent(id)}/withdraw`,
+  submissionCopy: (id: string) => `${web}/contributions/submissions/${encodeURIComponent(id)}/copy`,
+  submissionComments: (id: string) =>
+    `${web}/contributions/submissions/${encodeURIComponent(id)}/comments`,
+  reviewPreferences: `${web}/review/preferences`,
   reviewSubmissions: `${web}/review/submissions`,
   reviewSubmission: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}`,
   reviewApprove: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/approve`,
   reviewReject: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/reject`,
+  reviewRequestChanges: (id: string) =>
+    `${web}/review/submissions/${encodeURIComponent(id)}/request-changes`,
+  reviewRequireManual: (id: string) =>
+    `${web}/review/submissions/${encodeURIComponent(id)}/require-manual-review`,
+  reviewClose: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/close`,
+  reviewComments: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/comments`,
+  reviewPresence: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/presence`,
+
+  // Notifications
+  notifications: `${web}/notifications`,
+  notificationsUnreadCount: `${web}/notifications/unread-count`,
+  notificationRead: (id: string) => `${web}/notifications/${encodeURIComponent(id)}/read`,
+  notificationsReadAll: `${web}/notifications/read-all`,
 
   // Membership: account email, community documents, share settings, and the audit log.
   account: `${web}/account`,

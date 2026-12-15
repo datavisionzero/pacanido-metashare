@@ -7,3 +7,113 @@
   display: grid;
   gap: var(--space-4);
 }
+
+.presence-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.presence-line svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-accent);
+}
+
+.review-state {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.review-state-feedback {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.kept-text {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+}
+
+/* ---- Queue ---- */
+
+.queue-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.queue-filters .field {
+  min-width: 160px;
+  margin: 0;
+}
+
+.queue-filter-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  flex-basis: 100%;
+}
+
+.queue-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-basis: 100%;
+}
+
+.queue-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.queue-deadline {
+  display: grid;
+  gap: 2px;
+}
+
+.queue-deadline .text-meta {
+  font-size: var(--font-size-meta);
+}
+
+.queue-reviewing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-accent);
+  font-size: var(--font-size-meta);
+}
+
+.queue-reviewing svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 690px) {
+  .queue-filters {
+    padding: var(--space-3);
+  }
+
+  .queue-filters .field {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+}
