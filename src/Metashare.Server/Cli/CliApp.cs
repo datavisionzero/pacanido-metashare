@@ -53,10 +53,12 @@ public static class CliApp
         root.Subcommands.Add(StatusCommands.Status(environment, json));
         root.Subcommands.Add(StatusCommands.Version(environment, json));
 
-        var backup = new Command("backup", "Create, verify, and restore backups of the share.");
-        backup.Subcommands.Add(Placeholders.BackupCreate(environment, json));
-        backup.Subcommands.Add(Placeholders.BackupVerify(environment, json));
-        backup.Subcommands.Add(Placeholders.BackupRestore(environment, json));
+        var backup = new Command("backup",
+            "Create, verify, and restore backups of the share's database and logo. A backup file contains the application keys, password "
+            + "hashes, 2FA secrets, and email addresses: keep it as secret as the server itself.");
+        backup.Subcommands.Add(BackupCommands.Create(environment, json));
+        backup.Subcommands.Add(BackupCommands.Verify(environment, json));
+        backup.Subcommands.Add(BackupCommands.Restore(environment, json));
         root.Subcommands.Add(backup);
 
         var admin = new Command("admin", "Emergency administration.");

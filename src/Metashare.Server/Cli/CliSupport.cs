@@ -18,6 +18,10 @@ public static class ExitCodes
     public const int SetupCodeRejected = 5;
     public const int AwaitingSetup = 6;
     public const int NotAvailable = 7;
+    public const int BackupDamaged = 8;
+    public const int BackupIncompatible = 9;
+    public const int ConfirmationRequired = 10;
+    public const int ShareInUse = 11;
 }
 
 /// <summary>Where a CLI invocation reads and writes. Tests supply their own writers, configuration, and HTTP handler.</summary>
@@ -36,6 +40,23 @@ public sealed class CliEnvironment
 
     /// <summary>Service overrides applied after the server composition, for example a test clock.</summary>
     public Action<IServiceCollection>? ConfigureServices { get; init; }
+
+    /// <summary>Opens standard output for binary data, such as <c>backup create --output-file -</c>.</summary>
+    public Func<Stream> StandardOutput { get; init; } = System.Console.OpenStandardOutput;
+
+    public Stream OpenStandardOutput() => StandardOutput();
+
+    /// <summary>The same environment with results and errors written to standard error, while standard output carries data.</summary>
+    public CliEnvironment WithOutputToError() => new()
+    {
+        Out = Error,
+        Error = Error,
+        In = In,
+        Configuration = Configuration,
+        HttpHandlerFactory = HttpHandlerFactory,
+        ConfigureServices = ConfigureServices,
+        StandardOutput = StandardOutput,
+    };
 
     public static CliEnvironment Console() => new()
     {

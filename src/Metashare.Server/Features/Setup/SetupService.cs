@@ -32,6 +32,13 @@ public sealed class SetupStateEntity
     public Guid? CompletedBy { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>Set by <c>backup restore</c>: until an Administrator reopens the share, only Administrators have access.</summary>
+    public DateTimeOffset? RestoreReviewSince { get; set; }
+
+    public DateTimeOffset? LastRestoredAt { get; set; }
+
+    public DateTimeOffset? RestoredBackupCreatedAt { get; set; }
 }
 
 internal sealed class SetupStateEntityConfiguration : IEntityTypeConfiguration<SetupStateEntity>
