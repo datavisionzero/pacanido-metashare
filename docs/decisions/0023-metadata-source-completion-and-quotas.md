@@ -80,7 +80,7 @@ The pinned OpenAPI contract, its shared schema, the protocol guide, the Signal f
 
 ## Client dependencies
 
-These depend on pacanido, not on the share. The share's side is demonstrated by the extended tests named in [M4-source.rows.md](../verification/M4-source.rows.md). The client side was observed with the real pinned client: pacanido 0.1.0-rc.29, commit `daa6dab`, built unmodified from that commit. The suite is `scripts/extended-tests.sh client`, and the evidence with the observed outputs is in [M4-client.rows.md](../verification/M4-client.rows.md) (M4-11 to M4-13).
+These depend on pacanido, not on the share. The share's side is demonstrated by the extended tests named in the [M4 verification record](../verification/M4.md). The client side was observed with the real pinned client: pacanido 0.1.0-rc.29, commit `daa6dab`, built unmodified from that commit. The suite is `scripts/extended-tests.sh client`, and the evidence with the observed outputs is in the [M4 verification record](../verification/M4.md#client-observations) (M4-11 to M4-13).
 
 | Dependency | Share side | Client side at 0.1.0-rc.29 (observed) |
 |---|---|---|

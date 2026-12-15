@@ -8,7 +8,7 @@ namespace Metashare.Extended.Tests.Client;
 /// M4-11 with the real pinned pacanido client (0.1.0-rc.29, commit daa6dab): profile files exported from Metashare's
 /// profile editor on fresh installations, Remote Lookup into libraries on a matching or a different profile, and
 /// standalone studio owners and category parents without a synchronized copy. Run with
-/// <c>scripts/extended-tests.sh client</c>. Evidence: docs/verification/M4-client.rows.md.
+/// <c>scripts/extended-tests.sh client</c>. Evidence: docs/verification/M4.md (Client observations).
 /// </summary>
 [Trait("Suite", "client")]
 [Collection(ClientCollection.Name)]

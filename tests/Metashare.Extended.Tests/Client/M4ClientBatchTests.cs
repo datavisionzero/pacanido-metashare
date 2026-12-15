@@ -9,7 +9,7 @@ namespace Metashare.Extended.Tests.Client;
 /// M4-12 with the real pinned pacanido client (0.1.0-rc.29, commit daa6dab): a library of 100 files whose matches
 /// approach the 2 MiB single-result limit through many linked people, looked up in full batches. Also how the client
 /// treats an exhausted daily allowance (429 with <c>Retry-After</c>). Run with <c>scripts/extended-tests.sh client</c>.
-/// Evidence: docs/verification/M4-client.rows.md.
+/// Evidence: docs/verification/M4.md (Client observations).
 /// </summary>
 [Trait("Suite", "client")]
 [Collection(ClientCollection.Name)]
