@@ -191,6 +191,11 @@
   transition: opacity 0.15s;
 }
 
+/* A result brought back into view after a change of view stops below the sticky header, not under it. */
+.browse-results [data-record-id] {
+  scroll-margin-top: calc(var(--header-height) + var(--space-2));
+}
+
 .browse-loading {
   opacity: 0.6;
 }
