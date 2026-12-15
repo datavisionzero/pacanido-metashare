@@ -26,12 +26,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'reader',
   },
   {
-    path: 'help/*',
-    title: 'Help & community rules',
-    purpose: 'Short task guides, community documents, and a glossary.',
-    minRole: 'reader',
-  },
-  {
     path: 'review/hash-reports/*',
     title: 'Hash reports',
     purpose: 'Resolve reports of incorrect file matches.',
@@ -62,12 +56,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'moderator',
   },
   {
-    path: 'admin',
-    title: 'Administration',
-    purpose: 'Catalog growth, usage, moderation backlog, and system health.',
-    minRole: 'administrator',
-  },
-  {
     path: 'admin/members/*',
     title: 'Members',
     purpose: 'Manage roles, restrictions, and accounts.',
@@ -80,21 +68,9 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'administrator',
   },
   {
-    path: 'admin/audit-log',
-    title: 'Audit log',
-    purpose: 'Security events and administrative changes.',
-    minRole: 'administrator',
-  },
-  {
     path: 'admin/metadata-profile/*',
     title: 'Metadata profile',
     purpose: 'Edit the active metadata profile and export it to pacanido.',
-    minRole: 'administrator',
-  },
-  {
-    path: 'admin/settings/*',
-    title: 'Share settings',
-    purpose: 'Registration, email, images, branding, and review policy.',
     minRole: 'administrator',
   },
 ];

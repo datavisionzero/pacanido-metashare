@@ -22,6 +22,12 @@ describe('setup wizard', () => {
     await user.type(screen.getByLabelText('Confirm password'), 'a long password');
   }
 
+  async function skipOptionalSteps(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
+    await screen.findByRole('heading', { name: 'Email' });
+    await user.click(screen.getByRole('button', { name: 'Skip and use defaults' }));
+  }
+
   it('checks required fields and matching passwords before continuing', async () => {
     mockFetch({ 'GET /api/web/bootstrap': json(200, pending) });
     const user = userEvent.setup();
@@ -59,6 +65,7 @@ describe('setup wizard', () => {
     renderApp('/setup');
     await fillDetails(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await skipOptionalSteps(user);
 
     expect(await screen.findByRole('heading', { name: 'Review the defaults' })).toBeInTheDocument();
     expect(screen.getByText(/Invitation only/)).toBeInTheDocument();
@@ -89,11 +96,109 @@ describe('setup wizard', () => {
     renderApp('/setup');
     await fillDetails(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await skipOptionalSteps(user);
     await user.click(await screen.findByRole('button', { name: 'Finish setup' }));
 
     expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument();
     expect(screen.getByText('Invite members', { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('sends only changed options, shows the confirmation recommendation, and the server warnings', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, pending),
+      'POST /api/web/setup': json(201, {
+        warnings: [
+          {
+            code: 'minimum_confirmations_recommended',
+            message: 'Consider requiring at least 1 independent confirmation.',
+            keys: ['matches.minimum_confirmations'],
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await fillDetails(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Registration' })).toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 4 · Optional')).toBeInTheDocument();
+    expect(screen.queryByText('Recommendation')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Open registration/ }));
+    expect(screen.getByText('Recommendation')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Email' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText(/Open registration\. New members join as Reader/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Finish setup' }));
+
+    expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Consider requiring at least 1 independent confirmation.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Welcome members', { exact: false })).toBeInTheDocument();
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toMatchObject({ settings: { registration: 'open' } });
+    expect((post?.body as { settings: object }).settings).not.toHaveProperty('smtp');
+  });
+
+  it('requires an email server and an Administrator address for required email', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, pending),
+      'POST /api/web/setup': json(422, {
+        code: 'validation_failed',
+        message: 'Check the fields.',
+        fields: [
+          {
+            field: 'settings.smtp',
+            code: 'email_delivery_failed',
+            message: 'The test message could not be delivered.',
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await fillDetails(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
+    await user.click(await screen.findByRole('radio', { name: /Required and verified/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByLabelText('Server')).toHaveAccessibleDescription('Enter the SMTP server.');
+    expect(screen.getAllByText(/Required and verified needs your own email address/).length).toBe(
+      2,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('button', { name: 'Back' }));
+    await user.type(await screen.findByLabelText(/^Email/), 'admin@example.org');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await user.type(await screen.findByLabelText('Server'), 'smtp.example.org');
+    await user.type(screen.getByLabelText('Sender address'), 'share@example.org');
+    await user.type(screen.getByLabelText(/^Password/), 'smtp-secret');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Finish setup' }));
+
+    expect(await screen.findByText('The test message could not be delivered.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Email' })).toBeInTheDocument();
+    const post = calls.find((call) => call.method === 'POST');
+    expect(post?.body).toMatchObject({
+      administrator: { email: 'admin@example.org' },
+      settings: {
+        emailPolicy: 'required',
+        smtp: {
+          host: 'smtp.example.org',
+          port: 587,
+          security: 'start_tls',
+          password: 'smtp-secret',
+          senderAddress: 'share@example.org',
+        },
+      },
+    });
   });
 });
 

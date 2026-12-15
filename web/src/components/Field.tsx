@@ -247,7 +247,11 @@ export function Checkbox({
         type="checkbox"
         id={id}
         className="choice-input"
-        aria-describedby={description ? `${id}-description` : undefined}
+        aria-describedby={
+          [input['aria-describedby'], description ? `${id}-description` : null]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
       />
       <label htmlFor={id} className="choice-label">
         {label}

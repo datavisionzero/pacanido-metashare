@@ -4,12 +4,12 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { createQueryClient, useBootstrap } from '../api';
 import { LoadingState, ServiceFailureState, ToastProvider } from '../components';
 import { ErrorBoundary } from './ErrorBoundary';
-import { SetupRoutes, SignedInRoutes, SignedOutRoutes } from './routes';
+import { LimitedRoutes, SetupRoutes, SignedInRoutes, SignedOutRoutes } from './routes';
 import { SignedInMemberContext } from './useSession';
 
 /**
- * Decides between setup, the signed-out landing page, and the signed-in shell from
- * GET /api/web/bootstrap.
+ * Decides between setup, the signed-out landing page, a limited session, and the signed-in shell
+ * from GET /api/web/bootstrap.
  */
 export function Boot() {
   const bootstrap = useBootstrap();
@@ -17,9 +17,11 @@ export function Boot() {
   if (bootstrap.data) {
     if (bootstrap.data.setup === 'pending') return <SetupRoutes />;
     if (!bootstrap.data.session) return <SignedOutRoutes />;
+    // A limited session reaches only one step, such as email verification, until it is complete.
+    const limitedTo = bootstrap.data.access?.limitedTo;
     return (
       <SignedInMemberContext value={bootstrap.data.session.member}>
-        <SignedInRoutes />
+        {limitedTo ? <LimitedRoutes reason={limitedTo} /> : <SignedInRoutes />}
       </SignedInMemberContext>
     );
   }

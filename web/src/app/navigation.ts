@@ -3,6 +3,7 @@ import {
   Ban,
   Eraser,
   FileSliders,
+  FileText,
   Flag,
   Hash,
   House,
@@ -69,13 +70,19 @@ export const NAVIGATION: readonly NavGroup[] = [
     items: [
       {
         to: '/admin',
-        label: 'Dashboard',
+        label: 'Overview',
         icon: LayoutDashboard,
         minRole: 'administrator',
         end: true,
       },
       { to: '/admin/members', label: 'Members', icon: Users, minRole: 'administrator' },
       { to: '/admin/invitations', label: 'Invitations', icon: Mail, minRole: 'administrator' },
+      {
+        to: '/admin/documents',
+        label: 'Community documents',
+        icon: FileText,
+        minRole: 'administrator',
+      },
       {
         to: '/admin/profile-reports',
         label: 'Profile reports',
@@ -107,6 +114,9 @@ export const ADD_ACTION = { to: '/add', label: 'Add', minRole: 'contributor' as 
 
 /** API access lives in the account menu. */
 export const API_ACCESS_PATH = '/account/api-access';
+
+/** The member's own account page, in the account menu. */
+export const ACCOUNT_PATH = '/account';
 
 /** The groups and items the role can open. Empty groups are removed. */
 export function navigationFor(role: Role): NavGroup[] {

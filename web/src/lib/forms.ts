@@ -35,6 +35,20 @@ export function withoutError(errors: FieldErrors, key: string): FieldErrors {
   return Object.fromEntries(Object.entries(errors).filter(([name]) => name !== key));
 }
 
+/** A copy of a record without the given keys. */
+export function withoutKeys<T>(
+  record: Record<string, T>,
+  keys: Iterable<string>,
+): Record<string, T> {
+  const drop = new Set(keys);
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !drop.has(key)));
+}
+
+/** Characters as the server counts them: Unicode code points, not UTF-16 units. */
+export function characterCount(text: string): number {
+  return Array.from(text).length;
+}
+
 /** The server's minimum password length (decision record 0007). The server checks every other rule. */
 export const MIN_PASSWORD_LENGTH = 10;
 

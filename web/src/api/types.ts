@@ -1,6 +1,8 @@
 // Types for the first-party web API (/api/web). The server is the source of truth;
 // keep these in sync with the backend contract. All names are camelCase.
 
+import type { AccessState, AcknowledgedDocumentInput, Landing } from './membershipTypes';
+
 export type Role = 'reader' | 'contributor' | 'trusted_contributor' | 'moderator' | 'administrator';
 
 export type InvitableRole = 'reader' | 'contributor' | 'trusted_contributor';
@@ -33,6 +35,10 @@ export interface Bootstrap {
   share: ShareInfo;
   setup: 'pending' | 'complete';
   session: Session | null;
+  /** What signed-out visitors may see. Absent from older servers. */
+  landing?: Landing;
+  /** What limits the signed-in member, or null when signed out. */
+  access?: AccessState | null;
 }
 
 export interface SetupRequest {
@@ -44,7 +50,23 @@ export interface SetupRequest {
     email?: string;
     displayName?: string;
   };
-  settings?: Record<string, unknown>;
+  settings?: SetupSettings;
+}
+
+/** Optional setup settings. Omitted keys keep their defaults. */
+export interface SetupSettings {
+  registration?: RegistrationMode;
+  defaultRole?: 'reader' | 'contributor';
+  emailPolicy?: EmailPolicy;
+  invitationValidityDays?: number;
+  smtp?: {
+    host: string;
+    port?: number;
+    security?: 'none' | 'start_tls' | 'tls';
+    username?: string;
+    password?: string;
+    senderAddress: string;
+  };
 }
 
 export interface SignInRequest {
@@ -64,6 +86,7 @@ export interface RegistrationRequest {
   password: string;
   email?: string;
   displayName?: string;
+  acknowledgedDocuments?: AcknowledgedDocumentInput[];
 }
 
 export type InvitationStatus = 'pending' | 'redeemed' | 'expired' | 'revoked';
@@ -75,6 +98,7 @@ export interface Invitation {
   expiresAt: string;
   status: InvitationStatus;
   redeemedBy?: string | null;
+  emailRestricted?: boolean;
 }
 
 export interface InvitationList {
@@ -84,6 +108,10 @@ export interface InvitationList {
 export interface CreateInvitationRequest {
   role: InvitableRole;
   validDays?: number;
+  /** Restricts the invitation to this address. */
+  email?: string;
+  /** Sends the link to the address. Needs email delivery. */
+  sendEmail?: boolean;
 }
 
 export interface CreatedInvitation {
@@ -92,6 +120,9 @@ export interface CreatedInvitation {
   expiresAt: string;
   /** Returned only once, in the creation response. */
   link: string;
+  emailRestricted?: boolean;
+  /** Present when sending was requested. */
+  emailDelivery?: 'sent' | 'failed' | null;
 }
 
 export type ApiKeyPermission = 'read' | 'confirm' | 'contribute' | 'manage_submissions';

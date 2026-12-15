@@ -1,0 +1,45 @@
+.account-facts {
+  display: grid;
+  border-top: 1px solid var(--color-border);
+}
+
+.account-facts > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-facts dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 560;
+}
+
+.account-email {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.account-address {
+  overflow-wrap: anywhere;
+}
+
+.account-form {
+  max-width: 460px;
+}
+
+.email-change-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (max-width: 690px) {
+  .account-facts > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

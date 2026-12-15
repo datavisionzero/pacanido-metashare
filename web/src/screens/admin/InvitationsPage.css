@@ -11,3 +11,7 @@
   gap: var(--space-3);
   margin-top: 4px;
 }
+
+.invitation-email {
+  max-width: 420px;
+}

@@ -1,0 +1,110 @@
+.landing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-areas:
+    'identity card'
+    'about card';
+  gap: var(--space-6) 56px;
+  align-content: center;
+  align-items: start;
+  width: min(1040px, 100%);
+  margin: 0 auto;
+}
+
+.landing-identity {
+  grid-area: identity;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.landing-share-name {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.landing-card {
+  grid-area: card;
+}
+
+.landing-about {
+  grid-area: about;
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.landing-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.landing-counts li {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-description {
+  color: var(--color-text);
+}
+
+.landing-documents {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.landing-documents h2 {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+  font-weight: 640;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.landing-documents ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.landing-documents a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-accent);
+}
+
+.landing-documents svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 900px) {
+  .landing {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'identity'
+      'card'
+      'about';
+    width: min(560px, 100%);
+  }
+  .landing-identity {
+    justify-content: center;
+    text-align: center;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .landing-share-name {
+    font-size: 24px;
+  }
+}

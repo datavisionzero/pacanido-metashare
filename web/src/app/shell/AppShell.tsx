@@ -4,6 +4,7 @@ import { Bell, Menu as MenuIcon, Plus } from 'lucide-react';
 import { ButtonLink, Dialog, IconButton, IconLink, ShareLogo } from '../../components';
 import { ADD_ACTION, canAdd } from '../navigation';
 import { shareDisplayName, useShare, useSignedInMember } from '../useSession';
+import { AccessNotice } from './AccessNotice';
 import { AccountMenu } from './AccountMenu';
 import { Navigation } from './Navigation';
 import { SearchBox } from './SearchBox';
@@ -77,6 +78,7 @@ export function AppShell() {
       </nav>
 
       <main id="main" className="shell-main" tabIndex={-1}>
+        <AccessNotice />
         <Outlet />
       </main>
 

@@ -37,12 +37,43 @@ function useApplySession() {
   };
 }
 
+/** A new session with the bootstrap read right after it, or null when that read failed. */
+interface StartedSession {
+  session: Session;
+  bootstrap: Bootstrap | null;
+}
+
+/**
+ * Starts a session and reads the bootstrap before the app switches to the signed-in shell, so a member who must
+ * verify an address or acknowledge a document lands on that step at once. The session and the fresh bootstrap are
+ * stored together in onSuccess, in the same batch as the caller's own callbacks.
+ */
+function startSession<T>(start: (body: T) => Promise<Session>) {
+  return async (body: T): Promise<StartedSession> => {
+    const session = await start(body);
+    setCsrfToken(session.csrfToken);
+    const bootstrap = await api.getBootstrap().catch(() => null);
+    return { session, bootstrap };
+  };
+}
+
+function useApplyStartedSession() {
+  const queryClient = useQueryClient();
+  return ({ session, bootstrap }: StartedSession) => {
+    setCsrfToken(session.csrfToken);
+    queryClient.setQueryData<Bootstrap>(queryKeys.bootstrap, (current) => {
+      const base = bootstrap ?? current;
+      return base ? { ...base, session: bootstrap?.session ?? session } : base;
+    });
+  };
+}
+
 export function useSignIn() {
-  const applySession = useApplySession();
+  const apply = useApplyStartedSession();
   return useMutation({
-    mutationFn: (body: SignInRequest) => api.signIn(body),
+    mutationFn: startSession((body: SignInRequest) => api.signIn(body)),
     meta: { ignoreUnauthorized: true },
-    onSuccess: (session) => applySession(session),
+    onSuccess: apply,
   });
 }
 
@@ -83,12 +114,12 @@ export function useInvitationInspection(token: string | null) {
 }
 
 export function useRegister() {
-  const applySession = useApplySession();
+  const apply = useApplyStartedSession();
   return useMutation({
-    mutationFn: (body: RegistrationRequest) => api.register(body),
+    mutationFn: startSession((body: RegistrationRequest) => api.register(body)),
     meta: { ignoreUnauthorized: true },
     gcTime: 0,
-    onSuccess: (session) => applySession(session),
+    onSuccess: apply,
   });
 }
 

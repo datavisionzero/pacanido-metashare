@@ -2,13 +2,22 @@ import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check } from 'lucide-react';
-import { isApiError, queryKeys, useSetup, type SetupRequest } from '../../api';
+import { isApiError, queryKeys, useSetup, type SettingWarning, type SetupRequest } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, ErrorSummary, Notice, PasswordField, TextField } from '../../components';
-import { formatWait } from '../../lib/format';
-import { MIN_PASSWORD_LENGTH } from '../../lib/forms';
 import {
+  DEFAULT_OPTIONS,
+  emailSummary,
+  registrationSummary,
+  settingsFor,
+  validateEmailOptions,
+  type SetupOptions,
+} from './setupOptions';
+import { EmailStep, RegistrationStep } from './SetupStepForms';
+import { formatWait } from '../../lib/format';
+import {
+  MIN_PASSWORD_LENGTH,
   looksLikeEmail,
   splitServerErrors,
   summarize,
@@ -17,7 +26,9 @@ import {
 } from '../../lib/forms';
 import './SetupWizard.css';
 
-type Step = 'details' | 'review' | 'done';
+type Step = 'details' | 'registration' | 'email' | 'review' | 'done';
+
+const STEP_COUNT = 4;
 
 interface Values {
   setupCode: string;
@@ -50,6 +61,33 @@ const FIELD_IDS = {
   'administrator.displayName': 'setup-display-name',
 };
 
+// Server field paths of the optional steps, mapped to control ids in step order.
+const OPTION_FIELD_IDS = {
+  'settings.registration': 'setup-registration',
+  'settings.defaultRole': 'setup-default-role',
+  'settings.invitationValidityDays': 'setup-registration',
+  'settings.emailPolicy': 'setup-email-policy',
+  'settings.smtp': 'setup-smtp-host',
+  'settings.smtp.host': 'setup-smtp-host',
+  'settings.smtp.port': 'setup-smtp-port',
+  'settings.smtp.security': 'setup-smtp-security',
+  'settings.smtp.username': 'setup-smtp-username',
+  'settings.smtp.password': 'setup-smtp-password',
+  'settings.smtp.senderAddress': 'setup-smtp-sender',
+};
+
+/** The step that shows a server field. */
+function stepOf(field: string): Step {
+  if (field.startsWith('settings.registration') || field.startsWith('settings.defaultRole')) {
+    return 'registration';
+  }
+  if (field.startsWith('settings.invitationValidityDays')) return 'registration';
+  if (field.startsWith('settings.')) return 'email';
+  return 'details';
+}
+
+const STEP_ORDER: readonly Step[] = ['details', 'registration', 'email', 'review'];
+
 const VALUE_KEYS: Record<keyof Values, string> = {
   setupCode: 'setupCode',
   shareName: 'shareName',
@@ -79,7 +117,10 @@ function validate(values: Values): FieldErrors {
   return errors;
 }
 
-/** Guided first-run setup: setup code, share name, and the first Administrator. */
+/**
+ * Guided first-run setup: setup code, share name, and the first Administrator, then optional steps for registration
+ * and email that each show their defaults and can be skipped.
+ */
 export function SetupWizard() {
   useDocumentTitle('Set up Metashare');
   const [step, setStep] = useState<Step>('details');
@@ -87,6 +128,8 @@ export function SetupWizard() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [alreadyComplete, setAlreadyComplete] = useState(false);
+  const [options, setOptions] = useState<SetupOptions>(DEFAULT_OPTIONS);
+  const [warnings, setWarnings] = useState<SettingWarning[]>([]);
   const setup = useSetup();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -106,6 +149,13 @@ export function SetupWizard() {
     const found = validate(values);
     setErrors(found);
     setFormError(null);
+    if (Object.keys(found).length === 0) setStep('registration');
+  };
+
+  const continueFromEmail = () => {
+    const found = validateEmailOptions(options, values.email.trim());
+    setErrors(found);
+    setFormError(null);
     if (Object.keys(found).length === 0) setStep('review');
   };
 
@@ -122,15 +172,19 @@ export function SetupWizard() {
         ...(displayName ? { displayName } : {}),
       },
     };
+    const settings = settingsFor(options);
+    if (settings) body.settings = settings;
     setup.mutate(body, {
-      onSuccess: () => {
-        // Drop the password from memory as soon as it is no longer needed.
+      onSuccess: (result) => {
+        // Drop the passwords from memory as soon as they are no longer needed.
         setValues((current) => ({
           ...current,
           setupCode: '',
           password: '',
           passwordConfirmation: '',
         }));
+        setOptions((current) => ({ ...current, smtpPassword: '' }));
+        setWarnings(result.warnings ?? []);
         setStep('done');
       },
       onError: (error) => {
@@ -152,11 +206,12 @@ export function SetupWizard() {
           setStep('details');
           return;
         }
-        const { fields, other } = splitServerErrors(error, FIELD_IDS);
+        const { fields, other } = splitServerErrors(error, { ...FIELD_IDS, ...OPTION_FIELD_IDS });
         setErrors(fields);
         if (Object.keys(fields).length > 0) {
           setFormError(other.length ? other.join(' ') : null);
-          setStep('details');
+          const steps = Object.keys(fields).map(stepOf);
+          setStep(STEP_ORDER.find((candidate) => steps.includes(candidate)) ?? 'details');
         } else {
           setFormError(
             other.length ? other.join(' ') : isApiError(error) ? error.message : 'Setup failed.',
@@ -196,14 +251,37 @@ export function SetupWizard() {
           <strong className="setup-strong">{values.shareName.trim()}</strong> is ready. The catalog
           starts empty.
         </p>
+        {warnings.length > 0 && (
+          <Notice tone="warning" title="Recommendation">
+            {warnings.map((warning) => (
+              <p key={warning.code}>{warning.message}</p>
+            ))}
+            <p className="text-meta">
+              Nothing was changed. You can adjust this in Share settings → Catalog and moderation.
+            </p>
+          </Notice>
+        )}
         <h2 className="setup-subheading">Next steps</h2>
         <ol className="steps">
           <li>
             <strong>Sign in</strong> as <strong>{values.username.trim()}</strong>.
           </li>
           <li>
-            <strong>Invite members</strong> from Administration → Invitations. Each link assigns a
-            role and works once.
+            {options.registration === 'open' ? (
+              <>
+                <strong>Welcome members</strong>. Anyone can register from the sign-in page, or you
+                can send invitations from Administration → Invitations.
+              </>
+            ) : (
+              <>
+                <strong>Invite members</strong> from Administration → Invitations. Each link assigns
+                a role and works once.
+              </>
+            )}
+          </li>
+          <li>
+            <strong>Write the community documents</strong> such as the rules in Administration →
+            Community documents.
           </li>
           <li>
             <strong>Customize the metadata profile</strong> later in Administration → Metadata
@@ -219,10 +297,76 @@ export function SetupWizard() {
     );
   }
 
+  if (step === 'registration' || step === 'email') {
+    const number = STEP_ORDER.indexOf(step) + 1;
+    const next = step === 'registration' ? 'email' : 'review';
+    const skip = () => {
+      setOptions((current) =>
+        step === 'registration'
+          ? {
+              ...current,
+              registration: DEFAULT_OPTIONS.registration,
+              defaultRole: DEFAULT_OPTIONS.defaultRole,
+            }
+          : {
+              ...DEFAULT_OPTIONS,
+              registration: current.registration,
+              defaultRole: current.defaultRole,
+            },
+      );
+      setErrors({});
+      setStep(next);
+    };
+    return (
+      <PublicLayout wide>
+        <div className="setup-step-label">
+          Step {number} of {STEP_COUNT} · Optional
+        </div>
+        {step === 'registration' ? (
+          <RegistrationStep options={options} onChange={setOptions} errors={errors} />
+        ) : (
+          <EmailStep
+            options={options}
+            onChange={(next) => {
+              setOptions(next);
+              setErrors({});
+            }}
+            errors={errors}
+            administratorEmail={values.email.trim()}
+          />
+        )}
+        {formError && <Notice tone="danger">{formError}</Notice>}
+        <div className="form-actions setup-actions">
+          <Button
+            variant="quiet"
+            icon={<ArrowLeft />}
+            onClick={() => {
+              setErrors({});
+              setStep(step === 'registration' ? 'details' : 'registration');
+            }}
+          >
+            Back
+          </Button>
+          <div className="row">
+            <Button onClick={skip}>Skip and use defaults</Button>
+            <Button
+              variant="primary"
+              onClick={() => (step === 'email' ? continueFromEmail() : setStep('email'))}
+            >
+              Continue
+            </Button>
+          </div>
+        </div>
+      </PublicLayout>
+    );
+  }
+
   if (step === 'review') {
     return (
       <PublicLayout wide>
-        <div className="setup-step-label">Step 2 of 2</div>
+        <div className="setup-step-label">
+          Step {STEP_COUNT} of {STEP_COUNT}
+        </div>
         <h1>Review the defaults</h1>
         <p className="text-secondary">
           These settings apply when you finish. You can change them later in Share settings.
@@ -238,11 +382,21 @@ export function SetupWizard() {
           </div>
           <div>
             <dt>Registration</dt>
-            <dd>Invitation only. Members join through a link from an Administrator.</dd>
+            <dd className="setup-review-row">
+              <span>{registrationSummary(options)}</span>
+              <Button variant="quiet" size="small" onClick={() => setStep('registration')}>
+                Change
+              </Button>
+            </dd>
           </div>
           <div>
             <dt>Email</dt>
-            <dd>Optional for members. No email server (SMTP) is needed.</dd>
+            <dd className="setup-review-row">
+              <span>{emailSummary(options, values.email.trim())}</span>
+              <Button variant="quiet" size="small" onClick={() => setStep('email')}>
+                Change
+              </Button>
+            </dd>
           </div>
           <div>
             <dt>Artwork</dt>
@@ -258,7 +412,7 @@ export function SetupWizard() {
           <Button
             variant="quiet"
             icon={<ArrowLeft />}
-            onClick={() => setStep('details')}
+            onClick={() => setStep('email')}
             disabled={setup.isPending}
           >
             Back
@@ -275,7 +429,7 @@ export function SetupWizard() {
 
   return (
     <PublicLayout wide>
-      <div className="setup-step-label">Step 1 of 2</div>
+      <div className="setup-step-label">Step 1 of {STEP_COUNT}</div>
       <h1>Set up Metashare</h1>
       <p className="text-secondary">Name the share and create the first Administrator account.</p>
       <ErrorSummary errors={summary} />

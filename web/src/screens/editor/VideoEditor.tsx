@@ -25,6 +25,7 @@ import {
   type VideoValues,
 } from './videoDocument';
 import './VideoEditor.css';
+import { GuidelinesLink } from '../documents/GuidelinesLink';
 
 export interface SavedDraft {
   id: string;
@@ -209,6 +210,7 @@ export function VideoEditor({ draft, items, item, focusField }: VideoEditorProps
 
   return (
     <form className="editor" noValidate onSubmit={(event) => void preview(event)}>
+      <GuidelinesLink />
       <ErrorSummary errors={summarize(errors, FIELD_IDS)} />
       {formError && <Notice tone="danger">{formError}</Notice>}
       {otherDraft !== null && (

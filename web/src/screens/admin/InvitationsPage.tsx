@@ -5,16 +5,18 @@ import {
   useCreateInvitation,
   useInvitations,
   useRevokeInvitation,
+  useSettings,
   type CreatedInvitation,
   type InvitableRole,
   type Invitation,
   type InvitationStatus,
 } from '../../api';
 import { INVITABLE_ROLES, roleLabel } from '../../app/roles';
-import { useDocumentTitle } from '../../app/useSession';
+import { useDocumentTitle, useShare } from '../../app/useSession';
 import {
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   CopyField,
   EmptyState,
@@ -29,7 +31,7 @@ import {
   type Column,
 } from '../../components';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { splitServerErrors, type FieldErrors } from '../../lib/forms';
+import { looksLikeEmail, splitServerErrors, type FieldErrors } from '../../lib/forms';
 import './InvitationsPage.css';
 
 const DEFAULT_VALID_DAYS = 7;
@@ -47,7 +49,12 @@ const STATUS: Record<InvitationStatus, { label: string; tone: BadgeTone }> = {
   revoked: { label: 'Revoked', tone: 'neutral' },
 };
 
-const FIELD_IDS = { role: 'invitation-role', validDays: 'invitation-valid-days' };
+const FIELD_IDS = {
+  role: 'invitation-role',
+  validDays: 'invitation-valid-days',
+  email: 'invitation-email',
+  sendEmail: 'invitation-send-email',
+};
 
 /** Administration → Invitations: create single-use links, list them, and revoke pending ones. */
 export function InvitationsPage() {
@@ -56,8 +63,22 @@ export function InvitationsPage() {
   const create = useCreateInvitation();
   const revoke = useRevokeInvitation();
   const toast = useToast();
+  const share = useShare();
+  // The default validity and email delivery come from the share settings. Without them the form still works.
+  const settings = useSettings();
+  const configuredDays = settings.data?.groups
+    .flatMap((group) => group.settings)
+    .find((setting) => setting.key === 'invitations.validity_days')?.value;
+  const deliveryConfigured = settings.data?.email.deliveryConfigured ?? false;
+  const collectsEmail = share.emailPolicy !== 'disabled';
   const [role, setRole] = useState<InvitableRole>('reader');
-  const [validDays, setValidDays] = useState(String(DEFAULT_VALID_DAYS));
+  // Until the Administrator types a value, the field follows the share's default validity.
+  const [typedDays, setTypedDays] = useState<string | null>(null);
+  const validDays =
+    typedDays ??
+    (typeof configuredDays === 'number' ? String(configuredDays) : String(DEFAULT_VALID_DAYS));
+  const [email, setEmail] = useState('');
+  const [sendEmail, setSendEmail] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   // The link is returned only once. Keep it in component state until dismissed.
@@ -72,14 +93,33 @@ export function InvitationsPage() {
       document.getElementById(FIELD_IDS.validDays)?.focus();
       return;
     }
+    const address = collectsEmail ? email.trim() : '';
+    const sending = deliveryConfigured && sendEmail;
+    if (address && !looksLikeEmail(address)) {
+      setErrors({ email: 'Enter an email address such as name@example.com.' });
+      document.getElementById(FIELD_IDS.email)?.focus();
+      return;
+    }
+    if (sending && !address) {
+      setErrors({ email: 'Enter the address to send the invitation to.' });
+      document.getElementById(FIELD_IDS.email)?.focus();
+      return;
+    }
     setErrors({});
     setFormError(null);
     setCreated(null);
     create.mutate(
-      { role, validDays: days },
+      {
+        role,
+        validDays: days,
+        ...(address ? { email: address } : {}),
+        ...(sending ? { sendEmail: true } : {}),
+      },
       {
         onSuccess: (invitation) => {
           setCreated(invitation);
+          setEmail('');
+          setSendEmail(false);
           create.reset();
         },
         onError: (error) => {
@@ -133,6 +173,17 @@ export function InvitationsPage() {
       key: 'status',
       header: 'Status',
       render: (item) => <Badge tone={STATUS[item.status].tone}>{STATUS[item.status].label}</Badge>,
+    },
+    {
+      key: 'for',
+      header: 'For',
+      hideOnPhone: true,
+      render: (item) =>
+        item.emailRestricted ? (
+          'One email address'
+        ) : (
+          <span className="text-muted">Anyone with the link</span>
+        ),
     },
     {
       key: 'redeemed',
@@ -194,12 +245,43 @@ export function InvitationsPage() {
             step={1}
             value={validDays}
             onChange={(event) => {
-              setValidDays(event.target.value);
+              setTypedDays(event.target.value);
               setErrors({});
             }}
             error={errors.validDays}
             className="invitation-days"
           />
+          {collectsEmail && (
+            <TextField
+              id={FIELD_IDS.email}
+              label="Email address"
+              optional
+              type="email"
+              hint="Only this address can register with the link. The address is not shown in the list or the audit log."
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setErrors({});
+              }}
+              error={errors.email}
+              autoComplete="off"
+              className="invitation-email"
+            />
+          )}
+          {collectsEmail && deliveryConfigured && (
+            <div>
+              <Checkbox
+                id={FIELD_IDS.sendEmail}
+                label="Send the link to this address by email"
+                checked={sendEmail}
+                onChange={(event) => {
+                  setSendEmail(event.target.checked);
+                  setErrors({});
+                }}
+              />
+              {errors.sendEmail && <p className="field-error">{errors.sendEmail}</p>}
+            </div>
+          )}
           {formError && <Notice tone="danger">{formError}</Notice>}
           <div>
             <Button type="submit" variant="primary" loading={create.isPending}>
@@ -215,9 +297,22 @@ export function InvitationsPage() {
             onDismiss={() => setCreated(null)}
           >
             <div className="stack invitation-created">
+              {created.emailDelivery === 'sent' && (
+                <p>The link was sent by email. You can also copy it below.</p>
+              )}
+              {created.emailDelivery === 'failed' && (
+                <Notice tone="warning">
+                  The email could not be sent. Copy the link and send it yourself.
+                </Notice>
+              )}
               <p>
-                This link is shown only once. Copy it and send it to the person you are inviting. It
-                works once and expires {formatDateTime(created.expiresAt)}.
+                This link is shown only once.{' '}
+                {created.emailDelivery === 'sent'
+                  ? ''
+                  : 'Copy it and send it to the person you are inviting. '}
+                It works once
+                {created.emailRestricted ? ' and only for the address you entered' : ''}, and it
+                expires {formatDateTime(created.expiresAt)}.
               </p>
               <CopyField label="Invitation link" value={created.link} secret />
             </div>

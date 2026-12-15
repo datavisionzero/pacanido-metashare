@@ -28,6 +28,28 @@ export const paths = {
   reviewSubmission: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}`,
   reviewApprove: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/approve`,
   reviewReject: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/reject`,
+
+  // Membership: account email, community documents, share settings, and the audit log.
+  account: `${web}/account`,
+  accountEmail: `${web}/account/email`,
+  accountEmailVerification: `${web}/account/email/verification`,
+  accountEmailVerify: `${web}/account/email/verify`,
+  documents: `${web}/documents`,
+  document: (kind: string) => `${web}/documents/${encodeURIComponent(kind)}`,
+  documentAcknowledgment: (kind: string) =>
+    `${web}/documents/${encodeURIComponent(kind)}/acknowledgment`,
+  adminDocuments: `${web}/admin/documents`,
+  adminDocument: (kind: string) => `${web}/admin/documents/${encodeURIComponent(kind)}`,
+  adminDocumentRevision: (kind: string, revision: number) =>
+    `${web}/admin/documents/${encodeURIComponent(kind)}/revisions/${revision}`,
+  adminDocumentDraft: (kind: string) => `${web}/admin/documents/${encodeURIComponent(kind)}/draft`,
+  adminDocumentPublish: (kind: string) =>
+    `${web}/admin/documents/${encodeURIComponent(kind)}/publish`,
+  adminDocumentSettings: (kind: string) =>
+    `${web}/admin/documents/${encodeURIComponent(kind)}/settings`,
+  adminSettings: `${web}/admin/settings`,
+  adminSettingsEmailTest: `${web}/admin/settings/email/test`,
+  adminAudit: `${web}/admin/audit`,
 } as const;
 
 /** Appends the defined, non-empty parameters as a query string. */

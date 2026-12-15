@@ -1,0 +1,373 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import {
+  isApiError,
+  useSettings,
+  useUpdateSettings,
+  type Settings,
+  type SettingsGroup,
+  type SettingValue,
+} from '../../../api';
+import { useDocumentTitle } from '../../../app/useSession';
+import {
+  Button,
+  ConfirmDialog,
+  LoadingState,
+  Notice,
+  ServiceFailureState,
+  useToast,
+} from '../../../components';
+import { EmailTestPanel } from './EmailTestPanel';
+import { SettingField, type SecretDraft } from './SettingField';
+import {
+  consequencesOf,
+  fieldSpec,
+  sameValue,
+  settingFieldId,
+  settingLabel,
+  validateSetting,
+} from './settingFields';
+import { withoutKeys } from '../../../lib/forms';
+import './SettingsPage.css';
+
+type Values = Record<string, SettingValue | undefined>;
+
+function storedValues(settings: Settings): Values {
+  const values: Values = {};
+  for (const group of settings.groups) {
+    for (const setting of group.settings) {
+      if (!setting.secret) values[setting.key] = setting.value ?? null;
+    }
+  }
+  return values;
+}
+
+function normalize(value: SettingValue | undefined): SettingValue {
+  if (value === undefined) return null;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text === '' ? null : text;
+  }
+  return value;
+}
+
+/** Short intros for the groups the web app knows. The server's group title is the heading. */
+const GROUP_INTROS: Record<string, string> = {
+  general: 'How the share presents itself.',
+  registration: 'Who can join, the role new members get, and whether they need an email address.',
+  email: 'The SMTP server the share sends verification links and invitations through.',
+  landing:
+    'What signed-out visitors see beside the sign-in form. By default they see only the name and logo.',
+  moderation: 'How catalog changes and file matches are published.',
+  audit: 'How long the audit log keeps each entry.',
+};
+
+/** Administration → Share settings, grouped by task as the server groups them. Each group saves on its own. */
+export function SettingsPage() {
+  useDocumentTitle('Share settings');
+  const settings = useSettings();
+
+  return (
+    <div className="page settings-page">
+      <div className="page-heading">
+        <h1>Share settings</h1>
+      </div>
+      {settings.isPending ? (
+        <LoadingState label="Loading the share settings" rows={6} />
+      ) : settings.isError ? (
+        <ServiceFailureState
+          error={settings.error}
+          onRetry={() => void settings.refetch()}
+          retrying={settings.isFetching}
+        />
+      ) : (
+        <SettingsForm settings={settings.data} />
+      )}
+    </div>
+  );
+}
+
+interface PendingSave {
+  group: SettingsGroup;
+  values: Record<string, SettingValue>;
+  consequences: string[];
+}
+
+interface GroupMessage {
+  tone: 'success' | 'danger';
+  text: string;
+  /** Errors the server reported for settings in other groups. */
+  elsewhere?: { key: string; message: string }[];
+}
+
+function SettingsForm({ settings }: { settings: Settings }) {
+  const update = useUpdateSettings();
+  const toast = useToast();
+  const stored = storedValues(settings);
+  const [draft, setDraft] = useState<Values>(() => storedValues(settings));
+  const [secrets, setSecrets] = useState<Record<string, SecretDraft>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [messages, setMessages] = useState<Record<string, GroupMessage>>({});
+  const [confirming, setConfirming] = useState<PendingSave | null>(null);
+  const [savingGroup, setSavingGroup] = useState<string | null>(null);
+
+  const groupOf = (key: string) =>
+    settings.groups.find((group) => group.settings.some((s) => s.key === key));
+
+  const warningsFor = (key: string) =>
+    settings.warnings
+      .filter((warning) => warning.keys.includes(key))
+      .map((warning) => warning.message);
+
+  const isDirty = (group: SettingsGroup) =>
+    group.settings.some((setting) =>
+      setting.secret
+        ? Boolean(secrets[setting.key]?.text || secrets[setting.key]?.remove)
+        : !sameValue(draft[setting.key], stored[setting.key]),
+    );
+
+  const clearError = (key: string) =>
+    setErrors((current) => (key in current ? withoutKeys(current, [key]) : current));
+  const groupKeys = (group: SettingsGroup) => group.settings.map((setting) => setting.key);
+
+  const submit = (save: PendingSave) => {
+    const { group, values } = save;
+    setSavingGroup(group.id);
+    update.mutate(values, {
+      onSuccess: (result) => {
+        setConfirming(null);
+        const fresh = storedValues(result);
+        // Keep unsaved edits in other groups; take the stored values of this one.
+        setDraft((current) => {
+          const next = { ...current };
+          for (const setting of group.settings) next[setting.key] = fresh[setting.key];
+          return next;
+        });
+        setSecrets((current) => withoutKeys(current, groupKeys(group)));
+        setErrors((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([key]) => groupOf(key)?.id !== group.id),
+          ),
+        );
+        setMessages((current) => ({ ...current, [group.id]: { tone: 'success', text: 'Saved.' } }));
+        toast.show({ message: `${group.title} saved.` });
+      },
+      onError: (error) => {
+        setConfirming(null);
+        if (!isApiError(error)) {
+          setMessages((current) => ({
+            ...current,
+            [group.id]: { tone: 'danger', text: 'The settings could not be saved. Try again.' },
+          }));
+          return;
+        }
+        const fieldErrors: Record<string, string> = {};
+        const elsewhere: { key: string; message: string }[] = [];
+        const general: string[] = [];
+        for (const field of error.fields) {
+          if (groupOf(field.field)) {
+            fieldErrors[field.field] ??= field.message;
+            if (groupOf(field.field)?.id !== group.id)
+              elsewhere.push({ key: field.field, message: field.message });
+          } else {
+            general.push(field.message);
+          }
+        }
+        setErrors((current) => ({ ...current, ...fieldErrors }));
+        const inGroup = Object.keys(fieldErrors).some((key) => groupOf(key)?.id === group.id);
+        setMessages((current) => ({
+          ...current,
+          [group.id]: {
+            tone: 'danger',
+            text:
+              general.join(' ') ||
+              (inGroup || elsewhere.length > 0
+                ? 'Nothing was saved. Check the highlighted settings.'
+                : error.message),
+            elsewhere,
+          },
+        }));
+        const first =
+          error.fields.find((field) => groupOf(field.field)?.id === group.id) ?? error.fields[0];
+        if (first) document.getElementById(settingFieldId(first.field))?.focus();
+      },
+      onSettled: () => setSavingGroup(null),
+    });
+  };
+
+  const save = (group: SettingsGroup) => {
+    const values: Record<string, SettingValue> = {};
+    const found: Record<string, string> = {};
+    for (const setting of group.settings) {
+      if (setting.secret) {
+        const secret = secrets[setting.key];
+        if (secret?.remove) values[setting.key] = null;
+        else if (secret?.text) values[setting.key] = secret.text;
+        continue;
+      }
+      const value = draft[setting.key];
+      if (sameValue(value, stored[setting.key])) continue;
+      const problem = validateSetting(fieldSpec(setting), value);
+      if (problem) found[setting.key] = problem;
+      else values[setting.key] = normalize(value);
+    }
+    setMessages((current) => withoutKeys(current, [group.id]));
+    if (Object.keys(found).length > 0) {
+      setErrors((current) => ({ ...current, ...found }));
+      const first = group.settings.find((setting) => found[setting.key]);
+      if (first) document.getElementById(settingFieldId(first.key))?.focus();
+      return;
+    }
+    if (Object.keys(values).length === 0) return;
+    const pending = { group, values, consequences: consequencesOf(values, stored) };
+    if (pending.consequences.length > 0) setConfirming(pending);
+    else submit(pending);
+  };
+
+  return (
+    <div className="settings-layout">
+      <nav className="settings-toc" aria-label="Setting groups">
+        <ul>
+          {settings.groups.map((group) => (
+            <li key={group.id}>
+              <a href={`#settings-${group.id}`}>
+                {group.title}
+                {isDirty(group) && <span className="settings-toc-dirty"> · unsaved</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="settings-groups">
+        {settings.warnings.length > 0 && (
+          <Notice tone="warning" title="Recommendations">
+            <ul className="settings-warnings">
+              {settings.warnings.map((warning) => (
+                <li key={warning.code}>{warning.message}</li>
+              ))}
+            </ul>
+            <p className="text-meta">Recommendations never change a setting on their own.</p>
+          </Notice>
+        )}
+
+        {settings.groups.map((group) => {
+          const message = messages[group.id];
+          const dirty = isDirty(group);
+          return (
+            <section
+              key={group.id}
+              id={`settings-${group.id}`}
+              className="settings-group"
+              aria-labelledby={`settings-${group.id}-heading`}
+            >
+              <div className="settings-group-heading">
+                <h2 id={`settings-${group.id}-heading`}>{group.title}</h2>
+                {GROUP_INTROS[group.id] && (
+                  <p className="text-secondary">{GROUP_INTROS[group.id]}</p>
+                )}
+              </div>
+              <form
+                noValidate
+                className="settings-fields"
+                aria-label={group.title}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  save(group);
+                }}
+              >
+                {group.settings.map((setting) => (
+                  <SettingField
+                    key={setting.key}
+                    setting={setting}
+                    value={draft[setting.key]}
+                    onChange={(value) => {
+                      setDraft((current) => ({ ...current, [setting.key]: value }));
+                      clearError(setting.key);
+                    }}
+                    secret={secrets[setting.key]}
+                    onSecretChange={(value) => {
+                      setSecrets((current) => ({ ...current, [setting.key]: value }));
+                      clearError(setting.key);
+                    }}
+                    error={errors[setting.key]}
+                    warning={warningsFor(setting.key).join(' ') || undefined}
+                  />
+                ))}
+                {group.id === 'landing' && (
+                  <p className="text-meta">
+                    Visitors see only published documents. Write and publish them in{' '}
+                    <Link to="/admin/documents">Community documents</Link>. Documents that
+                    registration requires are always readable before joining.
+                  </p>
+                )}
+                {message && (
+                  <Notice tone={message.tone}>
+                    <p>{message.text}</p>
+                    {message.elsewhere && message.elsewhere.length > 0 && (
+                      <ul className="settings-elsewhere">
+                        {message.elsewhere.map((item) => (
+                          <li key={item.key}>
+                            <a href={`#${settingFieldId(item.key)}`}>
+                              {settingLabel(item.key)} in {groupOf(item.key)?.title}
+                            </a>
+                            : {item.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Notice>
+                )}
+                <div className="settings-actions">
+                  <Button
+                    type="submit"
+                    variant={dirty ? 'primary' : 'secondary'}
+                    disabled={!dirty}
+                    loading={savingGroup === group.id}
+                  >
+                    Save {group.title.toLowerCase()}
+                  </Button>
+                  {dirty && (
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        setDraft((current) => {
+                          const next = { ...current };
+                          for (const setting of group.settings)
+                            next[setting.key] = stored[setting.key];
+                          return next;
+                        });
+                        setSecrets((current) => withoutKeys(current, groupKeys(group)));
+                        for (const setting of group.settings) clearError(setting.key);
+                      }}
+                    >
+                      Undo changes
+                    </Button>
+                  )}
+                </div>
+              </form>
+              {group.id === 'email' && <EmailTestPanel status={settings.email} unsaved={dirty} />}
+            </section>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={`Save ${confirming?.group.title.toLowerCase() ?? 'settings'}?`}
+        confirmLabel="Save changes"
+        tone="primary"
+        pending={update.isPending}
+        onConfirm={() => confirming && submit(confirming)}
+        onCancel={() => setConfirming(null)}
+      >
+        <p>This change has consequences for members:</p>
+        <ul className="settings-consequences">
+          {confirming?.consequences.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+    </div>
+  );
+}
