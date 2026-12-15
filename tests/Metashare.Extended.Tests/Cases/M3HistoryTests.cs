@@ -135,10 +135,16 @@ public sealed class M3HistoryTests(PostgresFixture postgres)
         await world.Cleo.ConfirmAsync(id, keptVersion);
         var reportId = await world.Cleo.ReportAsync(id, reportedVersion, "This file belongs to the ferry video.", ids["b"]);
         var reportStatus = await HashScenario.ReportStatusAsync(share, reportId);
+        var collided = await world.Carla.AddVersionAsync(id, HashScenario.Hash(62));
+        await world.Cleo.ReportAsync(id, collided, "Known collision.");
+        await world.Admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, HashScenario.Hash(62)),
+            new { decision = "block", reason = "Known collision of two films.", expectArchival = false });
+        var visibleBefore = (await world.Reader.VisibleVersionsAsync(id))!.Count;
         await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(id, "video", 1, new { title = "Harbour lights (restored)", description = "Changed text" }));
         const string evidence = """
             SELECT (SELECT count(*) FROM hash_associations WHERE state = 'live') || '|' || (SELECT count(*) FROM hash_confirmations WHERE removed_at IS NULL)
               || '|' || (SELECT count(*) FROM hash_reports) || '|' || (SELECT count(*) FROM video_versions)
+              || '|' || (SELECT count(*) FROM hash_blocks WHERE lifted_at IS NULL)
             """;
         var before = await DatabaseSnapshot.ScalarAsync<string>(share.Database, evidence);
 
@@ -151,7 +157,8 @@ public sealed class M3HistoryTests(PostgresFixture postgres)
         var record = await world.Reader.GetAsync<RecordDetailDto>($"/api/web/records/{id}");
         Assert.Equal((3, "Harbor lights", "Original text"), (record.Revision, record.Document["title"]!.GetValue<string>(), record.Document["description"]!.GetValue<string>()));
         Assert.Equal(before, await DatabaseSnapshot.ScalarAsync<string>(share.Database, evidence));
-        Assert.Equal(2, record.Versions!.Count);
+        Assert.Equal(visibleBefore, record.Versions!.Count);
+        Assert.EndsWith("|1", before, StringComparison.Ordinal);
         Assert.True(await HashScenario.ResolvesAsync(api, kept));
         Assert.Equal(reportStatus, await HashScenario.ReportStatusAsync(share, reportId));
         var entry = Entry(await world.Reader.JsonAsync(History(id)), 3);
