@@ -263,18 +263,18 @@ export function ConversationPage({ admin }: { admin: boolean }) {
       </Link>
       <div className="page-heading">
         <h1>{data.subject}</h1>
-        <p className="row">
-          <Lock aria-hidden="true" className="inline-icon" />
+        <p>
+          <Lock aria-hidden="true" className="community-inline-icon" />
           {admin ? (
-            <span>
+            <>
               Private conversation with <MemberName member={data.member} /> and the Administrators.
-            </span>
+            </>
           ) : (
-            <span>Only you and the Administrators can read this conversation.</span>
+            'Only you and the Administrators can read this conversation.'
           )}
         </p>
       </div>
-      <ol className="message-list" aria-label="Messages">
+      <ol className="admin-message-list" aria-label="Messages">
         {data.messages.map((message) => (
           <li
             key={message.id}

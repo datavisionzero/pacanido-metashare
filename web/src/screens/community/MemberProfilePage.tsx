@@ -57,19 +57,19 @@ export function MemberProfilePage() {
   const isAdministrator = viewer.role === 'administrator';
   return (
     <div className="page page-narrow">
-      <div className="profile-header">
+      <div className="member-profile-header">
         <MemberAvatar
           member={{ username: data.username, pictureImageId: data.pictureImageId }}
           size="large"
         />
-        <div className="profile-heading">
+        <div className="member-profile-heading">
           <h1>{name}</h1>
           <p className="text-secondary">
             {data.displayName ? `${data.username} · ` : ''}
             {roleLabel(data.role)} · Joined {formatDate(data.joinedAt)}
           </p>
         </div>
-        <div className="row profile-actions">
+        <div className="row member-profile-actions">
           {data.isSelf ? (
             <ButtonLink to="/account" variant="secondary" size="small" icon={<Pencil />}>
               Edit your profile
@@ -98,8 +98,8 @@ export function MemberProfilePage() {
           )}
         </div>
       </div>
-      {data.bio && <p className="community-text profile-bio">{data.bio}</p>}
-      <dl className="profile-counts" aria-label="Contributions">
+      {data.bio && <p className="community-text member-profile-bio">{data.bio}</p>}
+      <dl className="member-profile-counts" aria-label="Contributions">
         <div>
           <dt>Published contributions</dt>
           <dd>{data.counts.publishedContributions}</dd>

@@ -66,7 +66,7 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, StepText> = {
     title: 'Connect pacanido',
     detail: 'Create an API key so pacanido can look up your videos here.',
     to: '/help/connect-pacanido',
-    action: 'Connect pacanido',
+    action: 'Open the guide',
   },
   contribution: {
     title: 'Make your first contribution',

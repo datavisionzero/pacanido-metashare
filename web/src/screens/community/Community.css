@@ -13,35 +13,36 @@
   gap: var(--space-3);
 }
 
-.inline-icon {
+.community-inline-icon {
   width: 16px;
   height: 16px;
-  flex: none;
+  margin-right: 6px;
+  vertical-align: -3px;
 }
 
 /* Member profile */
-.profile-header {
+.member-profile-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-4) var(--space-5);
 }
 
-.profile-heading {
+.member-profile-heading {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.profile-heading h1 {
+.member-profile-heading h1 {
   overflow-wrap: anywhere;
 }
 
-.profile-bio {
+.member-profile-bio {
   font-size: var(--font-size-base);
 }
 
-.profile-counts {
+.member-profile-counts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-8);
@@ -49,17 +50,17 @@
   border-top: 1px solid var(--color-border);
 }
 
-.profile-counts div {
+.member-profile-counts div {
   display: flex;
   flex-direction: column-reverse;
 }
 
-.profile-counts dd {
+.member-profile-counts dd {
   font-size: var(--font-size-section);
   font-weight: 650;
 }
 
-.profile-counts dt {
+.member-profile-counts dt {
   color: var(--color-text-secondary);
   font-size: var(--font-size-meta);
 }
@@ -67,7 +68,7 @@
 /* Announcements and conversations */
 .announcement-list,
 .conversation-list,
-.message-list,
+.admin-message-list,
 .delivery-list {
   display: grid;
   gap: var(--space-3);
@@ -128,12 +129,32 @@
   border-left-color: var(--color-accent-border);
 }
 
-/* Delivery settings */
-.delivery-row {
-  padding: var(--space-3) var(--space-4);
+/* Delivery settings: one row per type, label beside the choice on wide screens. */
+.delivery-list {
+  gap: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+}
+
+.delivery-row {
+  padding: var(--space-3) var(--space-4);
+}
+
+.delivery-row + .delivery-row {
+  border-top: 1px solid var(--color-border);
+}
+
+@media (min-width: 641px) {
+  .delivery-row .field {
+    grid-template-columns: minmax(0, 1fr) 240px;
+    align-items: center;
+    column-gap: var(--space-4);
+  }
+
+  .delivery-row .field > :not(.field-label-row, select) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Home: onboarding and the latest announcement */
@@ -208,11 +229,11 @@
 }
 
 @media (max-width: 640px) {
-  .profile-header {
+  .member-profile-header {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .profile-actions {
+  .member-profile-actions {
     grid-column: 1 / -1;
   }
 
