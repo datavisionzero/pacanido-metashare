@@ -4,14 +4,22 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Metashare.Server.Features.Access;
 
 /// <summary>
-/// Caps request bodies on <c>/api/web</c> at 1 MiB, far below the server's default, because several of its endpoints
-/// accept anonymous JSON. An endpoint that needs more, such as a later upload, declares its own limit with
-/// <c>RequestSizeLimit</c> metadata, which routing applies after this default. Oversized requests receive the JSON
-/// error format with status 413.
+/// A route on <c>/api/web</c> that accepts a larger body than the default, such as a raw image upload, with the error
+/// an oversized request receives. Matching is on the exact method and path, before routing.
 /// </summary>
-public sealed class WebRequestSizeLimitMiddleware(RequestDelegate next)
+public sealed record WebLargeBodyRoute(string Method, string Path, long MaxBytes, string ErrorCode, string ErrorMessage);
+
+/// <summary>
+/// Caps request bodies on <c>/api/web</c> at 1 MiB, far below the server's default, because several of its endpoints
+/// accept anonymous JSON. Registered <see cref="WebLargeBodyRoute"/> entries raise the cap for exactly their method and
+/// path; such an endpoint reads its body with its own limit and reports its own error first. Oversized requests
+/// receive the JSON error format with status 413.
+/// </summary>
+public sealed class WebRequestSizeLimitMiddleware(RequestDelegate next, IEnumerable<WebLargeBodyRoute> largeBodyRoutes)
 {
     public const long MaxBodyBytes = 1024 * 1024;
+
+    private readonly WebLargeBodyRoute[] _routes = [.. largeBodyRoutes];
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -20,32 +28,39 @@ public sealed class WebRequestSizeLimitMiddleware(RequestDelegate next)
             await next(context);
             return;
         }
-        if (context.Request.ContentLength > MaxBodyBytes)
+        var route = Array.Find(_routes, r =>
+            string.Equals(r.Method, context.Request.Method, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(r.Path.TrimEnd('/'), context.Request.Path.Value?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+        var maximum = route?.MaxBytes ?? MaxBodyBytes;
+        if (context.Request.ContentLength > maximum)
         {
-            await TooLarge(context);
+            await TooLarge(context, route);
             return;
         }
+        // One byte of slack lets an upload endpoint see that the body is too long and answer with its own error.
+        var cap = route is null ? maximum : maximum + 1;
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
         {
-            limit.MaxRequestBodySize = MaxBodyBytes;
+            limit.MaxRequestBodySize = cap;
         }
         else if (context.Request.ContentLength is null)
         {
             // Servers without the feature, such as the in-memory test server, still get a hard cap on streamed bodies.
-            context.Request.Body = new LimitedReadStream(context.Request.Body, MaxBodyBytes);
+            context.Request.Body = new LimitedReadStream(context.Request.Body, cap);
         }
         await next(context);
 
         // Endpoint parameter binding answers an oversized streamed body with a bare 413; give it the JSON error.
         if (context.Response.StatusCode == StatusCodes.Status413PayloadTooLarge && !context.Response.HasStarted)
         {
-            await TooLarge(context);
+            await TooLarge(context, route);
         }
     }
 
-    private static Task TooLarge(HttpContext context) =>
-        ErrorResults.WriteAsync(context, StatusCodes.Status413PayloadTooLarge,
-            new ErrorBody("request_too_large", "The request body is too large."));
+    private static Task TooLarge(HttpContext context, WebLargeBodyRoute? route) =>
+        ErrorResults.WriteAsync(context, StatusCodes.Status413PayloadTooLarge, route is null
+            ? new ErrorBody("request_too_large", "The request body is too large.")
+            : new ErrorBody(route.ErrorCode, route.ErrorMessage));
 
     /// <summary>Throws the server's 413 error once more than the allowed number of bytes was read.</summary>
     private sealed class LimitedReadStream(Stream inner, long limit) : Stream

@@ -49,7 +49,8 @@ public static partial class ShareSettings
             : $"Choose {InvitationRules.MinValidityDays} to {InvitationRules.MaxValidityDays} days.");
 
     public static readonly ShareSetting<bool> ArtworkEnabled = new(
-        "artwork.enabled", false, "Whether members can upload catalog artwork.");
+        "artwork.enabled", false,
+        "Whether members can upload catalog artwork. Needs a verified object storage connection; disabling it stops artwork delivery at once and keeps stored images.");
 
     public static readonly ShareSetting<string> ActiveProfileId = new(
         "profile.active_id", StandardProfile.Id, "The ID of the active metadata profile.");
@@ -91,6 +92,9 @@ public static partial class ShareSettings
 
         // Contributions (ShareSettings.Contributions.cs)
         MaxOpenSubmissions,
+
+        // Images in object storage (ShareSettings.Images.cs)
+        ProfilePicturesEnabled,
 
         // Account security: 2FA policy and deletion grace period (ShareSettings.Security.cs).
         TwoFactorPolicy,

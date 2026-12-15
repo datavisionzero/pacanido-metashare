@@ -35,6 +35,7 @@ public sealed record SetupAdministrator
 }
 
 /// <summary>What the installation can offer, which limits the settings setup may choose.</summary>
+/// <param name="ObjectStorageConfigured">Whether object storage is configured and its connection is verified.</param>
 public sealed record SetupEnvironment(bool ObjectStorageConfigured);
 
 /// <summary>
@@ -85,6 +86,16 @@ public static class SetupValidator
         errors.ThrowIfAny();
 
         settings.Set(ShareSettings.ShareName, shareName);
+        if (environment.ObjectStorageConfigured)
+        {
+            // With a verified storage connection, setup enables artwork unless the request turns it off, and profile
+            // pictures are available (vision: object storage connection).
+            if (!settings.Values.ContainsKey(ShareSettings.ArtworkEnabled.Key))
+            {
+                settings.Set(ShareSettings.ArtworkEnabled, true);
+            }
+            settings.Set(ShareSettings.ProfilePicturesEnabled, true);
+        }
         settings.FillDefaults();
         return new ValidatedSetup(shareName!, username!, admin.Password!, email, displayName, settings, smtpPassword);
     }

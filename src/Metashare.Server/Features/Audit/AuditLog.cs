@@ -61,6 +61,14 @@ public static class AuditActions
     public const string SuspensionLifted = "member.suspension_lifted";
     public const string SuspensionEnded = "member.suspension_ended";
     public const string AccountDeleted = "account.deleted";
+
+    // Images (decision record 0017).
+    public const string ObjectStorageVerified = "object_storage.verified";
+    public const string ObjectStorageVerificationFailed = "object_storage.verification_failed";
+    public const string ShareLogoChanged = "share_logo.changed";
+    public const string ShareLogoRemoved = "share_logo.removed";
+    public const string ImageHidden = "image.hidden";
+    public const string ImageRevealed = "image.revealed";
 }
 
 public sealed class AuditEntryEntity

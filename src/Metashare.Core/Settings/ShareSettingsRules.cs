@@ -5,6 +5,7 @@ using Metashare.Core.Members;
 namespace Metashare.Core.Settings;
 
 /// <summary>What the installation offers, which limits the settings an Administrator may choose.</summary>
+/// <param name="ObjectStorageConfigured">Whether object storage is configured and its connection is verified.</param>
 public sealed record SettingsEnvironment(bool ObjectStorageConfigured);
 
 /// <summary>A recommendation that never changes a setting, for example a higher confirmation threshold.</summary>
@@ -126,13 +127,23 @@ public static class ShareSettingsRules
         }
     }
 
+    /// <summary>
+    /// Artwork and profile pictures can be switched on only while the object storage connection is verified
+    /// (<see cref="SettingsEnvironment.ObjectStorageConfigured"/>). Switching them off is always possible.
+    /// </summary>
     private sealed class ArtworkStorageRule : IShareSettingsRule
     {
         public void Check(ShareSettingsSnapshot current, ShareSettingsSnapshot proposed, SettingsEnvironment environment, SettingsCheck check)
         {
             if (proposed.Get(ShareSettings.ArtworkEnabled) && !current.Get(ShareSettings.ArtworkEnabled) && !environment.ObjectStorageConfigured)
             {
-                check.Errors.Add(ShareSettings.ArtworkEnabled.Key, "object_storage_required", "Configure object storage before enabling artwork.");
+                check.Errors.Add(ShareSettings.ArtworkEnabled.Key, "object_storage_required",
+                    "Connect and verify object storage before enabling artwork.");
+            }
+            if (proposed.Get(ShareSettings.ProfilePicturesEnabled) && !current.Get(ShareSettings.ProfilePicturesEnabled) && !environment.ObjectStorageConfigured)
+            {
+                check.Errors.Add(ShareSettings.ProfilePicturesEnabled.Key, "object_storage_required",
+                    "Connect and verify object storage before enabling profile pictures.");
             }
         }
     }

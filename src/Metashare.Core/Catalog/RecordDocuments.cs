@@ -67,6 +67,12 @@ public sealed record VideoDocument : RecordDocument
     public IReadOnlyList<string>? GenreIds { get; init; }
 
     public IReadOnlyList<string>? TagIds { get; init; }
+
+    /// <summary>The gallery as image use IDs in display order, the cover included.</summary>
+    public IReadOnlyList<string>? ImageIds { get; init; }
+
+    /// <summary>The gallery image shown as the cover. Always one of <see cref="ImageIds"/>.</summary>
+    public string? CoverImageId { get; init; }
 }
 
 /// <summary>A credit of a person on a video with the pacanido role <c>Actor</c> or <c>Director</c>.</summary>
@@ -88,6 +94,9 @@ public sealed record PersonDocument : NamedRecordDocument
 
     [JsonIgnore]
     public override IReadOnlyList<string> Alternatives => AlternativeNames ?? [];
+
+    /// <summary>The image use ID of the person's portrait.</summary>
+    public string? PortraitImageId { get; init; }
 }
 
 public sealed record StudioDocument : NamedRecordDocument
@@ -101,6 +110,9 @@ public sealed record StudioDocument : NamedRecordDocument
 
     /// <summary>The person who owns the studio. Owning a studio never creates a credit.</summary>
     public string? OwnerPersonId { get; init; }
+
+    /// <summary>The image use ID of the studio's logo. It stays in Metashare: pacanido's studio schema has no logo.</summary>
+    public string? LogoImageId { get; init; }
 }
 
 public sealed record CategoryDocument : NamedRecordDocument

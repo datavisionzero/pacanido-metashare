@@ -11,6 +11,9 @@ public enum ErrorKind
     Validation,
     TooManyRequests,
     Unavailable,
+
+    /// <summary>The request body exceeds the limit of the operation, such as an image upload over 20 MB.</summary>
+    TooLarge,
 }
 
 /// <summary>A field-specific validation problem. <paramref name="Field"/> is a dotted path such as <c>administrator.username</c>.</summary>

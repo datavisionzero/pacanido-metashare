@@ -46,13 +46,16 @@ public static class ReviewReasons
     public const string PotentialDuplicates = "potential_duplicates";
     public const string AutomaticApprovalOff = "automatic_approval_off";
 
+    /// <summary>Artwork was disabled while the submission proposed image changes, which now need a manual resolution.</summary>
+    public const string ArtworkDisabled = "artwork_disabled";
+
     /// <summary>
     /// The sticky requirements a submission keeps for all later revisions once set: no setting change or resubmission
     /// restores automatic approval.
     /// </summary>
     public static readonly IReadOnlySet<string> Sticky = new HashSet<string>(StringComparer.Ordinal)
     {
-        ManualReviewRequired, AuthorSuspended, ConflictFound, ResubmittedWork,
+        ManualReviewRequired, AuthorSuspended, ConflictFound, ResubmittedWork, ArtworkDisabled,
     };
 
     /// <summary>

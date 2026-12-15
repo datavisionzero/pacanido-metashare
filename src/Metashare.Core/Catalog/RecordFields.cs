@@ -26,11 +26,21 @@ public enum FieldKind
 
     /// <summary>Video credits: a person and a role, each role at most once per person, ordered within each role.</summary>
     Credits,
+
+    /// <summary>A single image use ID, such as a person's portrait. Merges like a field.</summary>
+    Image,
+
+    /// <summary>An ordered gallery of distinct image use IDs. Merges item by item, keeping the order.</summary>
+    ImageList,
+
+    /// <summary>One image of the gallery named by <see cref="FieldSpec.SelectsFrom"/>, such as a video's cover.</summary>
+    ImageSelection,
 }
 
 /// <summary>
 /// One field of a record document. <paramref name="Target"/> is the linked record type of a reference field, and
-/// <paramref name="LinkKind"/> the kind stored in <c>record_links</c>.
+/// <paramref name="LinkKind"/> the kind stored in <c>record_links</c>. An image field names the
+/// <paramref name="ImagePurpose"/> its uploads must have, and a selection the gallery it <paramref name="SelectsFrom"/>.
 /// </summary>
 public sealed record FieldSpec(
     string Name,
@@ -39,11 +49,15 @@ public sealed record FieldSpec(
     bool Required = false,
     RecordType? Target = null,
     string? LinkKind = null,
-    int MaxItems = 0)
+    int MaxItems = 0,
+    string? ImagePurpose = null,
+    string? SelectsFrom = null)
 {
-    public bool IsCollection => Kind is FieldKind.NameList or FieldKind.ReferenceList or FieldKind.Credits;
+    public bool IsCollection => Kind is FieldKind.NameList or FieldKind.ReferenceList or FieldKind.Credits or FieldKind.ImageList;
 
     public bool IsReference => Kind is FieldKind.Reference or FieldKind.ReferenceList or FieldKind.Credits;
+
+    public bool IsImage => Kind is FieldKind.Image or FieldKind.ImageList or FieldKind.ImageSelection;
 }
 
 /// <summary>Limits from the vision's field validation section.</summary>
@@ -60,6 +74,9 @@ public static class CatalogLimits
 
     /// <summary>Records created or changed by one submission (limits on unpublished work).</summary>
     public const int MaxProposalItems = 100;
+
+    /// <summary>Images in a video's gallery, including the cover (vision: identity and images).</summary>
+    public const int MaxImagesPerVideo = 20;
 
     public const int MaxDraftBytes = 512 * 1024;
     public const int DraftRetentionDays = 30;
@@ -104,9 +121,17 @@ public static class RecordFields
         new("categoryIds", FieldKind.ReferenceList, 0, Target: RecordType.Category, LinkKind: "category"),
         new("genreIds", FieldKind.ReferenceList, 0, Target: RecordType.Genre, LinkKind: "genre"),
         new("tagIds", FieldKind.ReferenceList, 0, Target: RecordType.Tag, LinkKind: "tag"),
+        new("imageIds", FieldKind.ImageList, 0, MaxItems: CatalogLimits.MaxImagesPerVideo, ImagePurpose: ImagePurposes.Video),
+        new("coverImageId", FieldKind.ImageSelection, 0, ImagePurpose: ImagePurposes.Video, SelectsFrom: "imageIds"),
     ];
 
-    private static readonly IReadOnlyList<FieldSpec> Person = [PrimaryName, AlternativeNames, Description];
+    private static readonly IReadOnlyList<FieldSpec> Person =
+    [
+        PrimaryName,
+        AlternativeNames,
+        Description,
+        new("portraitImageId", FieldKind.Image, 0, ImagePurpose: ImagePurposes.Portrait),
+    ];
 
     private static readonly IReadOnlyList<FieldSpec> Studio =
     [
@@ -114,6 +139,7 @@ public static class RecordFields
         AlternativeNames,
         Description,
         new("ownerPersonId", FieldKind.Reference, 0, Target: RecordType.Person, LinkKind: "owner"),
+        new("logoImageId", FieldKind.Image, 0, ImagePurpose: ImagePurposes.Logo),
     ];
 
     private static readonly IReadOnlyList<FieldSpec> Category =
@@ -136,6 +162,9 @@ public static class RecordFields
 
     public static FieldSpec? Find(RecordType type, string name) =>
         For(type).FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
+
+    /// <summary>The artwork fields of a type: a video's gallery and cover, a person's portrait, or a studio's logo.</summary>
+    public static IEnumerable<FieldSpec> Images(RecordType type) => For(type).Where(f => f.IsImage);
 
     /// <summary>The alternative names or titles field of a type, or null when the type has none.</summary>
     public static FieldSpec? Alternatives(RecordType type) => For(type).FirstOrDefault(f => f.Kind == FieldKind.NameList);
