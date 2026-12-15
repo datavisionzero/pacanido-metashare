@@ -280,4 +280,75 @@ public sealed class M3CatalogRulesTests(PostgresFixture postgres)
             Assert.Equal((ShareSettings.ShareName.Key, "invalid_value"), (Assert.Single(error.Fields!).Field, error.Fields![0].Code));
         }
     }
+    [Fact]
+    [Trait("Case", "M3-01")]
+    public async Task Names_are_unique_per_type_and_categories_among_siblings_and_the_hierarchy_holds_against_published_records()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        // One name across types and under different parents publishes.
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("live", "category", new { name = "Live" }),
+            M2Scenario.Create("music", "category", new { name = "Music" }),
+            M2Scenario.Create("music-live", "category", new { name = "Live", parentId = "music" }),
+            M2Scenario.Create("tag", "tag", new { name = "Live" }),
+            M2Scenario.Create("studio", "studio", new { name = "Live" }),
+            M2Scenario.Create("genre", "genre", new { name = "Live" }),
+            M2Scenario.Create("drama", "category", new { name = "Drama" }));
+
+        async Task<List<(string Code, string? Field)>> ErrorsAsync(params object[] items) =>
+            [.. (await world.Carla.PreviewAsync(await world.Carla.CreateDraftAsync(items))).Errors.Select(e => (e.Code, e.Field))];
+
+        // The same name at the top level or under the same parent is taken, whatever its case and spacing.
+        Assert.Contains(("name_taken", "name"), await ErrorsAsync(M2Scenario.Create("x", "category", new { name = " live " })));
+        Assert.Contains(("name_taken", "name"), await ErrorsAsync(M2Scenario.Create("x", "category", new { name = "LIVE", parentId = ids["music"] })));
+        Assert.Contains(("name_taken", "name"), await ErrorsAsync(M2Scenario.Create("x", "tag", new { name = "live" })));
+        // Under another parent it is free; only the likely-duplicate check asks for an explanation.
+        Assert.Equal([("explanation_required", "explanation")], await ErrorsAsync(
+            M2Scenario.Create("jazz", "category", new { name = "Jazz" }),
+            M2Scenario.Create("jazz-live", "category", new { name = "Live", parentId = "jazz" })));
+
+        // Two levels only: no grandchild of a published child, and a parent with children cannot become a child.
+        Assert.Contains("category_depth", (await ErrorsAsync(M2Scenario.Create("x", "category", new { name = "Encores", parentId = ids["music-live"] }))).Select(e => e.Code));
+        Assert.Contains("category_depth", (await ErrorsAsync(M2Scenario.Edit(ids["music"], "category", 1, new { name = "Music", parentId = ids["live"] }))).Select(e => e.Code));
+        // Two published top categories pointing at each other in one proposal form a cycle.
+        var cycle = await ErrorsAsync(
+            M2Scenario.Edit(ids["live"], "category", 1, new { name = "Live", parentId = ids["drama"] }),
+            M2Scenario.Edit(ids["drama"], "category", 1, new { name = "Drama", parentId = ids["live"] }));
+        Assert.Contains("category_cycle", cycle.Select(e => e.Code));
+        // Nothing of the refused proposals was published.
+        Assert.Equal(7L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM record_revisions"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task A_revision_moves_the_proposals_claim_and_an_approval_cannot_clear_the_last_required_studio()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await FilmShareAsync(share);
+
+        // Carla's proposal claims nm0100; her revision after a change request claims nm0101 instead.
+        var submission = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Ida Lupino", externalId1 = "nm0100" }));
+        Assert.Equal(1L, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{submission}' AND external_id = 'nm0100'"));
+        await world.Admin.RequestChangesAsync(submission, 1, "The IMDb ID points to another person.");
+        await world.Carla.ReviseAsync(submission, 1, Person("new-1", new { name = "Ida Lupino", externalId1 = "nm0101" }));
+        Assert.Equal(0L, await ProfileScenario.ClaimCountAsync(share, "external_id = 'nm0100'"));
+        Assert.Equal(1L, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{submission}' AND external_id = 'nm0101'"));
+        Assert.DoesNotContain((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ida L.", externalId1 = "nm0100" })))).Errors,
+            e => e.Code is "external_id_taken" or "external_id_pending");
+
+        // A video with a studio, then the studio becomes required; an edit that drops the last studio is refused at approval too.
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("s", "studio", new { name = "Filmakers" }),
+            M2Scenario.Create("v", "video", new { title = "The Hitch-Hiker", studioIds = new[] { "s" } }));
+        var clearing = await world.Cleo.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 1, new { title = "The Hitch-Hiker", description = "Studio dropped." }));
+        await world.Admin.SetRequirementsAsync(new JsonObject { ["video"] = new JsonArray("studioIds") });
+        using (var refused = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{clearing}/approve", new { revision = 1 }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+            Assert.Contains("requirement_cleared", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal([ids["s"]], (await world.Reader.RecordAsync(ids["v"]))["studioIds"]!.AsArray().Select(s => s!.GetValue<string>()));
+        Assert.Equal("pending", (await world.Cleo.OwnAsync(clearing))["status"]!.GetValue<string>());
+    }
 }

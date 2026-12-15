@@ -287,6 +287,11 @@ export interface RecordView {
   };
   /** The requested ID when it was retired by a merge and resolved to this surviving record. */
   resolvedFrom?: string | null;
+  /**
+   * For members who can contribute: the fields whose content moderators have hidden. Names only, never the hidden
+   * content. Absent when nothing is restricted.
+   */
+  restrictedFields?: string[];
   /** For a video: the share's minimum confirmations for an exact match (0 makes every match exact). */
   confirmationThreshold?: number | null;
 }

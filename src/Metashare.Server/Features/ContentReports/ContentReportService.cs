@@ -23,12 +23,18 @@ public sealed record ContentReportRequest(string? Kind, string? RecordId, string
 /// <summary><c>created</c> for a new report, <c>updated</c> when the member's open report on this subject changed.</summary>
 public sealed record ContentReportResult(Guid Id, string Outcome, string SubjectKey);
 
-/// <summary>A member's own report with its outcome and the reviewer's reason, without other reporters.</summary>
+/// <summary>
+/// A member's own report with its outcome and the reviewer's reason, without other reporters. <paramref name="RecordType"/>
+/// and <paramref name="RecordTitle"/> name the reported record as members see it now: present only while the record is
+/// published and not withheld, and taken from the filtered document, so a hidden name never reaches the reporter.
+/// </summary>
 public sealed record OwnContentReportView(
     Guid Id,
     string Kind,
     string SubjectKey,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordType,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordTitle,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImageId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Username,
@@ -182,11 +188,44 @@ public sealed class ContentReportService(
         var memberIds = rows.Where(r => r.MemberId != null).Select(r => r.MemberId!.Value).Distinct().ToArray();
         var names = await db.Set<MemberEntity>().AsNoTracking()
             .Where(m => memberIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.IsDeleted ? Contributions.SubmissionViews.DeletedUser : m.Username, cancellationToken);
+        var titles = await VisibleTitlesAsync(rows.Where(r => r.RecordId != null).Select(r => r.RecordId!), cancellationToken);
         return new OwnContentReportList([.. rows.Select(r => new OwnContentReportView(
-            r.Id, r.SubjectKind, r.SubjectKey, r.RecordId, r.Field, r.ImageUseId,
+            r.Id, r.SubjectKind, r.SubjectKey, r.RecordId,
+            r.RecordId is { } shownType && titles.TryGetValue(shownType, out var typed) ? typed.Type : null,
+            r.RecordId is { } shownTitle && titles.TryGetValue(shownTitle, out var titled) ? titled.Title : null,
+            r.Field, r.ImageUseId,
             r.MemberId is { } member ? names.GetValueOrDefault(member) : null,
             r.Explanation, r.Status, r.CreatedAt, r.UpdatedAt, r.ResolvedAt,
             r.DecisionId is { } decision ? reasons.GetValueOrDefault(decision) : null))]);
+    }
+
+    /// <summary>The type and label of each published, not withheld record, read from the filtered document. One query.</summary>
+    private async Task<Dictionary<string, (string Type, string Title)>> VisibleTitlesAsync(IEnumerable<string> recordIds, CancellationToken cancellationToken)
+    {
+        var ids = recordIds.Distinct(StringComparer.Ordinal).ToArray();
+        var result = new Dictionary<string, (string Type, string Title)>(StringComparer.Ordinal);
+        if (ids.Length == 0)
+        {
+            return result;
+        }
+        var records = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => ids.Contains(r.Id) && r.State == RecordStates.Published)
+            .Select(r => new { r.Id, r.Type, r.Document }).ToListAsync(cancellationToken);
+        var snapshot = await content.SnapshotAsync(cancellationToken);
+        foreach (var record in records)
+        {
+            if (snapshot.IsWithheld(record.Id) || JsonNode.Parse(record.Document) is not JsonObject document)
+            {
+                continue;
+            }
+            var type = RecordTypes.Parse(record.Type);
+            var filtered = snapshot.Filter(record.Id, type, document);
+            if (filtered[type.PrimaryField()] is JsonValue value && value.TryGetValue<string>(out var title) && title.Length > 0)
+            {
+                result[record.Id] = (record.Type, title);
+            }
+        }
+        return result;
     }
 
     public async Task<OwnContentReportView> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken) =>
@@ -282,8 +321,8 @@ public static class ContentNotifications
     public const string ReportClosed = "content_report_closed";
 
     /// <summary>A member's own report; the notice links to it.</summary>
-    public const string Report = "content_report";
+    public const string Report = Notifications.NotificationSubjects.ContentReport;
 
     /// <summary>A reported subject in the review queue or administration.</summary>
-    public const string ReviewSubject = "content_review";
+    public const string ReviewSubject = Notifications.NotificationSubjects.ContentReview;
 }

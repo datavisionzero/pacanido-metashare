@@ -20,10 +20,15 @@ namespace Metashare.Server.Features.Members;
 
 public sealed record SuspensionView(DateTimeOffset Since, DateTimeOffset? Until);
 
-/// <summary>A member in the Administrators' list. <paramref name="Status"/> is <c>active</c>, <c>suspended</c>, or <c>deletion_pending</c>.</summary>
+/// <summary>
+/// A member in the Administrators' list. <paramref name="Status"/> is <c>active</c>, <c>suspended</c>, or
+/// <c>deletion_pending</c>. <paramref name="PictureImageId"/> follows <see cref="Contributions.MemberRef"/>: null while
+/// profile pictures are off, without a picture, and while the picture is hidden (decision records 0017 and 0021).
+/// </summary>
 public sealed record MemberListItem(
     Guid Id,
     string Username,
+    string? PictureImageId,
     string? DisplayName,
     string Role,
     string Status,
@@ -35,9 +40,11 @@ public sealed record MemberListItem(
 
 public sealed record MemberList(IReadOnlyList<MemberListItem> Items, int Total, int Page, int PageSize);
 
+/// <summary>One member for Administrators. <paramref name="PictureImageId"/> follows the same rules as in <see cref="MemberListItem"/>.</summary>
 public sealed record MemberDetail(
     Guid Id,
     string Username,
+    string? PictureImageId,
     string? DisplayName,
     string Role,
     string Status,
@@ -81,7 +88,8 @@ public sealed class MemberAdminService(
     SessionService sessions,
     ScheduledActionScheduler scheduler,
     INotifier notifier,
-    AuditLog audit)
+    AuditLog audit,
+    Contributions.MemberReferences references)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -141,8 +149,9 @@ public sealed class MemberAdminService(
         };
         var total = await members.CountAsync(cancellationToken);
         var rows = await members.OrderBy(m => m.UsernameNormalized).Skip((number - 1) * size).Take(size).ToListAsync(cancellationToken);
+        var pictures = await references.LoadAsync(rows.Select(m => m.Id), cancellationToken);
         return new MemberList([.. rows.Select(m => new MemberListItem(
-            m.Id, m.Username, m.DisplayName, m.Role.ToWire(), StatusOf(m, now), m.CreatedAt, m.LastSignInAt, m.TwoFactorEnabled,
+            m.Id, m.Username, pictures.Of(m.Id).PictureImageId, m.DisplayName, m.Role.ToWire(), StatusOf(m, now), m.CreatedAt, m.LastSignInAt, m.TwoFactorEnabled,
             SuspensionOf(m, now), m.DeletionDueAt))], total, number, size);
     }
 
@@ -367,8 +376,9 @@ public sealed class MemberAdminService(
         var policy = (await settings.GetAsync(cancellationToken)).Get(ShareSettings.TwoFactorPolicy);
         var keys = await db.Set<ApiKeyEntity>()
             .CountAsync(k => k.MemberId == member.Id && k.RevokedAt == null && (k.ExpiresAt == null || k.ExpiresAt > now), cancellationToken);
+        var picture = (await references.LoadAsync(new[] { member.Id }, cancellationToken)).Of(member.Id).PictureImageId;
         return new MemberDetail(
-            member.Id, member.Username, member.DisplayName, member.Role.ToWire(), StatusOf(member, now), member.Email,
+            member.Id, member.Username, picture, member.DisplayName, member.Role.ToWire(), StatusOf(member, now), member.Email,
             member.Email is not null && member.EmailVerifiedAt is not null, member.CreatedAt, member.LastSignInAt, member.PasswordChangedAt,
             member.TwoFactorEnabled, TwoFactorRules.RequiredFor(policy, member.Role) || member.TwoFactorResetRequired, keys,
             SuspensionOf(member, now), member.DeletionDueAt);

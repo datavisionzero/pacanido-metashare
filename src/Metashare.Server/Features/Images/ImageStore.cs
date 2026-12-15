@@ -111,6 +111,7 @@ public sealed class ImageStore(
     /// </summary>
     internal async Task StoreFileAsync(ProcessedImage processed, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await ImageKeys.LockFileAsync(db, processed.Sha256, cancellationToken);
         var inserted = (await db.QueryAsync("""
             INSERT INTO image_files (sha256, byte_size, width, height, thumbnail_size, thumbnail_width, thumbnail_height, created_at)
             VALUES (@sha, @size, @width, @height, @tsize, @twidth, @theight, @now)

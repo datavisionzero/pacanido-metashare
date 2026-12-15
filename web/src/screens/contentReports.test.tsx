@@ -115,22 +115,63 @@ describe('restricted content renderers', () => {
     expect(restrictionRefusal([{ code: 'record_archived' }])).toBeNull();
   });
 
-  it('link the reporter’s outcome notification to My reports', () => {
+  it('follow the server’s link from the reporter’s outcome notification to My reports', () => {
     const notice: AppNotification = {
       id: 'n1',
       kind: 'content_report_decided',
       subjectType: 'content_report',
       subjectId: 'r1',
-      link: null,
+      link: '/contributions/content-reports/r1',
       data: { outcome: 'hidden', kind: 'image' },
       createdAt: '2026-12-10T10:00:00Z',
     };
     expect(notificationLink(notice)).toBe('/contributions/content-reports/r1');
     expect(notificationText(notice).title).toBe('A reviewer decided your content report');
     expect(notificationText(notice).detail).toMatch(/hidden from members/);
+    // The web follows the server's link and never derives one from the subject.
+    expect(notificationLink({ ...notice, link: null })).toBeNull();
+  });
+
+  it('name reported records from the server’s title and neutrally once members cannot see them', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/content-reports': json(200, {
+        items: [
+          {
+            id: 'r1',
+            kind: 'field',
+            subjectKey: 'field:vid1:description',
+            recordId: 'vid1',
+            recordType: 'video',
+            recordTitle: 'Harbor at night',
+            field: 'description',
+            explanation: 'Insulting.',
+            status: 'open',
+            createdAt: '2026-12-10T10:00:00Z',
+            updatedAt: '2026-12-10T10:00:00Z',
+          },
+          {
+            id: 'r2',
+            kind: 'record',
+            subjectKey: 'record:vid2',
+            recordId: 'vid2',
+            explanation: 'Spam.',
+            status: 'hidden',
+            createdAt: '2026-12-09T10:00:00Z',
+            updatedAt: '2026-12-09T10:00:00Z',
+            resolvedAt: '2026-12-10T09:00:00Z',
+            decisionReason: 'The record breaks the rules.',
+          },
+        ],
+      }),
+    });
+    renderApp('/contributions/content-reports');
+
+    expect(await screen.findByRole('link', { name: /of “Harbor at night”/ })).toBeInTheDocument();
     expect(
-      notificationLink({ ...notice, subjectType: 'content_review', subjectId: 'profile:m-2' }),
-    ).toBe('/admin/profile-reports/profile%3Am-2');
+      screen.getByRole('link', { name: 'Content of a record that is not available' }),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.path.startsWith('/api/web/records/'))).toBe(false);
   });
 
   it('show members a neutral state for a withheld record and reviewers the restriction', async () => {

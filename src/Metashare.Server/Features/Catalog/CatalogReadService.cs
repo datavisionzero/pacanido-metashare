@@ -53,7 +53,8 @@ public sealed record RecordDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LockView? Lock,
     AttributionView Attribution,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolvedFrom = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConfirmationThreshold = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConfirmationThreshold = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? RestrictedFields = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
 public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects, MemberReferences members, ContentReports.PublishedContent content)
@@ -149,11 +150,13 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             resolvedFrom = id;
         }
         // A withheld record (hidden entirely, or by its primary title or name) is not found for members.
-        if (record is null || (await content.SnapshotAsync(cancellationToken)).IsWithheld(record.Id))
+        var restrictions = await content.SnapshotAsync(cancellationToken);
+        if (record is null || restrictions.IsWithheld(record.Id))
         {
             throw RecordNotFound();
         }
         var type = RecordTypes.Parse(record.Type);
+        var stored = JsonNode.Parse(record.Document)!.AsObject();
         IReadOnlyList<VersionView>? versions = null;
         int? threshold = null;
         if (type == RecordType.Video)
@@ -183,12 +186,32 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             record.Id,
             record.Type,
             record.Revision,
-            await content.FilterAsync(record.Id, type, JsonNode.Parse(record.Document)!.AsObject(), cancellationToken),
+            await content.FilterAsync(record.Id, type, stored.DeepClone().AsObject(), cancellationToken),
             versions,
             locked ? new LockView("open_submission") : null,
             new AttributionView(revision.PublishedAt, revision.Kind ?? RevisionKinds.Direct, Ref(revision.AuthorId), Ref(revision.ReviewerId)),
             resolvedFrom,
-            threshold);
+            threshold,
+            actor.Can(Permission.ContributeChanges) ? RestrictedFieldsOf(restrictions, record.Id, type, stored) : null);
+    }
+
+    /// <summary>
+    /// The fields whose content a restriction leaves out (hidden values or links to withheld records), so the editor
+    /// can explain that an edit keeps what the contributor cannot see (decision record 0021). Names only, never the
+    /// hidden content. Null when nothing is restricted.
+    /// </summary>
+    private static IReadOnlyList<string>? RestrictedFieldsOf(ContentReports.RestrictionSnapshot restrictions, string recordId, RecordType type, JsonObject stored)
+    {
+        if (restrictions.IsEmpty)
+        {
+            return null;
+        }
+        var filtered = restrictions.Filter(recordId, type, stored.DeepClone().AsObject());
+        var fields = stored.Select(p => p.Key)
+            .Where(field => !JsonNode.DeepEquals(stored[field], filtered[field]))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        return fields.Length == 0 ? null : fields;
     }
 
     public static VideoSummary VideoSummaryOf(RecordEntity record, int versionCount)

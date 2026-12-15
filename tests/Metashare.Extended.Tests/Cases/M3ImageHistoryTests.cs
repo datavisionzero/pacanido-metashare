@@ -173,6 +173,65 @@ public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageF
     }
 
     [Fact]
+    [Trait("Case", "M3-12")]
+    public async Task A_revision_whose_image_is_no_longer_stored_cannot_be_restored_and_a_lost_file_is_listed_as_missing()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var moderator = await share.AddModeratorAsync(world.Admin, "mona");
+
+        // The use of an image of revision 1 is gone: the preview names the obstacle and the restoration is refused.
+        var (first, second) = (await world.Carla.UploadAsync(TestImages.Jpeg(1280, 720)), await world.Carla.UploadAsync(TestImages.Jpeg(1024, 576)));
+        var id = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Night ferry", first.Id, second.Id);
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(id, "video", 1, new { title = "Night ferry", imageIds = new[] { second.Id } }));
+        // Retained revisions keep their images referenced, so only a direct deletion of the use reaches this state.
+        await M2Scenario.ExecuteAsync(share.Database, $"DELETE FROM image_uses WHERE id = '{first.Id}'");
+        var blocked = await moderator.PostAsync<JsonObject>($"{History(id)}/1/restore/preview", new { });
+        Assert.Null(blocked["previewToken"]);
+        Assert.Contains(blocked["obstacles"]!.AsArray(), o => o!["code"]!.GetValue<string>() == "image_unavailable" && o["field"]!.GetValue<string>() == "coverImageId");
+        Assert.Contains(blocked["obstacles"]!.AsArray(), o => o!["code"]!.GetValue<string>() == "image_unavailable" && o["field"]!.GetValue<string>() == "imageIds");
+        using (var refused = await moderator.SendAsync(HttpMethod.Post, $"{History(id)}/1/restore", new { currentRevision = 2, previewToken = "none" }))
+        {
+            Assert.Equal("restoration_blocked", (await MemberClient.ReadError(refused, HttpStatusCode.Conflict)).Code);
+        }
+        Assert.Equal([second.Id], await GalleryAsync(share, id));
+
+        // The check runs again at commit: a token taken while the image was stored does not restore it.
+        var (third, fourth) = (await world.Carla.UploadAsync(TestImages.Jpeg(1200, 700)), await world.Carla.UploadAsync(TestImages.Jpeg(1000, 560)));
+        var other = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Harbor fog", third.Id, fourth.Id);
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(other, "video", 1, new { title = "Harbor fog", imageIds = new[] { fourth.Id } }));
+        var preview = await moderator.PostAsync<JsonObject>($"{History(other)}/1/restore/preview", new { });
+        Assert.Empty(preview["obstacles"]!.AsArray());
+        await M2Scenario.ExecuteAsync(share.Database, $"DELETE FROM image_uses WHERE id = '{third.Id}'");
+        using (var stale = await moderator.SendAsync(HttpMethod.Post, $"{History(other)}/1/restore",
+            new { currentRevision = 2, previewToken = preview["previewToken"]!.GetValue<string>() }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Contains("image_unavailable", await stale.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal([fourth.Id], await GalleryAsync(share, other));
+
+        // A file lost from the bucket while its use remains is not an obstacle (decision record 0017): the restored
+        // record stays readable, the image answers 404, and Administrators find it in the list of missing images.
+        var (fifth, sixth) = (await world.Carla.UploadAsync(TestImages.Jpeg(1100, 640)), await world.Carla.UploadAsync(TestImages.Jpeg(900, 500)));
+        var lost = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Tidal flats", fifth.Id, sixth.Id);
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(lost, "video", 1, new { title = "Tidal flats", imageIds = new[] { sixth.Id } }));
+        var lostSha = (await FileOfAsync(share, fifth.Id))!;
+        await images.Storage.DeleteAsync(Metashare.Server.Features.Images.ImageKeys.Image(lostSha), CancellationToken.None);
+        await images.Storage.DeleteAsync(Metashare.Server.Features.Images.ImageKeys.Thumbnail(lostSha), CancellationToken.None);
+        var again = await moderator.PostAsync<JsonObject>($"{History(lost)}/1/restore/preview", new { });
+        var restored = await M2Scenario.ReadCreatedAsync<SubmitResultDto>(await moderator.SendAsync(HttpMethod.Post, $"{History(lost)}/1/restore",
+            new { currentRevision = 2, previewToken = again["previewToken"]!.GetValue<string>() }));
+        Assert.Equal("published", restored.Outcome);
+        Assert.Equal("Tidal flats", (await world.Reader.RecordAsync(lost))["title"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.NotFound, await world.Reader.ImageStatusAsync(fifth.Id));
+        var missing = await world.Admin.GetAsync<JsonObject>("/api/web/admin/images/missing");
+        var item = Assert.Single(missing["items"]!.AsArray(), i => i!["imageId"]!.GetValue<string>() == fifth.Id);
+        Assert.Contains(lost, item!["recordIds"]!.AsArray().Select(r => r!.GetValue<string>()));
+    }
+
+    [Fact]
     [Trait("Case", "M3-11")]
     public async Task Archive_retention_releases_the_images_of_a_deleted_record_and_keeps_images_other_records_use()
     {

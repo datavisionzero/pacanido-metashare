@@ -1,13 +1,23 @@
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type DuplicateFlag, type MergeConflict, type ProposalItem, type Role } from '../api';
-import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
+import {
+  bootstrap,
+  json,
+  mockFetch,
+  renderApp,
+  session,
+  testLocation,
+  testQueryClient,
+} from '../test/utils';
 import { ConflictResolver } from './contributions/ConflictResolver';
 import { CATALOG_LABELS } from './contributions/conflicts';
 import { DuplicateReview } from './contributions/DuplicateReview';
 import { useAutosave } from './editor/useAutosave';
+import { RestrictedFieldsNotice } from './editor/RestrictedFieldsNotice';
 
 // Synthetic proposal data. It exists only in tests and never ships with the app.
 
@@ -436,5 +446,45 @@ describe('record page', () => {
     );
     expect(screen.getByText('Lights of the Harbor')).toBeVisible();
     expect(screen.queryByRole('region', { name: 'Classification' })).toBeInTheDocument();
+  });
+});
+
+describe('restricted content in the editor', () => {
+  function renderNotice(restrictedFields?: string[]) {
+    mockFetch({
+      'GET /api/web/records/v-1': json(200, {
+        id: 'v-1',
+        type: 'video',
+        revision: 2,
+        document: { title: 'Harbor at dawn' },
+        lock: null,
+        attribution: { publishedAt: '2026-12-01T00:00:00Z', kind: 'direct' },
+        ...(restrictedFields ? { restrictedFields } : {}),
+      }),
+    });
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <RestrictedFieldsNotice
+          item={{ ref: 'v-1', type: 'video', action: 'edit', baseRevision: 2, document: {} }}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('names the restricted fields of an edited record without their content', async () => {
+    renderNotice(['alternativeTitles', 'description']);
+    expect(
+      await screen.findByText('Moderators have hidden some content of this record'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Affected fields: Alternative titles, Description.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/A new value replaces it/)).toBeInTheDocument();
+  });
+
+  it('stays out of the way when nothing is restricted', async () => {
+    renderNotice();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/Moderators have hidden/)).not.toBeInTheDocument();
   });
 });

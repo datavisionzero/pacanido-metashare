@@ -65,4 +65,47 @@ public sealed class M3ImageBudgetTests(PostgresFixture postgres, ObjectStorageFi
         }
         await carla.UploadAsync(TestImages.Png(1600, 900));
     }
+    [Fact]
+    [Trait("Case", "M2-17")]
+    [Trait("Case", "M3-16")]
+    public async Task An_image_removed_from_a_saved_draft_stops_counting_at_once_and_an_unsaved_upload_counts_until_discarded_or_its_hold_ends()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        async Task<long> UsageAsync() =>
+            (await carla.GetAsync<System.Text.Json.Nodes.JsonObject>("/api/web/contributions/limits"))["unpublishedImages"]!["usage"]!.GetValue<long>();
+        static long SizeOf(UploadedImageDto image) => image.Bytes + image.Thumbnail!.Bytes;
+
+        // An upload counts at once and still once when a draft holds it.
+        var kept = await carla.UploadAsync(TestImages.Jpeg(1600, 900));
+        Assert.Equal(SizeOf(kept), await UsageAsync());
+        var draft = await carla.CreateDraftAsync(ImageScenario.VideoWithImages("Budget draft", "new-1", [kept.Id]));
+        Assert.Equal(SizeOf(kept), await UsageAsync());
+
+        // Saving the draft without the image ends its last hold at once.
+        using (var saved = await carla.SendAsync(HttpMethod.Put, $"/api/web/contributions/drafts/{draft.Id}",
+            new { version = draft.Version, items = new[] { ImageScenario.VideoWithImages("Budget draft", "new-1", []) } }))
+        {
+            await MemberClient.Expect(saved, HttpStatusCode.OK);
+        }
+        Assert.Equal(0L, await UsageAsync());
+
+        // An upload that never reached a draft counts until it is discarded ...
+        var loose = await carla.UploadAsync(TestImages.Png(1200, 700));
+        Assert.Equal(SizeOf(loose), await UsageAsync());
+        using (var discarded = await carla.SendAsync(HttpMethod.Delete, $"/api/web/images/{loose.Id}"))
+        {
+            Assert.True(discarded.IsSuccessStatusCode);
+        }
+        Assert.Equal(0L, await UsageAsync());
+
+        // ... or until its 24-hour hold ends.
+        var forgotten = await carla.UploadAsync(TestImages.Png(1000, 600));
+        Assert.Equal(SizeOf(forgotten), await UsageAsync());
+        share.Clock.Advance(TimeSpan.FromHours(25));
+        await share.RunDueActionsAsync();
+        Assert.Equal(0L, await UsageAsync());
+    }
 }

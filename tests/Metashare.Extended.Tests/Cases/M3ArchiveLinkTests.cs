@@ -169,4 +169,63 @@ public sealed class M3ArchiveLinkTests(PostgresFixture postgres)
         }
         Assert.NotEmpty(outcomes);
     }
+    [Fact]
+    [Trait("Case", "M3-10")]
+    public async Task An_owner_stays_while_a_published_studio_names_them_and_a_failed_combined_reactivation_changes_nothing()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var tara = await share.AddMemberAsync(world.Admin, "trusted_contributor", "tara");
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("p", "person", new { name = "Ines Holt" }),
+            M2Scenario.Create("s", "studio", new { name = "Holt Pictures", ownerPersonId = "p" }),
+            M2Scenario.Create("e", "video", new { title = "Pine ridge" }),
+            M2Scenario.Create("x", "video", new { title = "Shale cliffs" }));
+
+        // The published studio names its owner, so the owner cannot be archived.
+        Assert.Equal("record_referenced", (await ArchiveScenario.ExpectAsync(world.Admin.TryArchiveAsync(ids["p"]), HttpStatusCode.Conflict)).Code);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, ids["p"]));
+
+        // A reactivation together with a new video and an edit is submitted for one decision.
+        await world.Admin.ArchiveAsync(ids["s"], "Thought to be defunct.");
+        var revision = await ArchivedRevisionAsync(tara, ids["s"]);
+        var submitted = await tara.SubmitForReviewAsync(
+            ArchiveScenario.Reactivate(ids["s"], "studio", revision, new { name = "Holt Pictures", ownerPersonId = ids["p"] }),
+            M2Scenario.Create("n", "video", new { title = "Basalt shore", studioIds = new[] { ids["s"] } }),
+            M2Scenario.Edit(ids["e"], "video", 1, new { title = "Pine ridge", studioIds = new[] { ids["s"] } }));
+
+        // The owner the reactivated studio names is archived before the decision: approval fails and nothing changes.
+        await world.Admin.ArchiveAsync(ids["p"], "Merged elsewhere.");
+        var records = await ArchiveScenario.CountAsync(share, "SELECT count(*) FROM records");
+        using (var refused = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{submitted}/approve", new { revision = 1 }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+        }
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ids["s"]));
+        Assert.Equal(1L, await ArchiveScenario.CountAsync(share, $"SELECT count(*) FROM record_archivals WHERE record_id = '{ids["s"]}' AND ended_at IS NULL"));
+        Assert.Equal(records, await ArchiveScenario.CountAsync(share, "SELECT count(*) FROM records"));
+        Assert.Equal(0L, await ArchiveScenario.CountAsync(share, "SELECT count(*) FROM records WHERE document->>'title' = 'Basalt shore'"));
+        Assert.Null((await M2Scenario.RecordAsync(world.Reader, ids["e"]))["studioIds"]);
+        Assert.Equal("pending", (await tara.OwnAsync(submitted))["status"]!.GetValue<string>());
+        Assert.Equal(0L, await PublishedLinksToArchivedAsync(share));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-10")]
+    public async Task Only_the_most_recent_archival_cause_decides_whether_reactivation_needs_a_new_hash()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var videoId = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Ember field" })))["v"];
+        var lost = await world.Carla.AddVersionAsync(videoId, HashScenario.Hash(960));
+        await world.Admin.RemoveVersionDirectlyAsync(videoId, lost, expectArchival: true, "Wrong film.");
+
+        // Reactivated with a new hash, then archived manually: the next reactivation needs no hash.
+        await world.Admin.ReactivateAsync(videoId, versions: new[] { new { oshash = HashScenario.Hash(961) } });
+        await world.Admin.ArchiveAsync(videoId, "Duplicate record.");
+        Assert.False((await world.Carla.GetAsync<JsonObject>($"/api/web/archived-records/{videoId}"))["requiresOshash"]!.GetValue<bool>());
+        await world.Admin.ReactivateAsync(videoId);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, videoId));
+        Assert.Equal([HashScenario.Hash(961)], (await world.Reader.VisibleVersionsAsync(videoId))!.Select(v => v.Oshash));
+    }
 }

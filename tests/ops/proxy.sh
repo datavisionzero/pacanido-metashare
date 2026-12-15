@@ -115,7 +115,9 @@ scenario_proxy() {
 }
 
 # A throwaway certificate authority and a server certificate for metashare.test, valid for two days. Each request has
-# its own configuration file because LibreSSL ignores -subj when the configuration sets prompt = no.
+# its own configuration file because LibreSSL ignores -subj when the configuration sets prompt = no. The serial file is
+# named explicitly: LibreSSL derives its default name by cutting the CA path at the first dot, which put it next to the
+# work directory (metashare-ops.srl in $TMPDIR) where the cleanup never removed it.
 make_test_tls() { # <dir>
   local dir=$1
   install -d -m 0700 "$dir"
@@ -131,7 +133,7 @@ make_test_tls() { # <dir>
       -keyout "$dir/ca.key" -out "$dir/ca.crt" &&
       openssl req -new -nodes -newkey rsa:2048 -config "$dir/server.cnf" \
         -keyout "$dir/server.key" -out "$dir/server.csr" &&
-      openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAcreateserial -days 2 \
+      openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAserial "$dir/ca.srl" -CAcreateserial -days 2 \
         -extfile "$dir/server.cnf" -extensions v3_server -out "$dir/server.crt"
   } >"$OUT_DIR/tls.out" 2>&1 || fail "creating the throwaway certificates failed"
   chmod 0644 "$dir/ca.crt" "$dir/server.crt" "$dir/server.key"

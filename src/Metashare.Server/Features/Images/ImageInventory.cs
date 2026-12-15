@@ -67,7 +67,8 @@ public sealed class ImageInventory(MetashareDbContext db, ObjectStorageConfigura
 
     /// <summary>
     /// Records newly found unknown objects, forgets objects that are explained again or gone, and deletes objects that
-    /// stayed unknown for the deletion delay. Each deletion rechecks that no file row appeared for the digest.
+    /// stayed unknown for the deletion delay. Each deletion takes the file's advisory lock and rechecks that no file
+    /// row appeared for the digest. Requires the caller's transaction, which holds the locks until it ends.
     /// </summary>
     public async Task<int> SweepUnknownObjectsAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -84,6 +85,11 @@ public sealed class ImageInventory(MetashareDbContext db, ObjectStorageConfigura
         foreach (var item in unknown.Where(u => u.FirstSeenAt is { } first && first <= cutoff))
         {
             var digest = ImageKeys.DigestOf(item.Key);
+            if (digest is not null)
+            {
+                // Waits for an upload of the same bytes that has not committed its file row yet.
+                await ImageKeys.LockFileAsync(db, digest, cancellationToken);
+            }
             if (digest is not null && await db.Set<ImageFileEntity>().AnyAsync(f => f.Sha256 == digest, cancellationToken))
             {
                 continue;

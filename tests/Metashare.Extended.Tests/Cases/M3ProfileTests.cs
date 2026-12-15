@@ -310,4 +310,71 @@ public sealed class M3ProfileTests(PostgresFixture postgres)
         Assert.True(JsonNode.DeepEquals(replacement, active["requirements"]));
         Assert.NotEqual(custom, active["id"]!.GetValue<string>());
     }
+    [Fact]
+    [Trait("Case", "M3-03")]
+    public async Task The_export_of_a_custom_profile_holds_no_share_requirements_and_ignores_an_unpublished_changed_draft()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var admin = world.Admin;
+        using var api = share.NewApiClient((await admin.CreateApiKeyAsync("Profile check")).Secret);
+        var id = (await admin.PublishProfileAsync(ProfileScenario.FilmDefinition(), name: "Film archive"))["id"]!.GetValue<string>();
+        await admin.SetRequirementsAsync(new JsonObject { ["person"] = new JsonArray("genderId"), ["video"] = new JsonArray("studioIds") });
+
+        // A changed definition is saved and previewed but not published: the revision stays 1.
+        await admin.StartProfileDraftAsync();
+        var next = ProfileScenario.FilmDefinition();
+        next["codes"]!["people.genderId"]!["3"] = new JsonObject { ["meaning"] = "Nonbinary" };
+        var saved = await admin.SaveProfileDraftAsync(new { version = 1, name = "Film archive (draft)", definition = next });
+        var preview = await admin.PreviewProfileAsync(ProfileScenario.Version(saved));
+        Assert.True(preview["definitionChanged"]!.GetValue<bool>());
+        Assert.Equal(1, (await ProfileScenario.CapabilitiesAsync(api))["profileRevisions"]![id]!.GetValue<int>());
+
+        // The export is the published revision: no requirements, nothing of the draft.
+        var (status, _, file) = await world.Reader.DownloadAsync("/api/web/profile/export");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["definition", "description", "id", "name", "publisherRevision"], file!.Select(p => p.Key).Order());
+        Assert.Equal((id, "Film archive", 1), (file!["id"]!.GetValue<string>(), file["name"]!.GetValue<string>(), file["publisherRevision"]!.GetValue<int>()));
+        Assert.Null(file["definition"]!["codes"]!["people.genderId"]!["3"]);
+        Assert.DoesNotContain("requirements", file.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("studioIds", file.ToJsonString(), StringComparison.Ordinal);
+        // The share still has its requirements.
+        Assert.Equal(new JsonArray("genderId").ToJsonString(), (await world.Reader.ActiveProfileAsync())["requirements"]!["person"]!.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Case", "M3-04")]
+    public async Task Coded_values_block_a_switch_and_open_proposals_are_rechecked_after_a_compatible_update()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var admin = world.Admin;
+        await admin.PublishProfileAsync(ProfileScenario.FilmDefinition());
+        await admin.EnableAutomaticApprovalAsync(hours: 24);
+
+        // A published person with only a coded value blocks a switch back to Standard.
+        var ada = (await admin.PublishDirectlyAsync(Person("new-1", new { name = "Ada", genderId = 1 })))["new-1"];
+        await admin.StartProfileDraftAsync("standard");
+        var blocked = await admin.PreviewProfileAsync(1);
+        Assert.Null(blocked["previewToken"]);
+        Assert.Equal((1, ada), (blocked["impact"]!["publishedRecords"]!["count"]!.GetValue<int>(), blocked["impact"]!["publishedRecords"]!["ids"]![0]!.GetValue<string>()));
+        await MemberClient.Expect(await admin.SendAsync(HttpMethod.Delete, $"{ProfileScenario.DraftPath}?version=1"), HttpStatusCode.NoContent);
+
+        // An open proposal assigns code 2; a compatible revision deprecates that code and rechecks the proposal.
+        var pending = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Grace", genderId = 2 }));
+        Assert.Contains("submission.automatic_approval:pending", await ReviewScenario.ActionsAsync(share, pending));
+        var deprecated = ProfileScenario.FilmDefinition();
+        deprecated["codes"]!["people.genderId"]!["2"]!["deprecated"] = true;
+        await admin.PublishProfileAsync(deprecated);
+
+        var stored = await DatabaseSnapshot.ScalarAsync<string>(share.Database,
+            $"SELECT status || '|' || coalesce(auto_approve_at::text, 'none') || '|' || coalesce(review_issues::text, '') FROM submissions WHERE id = '{pending}'");
+        Assert.StartsWith("pending|none|", stored, StringComparison.Ordinal);
+        Assert.Contains("deprecated_code", stored, StringComparison.Ordinal);
+        using (var approval = await admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{pending}/approve", new { revision = 1 }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, approval.StatusCode);
+        }
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE type = 'person'"));
+    }
 }

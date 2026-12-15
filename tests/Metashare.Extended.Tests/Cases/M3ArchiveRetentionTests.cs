@@ -224,4 +224,45 @@ public sealed class M3ArchiveRetentionTests(PostgresFixture postgres)
         }
         Assert.Empty(images.Released);
     }
+    [Fact]
+    [Trait("Case", "M3-11")]
+    public async Task The_deadline_runs_from_the_most_recent_archival_and_only_requests_for_the_records_own_hashes_defer_it()
+    {
+        var (share, _) = await StartAsync(postgres);
+        await using var _share = share;
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.SetRetentionDaysAsync(30);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("s", "studio", new { name = "Ridge Films" }),
+            M2Scenario.Create("x", "video", new { title = "Ridge line" }),
+            M2Scenario.Create("y", "video", new { title = "Valley floor" }),
+            M2Scenario.Create("z", "video", new { title = "Summit" }));
+        await world.Carla.AddVersionAsync(ids["x"], HashScenario.Hash(980));
+        var hy = HashScenario.Hash(981);
+        await world.Carla.AddVersionAsync(ids["y"], hy);
+
+        // Archived, reactivated after 20 days, and archived again 5 days later: the deadline runs from the second archival.
+        await world.Admin.ArchiveAsync(ids["s"]);
+        await share.AdvanceAsync(TimeSpan.FromDays(20), world.Admin, world.Carla);
+        await world.Admin.ReactivateAsync(ids["s"]);
+        await share.AdvanceAsync(TimeSpan.FromDays(5), world.Admin, world.Carla);
+        var rearchived = await world.Admin.ArchiveAsync(ids["s"]);
+        Assert.Equal(share.Clock.GetUtcNow().AddDays(30), rearchived["retainUntil"]!.GetValue<DateTimeOffset>());
+
+        // Two videos are archived at the same time; only y has an open reassignment request for its own hash.
+        await world.Admin.ArchiveAsync(ids["x"]);
+        await world.Admin.ArchiveAsync(ids["y"]);
+        await world.Cleo.RequestReassignmentAsync(hy, ids["z"]);
+
+        // Thirty-one days after the first archival the studio is still archived.
+        await share.AdvanceAsync(TimeSpan.FromDays(6), world.Admin, world.Carla);
+        await share.RunDueActionsAsync();
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ids["s"]));
+
+        // After the new deadline the studio and x are deleted; the request for y's own hash defers y alone.
+        await share.AdvanceAsync(TimeSpan.FromDays(25), world.Admin, world.Carla);
+        await share.RunDueActionsAsync();
+        Assert.Equal(("deleted", "deleted", "archived"), (await HashScenario.RecordStateAsync(share, ids["s"]),
+            await HashScenario.RecordStateAsync(share, ids["x"]), await HashScenario.RecordStateAsync(share, ids["y"])));
+    }
 }

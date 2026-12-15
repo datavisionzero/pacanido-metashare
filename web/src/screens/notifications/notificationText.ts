@@ -42,23 +42,11 @@ const CONTENT_OUTCOMES: Record<string, string> = {
 };
 
 /**
- * The path a notification opens. The server sends one for most subjects; content report notifications carry their
- * subject without a link (decision record 0021), so the path is derived here from the subject type and ID.
+ * The path a notification opens. The server derives it from the subject for every subject type, content reports
+ * included, so the web never builds notification paths itself.
  */
 export function notificationLink(notification: AppNotification): string | null {
-  if (notification.link) return notification.link;
-  const id = notification.subjectId;
-  if (!id) return null;
-  switch (notification.subjectType) {
-    case 'content_report':
-      return `/contributions/content-reports/${encodeURIComponent(id)}`;
-    case 'content_review':
-      return id.startsWith('profile:')
-        ? `/admin/profile-reports/${encodeURIComponent(id)}`
-        : `/review/content-reports/${encodeURIComponent(id)}`;
-    default:
-      return null;
-  }
+  return notification.link ?? null;
 }
 
 /** The title and detail line of a notification. Unknown kinds get a neutral title from their code. */

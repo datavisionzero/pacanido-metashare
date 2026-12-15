@@ -150,6 +150,17 @@ public static class ImageKeys
 
     public static string Thumbnail(string sha256) => $"{ThumbnailsPrefix}{sha256[..2]}/{sha256}.webp";
 
+    /// <summary>The advisory lock namespace of stored files (the first key of the two-key form).</summary>
+    private const int FileLockNamespace = 1701;
+
+    /// <summary>
+    /// Takes the transaction advisory lock of a file digest. The upload that writes a file and the sweep that deletes
+    /// unknown objects take it, so the sweep cannot delete an object whose file row an upload has not committed yet.
+    /// Requires the caller's transaction.
+    /// </summary>
+    internal static Task LockFileAsync(Data.MetashareDbContext db, string sha256, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({FileLockNamespace}, hashtext({sha256}))", cancellationToken);
+
     /// <summary>The digest of a key under <see cref="ImagesPrefix"/> or <see cref="ThumbnailsPrefix"/>, or null for any other key.</summary>
     public static string? DigestOf(string key)
     {

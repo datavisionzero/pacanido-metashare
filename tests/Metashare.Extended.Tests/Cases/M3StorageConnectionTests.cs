@@ -381,4 +381,58 @@ public sealed class M3StorageConnectionTests(PostgresFixture postgres, ObjectSto
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [Fact]
+    [Trait("Case", "M3-20")]
+    public async Task A_connection_that_cannot_be_verified_keeps_artwork_and_profile_pictures_off()
+    {
+        // The storage answers, but refuses the configured secret: setup cannot verify it.
+        var bucket = await storage.CreateBucketAsync();
+        await using var images = await ImageShare.StartOnBucketAsync(postgres, bucket, settings: new Dictionary<string, string?>
+        {
+            ["S3_SECRET_KEY"] = bucket.Settings["S3_SECRET_KEY"] + "-wrong",
+        });
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+
+        var bootstrap = await admin.RefreshAsync();
+        Assert.False(bootstrap.Share.ArtworkEnabled);
+        Assert.False(bootstrap.Share.ProfilePicturesAvailable);
+        var status = await admin.StorageStatusAsync();
+        // A refused credential fails the live probe, so the dashboard reports the connection as unreachable,
+        // never as available. "unverified" is reserved for a reachable bucket that setup has not verified yet.
+        Assert.Equal(("unreachable", true, false), (status.State, status.Configured, status.Verified));
+        Assert.NotNull(status.LastError);
+        Assert.False((await admin.VerifyStorageAsync()).Verified);
+        foreach (var key in new[] { "artwork.enabled", "profiles.pictures_enabled" })
+        {
+            using var response = await admin.PatchSettingsAsync(new() { [key] = true });
+            var error = await MemberClient.ReadError(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Contains(error.Fields!, f => f.Field == key && f.Code == "object_storage_required");
+        }
+        Assert.Equal("artwork_disabled", (await admin.FailUploadAsync(TestImages.Jpeg(800, 600), HttpStatusCode.Conflict)).Code);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM image_files"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-14")]
+    public async Task The_profile_picture_and_share_logo_routes_keep_the_20_mb_input_limit()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+
+        foreach (var (member, path) in new[] { (carla, "/api/web/account/picture"), (admin, "/api/web/admin/share-logo") })
+        {
+            using (var tooLarge = await member.SendImageAsync(HttpMethod.Put, path, new byte[ImageRules.MaxUploadBytes + 1]))
+            {
+                Assert.Equal("image_too_large", (await MemberClient.ReadError(tooLarge, HttpStatusCode.RequestEntityTooLarge)).Code);
+            }
+            using var atLimit = await member.SendImageAsync(HttpMethod.Put, path, new byte[ImageRules.MaxUploadBytes]);
+            Assert.Equal("unsupported_image_type", (await MemberClient.ReadError(atLimit, HttpStatusCode.UnprocessableEntity)).Code);
+        }
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM image_files"));
+        Assert.False((await admin.RefreshAsync()).Share.HasLogo);
+    }
 }

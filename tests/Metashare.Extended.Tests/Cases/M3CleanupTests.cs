@@ -22,6 +22,7 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
         var world = await M2World.CreateAsync(share);
         var mona = await share.AddModeratorAsync(world.Admin, "mona");
         var sam = await share.AddMemberAsync(world.Admin, "contributor", "sam");
+        var tara = await share.AddMemberAsync(world.Admin, "trusted_contributor", "tara");
         var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
         var ids = await world.Admin.PublishDirectlyAsync(
             M2Scenario.Create("a", "video", new { title = "Signal study" }),
@@ -32,10 +33,14 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
         // An older match before the chosen date, then the misuse a day later.
         var older = HashScenario.Hash(90);
         await sam.AddVersionAsync(c, older);
+        var olderConfirmed = await world.Carla.AddVersionAsync(c, HashScenario.Hash(96));
+        await sam.ConfirmAsync(c, olderConfirmed);
+        var olderConfirmedAssociation = await HashScenario.LiveAssociationAsync(share, HashScenario.Hash(96));
         share.Clock.Advance(TimeSpan.FromDays(1));
         var since = share.Clock.GetUtcNow().AddHours(-1);
         var (onlyOnA, plainOnB, confirmedOnB) = (HashScenario.Hash(91), HashScenario.Hash(92), HashScenario.Hash(93));
-        await sam.AddVersionAsync(a, onlyOnA);
+        var onlyOnAVersion = await sam.AddVersionAsync(a, onlyOnA);
+        var obsoleteReport = await world.Reader.ReportAsync(a, onlyOnAVersion, "Supplied in bulk without checking.");
         await sam.AddVersionAsync(b, plainOnB);
         var confirmedVersion = await sam.AddVersionAsync(b, confirmedOnB);
         await world.Cleo.ConfirmAsync(b, confirmedVersion);
@@ -52,7 +57,7 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
         Assert.Equal(1L, await HashScenario.CountedConfirmationsAsync(share, carlaOnBAssociation));
 
         // Only Moderators and Administrators can open the list, preview, or remove.
-        foreach (var member in new[] { world.Carla, world.Reader })
+        foreach (var member in new[] { world.Carla, tara, world.Reader })
         {
             await member.FailAsync(HttpMethod.Get, Base, null, HttpStatusCode.Forbidden);
             await member.FailAsync(HttpMethod.Post, $"{Base}/preview", new { associationIds = new[] { 1 } }, HttpStatusCode.Forbidden);
@@ -68,7 +73,10 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
         Assert.Equal((false, true), (matches[confirmedOnB]["lastValidVersion"]!.GetValue<bool>(), matches[confirmedOnB]["confirmedByOthers"]!.GetValue<bool>()));
         var confirmations = list["confirmations"]!.AsArray().ToDictionary(x => x!["associationId"]!.GetValue<long>(), x => x!["confirmationId"]!.GetValue<long>());
         Assert.Equal([carlaOnBAssociation, carlaOnCAssociation], confirmations.Keys.Order());
-        Assert.Equal(4, (await mona.GetAsync<JsonObject>(Base))["matches"]!.AsArray().Count);
+        var everything = await mona.GetAsync<JsonObject>(Base);
+        Assert.Equal(4, everything["matches"]!.AsArray().Count);
+        Assert.Equal([olderConfirmedAssociation, carlaOnBAssociation, carlaOnCAssociation],
+            everything["confirmations"]!.AsArray().Select(x => x!["associationId"]!.GetValue<long>()).Order());
 
         // The preview of a selection marks the confirmed match and the video that would be archived.
         var selection = new
@@ -97,6 +105,9 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
             await HashScenario.ResolvesAsync(api, onlyOnA), await HashScenario.ResolvesAsync(api, confirmedOnB),
             await HashScenario.ResolvesAsync(api, plainOnB), await HashScenario.ResolvesAsync(api, older)));
         Assert.Equal((0L, 1L), (await HashScenario.CountedConfirmationsAsync(share, carlaOnBAssociation), await HashScenario.CountedConfirmationsAsync(share, carlaOnCAssociation)));
+        // Each removed match follows Remove Match: its open report closes and the reporter is told.
+        Assert.Equal("obsolete", await HashScenario.ReportStatusAsync(share, obsoleteReport));
+        Assert.Single(await world.Reader.NoticesAsync("hash_report_closed", obsoleteReport));
         Assert.Equal("archived", await HashScenario.RecordStateAsync(share, a));
         Assert.Equal("published", await HashScenario.RecordStateAsync(share, b));
         Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
@@ -109,7 +120,7 @@ public sealed class M3CleanupTests(PostgresFixture postgres)
             new { selection.associationIds, reason = "Again.", expectedArchivedVideoIds = Array.Empty<string>() }, HttpStatusCode.Conflict)).Code);
         var after = await world.Admin.GetAsync<JsonObject>(Base);
         Assert.Equal([older, plainOnB], after["matches"]!.AsArray().Select(m => m!["oshash"]!.GetValue<string>()).Order(StringComparer.Ordinal));
-        Assert.Equal([carlaOnCAssociation], after["confirmations"]!.AsArray().Select(x => x!["associationId"]!.GetValue<long>()));
+        Assert.Equal([olderConfirmedAssociation, carlaOnCAssociation], after["confirmations"]!.AsArray().Select(x => x!["associationId"]!.GetValue<long>()).Order());
 
         // The list stays available while deletion is pending and is gone after final deletion.
         await world.Admin.LiftSuspensionAsync(sam.Id());
