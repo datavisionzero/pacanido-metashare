@@ -60,7 +60,9 @@ export function ArchivedReferenceIssue({
       .getArchivedForContributor(target.recordId)
       .then(onInclude)
       .catch((failure: unknown) =>
-        setError(isApiError(failure) ? failure.message : 'The archived record could not be loaded.'),
+        setError(
+          isApiError(failure) ? failure.message : 'The archived record could not be loaded.',
+        ),
       )
       .finally(() => setLoading(false));
   };
@@ -72,7 +74,13 @@ export function ArchivedReferenceIssue({
         : `Choose another ${singular} or remove the link. `}
       {target.reactivationAvailable ? (
         onInclude && (
-          <Button size="small" variant="secondary" icon={<RotateCcw />} loading={loading} onClick={include}>
+          <Button
+            size="small"
+            variant="secondary"
+            icon={<RotateCcw />}
+            loading={loading}
+            onClick={include}
+          >
             Request reactivation of “{target.name}”
           </Button>
         )

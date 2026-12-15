@@ -122,7 +122,9 @@ export const archiveApi = {
     apiRequest<SubmitResult>('POST', archivePaths.reassignmentRequests, { body }),
 
   getArchivedCorrection: (recordId: string, signal?: AbortSignal) =>
-    apiRequest<ArchivedCorrectionView>('GET', archivePaths.archivedCorrection(recordId), { signal }),
+    apiRequest<ArchivedCorrectionView>('GET', archivePaths.archivedCorrection(recordId), {
+      signal,
+    }),
   correctArchived: (recordId: string, body: ArchivedCorrectionRequest) =>
     apiRequest<ArchivedCorrectionResult>('POST', archivePaths.archivedCorrection(recordId), {
       body,

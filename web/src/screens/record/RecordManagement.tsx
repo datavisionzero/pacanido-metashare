@@ -26,7 +26,13 @@ import {
   useToast,
 } from '../../components';
 import { formatCount, formatDate, formatDateTime } from '../../lib/format';
-import { documentTitle, recordPath, reviewPath, submissionPath, typeLabel } from '../../lib/records';
+import {
+  documentTitle,
+  recordPath,
+  reviewPath,
+  submissionPath,
+  typeLabel,
+} from '../../lib/records';
 import { archivePath, historyPath, mergePath, reasonProblem } from '../archive/archiveLabels';
 
 // Management on a record page (decision record 0019 and 0020): History for every member, Archive and Merge for
@@ -386,15 +392,17 @@ function ArchivalConsequences({
       <ul className="consequence-list">
         {record.type === 'video' && (
           <li>
-            Its OSHashes stay reserved for their file versions with their confirmations. Lookups
-            no longer find them.
+            Its OSHashes stay reserved for their file versions with their confirmations. Lookups no
+            longer find them.
             {reserved.length > 0 && (
               <ul className="dialog-list archival-reserved" aria-label="Reserved OSHashes">
                 {reserved.map((hash, index) => (
                   <li key={hash.versionId}>
                     <span>{hash.label?.trim() || `Version ${index + 1}`}</span>{' '}
                     <code className="hash">{hash.oshash}</code>{' '}
-                    <span className="text-meta">{formatCount(hash.confirmations, 'confirmation')}</span>
+                    <span className="text-meta">
+                      {formatCount(hash.confirmations, 'confirmation')}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -413,7 +421,8 @@ function ArchivalConsequences({
         {!preview && requestOpen && <li>The open archival request for it closes as well.</li>}
         {closing.length > 0 && (
           <li>
-            Archiving closes {formatCount(preview?.closingSubmissionCount ?? closing.length, 'open submission')}:
+            Archiving closes{' '}
+            {formatCount(preview?.closingSubmissionCount ?? closing.length, 'open submission')}:
             <ul className="dialog-list archival-closing" aria-label="Submissions archival closes">
               {closing.map((entry) => (
                 <li key={entry.submissionId}>

@@ -297,8 +297,8 @@ function StatusNotice({ data }: { data: SubmissionDetail }) {
                     {issue.target && (
                       <>
                         {' '}
-                        The linked {typeLabel(issue.target.type).toLowerCase()} “
-                        {issue.target.name}” is archived;{' '}
+                        The linked {typeLabel(issue.target.type).toLowerCase()} “{issue.target.name}
+                        ” is archived;{' '}
                         {issue.target.reactivationAvailable
                           ? 'a revision can request its reactivation.'
                           : 'choose another record or remove the link.'}

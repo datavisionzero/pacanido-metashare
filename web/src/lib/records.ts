@@ -59,6 +59,8 @@ const FIELD_LABELS: Record<string, string> = {
   recordedOn: 'Recording date',
   studios: 'Studios',
   versions: 'File versions',
+  versionCorrections: 'File version corrections',
+  removedVersions: 'Deleted file versions',
   alternativeTitles: 'Alternative titles',
   alternativeNames: 'Alternative names',
   sourceId: 'Source',

@@ -30,7 +30,7 @@ import {
   replaceWithReactivation,
 } from '../../lib/reactivation';
 import { draftPath, recordPath, submissionPath } from '../../lib/records';
-import { holderText } from './ClaimHolder';
+import { holderText } from './claimHolderText';
 import { conflictId } from './conflicts';
 import { explanationProblem } from './duplicates';
 import { LimitNotice } from './LimitNotice';

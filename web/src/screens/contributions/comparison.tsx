@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { ComparedRecord } from '../../api';
+import type { ComparedRecord, ProposedVersionView } from '../../api';
 import { Badge, Comparison, Notice, type ComparisonRecord } from '../../components';
 import { fieldLabel } from '../../lib/records';
 import { technicalDetails } from '../../lib/records';
+import { CORRECTION_FIELD_LABELS, versionFieldText } from '../../lib/versionCorrections';
 import { toComparisonRecords } from './comparisonData';
 import { describeItem, describeValue, type NameLookup } from './values';
 import { renderImageValue } from './ImageComparison';
@@ -61,28 +62,77 @@ function ArchivalConsequence({ record }: { record: ComparedRecord }) {
   );
 }
 
-/** The file versions a proposal adds to or deletes from a video and what publication does with each. */
+/** A corrected published version: the published values against the proposed ones, field by field. */
+function CorrectedVersion({ version }: { version: ProposedVersionView }) {
+  const fields = version.changedFields ?? [];
+  const name = version.published?.label?.trim() || version.label?.trim() || 'Version';
+  return (
+    <li className="corrected-version">
+      <div className="corrected-version-head">
+        <span>{name}</span>
+        <code className="hash">{version.oshash}</code>
+        <Badge tone="warning">Corrected</Badge>
+        <span className="text-meta">OSHash and confirmations unchanged</span>
+      </div>
+      <table className="corrected-version-table">
+        <thead>
+          <tr>
+            <th scope="col">Field</th>
+            <th scope="col">Published</th>
+            <th scope="col">Proposed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fields.map((field) => {
+            const before = versionFieldText(field, version.published);
+            const after = versionFieldText(field, version);
+            return (
+              <tr key={field}>
+                <th scope="row">{CORRECTION_FIELD_LABELS[field] ?? field}</th>
+                <td className="value-removed">
+                  {before || <span className="text-muted">No value</span>}
+                </td>
+                <td className="value-added">
+                  {after || <span className="text-muted">Removed</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </li>
+  );
+}
+
+/** The file versions a proposal adds to, corrects, or deletes from a video and what publication does with each. */
 function ProposedVersions({ record }: { record: ComparedRecord }) {
   return (
     <div className="proposed-versions">
       <h4>File versions</h4>
       <ul>
-        {record.versions?.map((version) => (
-          <li key={`${version.status}-${version.versionId ?? version.oshash}`}>
-            <code className="hash">{version.oshash}</code>
-            {version.label && <span>{version.label}</span>}
-            {technicalDetails(version).length > 0 && (
-              <span className="text-meta">{technicalDetails(version).join(' · ')}</span>
-            )}
-            {version.status === 'remove' ? (
-              <Badge tone="danger">Deleted from this video</Badge>
-            ) : version.status === 'already_live' ? (
-              <Badge>Already published on this video</Badge>
-            ) : (
-              <Badge tone="success">New version</Badge>
-            )}
-          </li>
-        ))}
+        {record.versions?.map((version) =>
+          version.status === 'correct' ? (
+            <CorrectedVersion
+              key={`correct-${version.versionId ?? version.oshash}`}
+              version={version}
+            />
+          ) : (
+            <li key={`${version.status}-${version.versionId ?? version.oshash}`}>
+              <code className="hash">{version.oshash}</code>
+              {version.label && <span>{version.label}</span>}
+              {technicalDetails(version).length > 0 && (
+                <span className="text-meta">{technicalDetails(version).join(' · ')}</span>
+              )}
+              {version.status === 'remove' ? (
+                <Badge tone="danger">Deleted from this video</Badge>
+              ) : version.status === 'already_live' ? (
+                <Badge>Already published on this video</Badge>
+              ) : (
+                <Badge tone="success">New version</Badge>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </div>
   );

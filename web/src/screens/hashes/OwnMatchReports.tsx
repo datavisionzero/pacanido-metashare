@@ -37,7 +37,8 @@ function SuggestedVideo({ id }: { id: string }) {
 }
 
 function reportHeading(report: OwnMatchReport): string {
-  if (report.noLongerPublished || !report.videoTitle) return 'Report on a video that is no longer published';
+  if (report.noLongerPublished || !report.videoTitle)
+    return 'Report on a video that is no longer published';
   return `Report on ${report.videoTitle}${report.versionLabel ? ` (${report.versionLabel})` : ''}`;
 }
 

@@ -238,6 +238,20 @@ export interface HistoryEntry {
   /** False once only who and when remain. */
   detailed: boolean;
   current: boolean;
+  /** What the revision did to a video's file versions; Moderators and Administrators only, while detailed. */
+  versionChanges?: RevisionVersionChanges | null;
+}
+
+/** One corrected field of a file version, before and after (absent when empty). */
+export interface VersionFieldChange {
+  from?: unknown;
+  to?: unknown;
+}
+
+export interface RevisionVersionChanges {
+  added?: string[] | null;
+  removed?: string[] | null;
+  corrected?: { versionId: string; changes: Record<string, VersionFieldChange> }[] | null;
 }
 
 export interface HistoryMerge {

@@ -30,6 +30,8 @@ interface ConflictResolverProps {
   error?: string | null;
   idPrefix: string;
   applyLabel?: string;
+  /** Conflicts that only keeping the other side resolves, such as a correction of a version removed meanwhile. */
+  currentOnly?: (conflict: MergeConflict) => boolean;
 }
 
 interface Choice {
@@ -52,6 +54,7 @@ export function ConflictResolver({
   error,
   idPrefix,
   applyLabel = 'Apply decisions',
+  currentOnly = () => false,
 }: ConflictResolverProps) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [missing, setMissing] = useState(false);
@@ -157,15 +160,17 @@ export function ConflictResolver({
                   />
                   {labels.keepCurrent}
                 </label>
-                <label className="conflict-choice">
-                  <input
-                    type="radio"
-                    name={group}
-                    checked={choice === 'draft'}
-                    onChange={() => setChoice(conflict, { choice: 'draft' })}
-                  />
-                  {labels.useDraft}
-                </label>
+                {!currentOnly(conflict) && (
+                  <label className="conflict-choice">
+                    <input
+                      type="radio"
+                      name={group}
+                      checked={choice === 'draft'}
+                      onChange={() => setChoice(conflict, { choice: 'draft' })}
+                    />
+                    {labels.useDraft}
+                  </label>
+                )}
                 {correctable && (
                   <label className="conflict-choice">
                     <input
@@ -178,6 +183,12 @@ export function ConflictResolver({
                   </label>
                 )}
               </fieldset>
+              {currentOnly(conflict) && (
+                <p className="text-secondary">
+                  This file version was removed from the video, so it can no longer be corrected.
+                  Keeping the published state drops your correction.
+                </p>
+              )}
               {choice === 'correction' && (
                 <TextField
                   id={`${id}-correction`}

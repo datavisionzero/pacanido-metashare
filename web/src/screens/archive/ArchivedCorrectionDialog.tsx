@@ -18,55 +18,17 @@ import {
   TextField,
   useToast,
 } from '../../components';
-import { fieldLabel } from '../../lib/records';
-import { fieldSpec } from '../../lib/recordSchema';
 import { ClaimHolderNote } from '../contributions/ClaimHolder';
 import { reasonProblem } from './archiveLabels';
+import {
+  correctionChanges,
+  correctionFieldLabel,
+  textOf,
+  type CorrectionChoice as Choice,
+} from './archivedCorrection';
 
 // Archived corrections (decision records 0015 and 0019): a Moderator or Administrator corrects an archived record's
 // external ID or removes obsolete profile values without reactivating it. A direct moderation action with a reason.
-
-interface Choice {
-  remove: boolean;
-  /** The typed external ID, for fields that take a new value. */
-  value: string;
-}
-
-/** The visible name of a profile value: its profile label, the source system for an external ID, or the field. */
-export function correctionFieldLabel(type: RecordType, field: ArchivedCorrectionField): string {
-  if (field.label) return field.label;
-  if (field.kind === 'externalid' && field.system) return `${field.system} ID`;
-  return fieldSpec(type, field.field)?.label ?? fieldLabel(field.field);
-}
-
-function textOf(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return JSON.stringify(value);
-}
-
-/** What the member chose for each field, as the request's `fields`: a new ID or null to remove the value. */
-export function correctionChanges(
-  fields: readonly ArchivedCorrectionField[],
-  choices: Readonly<Record<string, Choice>>,
-): Record<string, string | null> {
-  const changes: Record<string, string | null> = {};
-  for (const field of fields) {
-    const choice = choices[field.field];
-    if (!choice) continue;
-    const held = field.value !== null && field.value !== undefined;
-    if (choice.remove) {
-      if (held) changes[field.field] = null;
-      continue;
-    }
-    if (field.correction === 'set_or_remove' && choice.value !== textOf(field.value)) {
-      // External IDs are never trimmed; the server refuses a blank one beside the field.
-      changes[field.field] = choice.value;
-    }
-  }
-  return changes;
-}
 
 function inputId(field: string): string {
   return `archived-correction-${field}`;
@@ -104,11 +66,9 @@ export function ArchivedCorrectionDialog({
     choices[field.field] ?? { remove: false, value: textOf(field.value) };
   const setChoice = (field: ArchivedCorrectionField, change: Partial<Choice>) => {
     setChoices((current) => ({ ...current, [field.field]: { ...choiceOf(field), ...change } }));
-    setFieldErrors((current) => {
-      const next = { ...current };
-      delete next[field.field];
-      return next;
-    });
+    setFieldErrors((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => key !== field.field)),
+    );
     if (holder?.field === field.field) setHolder(null);
     setProblem(null);
   };

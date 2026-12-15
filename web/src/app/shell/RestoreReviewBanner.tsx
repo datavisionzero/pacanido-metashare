@@ -8,8 +8,7 @@ import { useSignedInMember } from '../useSession';
 function keysSentence(kept: number | null | undefined): string {
   if (typeof kept === 'number' && kept > 0)
     return `The operator kept the restored API keys for a server move (${kept.toLocaleString('en-US')} active); Administrators’ keys work now and members’ keys work again after reopening.`;
-  if (kept === 0)
-    return 'All restored API keys were revoked permanently; members create new keys.';
+  if (kept === 0) return 'All restored API keys were revoked permanently; members create new keys.';
   return 'Restored API keys were revoked permanently unless the operator chose to keep them for a server move.';
 }
 
@@ -66,8 +65,8 @@ export function RestoreReviewBanner() {
           {restored ? `Restored ${formatDateTime(restored)}` : 'Restored'}
           {backup ? ` from a backup taken ${formatDateTime(backup)}` : ''}. Only Administrators can
           sign in until the share is reopened. Every restored session has ended.{' '}
-          {keysSentence(review.data?.apiKeysKept)} Automatic approval of members’ submissions is paused until the
-          share is reopened.
+          {keysSentence(review.data?.apiKeysKept)} Automatic approval of members’ submissions is
+          paused until the share is reopened.
         </p>
         <p>
           Check members and API keys that the backup brought back, for example accounts deleted or

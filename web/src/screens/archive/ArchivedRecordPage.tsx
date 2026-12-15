@@ -213,8 +213,8 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
           </Button>
         </div>
         <p className="text-secondary">
-          Correct a mistaken external ID or remove obsolete profile values without reactivating
-          the record, for example before a profile change.
+          Correct a mistaken external ID or remove obsolete profile values without reactivating the
+          record, for example before a profile change.
         </p>
         <DocumentFields type={archival.type} document={data.document} />
       </section>

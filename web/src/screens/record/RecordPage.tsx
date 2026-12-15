@@ -364,6 +364,7 @@ function VideoRecord({ record }: { record: RecordView }) {
         {versions.length > 0 ? (
           <VersionList
             versions={versions}
+            threshold={record.confirmationThreshold}
             actions={{
               onConfirm: setConfirming,
               onReport: setReporting,
