@@ -235,6 +235,7 @@ export function queuePath(query: QueuePreferences): string {
 
 function catalogPath(collection: CatalogCollection, query: CatalogQuery): string {
   return withQuery(paths.catalog(collection), {
+    ...query.filters,
     q: query.q?.trim(),
     page: query.page,
     pageSize: query.pageSize,

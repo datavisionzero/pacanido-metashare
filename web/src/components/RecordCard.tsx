@@ -14,17 +14,37 @@ interface RecordCardProps {
   meta?: readonly ReactNode[];
   /** A count shown to the right of the title, for example file versions. */
   count?: { value: number; label: string; icon?: ReactNode };
+  /** The record shown, as `data-record-id`, so a list can return to it. */
+  recordId?: string;
+  /** The image frame: wide for video covers, portrait for people, square for studio logos. */
+  shape?: 'wide' | 'portrait' | 'square';
+  /** The icon shown without an image. */
+  placeholder?: ReactNode;
 }
 
 /** A compact grid card. The title link covers the card so the whole card is clickable. */
-export function RecordCard({ to, state, title, imageUrl, meta = [], count }: RecordCardProps) {
+export function RecordCard({
+  to,
+  state,
+  title,
+  imageUrl,
+  meta = [],
+  count,
+  recordId,
+  shape = 'wide',
+  placeholder,
+}: RecordCardProps) {
   const [failed, setFailed] = useState(false);
   const showImage = Boolean(imageUrl) && !failed;
   const visibleMeta = meta.filter((item) => item !== null && item !== undefined && item !== '');
 
   return (
-    <article className="record-card">
-      <div className="record-card-cover">
+    <article className="record-card" data-record-id={recordId}>
+      <div
+        className={
+          shape === 'wide' ? 'record-card-cover' : `record-card-cover record-card-${shape}`
+        }
+      >
         {showImage ? (
           <img
             src={imageUrl ?? undefined}
@@ -34,7 +54,7 @@ export function RecordCard({ to, state, title, imageUrl, meta = [], count }: Rec
             onError={() => setFailed(true)}
           />
         ) : (
-          <Film aria-hidden="true" className="record-card-placeholder" />
+          (placeholder ?? <Film aria-hidden="true" className="record-card-placeholder" />)
         )}
       </div>
       <div className="record-card-title-row">

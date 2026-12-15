@@ -24,6 +24,19 @@
   transition: box-shadow 0.15s;
 }
 
+.record-card-portrait {
+  aspect-ratio: 0.8;
+}
+
+.record-card-square {
+  aspect-ratio: 1;
+}
+
+.record-card-cover.record-card-square img {
+  object-fit: contain;
+  padding: 10%;
+}
+
 .record-card-cover img {
   width: 100%;
   height: 100%;

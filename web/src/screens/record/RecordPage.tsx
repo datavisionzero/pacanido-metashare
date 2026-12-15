@@ -34,7 +34,7 @@ import {
   listValue,
   roleLabel,
 } from '../../lib/recordSchema';
-import type { ReturnState } from '../browse/CatalogViews';
+import type { RestoreState, ReturnState } from '../browse/CatalogViews';
 import { creditRoleLabel } from '../../lib/profileForms';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
@@ -107,7 +107,7 @@ function BackToResults() {
   const from = (location.state as Partial<ReturnState> | null)?.from;
   if (!from) return null;
   return (
-    <Link to={from} className="back-link">
+    <Link to={from} state={{ restore: true } satisfies RestoreState} className="back-link">
       <ArrowLeft aria-hidden="true" />
       Back to results
     </Link>

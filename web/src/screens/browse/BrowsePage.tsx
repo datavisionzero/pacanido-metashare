@@ -2,21 +2,45 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
   type SubmitEvent,
 } from 'react';
-import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from 'react-router';
-import { ChevronDown, LayoutGrid, Plus, Search, Table2, X } from 'lucide-react';
+import {
+  Link,
+  Navigate,
+  NavigationType,
+  NavLink,
+  useLocation,
+  useNavigationType,
+  useParams,
+  useSearchParams,
+} from 'react-router';
+import {
+  ChevronDown,
+  LayoutGrid,
+  ListFilter,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Table2,
+  X,
+} from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   isApiError,
+  useListPreferences,
   useNamedList,
+  useSaveListPreferences,
   useVideoList,
   type CatalogCollection,
   type CatalogPage,
   type CatalogQuery,
   type CatalogSort,
+  type ListView,
+  type ViewCollection,
 } from '../../api';
 import { hasRole } from '../../app/roles';
 import { useDocumentTitle, useShare, useSignedInMember } from '../../app/useSession';
@@ -32,15 +56,32 @@ import {
 } from '../../components';
 import { looksLikeOshash } from '../../lib/oshash';
 import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
-import { readPageSize, writePageSize } from '../../lib/preferences';
 import {
   MORE_COLLECTIONS,
   PRIMARY_COLLECTIONS,
   collectionInfo,
   type CollectionInfo,
 } from '../../lib/records';
-import { NamedTable, VideoGrid, VideoTable } from './CatalogViews';
+import { ActiveFilters } from './ActiveFilters';
+import { NamedGrid, NamedTable, VideoGrid, VideoTable, type RestoreState } from './CatalogViews';
+import { FilterPanel } from './FilterPanel';
+import {
+  BUILT_IN_VIEWS,
+  browsePath,
+  hasFilters,
+  isFilterKey,
+  readFilters,
+  type Filters,
+} from './filters';
+import {
+  firstVisibleResult,
+  rememberResultPosition,
+  scrollResultIntoView,
+  useRestoreResultPosition,
+} from './resultPosition';
+import { SavedSearchControls } from './SavedSearchControls';
 import './BrowsePage.css';
+import './FilterPanel.css';
 
 interface SortOption {
   value: CatalogSort;
@@ -82,23 +123,39 @@ function readSort(value: string | null, searching: boolean, isVideos: boolean): 
   return searching ? 'relevance' : 'name';
 }
 
+const VIEW_COLLECTIONS: readonly string[] = ['videos', 'people', 'studios'];
+
 function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   useDocumentTitle(collection.label);
   const member = useSignedInMember();
   const share = useShare();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
+  const preferences = useListPreferences();
+  const savePreferences = useSaveListPreferences();
   const q = params.get('q')?.trim() ?? '';
   const page = readPage(params.get('page'));
+  const savedId = params.get('saved');
+  const filters = readFilters(params);
   const isVideos = collection.id === 'videos';
   const sort = readSort(params.get('sort'), q !== '', isVideos);
   const defaultSort: CatalogSort = q ? 'relevance' : 'name';
   const sortOptions = SORTS.filter(
     (option) => (!option.searchOnly || q) && (!option.videosOnly || isVideos),
   );
-  const [pageSize, setPageSize] = useState(() => readPageSize(member.id));
-  const [view, setView] = useState<'grid' | 'table'>(share.artworkEnabled ? 'grid' : 'table');
+  const pageSize = preferences.data?.pageSize ?? DEFAULT_PAGE_SIZE;
+  const hasViewChoice = VIEW_COLLECTIONS.includes(collection.id) && share.artworkEnabled;
+  const view: ListView = hasViewChoice
+    ? (preferences.data?.views[collection.id as ViewCollection] ?? 'grid')
+    : 'table';
   const [count, setCount] = useState<number | null>(null);
+  const [showFilters, setShowFilters] = useState(() => hasFilters(filters));
+  const keepInSight = useRef<string | null>(null);
+  const from = `${location.pathname}${location.search}`;
+  const returning =
+    (location.state as Partial<RestoreState> | null)?.restore === true ||
+    navigationType === NavigationType.Pop;
 
   const update = (changes: Record<string, string | null>) => {
     setParams(
@@ -114,23 +171,59 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     );
   };
 
+  const setFilters = (next: Filters) => {
+    setParams((current) => {
+      const result = new URLSearchParams();
+      for (const [key, value] of current) {
+        if (!isFilterKey(key) && key !== 'page') result.set(key, value);
+      }
+      for (const [key, value] of Object.entries(next)) result.set(key, value);
+      return result;
+    });
+  };
+
+  const changeView = (next: ListView) => {
+    if (next === view) return;
+    keepInSight.current = firstVisibleResult();
+    savePreferences.mutate({ views: { [collection.id as ViewCollection]: next } });
+  };
+  useEffect(() => {
+    if (keepInSight.current) scrollResultIntoView(keepInSight.current);
+    keepInSight.current = null;
+  }, [view]);
+
+  // The list parameters a saved search keeps: text, sort, and filters.
+  const listParameters: Record<string, string> = {
+    ...filters,
+    ...(q ? { q } : {}),
+    ...(sort !== defaultSort ? { sort } : {}),
+  };
+
   const results: ResultsProps = {
     collection,
-    query: { q, page, pageSize, ...(sort !== defaultSort ? { sort } : {}) },
-    from: `${location.pathname}${location.search}`,
+    query: {
+      q,
+      page,
+      pageSize,
+      ...(sort !== defaultSort ? { sort } : {}),
+      ...(hasFilters(filters) ? { filters } : {}),
+    },
+    from,
     view,
+    returning,
     canAdd: hasRole(member.role, 'contributor'),
+    filtered: hasFilters(filters),
     onCount: setCount,
     onClearSearch: () => update({ q: null, page: null }),
+    onClearFilters: () => setFilters({}),
+    onResetSearch: () => setParams(new URLSearchParams()),
     onReset: () => {
-      setPageSize(DEFAULT_PAGE_SIZE);
-      writePageSize(member.id, DEFAULT_PAGE_SIZE);
+      savePreferences.mutate({ pageSize: DEFAULT_PAGE_SIZE });
       update({ sort: null, page: null });
     },
     onPageChange: (next) => update({ page: next > 1 ? String(next) : null }),
     onPageSizeChange: (size) => {
-      setPageSize(size);
-      writePageSize(member.id, size);
+      savePreferences.mutate({ pageSize: size });
       update({ page: null });
     },
   };
@@ -139,12 +232,59 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     count === null
       ? ''
       : `${count.toLocaleString('en')} ${count === 1 ? collection.singular : collection.label.toLowerCase()}`;
+  const builtInViews = BUILT_IN_VIEWS.filter(
+    (candidate) => !candidate.artworkOnly || share.artworkEnabled,
+  );
+  const filterCount = Object.keys(filters).filter((key) => !key.endsWith('Mode')).length;
 
   return (
     <div className="page">
       <div className="page-heading">
         <h1>Browse</h1>
         <div className="browse-controls">
+          <Menu
+            label="Built-in views"
+            align="end"
+            triggerClassName="button button-quiet button-medium"
+            trigger={
+              <>
+                <ListFilter aria-hidden="true" />
+                Views
+                <ChevronDown aria-hidden="true" />
+              </>
+            }
+            items={builtInViews.map((candidate) => ({
+              key: candidate.key,
+              label: candidate.label,
+              to: browsePath(candidate.collection, candidate.params),
+            }))}
+          />
+          <SavedSearchControls
+            collection={collection.id}
+            parameters={listParameters}
+            savedId={savedId}
+          />
+        </div>
+      </div>
+
+      <CollectionTabs current={collection} count={countLabel} />
+
+      <div className="browse-toolbar">
+        <ListSearch
+          label={`Search ${collection.label.toLowerCase()}`}
+          query={q}
+          onSearch={(text) => update({ q: text || null, page: null })}
+        />
+        <div className="browse-controls">
+          <Button
+            variant="secondary"
+            icon={<SlidersHorizontal />}
+            aria-expanded={showFilters}
+            aria-controls="browse-filters"
+            onClick={() => setShowFilters((open) => !open)}
+          >
+            Filters{filterCount > 0 ? ` (${filterCount})` : ''}
+          </Button>
           <label className="browse-sort">
             <span className="visually-hidden">Sort {collection.label.toLowerCase()}</span>
             <select
@@ -164,49 +304,62 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
             </select>
             <ChevronDown aria-hidden="true" />
           </label>
-          {isVideos && share.artworkEnabled && (
+          {hasViewChoice && (
             <div className="view-switch" role="group" aria-label="View">
               <IconButton
                 label="Grid view"
                 icon={<LayoutGrid />}
                 aria-pressed={view === 'grid'}
-                onClick={() => setView('grid')}
+                onClick={() => changeView('grid')}
               />
               <IconButton
                 label="Table view"
                 icon={<Table2 />}
                 aria-pressed={view === 'table'}
-                onClick={() => setView('table')}
+                onClick={() => changeView('table')}
               />
             </div>
           )}
         </div>
       </div>
 
-      <CollectionTabs current={collection} count={countLabel} />
+      {showFilters && (
+        <div id="browse-filters">
+          <FilterPanel collection={collection.id} filters={filters} onChange={setFilters} />
+        </div>
+      )}
+      <ActiveFilters collection={collection.id} filters={filters} onChange={setFilters} />
 
-      <ListSearch
-        label={`Search ${collection.label.toLowerCase()}`}
-        query={q}
-        onSearch={(text) => update({ q: text || null, page: null })}
-      />
-
-      {isVideos ? <VideoResults {...results} /> : <NamedResults {...results} />}
+      {preferences.isPending ? (
+        <LoadingState label={`Loading ${collection.label.toLowerCase()}`} rows={6} />
+      ) : isVideos ? (
+        <VideoResults {...results} />
+      ) : (
+        <NamedResults {...results} />
+      )}
     </div>
   );
 }
 
-// The server rejects unknown sort orders, page sizes, and page numbers, for example from an old link.
+// The server rejects unknown sort orders, page sizes, page numbers, and filters, for example from an old link.
 const LIST_OPTION_ERRORS = new Set(['invalid_sort', 'invalid_page_size', 'invalid_page']);
+const FILTER_ERRORS = new Set(['invalid_filter', 'artwork_disabled']);
 
 interface ResultsProps {
   collection: CollectionInfo;
   query: CatalogQuery;
   from: string;
-  view: 'grid' | 'table';
+  view: ListView;
+  /** Whether the member came back to this list, so the previous position is restored. */
+  returning: boolean;
   canAdd: boolean;
+  filtered: boolean;
   onCount: (count: number | null) => void;
   onClearSearch: () => void;
+  /** Removes the filters and keeps the search text. */
+  onClearFilters: () => void;
+  /** Clears the search text and every filter. */
+  onResetSearch: () => void;
   /** Returns to the default sort, page, and page size after the server rejected the options. */
   onReset: () => void;
   onPageChange: (page: number) => void;
@@ -235,7 +388,13 @@ function NamedResults(props: ResultsProps) {
   );
   return (
     <ResultsState {...props} result={list}>
-      {(page) => <NamedTable collection={props.collection} items={page.items} from={props.from} />}
+      {(page) =>
+        props.view === 'grid' ? (
+          <NamedGrid collection={props.collection} items={page.items} from={props.from} />
+        ) : (
+          <NamedTable collection={props.collection} items={page.items} from={props.from} />
+        )
+      }
     </ResultsState>
   );
 }
@@ -249,11 +408,16 @@ interface ResultsStateProps<T> extends ResultsProps {
 function ResultsState<T>({
   collection,
   query,
+  from,
+  returning,
   canAdd,
+  filtered,
   result,
   children,
   onCount,
   onClearSearch,
+  onClearFilters,
+  onResetSearch,
   onReset,
   onPageChange,
   onPageSizeChange,
@@ -262,11 +426,35 @@ function ResultsState<T>({
   useEffect(() => {
     onCount(total ?? null);
   }, [total, onCount]);
+  useRestoreResultPosition(from, returning, result.isSuccess && !result.isPlaceholderData);
+
+  // Remembers the position before a result opens, for Back to results.
+  const remember = (event: MouseEvent<HTMLDivElement>) => {
+    const link = (event.target as HTMLElement).closest('a[href]');
+    const item = link?.closest<HTMLElement>('[data-record-id]');
+    if (link && item) rememberResultPosition(from, item.dataset.recordId ?? null);
+  };
 
   if (result.isPending) {
     return <LoadingState label={`Loading ${collection.label.toLowerCase()}`} rows={6} />;
   }
   if (result.isError) {
+    if (isApiError(result.error) && FILTER_ERRORS.has(result.error.code)) {
+      return (
+        <EmptyState
+          compact
+          icon={<Search />}
+          title="These filters cannot be applied"
+          actions={
+            <Button variant="secondary" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          }
+        >
+          <p>{result.error.message}</p>
+        </EmptyState>
+      );
+    }
     if (isApiError(result.error) && LIST_OPTION_ERRORS.has(result.error.code)) {
       return (
         <EmptyState
@@ -293,6 +481,28 @@ function ResultsState<T>({
     );
   }
   const page = result.data;
+  if (page.total === 0 && filtered) {
+    return (
+      <EmptyState
+        icon={<Search />}
+        title={`No ${collection.label.toLowerCase()} match these filters`}
+        actions={
+          <>
+            <Button variant="secondary" onClick={onClearFilters}>
+              {query.q ? 'Clear filters, keep the search' : 'Clear filters'}
+            </Button>
+            {query.q && (
+              <Button variant="quiet" icon={<X />} onClick={onResetSearch}>
+                Reset search
+              </Button>
+            )}
+          </>
+        }
+      >
+        <p>Remove a filter above or try other values.</p>
+      </EmptyState>
+    );
+  }
   if (page.total === 0) {
     return query.q ? (
       <EmptyState
@@ -328,6 +538,7 @@ function ResultsState<T>({
       <div
         className={result.isPlaceholderData ? 'browse-results browse-loading' : 'browse-results'}
         aria-busy={result.isPlaceholderData || undefined}
+        onClickCapture={remember}
       >
         {children(page)}
       </div>

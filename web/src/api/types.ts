@@ -209,6 +209,8 @@ export interface VideoSummary {
   versionCount: number;
   /** The cover's image ID while artwork is on. Servers without list artwork leave it out. */
   coverImageId?: string | null;
+  /** The alternative title that matched a search instead of the primary title. */
+  matchedName?: string | null;
 }
 
 /**
@@ -218,6 +220,8 @@ export interface VideoSummary {
 export interface NamedSummary extends RecordLink {
   portraitImageId?: string | null;
   logoImageId?: string | null;
+  /** The alternative name that matched a search instead of the primary name. */
+  matchedName?: string | null;
 }
 
 /**
@@ -233,6 +237,8 @@ export interface CatalogQuery {
   page: number;
   pageSize: number;
   sort?: CatalogSort;
+  /** Filter parameters such as `studio`, `tagNot`, or `missing` (decision record 0025). */
+  filters?: Readonly<Record<string, string>>;
 }
 
 export interface CatalogPage<T> {

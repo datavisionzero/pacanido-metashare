@@ -112,7 +112,73 @@
 .list-search {
   display: grid;
   gap: var(--space-2);
+  flex: 1 1 280px;
   max-width: 420px;
+}
+
+.browse-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.browse-controls .menu-trigger svg.lucide,
+.saved-search-controls .menu-trigger svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.saved-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.saved-search-item {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.saved-search-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-search-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+}
+
+.saved-search-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saved-search-rename {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.saved-search-rename > :first-child {
+  flex: 1;
+}
+
+.list-matched {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
 }
 
 .list-search-hint {
@@ -130,6 +196,12 @@
 }
 
 @media (max-width: 690px) {
+  .page-heading .browse-controls {
+    flex-wrap: wrap;
+  }
+  .browse-toolbar .browse-controls {
+    flex-wrap: wrap;
+  }
   .browse-tab-list {
     gap: 20px;
   }

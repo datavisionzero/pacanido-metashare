@@ -130,10 +130,23 @@ describe('browse', () => {
     expect(screen.getByRole('button', { name: 'Reset sorting and paging' })).toBeInTheDocument();
   });
 
-  it('remembers the page size for the member', async () => {
+  it('remembers the page size for the member on the server', async () => {
+    let stored = {
+      pageSize: 50,
+      views: { videos: 'table', people: 'table', studios: 'table' },
+      defaultView: 'table',
+      artworkEnabled: false,
+      chosen: { pageSize: null, views: { videos: null, people: null, studios: null } },
+    };
     const calls = mockFetch({
       ...signedIn('reader'),
       'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 60)),
+      'GET /api/web/list-preferences': () => json(200, stored),
+      'PUT /api/web/list-preferences': (call) => {
+        const change = call.body as { pageSize?: number };
+        stored = { ...stored, pageSize: change.pageSize ?? stored.pageSize };
+        return json(200, stored);
+      },
     });
     const { unmount } = renderApp('/browse/videos');
     await userEvent.selectOptions(await screen.findByLabelText('Per page'), '100');
@@ -142,11 +155,19 @@ describe('browse', () => {
         true,
       ),
     );
+    expect(
+      calls.some(
+        (call) =>
+          call.method === 'PUT' &&
+          call.path === '/api/web/list-preferences' &&
+          (call.body as { pageSize?: number }).pageSize === 100,
+      ),
+    ).toBe(true);
     unmount();
 
     calls.length = 0;
     renderApp('/browse/videos');
-    expect(await screen.findByLabelText('Per page')).toHaveValue('100');
+    await waitFor(async () => expect(await screen.findByLabelText('Per page')).toHaveValue('100'));
     const catalogCalls = calls.filter((call) => call.path.includes('/catalog/'));
     expect(new URLSearchParams(catalogCalls.at(-1)?.query).get('pageSize')).toBe('100');
   });
