@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type SubmitEvent } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { MergeConflict, MergeResolution, ResolutionChoice } from '../../api';
 import { Button, Notice, TextField } from '../../components';
 import { fieldLabel } from '../../lib/records';
@@ -71,8 +71,7 @@ export function ConflictResolver({
     return choice !== null && (choice !== 'correction' || correction.trim() !== '');
   });
 
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
+  const apply = () => {
     if (!complete) {
       setMissing(true);
       const first = conflicts.find((conflict) => choiceOf(conflict).choice === null);
@@ -95,7 +94,16 @@ export function ConflictResolver({
   };
 
   return (
-    <form className="conflict-resolver" onSubmit={submit} noValidate>
+    // Not a form: the resolver sits inside the editor's form, and forms cannot nest.
+    <div
+      className="conflict-resolver"
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+          apply();
+        }
+      }}
+    >
       <ol className="conflict-list">
         {conflicts.map((conflict) => {
           const id = conflictId(idPrefix, conflict);
@@ -188,11 +196,11 @@ export function ConflictResolver({
       </ol>
       {error && <Notice tone="danger">{error}</Notice>}
       <div>
-        <Button type="submit" variant="primary" loading={pending}>
+        <Button type="button" variant="primary" loading={pending} onClick={apply}>
           {applyLabel}
         </Button>
       </div>
-    </form>
+    </div>
   );
 }
 

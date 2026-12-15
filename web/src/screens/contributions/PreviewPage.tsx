@@ -43,7 +43,7 @@ const OUTCOME = {
     icon: <Upload />,
     title: 'This publishes without review',
     explanation:
-      'All records of this proposal go live together at once for every member and for connected libraries on their next update.',
+      'All records of this proposal go live at once for every member and for connected libraries on their next update.',
   },
 } as const;
 

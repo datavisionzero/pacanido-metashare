@@ -279,6 +279,21 @@ export class FreshShare {
     return page;
   }
 
+  /**
+   * Stores a share setting directly in the share's database, for arranging a state such as a lowered limit that the
+   * administration screens of a later milestone change. The value is JSON text.
+   */
+  async setSetting(key: string, json: string): Promise<void> {
+    if (!/^[a-z0-9_.]+$/.test(key) || !/^[A-Za-z0-9".:_ -]+$/.test(json)) {
+      throw new Error('Only simple setting keys and values are supported.');
+    }
+    await psql(
+      this.database,
+      `INSERT INTO share_settings (key, value, updated_at) VALUES ('${key}', '${json}', now())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+    );
+  }
+
   /** The server log, attached to a failed test. Playwright itself keeps screenshots and traces of the pages. */
   async capture(testInfo: TestInfo): Promise<void> {
     try {
