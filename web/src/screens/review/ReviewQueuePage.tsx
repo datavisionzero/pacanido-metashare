@@ -38,6 +38,7 @@ import {
 import { reviewReasonText, timerState } from './reviewState';
 import { joinNames } from './usePresence';
 import './Review.css';
+import { actionLabel } from '../../lib/actions';
 
 const PHASE_OPTIONS: { value: QueuePhase; label: string }[] = [
   { value: 'awaiting_review', label: 'Waiting for review' },
@@ -116,7 +117,7 @@ function QueueView({ initial, saved }: { initial: QueueFilters; saved: QueuePref
                 <span>{record.title}</span>
               )}{' '}
               <span className="text-meta">
-                {record.action === 'create' ? 'New' : 'Edit'} {typeLabel(record.type).toLowerCase()}
+                {actionLabel(record.action)} {typeLabel(record.type).toLowerCase()}
               </span>
             </span>
           ))}

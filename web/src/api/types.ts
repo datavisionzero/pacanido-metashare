@@ -271,6 +271,8 @@ export interface RecordView {
     /** The reviewer who approved the current revision, for revisions published after review. */
     reviewer?: MemberRef | null;
   };
+  /** The requested ID when it was retired by a merge and resolved to this surviving record. */
+  resolvedFrom?: string | null;
 }
 
 export interface AddVersionRequest {
@@ -289,7 +291,14 @@ export interface AddVersionResult {
 
 // ---- Contributions ----
 
-export type ProposalAction = 'create' | 'edit';
+/**
+ * `reactivate` returns an archived record, `archive` requests an archival, and `reassign` requests moving a reserved
+ * OSHash to a published video (decision record 0019).
+ */
+export type ProposalAction = 'create' | 'edit' | 'reactivate' | 'archive' | 'reassign';
+
+/** The label of a record in previews and the review queue. */
+export type ProposalLabel = 'New' | 'Edit' | 'Reactivate' | 'Archive' | 'Reassign';
 
 /** A file version proposed with a video. The OSHash travels only in request and response bodies. */
 export interface ProposedVersionInput {
@@ -426,7 +435,7 @@ export interface ComparedRecord {
   ref: string;
   type: RecordType;
   action: ProposalAction;
-  label: 'New' | 'Edit';
+  label: ProposalLabel;
   title: string;
   changes: FieldChange[];
   versions?: ProposedVersionView[] | null;
@@ -448,13 +457,16 @@ export type PreviewOutcome = 'submit_for_review' | 'publish_now';
  * shows only the kind and the next step; `submissionId` reaches reviewers only.
  */
 export interface DuplicateMatch {
-  kind: 'published_record' | 'pending_submission';
+  /** `archived_record` is an archived record of the same type; its next step is `request_reactivation`. */
+  kind: 'published_record' | 'pending_submission' | 'archived_record';
   strength: 'exact' | 'normalized' | 'similar';
   recordId?: string | null;
   name?: string | null;
   matchedName?: string | null;
-  nextStep?: 'retry_after_review' | null;
+  nextStep?: 'retry_after_review' | 'request_reactivation' | null;
   submissionId?: string | null;
+  /** For an archived video: whether reactivation needs a new valid OSHash. */
+  requiresOshash?: boolean | null;
 }
 
 export interface DuplicateFlag {

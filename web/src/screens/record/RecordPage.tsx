@@ -34,6 +34,8 @@ import {
 import type { ReturnState } from '../browse/CatalogViews';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
+import { RemoveVersionDialog } from '../archive/RemoveVersionDialog';
+import { RecordManagementActions, RecordManagementNotices } from './RecordManagement';
 import { ReportMatchDialog } from './ReportMatchDialog';
 import { VersionList } from './VersionList';
 import './RecordPage.css';
@@ -214,8 +216,10 @@ function VideoRecord({ record }: { record: RecordView }) {
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<FileVersion | null>(null);
   const [reporting, setReporting] = useState<FileVersion | null>(null);
+  const [removing, setRemoving] = useState<FileVersion | null>(null);
   const nameOf = useLinkedNames(record);
   const canContribute = hasRole(member.role, 'contributor');
+  const canModerate = hasRole(member.role, 'moderator');
   const versions = record.versions ?? [];
   const atLimit = versions.length >= VERSION_LIMIT;
   const document = record.document;
@@ -296,14 +300,14 @@ function VideoRecord({ record }: { record: RecordView }) {
             </p>
           )}
         </div>
-        {canContribute && (
-          <div className="record-actions">
-            <EditAction record={record} />
-          </div>
-        )}
+        <div className="record-actions">
+          {canContribute && <EditAction record={record} />}
+          <RecordManagementActions record={record} />
+        </div>
       </header>
 
       <LockNotice record={record} canContribute={canContribute} />
+      <RecordManagementNotices record={record} />
 
       {description && <p className="record-description">{description}</p>}
 
@@ -346,7 +350,11 @@ function VideoRecord({ record }: { record: RecordView }) {
         {versions.length > 0 ? (
           <VersionList
             versions={versions}
-            actions={{ onConfirm: setConfirming, onReport: setReporting }}
+            actions={{
+              onConfirm: setConfirming,
+              onReport: setReporting,
+              onRemove: canModerate ? setRemoving : undefined,
+            }}
           />
         ) : (
           <p className="text-secondary">
@@ -390,6 +398,15 @@ function VideoRecord({ record }: { record: RecordView }) {
         version={reporting}
         onClose={() => setReporting(null)}
       />
+      {canModerate && (
+        <RemoveVersionDialog
+          videoId={record.id}
+          title={title}
+          version={removing}
+          archivesVideo={versions.length === 1}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </article>
   );
 }
@@ -423,13 +440,13 @@ function NamedRecord({ record }: { record: RecordView }) {
           <p className="record-type">{typeLabel(record.type)}</p>
           <h1>{title}</h1>
         </div>
-        {canContribute && (
-          <div className="record-actions">
-            <EditAction record={record} />
-          </div>
-        )}
+        <div className="record-actions">
+          {canContribute && <EditAction record={record} />}
+          <RecordManagementActions record={record} />
+        </div>
       </header>
       <LockNotice record={record} canContribute={canContribute} />
+      <RecordManagementNotices record={record} />
       {description && <p className="record-description">{description}</p>}
       <DetailSection id="links-heading" title="Details" rows={links} />
       {alternativeNames.length > 0 && (

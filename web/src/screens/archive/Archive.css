@@ -1,0 +1,253 @@
+/* Archive, record history, restoration, and merges of published duplicates. */
+
+.archive-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.archive-filters .field {
+  min-width: 170px;
+  margin: 0;
+}
+
+.archive-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.archive-cell a {
+  overflow-wrap: anywhere;
+}
+
+.archive-reason {
+  max-width: 60ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.archive-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.archive-details {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.archive-details div {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.archive-details dt {
+  color: var(--color-text-secondary);
+}
+
+.archive-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.archive-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+
+.archive-header h1 {
+  overflow-wrap: anywhere;
+}
+
+.archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.archive-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.reserved-list,
+.archive-history,
+.history-list,
+.merge-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reserved-version,
+.history-entry,
+.merge-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.reserved-version-main,
+.history-entry-main,
+.merge-entry-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.consequence-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.history-entry-current {
+  border-color: var(--color-accent);
+}
+
+.history-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.history-compare .field {
+  min-width: 150px;
+  margin: 0;
+}
+
+/* ---- Merge ---- */
+
+.merge-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.merge-side {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.merge-side-keep {
+  border-color: var(--color-accent);
+}
+
+.merge-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.merge-table th,
+.merge-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.merge-table thead th {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.merge-table th[scope='row'] {
+  width: 18%;
+}
+
+.merge-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.merge-choice input {
+  margin-top: 4px;
+}
+
+.merge-summary {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+@media (max-width: 690px) {
+  .archive-filters {
+    padding: var(--space-3);
+  }
+  .archive-filters .field {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .archive-details div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .merge-sides {
+    grid-template-columns: 1fr;
+  }
+  .merge-table,
+  .merge-table thead,
+  .merge-table tbody,
+  .merge-table tr,
+  .merge-table th,
+  .merge-table td {
+    display: block;
+    width: 100%;
+  }
+  .merge-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .merge-table tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .merge-table th,
+  .merge-table td {
+    border: none;
+    padding: var(--space-1) 0;
+  }
+  .merge-table th[scope='row'] {
+    width: 100%;
+  }
+}

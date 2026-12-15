@@ -34,6 +34,7 @@ import { OwnMatchReportList } from '../hashes/OwnMatchReports';
 import { LIMIT_LABELS, usageText } from './limits';
 import { lastActivity, submissionBadge } from './submissionStatus';
 import './Contributions.css';
+import { actionLabel, actionTone } from '../../lib/actions';
 
 type TabId = 'changes' | 'drafts' | 'pending' | 'history' | 'reports';
 
@@ -171,9 +172,7 @@ function AffectedRecords({
         const id = record.recordId ?? (record.action === 'edit' ? record.ref : null);
         return (
           <li key={record.ref}>
-            <Badge tone={record.action === 'create' ? 'accent' : 'neutral'}>
-              {record.action === 'create' ? 'New' : 'Edit'}
-            </Badge>
+            <Badge tone={actionTone(record.action)}>{actionLabel(record.action)}</Badge>
             <span className="text-meta">{typeLabel(record.type)}</span>
             {id ? (
               <Link to={recordPath(record.type, id)} className="record-link">
