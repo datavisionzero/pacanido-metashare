@@ -2,8 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Metashare.Core.Catalog;
 using Metashare.Extended.Tests.Infrastructure;
-using Metashare.Server.Data;
-using Metashare.Server.Features.Archive;
 using Metashare.Server.Features.History;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -215,15 +213,8 @@ public sealed class M3HistoryTests(PostgresFixture postgres)
         var (studio, video) = (ids["s"], ids["v"]);
         await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(video, "video", 1, new { title = "Salt marsh at dawn" }));
 
-        // The studio is archived later (manual archival has no endpoint yet; the shared archival service is used).
-        await using (var scope = share.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<MetashareDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            await scope.ServiceProvider.GetRequiredService<ArchiveService>()
-                .ArchiveAsync(new ArchivalRequest(studio, ArchiveCauses.Manual, "Removed at the studio's request.", world.Admin.Id()), CancellationToken.None);
-            await transaction.CommitAsync();
-        }
+        // The studio is archived later; the current revision of the video no longer links it.
+        await world.Admin.ArchiveAsync(studio, "Removed at the studio's request.");
 
         var preview = await PreviewRestoreAsync(world.Admin, video, 1);
         var obstacle = Assert.Single(preview["obstacles"]!.AsArray())!;
