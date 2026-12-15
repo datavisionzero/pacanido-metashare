@@ -59,6 +59,8 @@ const GROUP_INTROS: Record<string, string> = {
   landing:
     'What signed-out visitors see beside the sign-in form. By default they see only the name and logo.',
   moderation: 'How catalog changes and file matches are published.',
+  security:
+    'Who must use two-factor authentication, and how long members can cancel an account deletion. After a stricter policy, members it newly covers must set up two-factor authentication at their next request before they can continue.',
   audit: 'How long the audit log keeps each entry.',
 };
 

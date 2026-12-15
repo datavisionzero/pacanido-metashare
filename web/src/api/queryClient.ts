@@ -3,12 +3,14 @@ import { isApiError } from './client';
 import { queryKeys } from './queryKeys';
 
 /**
- * Codes that mean the member's access changed while signed in: a pending email verification or a document to
- * acknowledge. The bootstrap reports the new state, so the app reloads it and shows the step to complete.
+ * Codes that mean the member's access changed while signed in: a pending email verification, a document to
+ * acknowledge, mandatory two-factor enrollment, or a pending deletion. The bootstrap reports the new state, so the app reloads it and shows the step to complete.
  */
 export const ACCESS_CHANGED_CODES: ReadonlySet<string> = new Set([
   'email_verification_required',
   'acknowledgment_required',
+  'two_factor_enrollment_required',
+  'deletion_pending',
 ]);
 
 /** Whether an error asks the app to reload the bootstrap. */

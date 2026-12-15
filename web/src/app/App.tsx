@@ -4,24 +4,34 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { createQueryClient, useBootstrap } from '../api';
 import { LoadingState, ServiceFailureState, ToastProvider } from '../components';
 import { ErrorBoundary } from './ErrorBoundary';
-import { LimitedRoutes, SetupRoutes, SignedInRoutes, SignedOutRoutes } from './routes';
+import { sessionStep } from './nextStep';
+import {
+  LimitedRoutes,
+  SecondFactorRoutes,
+  SetupRoutes,
+  SignedInRoutes,
+  SignedOutRoutes,
+} from './routes';
 import { SignedInMemberContext } from './useSession';
 
 /**
- * Decides between setup, the signed-out landing page, a limited session, and the signed-in shell
- * from GET /api/web/bootstrap.
+ * Decides between setup, the signed-out landing page, the second sign-in step, a limited session, and the
+ * signed-in shell from GET /api/web/bootstrap.
  */
 export function Boot() {
   const bootstrap = useBootstrap();
 
   if (bootstrap.data) {
     if (bootstrap.data.setup === 'pending') return <SetupRoutes />;
-    if (!bootstrap.data.session) return <SignedOutRoutes />;
-    // A limited session reaches only one step, such as email verification, until it is complete.
-    const limitedTo = bootstrap.data.access?.limitedTo;
+    const step = sessionStep(bootstrap.data);
+    if (!bootstrap.data.session) {
+      // A correct password for an account with 2FA: only the second factor remains.
+      return step === 'two_factor_code' ? <SecondFactorRoutes /> : <SignedOutRoutes />;
+    }
+    // A limited session reaches only one step, such as 2FA enrollment, until it is complete.
     return (
       <SignedInMemberContext value={bootstrap.data.session.member}>
-        {limitedTo ? <LimitedRoutes reason={limitedTo} /> : <SignedInRoutes />}
+        {step && step !== 'two_factor_code' ? <LimitedRoutes step={step} /> : <SignedInRoutes />}
       </SignedInMemberContext>
     );
   }

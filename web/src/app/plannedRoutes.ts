@@ -56,12 +56,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'moderator',
   },
   {
-    path: 'admin/members/*',
-    title: 'Members',
-    purpose: 'Manage roles, restrictions, and accounts.',
-    minRole: 'administrator',
-  },
-  {
     path: 'admin/profile-reports/*',
     title: 'Profile reports',
     purpose: 'Resolve reports about member profiles.',

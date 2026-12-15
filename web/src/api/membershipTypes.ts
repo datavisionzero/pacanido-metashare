@@ -135,7 +135,11 @@ export interface PendingAcknowledgment {
   restriction: Exclude<AcknowledgmentRestriction, 'none'>;
 }
 
-export type LimitedReason = 'email_verification_required' | 'acknowledgment_required';
+export type LimitedReason =
+  | 'email_verification_required'
+  | 'acknowledgment_required'
+  | 'two_factor_enrollment_required'
+  | 'deletion_pending';
 
 export interface AccessState {
   restriction: AcknowledgmentRestriction;
@@ -144,6 +148,10 @@ export interface AccessState {
   /** The step a limited session must complete before the rest of the app opens. */
   /** A LimitedReason; future steps may add other codes. */
   limitedTo?: string | null;
+  /** The share's policy requires the member to set up two-factor authentication first. */
+  twoFactorEnrollmentRequired?: boolean;
+  /** When a pending deletion becomes final. */
+  deletionFinalAt?: string | null;
 }
 
 // ---- Account ----

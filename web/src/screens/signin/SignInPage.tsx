@@ -1,27 +1,15 @@
 import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import { FileText } from 'lucide-react';
-import { isApiError, useSignIn, type Landing, type LandingCounts } from '../../api';
+import { useSignIn, type Landing, type LandingCounts } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
 import { shareDisplayName, useDocumentTitle, useLanding, useShare } from '../../app/useSession';
 import { Button, Markdown, Notice, PasswordField, ShareLogo, TextField } from '../../components';
-import { formatCount, formatWait } from '../../lib/format';
+import { formatCount } from '../../lib/format';
 import { documentPath } from '../documents/documentLabels';
+import { signInErrorMessage } from './signInMessages';
+import { useSignInNotice } from './signInNotice';
 import './Landing.css';
-
-function signInError(error: unknown): string {
-  if (!isApiError(error)) return 'Sign-in failed. Try again.';
-  switch (error.code) {
-    case 'invalid_credentials':
-      return 'The username or password is incorrect.';
-    case 'too_many_attempts':
-      return error.retryAfter
-        ? `Too many sign-in attempts. Try again in ${formatWait(error.retryAfter)}.`
-        : 'Too many sign-in attempts. Wait a few minutes and try again.';
-    default:
-      return error.message;
-  }
-}
 
 const COUNT_LABELS: { key: keyof LandingCounts; singular: string; plural: string }[] = [
   { key: 'videos', singular: 'video', plural: 'videos' },
@@ -108,6 +96,8 @@ function SignInForm(): ReactNode {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [missing, setMissing] = useState<{ username?: string; password?: string }>({});
+  const notice = useSignInNotice();
+  const failure = signIn.isError ? signInErrorMessage(signIn.error) : null;
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -126,7 +116,16 @@ function SignInForm(): ReactNode {
   return (
     <>
       <h1>Sign in</h1>
-      {signIn.isError && <Notice tone="danger">{signInError(signIn.error)}</Notice>}
+      {notice && !signIn.isError && !signIn.isPending && (
+        <Notice tone={notice.tone} title={notice.title}>
+          {notice.text}
+        </Notice>
+      )}
+      {failure && (
+        <Notice tone="danger" title={failure.title}>
+          {failure.text}
+        </Notice>
+      )}
       <form noValidate onSubmit={submit} aria-label={`Sign in to ${shareDisplayName(share)}`}>
         <TextField
           id="sign-in-username"
@@ -158,11 +157,16 @@ function SignInForm(): ReactNode {
           Sign in
         </Button>
       </form>
-      {share.registration === 'open' && (
-        <p className="text-secondary">
-          New here? <Link to="/join">Create an account</Link>
+      <div className="sign-in-links">
+        <p>
+          <Link to="/forgot-password">Forgot your password?</Link>
         </p>
-      )}
+        {share.registration === 'open' && (
+          <p className="text-secondary">
+            New here? <Link to="/join">Create an account</Link>
+          </p>
+        )}
+      </div>
     </>
   );
 }

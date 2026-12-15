@@ -174,10 +174,49 @@ const KNOWN: Record<string, FieldSpec> = {
     label: 'Catalog artwork',
     control: { kind: 'checkbox', label: 'Members can upload covers and images' },
   },
+  'security.two_factor_policy': {
+    label: 'Two-factor authentication',
+    control: {
+      kind: 'radio',
+      options: [
+        {
+          value: 'optional',
+          label: 'Optional',
+          description: 'Every member can turn it on. Nobody must.',
+        },
+        {
+          value: 'privileged_accounts',
+          label: 'Privileged accounts',
+          description: 'Required for Moderators and Administrators.',
+        },
+        {
+          value: 'trusted_accounts',
+          label: 'Trusted accounts',
+          description: 'Required for Trusted Contributors, Moderators, and Administrators.',
+        },
+        {
+          value: 'all_accounts',
+          label: 'All accounts',
+          description: 'Required for every member, including Readers and Contributors.',
+        },
+      ],
+    },
+  },
+  'accounts.deletion_grace_days': {
+    label: 'Deletion grace period (days)',
+    control: { kind: 'number', min: 0, max: 365 },
+  },
   'audit.retention_days': {
     label: 'Keep audit entries for (days)',
     control: { kind: 'number', min: 1, max: 3650 },
   },
+};
+
+/** Who a 2FA policy covers, for the confirmation of a change. Optional covers nobody. */
+const TWO_FACTOR_COVERAGE: Record<string, string> = {
+  privileged_accounts: 'Moderators and Administrators',
+  trusted_accounts: 'Trusted Contributors, Moderators, and Administrators',
+  all_accounts: 'All members',
 };
 
 /** A readable label for a key the web app does not know, for example "contributions.max_open" → "Max open". */
@@ -300,6 +339,22 @@ export function consequencesOf(
   }
   if (changed('email.smtp.enabled') && changes['email.smtp.enabled'] === false) {
     result.push('The share stops sending email, including verification links and invitations.');
+  }
+  if (changed('security.two_factor_policy')) {
+    const covered = TWO_FACTOR_COVERAGE[String(changes['security.two_factor_policy'])];
+    if (covered) {
+      result.push(
+        `${covered} without two-factor authentication must set it up before they can continue, including those signed in now. Until then their API keys do not work.`,
+      );
+    } else {
+      result.push('Members may turn two-factor authentication off again.');
+    }
+  }
+  const grace = changes['accounts.deletion_grace_days'];
+  if (changed('accounts.deletion_grace_days') && grace === 0) {
+    result.push(
+      'Account deletion becomes immediate and irreversible. Members can no longer cancel a deletion.',
+    );
   }
   const retention = changes['audit.retention_days'];
   const before = current['audit.retention_days'];

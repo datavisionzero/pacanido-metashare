@@ -36,6 +36,7 @@ import type {
   SignInRequest,
 } from './types';
 import type { SetupResult } from './membershipTypes';
+import type { SignInStep } from './securityTypes';
 
 export const api = {
   getBootstrap: (signal?: AbortSignal) => apiRequest<Bootstrap>('GET', paths.bootstrap, { signal }),
@@ -43,8 +44,9 @@ export const api = {
   completeSetup: (body: SetupRequest) =>
     apiRequest<SetupResult>('POST', paths.setup, { body, anonymous: true }),
 
+  /** Starts a session, or answers 202 with the second-factor step when the account uses 2FA. */
   signIn: (body: SignInRequest) =>
-    apiRequest<Session>('POST', paths.session, { body, anonymous: true }),
+    apiRequest<Session | SignInStep>('POST', paths.session, { body, anonymous: true }),
 
   signOut: () => apiRequest<undefined>('DELETE', paths.session),
 

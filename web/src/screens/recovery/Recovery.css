@@ -1,0 +1,9 @@
+.recovery-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.recovery-form .code-input input {
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+}

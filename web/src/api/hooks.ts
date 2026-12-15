@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { setCsrfToken } from './client';
 import { api } from './endpoints';
+import { isSignInStep } from './security';
 import { queryKeys } from './queryKeys';
 import type {
   Bootstrap,
@@ -11,6 +12,7 @@ import type {
   SetupRequest,
   SignInRequest,
 } from './types';
+import type { SignInStep } from './securityTypes';
 
 // ---- Bootstrap and session ----
 
@@ -27,43 +29,61 @@ export function useBootstrap() {
 }
 
 /** Stores a new session in memory and in the bootstrap cache so the shell renders at once. */
-function useApplySession() {
+export function useApplySession() {
   const queryClient = useQueryClient();
   return (session: Session | null) => {
     setCsrfToken(session?.csrfToken ?? null);
-    queryClient.setQueryData<Bootstrap>(queryKeys.bootstrap, (current) =>
-      current ? { ...current, session } : current,
-    );
+    queryClient.setQueryData<Bootstrap>(queryKeys.bootstrap, (current) => {
+      if (!current) return current;
+      // Without a session no step remains, including a sign-in that waited for the second factor.
+      return session
+        ? { ...current, session }
+        : { ...current, session, nextStep: null, signIn: null };
+    });
   };
 }
 
-/** A new session with the bootstrap read right after it, or null when that read failed. */
-interface StartedSession {
-  session: Session;
+/**
+ * A new session, or a sign-in that waits for the second factor, with the bootstrap read right after it. The bootstrap
+ * is null when that read failed.
+ */
+export interface StartedSession {
+  session: Session | null;
+  step: SignInStep | null;
   bootstrap: Bootstrap | null;
 }
 
 /**
  * Starts a session and reads the bootstrap before the app switches to the signed-in shell, so a member who must
- * verify an address or acknowledge a document lands on that step at once. The session and the fresh bootstrap are
- * stored together in onSuccess, in the same batch as the caller's own callbacks.
+ * enter a second factor, verify an address, or acknowledge a document lands on that step at once. The session and
+ * the fresh bootstrap are stored together in onSuccess, in the same batch as the caller's own callbacks.
  */
-function startSession<T>(start: (body: T) => Promise<Session>) {
+export function startSession<T>(start: (body: T) => Promise<Session | SignInStep>) {
   return async (body: T): Promise<StartedSession> => {
-    const session = await start(body);
-    setCsrfToken(session.csrfToken);
+    const result = await start(body);
+    const step = isSignInStep(result) ? result : null;
+    const session = step ? null : (result as Session);
+    setCsrfToken(session?.csrfToken ?? null);
     const bootstrap = await api.getBootstrap().catch(() => null);
-    return { session, bootstrap };
+    return { session, step, bootstrap };
   };
 }
 
-function useApplyStartedSession() {
+export function useApplyStartedSession() {
   const queryClient = useQueryClient();
-  return ({ session, bootstrap }: StartedSession) => {
-    setCsrfToken(session.csrfToken);
+  return ({ session, step, bootstrap }: StartedSession) => {
+    setCsrfToken(session?.csrfToken ?? null);
     queryClient.setQueryData<Bootstrap>(queryKeys.bootstrap, (current) => {
       const base = bootstrap ?? current;
-      return base ? { ...base, session: bootstrap?.session ?? session } : base;
+      if (!base) return base;
+      if (session) return { ...base, session: bootstrap?.session ?? session };
+      // The password was right and the second factor is still missing: there is no session yet.
+      return {
+        ...base,
+        session: null,
+        nextStep: 'two_factor_code',
+        signIn: bootstrap?.signIn ?? step,
+      };
     });
   };
 }
