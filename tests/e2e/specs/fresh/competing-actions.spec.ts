@@ -85,9 +85,8 @@ test("Stale decision: a decision after a competing one is not applied and shows 
   await dialog.getByRole("button", { name: "Reject" }).click();
 
   await expect(admin.getByText("Your decision was not applied")).toBeVisible();
-  await expect(
-    admin.getByText(/This submission was already approved\./),
-  ).toBeVisible();
+  // The reason typed before the refusal is kept on the page.
+  await expect(admin.getByText("Duplicate of an existing video.")).toBeVisible();
   await expect(admin.getByText(/It was approved by e2e-admin\./)).toBeVisible();
   await expect(admin.getByRole("button", { name: "Reject" })).toHaveCount(0);
   await expect(admin.getByText("Approved", { exact: true })).toBeVisible();
