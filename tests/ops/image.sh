@@ -82,6 +82,20 @@ scenario_image() {
   fi
 }
 
+# documented_commands <markdown-file>: the commands in the first column of the file's table whose header starts with
+# "| Command | Purpose", sorted and comma-terminated like the binary's list. Options and arguments are dropped.
+documented_commands() {
+  awk '/^\| Command \| Purpose/ { on = 1; next }
+    on && /^\|---/ { next }
+    on && /^\|/ {
+      cell = $0; sub(/^\| *`/, "", cell); sub(/`.*/, "", cell)
+      n = split(cell, words, " "); out = ""
+      for (i = 1; i <= n && i <= 2; i++) { if (words[i] !~ /^[a-z]+$/) break; out = out (out == "" ? "" : " ") words[i] }
+      print out; next
+    }
+    on { exit }' "$1" | sort | tr '\n' ','
+}
+
 scenario_cli() {
   step "Command surface: exactly the eight documented commands, each with help"
   capture help docker run --rm "$IMAGE" --help
@@ -102,6 +116,12 @@ scenario_cli() {
   sorted=$(printf '%s' "$leaves" | tr ',' '\n' | sort | tr '\n' ',')
   expect_eq "$sorted" "admin recover,backup create,backup restore,backup verify,setup code,setup init,status,version," \
     "the leaf commands are exactly the eight commands of the vision"
+
+  local doc listed
+  for doc in Vision.md README.md docs/Deployment.md; do
+    listed=$(documented_commands "$REPO_ROOT/$doc")
+    expect_eq "$listed" "$sorted" "the command table of $doc lists exactly the commands the binary offers"
+  done
 
   local command name
   for command in "setup code" "setup init" "status" "version" "backup create" "backup verify" "backup restore" "admin recover"; do
