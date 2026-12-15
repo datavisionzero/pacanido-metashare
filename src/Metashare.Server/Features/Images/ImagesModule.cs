@@ -79,7 +79,7 @@ public sealed class ImagesModule : IFeatureModule
         services.AddScoped<Archive.IArchivedRecordReferences, ArchivedRecordImages>();
         services.AddScoped<Merges.IRecordMergeHandler, RecordMergeImages>();
         services.AddScoped<History.IRevisionRestorationCheck, ImageRestorationCheck>();
-        services.AddSingleton(new SettingsGroup("member_profiles", "Member profiles", 60, [ShareSettings.ProfilePicturesEnabled]));
+        services.AddSingleton(new SettingsGroup("member_profiles", "Member profiles", 60, [ShareSettings.CommunityProfilesEnabled, ShareSettings.ProfilePicturesEnabled]));
         services.AddScoped<IShareSettingsChangeHandler, ArtworkSettingsChangeHandler>();
         services.AddScoped<IMemberLifecycleHandler, ProfilePictureLifecycleHandler>();
         services.AddScoped<IScheduledActionHandler, ImageCleanupHandler>();

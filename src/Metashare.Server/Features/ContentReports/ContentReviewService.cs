@@ -84,7 +84,8 @@ public sealed record RestrictedMaterial(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ImageHidden = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PictureId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ProfileRestricted = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ProfileRestricted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Bio = null);
 
 public sealed record ReportedSubjectDetail(
     string SubjectKey,
@@ -462,7 +463,8 @@ public sealed class ContentReviewService(
                     var part = Part(RestrictionScopes.Profile);
                     part.MemberId = memberId;
                     part.Field = ProfileRestrictions.DisplayNameField;
-                    part.ValueDigests = member.DisplayName is { Length: > 0 } name ? [ProfileRestrictions.DigestOf(name)] : [];
+                    // The bio is hidden with the display name (decision record 0028): both digests share the part.
+                    part.ValueDigests = [.. new[] { member.DisplayName, member.Bio }.Where(v => v is { Length: > 0 }).Select(v => ProfileRestrictions.DigestOf(v!))];
                     db.Add(part);
                     var picture = await db.Set<ImageReferenceEntity>().AsNoTracking()
                         .Where(r => r.HolderKind == ImageHolderKinds.Profile && r.MemberId == memberId)
@@ -535,7 +537,7 @@ public sealed class ContentReviewService(
                         .Where(r => r.HolderKind == ImageHolderKinds.Profile && r.MemberId == memberId)
                         .Select(r => r.UseId).FirstOrDefaultAsync(cancellationToken);
                     var restricted = await db.Set<ContentRestrictionEntity>().AnyAsync(r => r.MemberId == memberId && r.LiftedAt == null, cancellationToken);
-                    return new RestrictedMaterial(DisplayName: member?.DisplayName, PictureId: picture, ProfileRestricted: restricted);
+                    return new RestrictedMaterial(DisplayName: member?.DisplayName, PictureId: picture, ProfileRestricted: restricted, Bio: member?.Bio);
                 }
             default:
                 return new RestrictedMaterial();
@@ -651,6 +653,10 @@ public static class ProfileRestrictions
         return await db.Set<ContentRestrictionEntity>().AnyAsync(r => r.MemberId == memberId && r.Scope == RestrictionScopes.Profile
             && r.LiftedAt == null && r.ValueDigests.Contains(digest), cancellationToken);
     }
+
+    /// <summary>Whether a profile text of the member (display name or bio) is hidden by an active profile restriction.</summary>
+    public static Task<bool> HidesValueAsync(MetashareDbContext db, Guid memberId, string? value, CancellationToken cancellationToken) =>
+        HidesDisplayNameAsync(db, memberId, value, cancellationToken);
 
     /// <summary>The display name other members may see: none while it is hidden.</summary>
     public static async Task<string?> VisibleDisplayNameAsync(MetashareDbContext db, Guid memberId, string? displayName, CancellationToken cancellationToken) =>

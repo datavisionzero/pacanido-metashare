@@ -82,6 +82,9 @@ public static class BackupTables
     public static readonly IReadOnlySet<string> Included = new SortedSet<string>(StringComparer.Ordinal)
     {
         "account_codes",
+        "admin_conversations",
+        "admin_messages",
+        "announcements",
         "api_keys",
         "api_request_allowance",
         "api_usage_daily",
@@ -105,7 +108,10 @@ public static class BackupTables
         "image_uses",
         "invitations",
         "members",
+        "notification_digests",
+        "notification_preferences",
         "notifications",
+        "onboarding_progress",
         "profile_drafts",
         "profile_revisions",
         "profiles",

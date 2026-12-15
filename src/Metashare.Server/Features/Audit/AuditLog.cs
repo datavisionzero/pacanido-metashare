@@ -77,6 +77,11 @@ public static class AuditActions
 
     // Catalog moderation (decision record 0020).
     public const string RecordMerged = "record.merged";
+
+    // Community communication (decision record 0028). Entries name the announcement, never its text.
+    public const string AnnouncementPublished = "announcement.published";
+    public const string AnnouncementUpdated = "announcement.updated";
+    public const string AnnouncementDeleted = "announcement.deleted";
 }
 
 public sealed class AuditEntryEntity

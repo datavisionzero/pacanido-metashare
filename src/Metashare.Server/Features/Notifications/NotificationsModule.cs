@@ -12,6 +12,10 @@ public sealed class NotificationsModule : IFeatureModule
         services.AddScoped<INotifier, DatabaseNotifier>();
         services.AddScoped<NotificationService>();
         services.AddScoped<IMemberLifecycleHandler, NotificationLifecycleHandler>();
+        services.AddScoped<NotificationPreferenceService>();
+        services.AddScoped<NotificationRelevance>();
+        services.AddSingleton<NotificationEmailDispatcher>();
+        services.AddHostedService<NotificationEmailWorker>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -26,5 +30,12 @@ public sealed class NotificationsModule : IFeatureModule
             service.MarkReadAsync(current.Require(), id, ct)).WithMetadata(new ExemptFromWriteChecksAttribute());
         notifications.MapPost("/read-all", (RequestActor current, NotificationService service, CancellationToken ct) =>
             service.MarkAllReadAsync(current.Require(), ct)).WithMetadata(new ExemptFromWriteChecksAttribute());
+
+        // Delivery settings are personal and change nothing in the share, so a write restriction does not block them.
+        var settings = routes.Web.MapGroup("/account/notification-settings");
+        settings.MapGet("", (RequestActor current, NotificationPreferenceService service, CancellationToken ct) =>
+            service.GetAsync(current.Require(), ct));
+        settings.MapPut("", (UpdateNotificationSettingsRequest request, RequestActor current, NotificationPreferenceService service, CancellationToken ct) =>
+            service.UpdateAsync(current.Require(), request, ct)).WithMetadata(new ExemptFromWriteChecksAttribute());
     }
 }
