@@ -130,4 +130,69 @@ public sealed class M3RestoreDowntimeTests(PostgresFixture postgres)
         Assert.StartsWith("approved", await ReviewScenario.SubmissionStateAsync(restored, timed), StringComparison.Ordinal);
         Assert.Equal(1, await IntegrationScenario.StoredNoticeCountAsync(restored, world.Carla.Id(), "submission_closed", corrected));
     }
+
+    [Fact]
+    [Trait("Case", "M3-17")]
+    public async Task Under_review_only_Administrators_moderate_and_archive_retention_and_history_expiry_still_run_on_schedule()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var mona = await share.AddModeratorAsync(world.Admin, "mona");
+        await world.Admin.SetRetentionDaysAsync(1);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "person", new { name = "Ada Keeper" }),
+            M2Scenario.Create("b", "person", new { name = "Bea Keeper" }, "A different person."),
+            M2Scenario.Create("t1", "tag", new { name = "Harbors" }),
+            M2Scenario.Create("t2", "tag", new { name = "Ports" }),
+            M2Scenario.Create("v", "video", new { title = "Lighthouse keeper" }));
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(ids["v"], "video", 1, new { title = "Lighthouse keepers" }));
+        await mona.ArchiveAsync(ids["a"], "A test entry.");
+        var request = await world.Carla.RequestArchivalAsync(ids["b"]);
+        using var directory = new BackupDirectory();
+        var (path, _) = await share.CreateBackupAsync(directory);
+
+        var target = await postgres.CreateDatabaseAsync();
+        await BackupScenario.RestoreAsync(target, path, share.Clock);
+        // The share comes back 31 days later, still under review.
+        await using var restored = await TestShare.StartAsync(postgres, new TestShareOptions { Database = target, StartAt = share.Clock.GetUtcNow().AddDays(31) });
+        await Task.WhenAll(restored.RunDueActionsAsync(), restored.RunDueActionsAsync());
+
+        // Retention deletion and history expiry follow their schedule; the open request waits for a reviewer.
+        Assert.Equal("deleted", await HashScenario.RecordStateAsync(restored, ids["a"]));
+        Assert.Equal(1L, await ArchiveScenario.CountAsync(restored, $"SELECT count(*) FROM record_revisions WHERE record_id = '{ids["v"]}' AND revision = 1 AND document IS NULL"));
+        Assert.Equal(1L, await ArchiveScenario.CountAsync(restored, $"SELECT count(*) FROM audit_log WHERE action = 'archive.record_deleted' AND subject_id = '{ids["a"]}'"));
+        Assert.StartsWith("pending", await ReviewScenario.SubmissionStateAsync(restored, request), StringComparison.Ordinal);
+
+        // A Moderator's and a Contributor's restored sessions no longer work for any M3 action, and neither can sign in.
+        var oldMona = restored.WithCookiesOf(mona);
+        foreach (var (method, url, body) in new (HttpMethod, string, object?)[]
+        {
+            (HttpMethod.Post, $"/api/web/moderation/records/{ids["v"]}/archive", new { reason = "Duplicate." }),
+            (HttpMethod.Post, "/api/web/review/merges/preview", new { survivorId = ids["t1"], retiredId = ids["t2"] }),
+            (HttpMethod.Get, $"/api/web/moderation/records/{ids["a"]}/archived-correction", null),
+            (HttpMethod.Get, "/api/web/review/match-reports", null),
+            (HttpMethod.Get, $"/api/web/records/{ids["v"]}/history", null),
+        })
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await oldMona.SendAsync(method, url, body)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await restored.WithCookiesOf(world.Carla).SendAsync(HttpMethod.Post, $"/api/web/records/{ids["t1"]}/archival-requests", new { reason = "Duplicate." })).StatusCode);
+        Assert.Equal((HttpStatusCode.Forbidden, RestoreReviewCheck.Code), await restored.TrySignInAsync("mona"));
+        Assert.Equal((HttpStatusCode.Forbidden, RestoreReviewCheck.Code), await restored.TrySignInAsync("carla"));
+
+        // The Administrator moderates during the review: the open request is decided and duplicates are merged.
+        var admin = restored.NewMember();
+        await admin.SignInAsync(ShareScenario.AdministratorName);
+        await admin.ApproveAsync(request, 1);
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(restored, ids["b"]));
+        var merge = await admin.PostAsync<JsonObject>("/api/web/review/merges/preview", new { survivorId = ids["t1"], retiredId = ids["t2"] });
+        await M2Scenario.ReadCreatedAsync<JsonObject>(await admin.SendAsync(HttpMethod.Post, "/api/web/review/merges", new
+        {
+            survivorId = ids["t1"],
+            retiredId = ids["t2"],
+            reason = "Same tag twice.",
+            previewToken = merge["previewToken"]!.GetValue<string>(),
+        }));
+        Assert.Equal("retired", await HashScenario.RecordStateAsync(restored, ids["t2"]));
+    }
 }
