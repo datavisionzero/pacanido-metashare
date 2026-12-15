@@ -8,7 +8,7 @@ export interface LinkName {
   name: string;
   type?: RecordType;
   /** Set when the linked record is part of this proposal. */
-  inProposal?: 'new' | 'edit';
+  inProposal?: 'new' | 'edit' | 'reactivate';
 }
 
 export type NameOf = (id: string) => LinkName | null;
@@ -38,7 +38,8 @@ export function useProposalNames(items: readonly ProposalItem[]) {
         return {
           name: itemTitle(item) || 'Untitled',
           type: item.type,
-          inProposal: item.action === 'create' ? 'new' : 'edit',
+          inProposal:
+            item.action === 'create' ? 'new' : item.action === 'reactivate' ? 'reactivate' : 'edit',
         };
       }
       const record = records.get(id);

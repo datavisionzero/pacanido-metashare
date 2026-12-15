@@ -18,18 +18,10 @@ import {
 import './Community.css';
 
 /**
- * The home page's community block: the optional getting-started checklist until the member dismisses it or finishes
- * it, and the latest announcement. Dismissing never waives required steps such as acknowledgments.
+ * The home page's community blocks: the optional getting-started checklist until the member dismisses it or finishes
+ * it (dismissing never waives required steps such as acknowledgments), and the latest announcement. The home page
+ * places them after the member's own tasks.
  */
-export function HomeCommunity() {
-  return (
-    <>
-      <OnboardingChecklist />
-      <LatestAnnouncement />
-    </>
-  );
-}
-
 export function OnboardingChecklist() {
   const onboarding = useOnboarding();
   const dismiss = useDismissOnboarding();
@@ -126,7 +118,7 @@ function StepItem({
   );
 }
 
-function LatestAnnouncement() {
+export function LatestAnnouncement() {
   const announcements = useAnnouncements();
   const latest = announcements.data?.items[0];
   if (!latest) return null;

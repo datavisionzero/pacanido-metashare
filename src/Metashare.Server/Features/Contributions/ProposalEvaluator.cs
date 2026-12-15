@@ -418,6 +418,45 @@ public sealed class ProposalEvaluator(
     public static VersionValues ValuesOf(VideoVersionEntity version) =>
         new(version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds);
 
+    /// <summary>
+    /// Names of the published records a stored proposal links to, and of those its edited records linked to in the
+    /// revision it was based on and link to now, so a comparison reads links (also removed ones) as names instead of
+    /// IDs. Withheld records stay out.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, LinkedRecordView>> LinkedNamesAsync(
+        IReadOnlyList<ProposalItem> items, CancellationToken cancellationToken)
+    {
+        var edits = items.Where(i => i.Action.LocksRecord()).ToDictionary(i => i.Ref, StringComparer.Ordinal);
+        var editIds = edits.Keys.ToArray();
+        var published = new List<(RecordType Type, string Document)>();
+        if (editIds.Length > 0)
+        {
+            published.AddRange((await db.Set<RecordEntity>().AsNoTracking().Where(r => editIds.Contains(r.Id)).ToListAsync(cancellationToken))
+                .Select(r => (edits[r.Id].Type, r.Document)));
+            var baseRevisions = edits.Values.Where(i => i.BaseRevision is not null).Select(i => i.BaseRevision!.Value).Distinct().ToArray();
+            published.AddRange((await db.Set<RecordRevisionEntity>().AsNoTracking()
+                    .Where(r => editIds.Contains(r.RecordId) && baseRevisions.Contains(r.Revision) && r.Document != null)
+                    .ToListAsync(cancellationToken))
+                .Where(r => edits[r.RecordId].BaseRevision == r.Revision)
+                .Select(r => (edits[r.RecordId].Type, r.Document!)));
+        }
+        var targets = ReferenceRules.Targets(items.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)))
+            .Concat(published.SelectMany(p => RecordLinks.Of(p.Type, RecordDocuments.Deserialize(p.Type, p.Document).ToJson()).Select(l => l.TargetId)))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (targets.Length == 0)
+        {
+            return new Dictionary<string, LinkedRecordView>(StringComparer.Ordinal);
+        }
+        var restricted = await restrictions.CurrentAsync(cancellationToken);
+        var rows = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => targets.Contains(r.Id) && r.State == RecordStates.Published)
+            .ToListAsync(cancellationToken);
+        return rows.Where(r => !restricted.IsWithheld(r.Id)).ToDictionary(
+            r => r.Id,
+            r => new LinkedRecordView(r.Type, RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label),
+            StringComparer.Ordinal);
+    }
+
     public async Task<EvaluatedProposal> EvaluateAsync(
         IReadOnlyList<ProposalItem> input, string outcome, EvaluationOptions? options, CancellationToken cancellationToken)
     {
@@ -662,8 +701,22 @@ public sealed class ProposalEvaluator(
                 errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
             }
         }
-        var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published && !restricted.IsWithheld(id))
-            .ToDictionary(id => id, id => new LinkedRecordView(known[id].Type, RecordDocuments.Deserialize(RecordTypes.Parse(known[id].Type), known[id].Document).Label), StringComparer.Ordinal);
+        // The comparison shows the published side too, so a link the proposal removes needs its name as well.
+        var publishedTargets = normalized.Where(i => currentDocuments.ContainsKey(i.Ref))
+            .SelectMany(i => RecordLinks.Of(i.Type, currentDocuments[i.Ref].ToJson()).Select(l => l.TargetId))
+            .ToHashSet(StringComparer.Ordinal);
+        var removedOnly = publishedTargets.Where(id => !known.ContainsKey(id)).ToArray();
+        var removedTargets = removedOnly.Length == 0
+            ? new Dictionary<string, RecordEntity>(StringComparer.Ordinal)
+            : await db.Set<RecordEntity>().AsNoTracking()
+                .Where(r => removedOnly.Contains(r.Id))
+                .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
+        RecordEntity? Named(string id) =>
+            known.TryGetValue(id, out var record) || removedTargets.TryGetValue(id, out record) ? record : null;
+        var linked = referenced.Concat(publishedTargets).Distinct(StringComparer.Ordinal)
+            .Select(id => (Id: id, Record: Named(id)))
+            .Where(entry => entry.Record is { State: RecordStates.Published } && !restricted.IsWithheld(entry.Id))
+            .ToDictionary(entry => entry.Id, entry => new LinkedRecordView(entry.Record!.Type, RecordDocuments.Deserialize(RecordTypes.Parse(entry.Record.Type), entry.Record.Document).Label), StringComparer.Ordinal);
 
         // 4b. Artwork: the images the author may reference, and no image changes while artwork is switched off.
         var author = await ArtworkEvaluation.AuthorOfAsync(db, options.AuthorId, options.Submission, cancellationToken);

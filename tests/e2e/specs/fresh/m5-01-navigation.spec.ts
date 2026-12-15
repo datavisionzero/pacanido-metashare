@@ -3,7 +3,12 @@ import path from "node:path";
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
-import { horizontalOverflow, proposeVideo } from "../../support/catalog";
+import {
+  horizontalOverflow,
+  propose,
+  proposeVideo,
+  publishedRecord,
+} from "../../support/catalog";
 import { addMember } from "../../support/hashes";
 import { localPath } from "../../support/membership";
 import { changeRole, requestChanges } from "../../support/review";
@@ -197,7 +202,7 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
   expect(await navigationLinks(reader)).toEqual([...MAIN, HELP]);
   const readerHeader = reader.getByRole("banner");
   await expect(
-    readerHeader.getByRole("searchbox", { name: "Search the catalog" }),
+    readerHeader.getByRole("combobox", { name: "Search the catalog" }),
   ).toBeVisible();
   await expect(
     readerHeader.getByRole("link", { name: /^Notifications/ }),
@@ -349,9 +354,29 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   browser,
 }) => {
   const admin = await share.api("admin");
+  const ids: string[] = [];
   for (const title of ["Coastal Morning Run", "Northern Ferry"]) {
-    expect((await proposeVideo(admin, title)).outcome).toBe("published");
+    const published = await proposeVideo(admin, title);
+    expect(published.outcome).toBe("published");
+    ids.push(published.recordId!);
   }
+  // A later edit of a published video puts it under Recently updated.
+  const ferry = await publishedRecord(admin, ids[1]!);
+  const edited = await propose(admin, [
+    {
+      ref: ids[1]!,
+      type: "video",
+      action: "edit",
+      baseRevision: ferry.revision,
+      document: { ...ferry.document, description: "Night crossing." },
+    },
+  ]);
+  expect(edited.outcome).toBe("published");
+  // An announcement for every member.
+  const announced = await admin.post("/api/web/admin/announcements", {
+    data: { title: "Catalog cleanup week", body: "Help fill in studios." },
+  });
+  expect(announced.ok(), await announced.text()).toBe(true);
   const contributorApi = await share.api("contributor");
   const returned = await proposeVideo(contributorApi, "Harbor Lights");
   expect(returned.outcome).toBe("submitted");
@@ -375,16 +400,48 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   await expect(corrections).toContainText("Please add the release date.");
   await expect(corrections).toContainText(/Due in .* · .*UTC/);
   const tasks = contributor.getByRole("region", { name: "Your tasks" });
+  const onboarding = contributor.getByRole("region", { name: "Get started" });
+  const announcement = contributor.getByRole("region", {
+    name: "Latest announcement",
+  });
+  const help = contributor.getByRole("region", {
+    name: "Help improve the catalog",
+  });
   const recent = contributor.getByRole("region", { name: "Recently added" });
+  const updated = contributor.getByRole("region", { name: "Recently updated" });
   const totals = contributor.getByRole("region", { name: "In this share" });
-  for (const region of [tasks, recent, totals])
-    await expect(region).toBeVisible();
+  const order = [
+    corrections,
+    tasks,
+    onboarding,
+    announcement,
+    help,
+    recent,
+    updated,
+    totals,
+  ];
+  for (const region of order) await expect(region).toBeVisible();
   const tops = await Promise.all(
-    [corrections, tasks, recent, totals].map(
-      async (region) => (await region.boundingBox())!.y,
-    ),
+    order.map(async (region) => (await region.boundingBox())!.y),
   );
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+  await expect(announcement).toContainText("Catalog cleanup week");
+  await expect(
+    updated.getByRole("link", { name: "Northern Ferry" }),
+  ).toBeVisible();
+  await expect(updated).not.toContainText("Coastal Morning Run");
+  // Help improve the catalog: each link opens the filtered list.
+  await expect(
+    help.getByRole("link", { name: "Incomplete videos" }),
+  ).toHaveAttribute("href", "/browse/videos?incomplete=true");
+  await help
+    .getByRole("link", { name: "Videos awaiting a first file version" })
+    .click();
+  await expect(contributor).toHaveURL(/\/browse\/videos\?versions=without$/);
+  await expect(
+    contributor.getByRole("link", { name: "Coastal Morning Run" }),
+  ).toBeVisible();
+  await contributor.goto("/");
   await expect(
     contributor.getByRole("heading", { name: `Welcome to ${share.name}` }),
   ).toHaveCount(0);
@@ -419,6 +476,13 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   await expect(
     reader.getByRole("region", { name: "Changes requested" }),
   ).toHaveCount(0);
+  // Readers get the list of videos awaiting a first version, not the contributor lists.
+  const readerHelp = reader.getByRole("region", {
+    name: "Help improve the catalog",
+  });
+  await expect(readerHelp.getByRole("link")).toHaveText([
+    "Videos awaiting a first file version",
+  ]);
   // Unpublished proposals stay out of the lists and totals.
   await expect(reader.getByRole("main")).not.toContainText("Quiet Pier");
   await expect(reader.getByRole("main")).not.toContainText("Harbor Lights");

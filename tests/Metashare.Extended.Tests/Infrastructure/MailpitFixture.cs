@@ -62,4 +62,11 @@ public sealed class MailpitFixture : IAsyncLifetime
         throw new TimeoutException("No message arrived for the address.");
     }
 
+    /// <summary>The number of messages Mailpit holds for the address.</summary>
+    public async Task<int> CountMessagesAsync(string to)
+    {
+        var search = await Http.GetFromJsonAsync<JsonObject>($"api/v1/search?query={Uri.EscapeDataString($"to:\"{to}\"")}");
+        return search?["messages"]?.AsArray().Count ?? 0;
+    }
+
 }

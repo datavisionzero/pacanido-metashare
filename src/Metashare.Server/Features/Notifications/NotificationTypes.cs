@@ -73,6 +73,7 @@ public static class NotificationTypes
             [NotificationKinds.ReviewRevised, NotificationKinds.ReviewResubmittedToYou]),
         new("review_replies", "Contributor replies", NotificationAudience.Reviewers, [NotificationKinds.ReviewContributorReply]),
         new("review_duplicates", "Potential duplicates", NotificationAudience.Reviewers, [NotificationKinds.ReviewPotentialDuplicates]),
+        new("hash_reports", "Reported OSHash conflicts", NotificationAudience.Reviewers, [NotificationKinds.ReviewHashReport]),
         new("content_reports", "Catalog content reports", NotificationAudience.Reviewers, ["content_report_received"]),
         new("profile_reports", "Member profile reports", NotificationAudience.Administrators, ["profile_report_received"]),
         new("member_replies", "Member replies to administrative messages", NotificationAudience.Administrators,

@@ -407,6 +407,7 @@ function LinkedChip({ id, type, nameOf, onRemove, onEditLinked, children }: Link
       <span className="linked-chip-name">{name}</span>
       {known?.inProposal === 'new' && <Badge tone="accent">New</Badge>}
       {known?.inProposal === 'edit' && <Badge tone="warning">Edited</Badge>}
+      {known?.inProposal === 'reactivate' && <Badge tone="success">Reactivated</Badge>}
       <span className="linked-chip-actions">
         {children}
         {onEditLinked && (

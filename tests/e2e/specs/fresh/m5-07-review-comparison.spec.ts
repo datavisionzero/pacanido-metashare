@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Browser, Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
 import { horizontalOverflow, propose, publishedRecord } from "../../support/catalog";
@@ -28,6 +28,8 @@ let contributor: APIRequestContext;
 let multi = "";
 let second = "";
 let other = "";
+let mira = { username: "", password: "" };
+let dora = { username: "", password: "" };
 
 async function screenshot(page: Page, name: string, width: number) {
   await page.evaluate(async () => {
@@ -73,13 +75,14 @@ test.beforeAll(async () => {
       { ref: "new-1", type: "video", action: "create", document: { title: SECOND } },
     ])
   ).submissionId!;
-  const dora = await addMember(share, "e2e-dora", "contributor");
+  const doraMember = await addMember(share, "e2e-dora", "contributor");
+  dora = { username: doraMember.member.username, password: doraMember.member.password };
   other = (
-    await propose(dora.api, [
+    await propose(doraMember.api, [
       { ref: "new-1", type: "video", action: "create", document: { title: OTHER } },
     ])
   ).submissionId!;
-  await dora.api.dispose();
+  await doraMember.api.dispose();
 });
 
 test.afterAll(async () => {
@@ -92,6 +95,7 @@ test("M5-07: the reviewer compares a multi-record change with images and keeps t
 }) => {
   const moderator = await addMember(share, "e2e-mira", "trusted_contributor");
   await changeRole(admin, "e2e-mira", "moderator");
+  mira = { username: moderator.member.username, password: moderator.member.password };
   const context = await browser.newContext({
     baseURL: share.url,
     locale: "en-US",
@@ -197,4 +201,99 @@ test("M5-07: the contributor sees the reviewer's comment on the field of the ear
   await expect(comment).toContainText("Revision 1");
   await screenshot(page, "submission-thread", 390);
   await requestChanges(admin, second, 1, "Add the release year.");
+});
+
+/** A signed-in page for a member created in this file. */
+async function pageFor(browser: Browser, member: { username: string; password: string }): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL: share.url,
+    locale: "en-US",
+    timezoneId: "UTC",
+    viewport: { width: 1360, height: 900 },
+  });
+  const signedIn = await context.request.post("/api/web/session", { data: member });
+  expect(signedIn.ok(), await signedIn.text()).toBe(true);
+  return context.newPage();
+}
+
+test("M5-07: Returned to me lists only resubmissions that come back to this reviewer and stays in the address", async ({
+  browser,
+}) => {
+  test.skip(mira.username === "", "Runs after the reviewer flow");
+  // Mira requested changes on the multi-record submission and the author revised it: it returns to her.
+  const page = await pageFor(browser, mira);
+  await page.goto("/review/submissions");
+  await expect(page.getByRole("link", { name: OTHER })).toBeVisible();
+  await page.getByLabel("Returned to me").check();
+  await expect(page).toHaveURL(/[?&]mine=1/);
+  const returned = page.getByRole("row", { name: new RegExp(HARBOR) });
+  await expect(returned).toContainText("Returned to you");
+  await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: SECOND })).toHaveCount(0);
+  await screenshot(page, "review-returned-to-me", 1360);
+
+  // A reload and a round trip through the submission keep the toggle.
+  await page.reload();
+  await expect(page.getByLabel("Returned to me")).toBeChecked();
+  await returned.getByRole("link", { name: HARBOR, exact: false }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/review/submissions/${multi}\\?.*mine=1`));
+  await page.getByRole("link", { name: "Back to the queue" }).first().click();
+  await expect(page.getByLabel("Returned to me")).toBeChecked();
+  await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
+
+  // The same submission is not returned to another reviewer, whose list stays empty, but every reviewer can act on
+  // it: without the toggle it is in the Administrator's queue.
+  const administrator = await share.page(browser, "admin");
+  await administrator.goto("/review/submissions");
+  await administrator.getByLabel("Returned to me").check();
+  await expect(administrator).toHaveURL(/[?&]mine=1/);
+  await expect(administrator.getByRole("link", { name: HARBOR, exact: false })).toHaveCount(0);
+  await expect(administrator.getByRole("link", { name: OTHER })).toHaveCount(0);
+  await administrator.getByLabel("Returned to me").uncheck();
+  await expect(administrator.getByRole("link", { name: HARBOR, exact: false }).first()).toBeVisible();
+});
+
+test("M5-07: a submission thread stays private to its author and the reviewers", async ({ browser }) => {
+  test.skip(dora.username === "", "Runs after the setup");
+  const secret = "Is it Harbour or Harbor?";
+  // Another Contributor: neither the author's view nor the review view shows the thread.
+  const another = await pageFor(browser, dora);
+  await another.goto(`/contributions/submissions/${multi}`);
+  await expect(another.getByRole("heading", { name: "This submission is not available" })).toBeVisible();
+  await expect(another.getByText(secret)).toHaveCount(0);
+  await expect(another.getByText(STUDIO)).toHaveCount(0);
+  await another.goto(`/review/submissions/${multi}`);
+  await expect(another.getByRole("heading", { name: "You do not have access to this page" })).toBeVisible();
+  await expect(another.getByText(secret)).toHaveCount(0);
+  for (const url of [
+    `/api/web/contributions/submissions/${multi}`,
+    `/api/web/contributions/submissions/${multi}/comments`,
+    `/api/web/review/submissions/${multi}/comments`,
+  ]) {
+    const response = await another.request.get(url);
+    expect([403, 404], url).toContain(response.status());
+    expect(await response.text(), url).not.toContain(secret);
+  }
+  await screenshot(another, "thread-private-other-contributor", 1360);
+
+  // A Reader: the same.
+  const reader = await share.page(browser, "reader");
+  await reader.goto(`/contributions/submissions/${multi}`);
+  await expect(reader.getByRole("heading", { name: "You do not have access to this page" })).toBeVisible();
+  await expect(reader.getByText(secret)).toHaveCount(0);
+  await reader.goto(`/review/submissions/${multi}`);
+  await expect(reader.getByText(secret)).toHaveCount(0);
+  expect((await reader.request.get(`/api/web/review/submissions/${multi}/comments`)).status()).toBe(403);
+
+  // The author and an Administrator read it, and both are told who else can.
+  const author = await share.page(browser, "contributor");
+  await author.goto(`/contributions/submissions/${multi}`);
+  await expect(author.getByText(secret)).toBeVisible();
+  await expect(author.getByText("Only you, Moderators, and Administrators can read these comments.")).toBeVisible();
+  const administrator = await share.page(browser, "admin");
+  await administrator.goto(`/review/submissions/${multi}`);
+  await expect(administrator.getByText(secret)).toBeVisible();
+  await expect(
+    administrator.getByText("Only the contributor, Moderators, and Administrators can read these comments."),
+  ).toBeVisible();
 });

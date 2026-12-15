@@ -234,12 +234,6 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         return fields.Length == 0 ? null : fields;
     }
 
-    public static VideoSummary VideoSummaryOf(RecordEntity record, int versionCount)
-    {
-        var document = (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, record.Document);
-        return new VideoSummary(record.Id, document.Title, document.PublishedOn, [], versionCount);
-    }
-
     public static VersionView VersionViewOf(LiveVersion live, int minimumConfirmations) => new(
         live.Version.Id,
         live.Association.Hash,

@@ -125,7 +125,17 @@ test("M5-08: profiles and private administrative messages", async ({ browser }) 
   await reader.getByRole("button", { name: "Report" }).click();
   const dialog = reader.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("The profile of e2e-contributor");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  // Sending it reaches the Administrators only (decision 0021), and the profile stays unchanged until they decide.
+  await reader.getByRole("button", { name: "Report" }).click();
+  await reader.getByRole("dialog").getByLabel("Explanation").fill("The bio insults other members.");
+  await reader.getByRole("dialog").getByRole("button", { name: "Send report" }).click();
+  await expect(reader.getByText("Report sent. Nothing changes until a reviewer decides.")).toBeVisible();
+  await expect(reader.getByRole("heading", { level: 1, name: "e2e-contributor" })).toBeVisible();
+  await admin.goto("/admin/profile-reports");
+  await expect(admin.getByRole("main")).toContainText("e2e-contributor");
   for (const width of [1360, 390]) {
     await reader.setViewportSize({ width, height: width > 600 ? 900 : 844 });
     await screenshot(reader, "profile", width);

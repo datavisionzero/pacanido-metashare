@@ -111,6 +111,13 @@ public sealed class M3ProfileTests(PostgresFixture postgres)
         Assert.Equal(2, (await ProfileScenario.CapabilitiesAsync(api))["profileRevisions"]![id]!.GetValue<int>());
         Assert.Equal(2, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM profile_revisions WHERE profile_id = '{id}'"));
         Assert.Equal(3, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM audit_log WHERE action = 'profile.published'"));
+        // Each entry records only the previous and new revision numbers, never the profile content.
+        Assert.Equal(["publisherRevision:null>1", "publisherRevision:1>1", "publisherRevision:1>2"], await DatabaseSnapshot.TakeAsync(share.Database, """
+            SELECT string_agg(c->>'key' || ':' || coalesce(c->>'before', 'null') || '>' || coalesce(c->>'after', 'null'), ',')
+            FROM audit_log, jsonb_array_elements(changes) c WHERE action = 'profile.published' GROUP BY audit_log.id ORDER BY audit_log.id
+            """));
+        Assert.Equal(0, await ReviewScenario.CountAsync(share,
+            "SELECT count(*) FROM audit_log WHERE action = 'profile.published' AND (changes::text LIKE '%Nonbinary%' OR details::text LIKE '%Nonbinary%')"));
 
         // There is no import of any kind.
         Assert.False((await admin.SendAsync(HttpMethod.Post, "/api/web/admin/profile/import", new { file })).IsSuccessStatusCode);

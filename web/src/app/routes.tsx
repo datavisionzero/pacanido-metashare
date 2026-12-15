@@ -25,6 +25,7 @@ import { HelpDocumentPage } from '../screens/help/HelpDocumentPage';
 import { HelpPage } from '../screens/help/HelpPage';
 import { ConnectPacanidoGuide } from '../screens/help/ConnectPacanidoGuide';
 import { PendingAcknowledgmentsPage } from '../screens/help/PendingAcknowledgmentsPage';
+import { CorrectionGuide, FeedbackGuide, IdentifyGuide } from '../screens/help/TaskGuidePages';
 import { HomePage } from '../screens/home/HomePage';
 import { IdentifyPage } from '../screens/identify/IdentifyPage';
 import { JoinPage } from '../screens/join/JoinPage';
@@ -259,6 +260,9 @@ export function SignedInRoutes() {
         <Route path="help" element={<HelpPage />} />
         <Route path="help/acknowledgments" element={<PendingAcknowledgmentsPage />} />
         <Route path="help/connect-pacanido" element={<ConnectPacanidoGuide />} />
+        <Route path="help/identify-a-file" element={<IdentifyGuide />} />
+        <Route path="help/contribute-a-correction" element={<CorrectionGuide />} />
+        <Route path="help/respond-to-feedback" element={<FeedbackGuide />} />
         <Route path="help/documents/:kind" element={<HelpDocumentPage />} />
         <Route path="admin" element={administrator(<AdminHomePage />)} />
         <Route path="admin/members" element={administrator(<MembersPage />)} />

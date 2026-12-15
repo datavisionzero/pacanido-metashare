@@ -121,6 +121,16 @@ describe('video editor', () => {
     expect(await screen.findByText(/Draft saved/)).toBeInTheDocument();
   });
 
+  it('saves with Command+S on a Mac', async () => {
+    const calls = renderDraft();
+    const description = await screen.findByRole('textbox', { name: /Description/ });
+    await userEvent.type(description, 'Dawn.');
+    fireEvent.keyDown(document, { key: 's', metaKey: true });
+
+    await waitFor(() => expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(1));
+    expect(await screen.findByText(/Draft saved/)).toBeInTheDocument();
+  });
+
   it('asks before leaving with unsaved changes', async () => {
     renderDraft({ 'GET /api/web/contributions/drafts': json(200, { items: [] }) });
     await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Changed');

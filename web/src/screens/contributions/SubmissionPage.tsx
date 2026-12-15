@@ -86,7 +86,7 @@ function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string
   const recordIds = new Map(
     data.records.filter((record) => record.recordId).map((record) => [record.ref, record.recordId]),
   );
-  const nameOf = comparisonNames(data.comparison, null, data.items);
+  const nameOf = comparisonNames(data.comparison, data.linkedRecords, data.items);
   const revisions = data.revisions ?? [];
 
   const copyToDraft = () =>
