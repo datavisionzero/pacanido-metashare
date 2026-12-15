@@ -29,7 +29,7 @@ The file is a ZIP archive named `metashare-backup-<UTC time>.zip`, written forwa
 |---|---|
 | `header.json` (first) | Format name `metashare-backup`, format version 1, Metashare version, creation time. Lets a reader reject an unknown format before reading further |
 | `tables/<table>.copy` | One entry per included table: COPY text, UTF-8, deflate-compressed |
-| `manifest.json` (last) | Format version, Metashare version, PostgreSQL server version, creation time, every applied migration with its checksum and application time, per table the column list, row count, byte count, and SHA-256 of the uncompressed content, sequence states, and the excluded tables with their reasons |
+| `manifest.json` (last) | Format version, Metashare version, PostgreSQL server version, creation time, every applied migration with its checksum and application time, per table the column list, row count, byte count, and SHA-256 of the uncompressed content, sequence states, and the excluded tables with their reasons and row counts |
 
 The manifest comes last because the row counts and hashes are known only after the export. `backup create` also reports the SHA-256 of the whole file, which the operator can pass to `backup verify --sha256` after copying the file elsewhere.
 
@@ -68,9 +68,9 @@ Every step runs inside the restore transaction after the forward migrations, ord
 
 | Order | Name | Effect |
 |---|---|---|
-| 100 | `end_sessions` | Deletes every session (none is restored; the step also covers a target that had sessions) |
+| 100 | `end_sessions` | No session is ever copied into a backup. The step reports as `sessionsEnded` the sessions the backed-up share had (the manifest counts the rows of every excluded table) and deletes any session that exists by now |
 | 200 | `revoke_api_keys` | Revokes every active key, unless `--keep-api-keys` is given for a planned server move |
-| 300 | `enter_review` | Puts a completed share under review (`restore_review_since`); a backup from before setup completion leaves setup pending |
+| 300 | `enter_review` | Puts a completed share under review (`restore_review_since`). A backup from before setup completion leaves setup pending and drops its setup code |
 | 400 | `audit` | Logs `share.restored` with the server console as source |
 
 **The image hook for M3-21.** Image storage registers its own `IPostRestoreStep` with an order of 1000 or more. It must not call object storage inside the restore transaction. It schedules an action instead (for example, a check that lists the images the restored database references but storage no longer holds, and the delayed cleanup of files the restored database does not know), which the worker runs after the share starts. The report names every step that ran in `postRestoreSteps`.
@@ -99,4 +99,4 @@ Backups are portable across PostgreSQL major versions and readable with any ZIP 
 
 **P2. Invitations and email links survive a restore.** Invitation tokens, email verification, and password recovery codes are restored like other data. *Example:* an invitation created two days before the backup still works after a restore, once the share is reopened. *Assumption:* they keep working; review blocks their use until reopening, and their own expiry still applies. *Recommendation:* keep them; an Administrator can revoke open invitations during review.
 
-**P3. A backup taken before setup completion.** Such a backup restores with setup pending, and the target generates a new setup code at its next start. Review is not entered because no Administrator exists. *Assumption:* acceptable, because a share without setup holds no member data. *Recommendation:* keep it.
+**P3. A backup taken before setup completion.** Such a backup restores with setup pending. The restore drops the setup code it carried, so the target applies its configured code or generates a new one at its next start; whoever knew the old server's code cannot complete setup on the new one. Review is not entered because no Administrator exists. *Example:* an operator backs up a freshly installed share before running setup and restores it on a new server; `metashare setup code` there shows a new code. *Assumption:* acceptable, because a share without setup holds no member data. *Recommendation:* keep it.
