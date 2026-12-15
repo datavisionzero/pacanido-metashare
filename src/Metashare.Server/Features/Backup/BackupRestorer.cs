@@ -112,13 +112,29 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
             }
             var columnList = string.Join(", ", part.Columns.Select(BackupFormat.Quote));
             await using var source = await BackupReader.OpenPartAsync(archive, part, cancellationToken);
-            using var reader = new StreamReader(source, BackupFormat.Utf8, detectEncodingFromByteOrderMarks: false, 1 << 16);
-            await using var copy = await connection.BeginTextImportAsync($"COPY public.{BackupFormat.Quote(table)} ({columnList}) FROM STDIN", cancellationToken);
-            var buffer = new char[1 << 15];
-            int read;
-            while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+            // The file was verified before, but it is read again here: the data loaded must be the data verified, also
+            // when the file changed in between. A mismatch rolls the whole restore back.
+            await using var measured = new MeasuringStream(source, readLimit: part.Bytes);
+            using var reader = new StreamReader(measured, BackupFormat.Utf8, detectEncodingFromByteOrderMarks: false, 1 << 16);
+            await using (var copy = await connection.BeginTextImportAsync($"COPY public.{BackupFormat.Quote(table)} ({columnList}) FROM STDIN", cancellationToken))
             {
-                await copy.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                var buffer = new char[1 << 15];
+                int read;
+                try
+                {
+                    while ((read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+                    {
+                        await copy.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidDataException or System.Text.DecoderFallbackException)
+                {
+                    throw BackupException.Damaged($"The data of table {table} changed after the backup file was verified.", ex);
+                }
+            }
+            if (measured.Bytes != part.Bytes || measured.FinishHash() != part.Sha256)
+            {
+                throw BackupException.Damaged($"The data of table {table} changed after the backup file was verified.");
             }
         }
 
