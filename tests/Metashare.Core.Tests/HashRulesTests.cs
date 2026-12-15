@@ -53,6 +53,32 @@ public sealed class HashRulesTests
         Assert.Equal(OsHash.Format(expected), await OsHash.ComputeAsync(new MemoryStream(bytes), TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// The same vectors as the browser calculation in <c>web/src/lib/oshash.test.ts</c>, so the web app and the reference
+    /// computation agree.
+    /// </summary>
+    [Theory]
+    [Trait("Case", "M5-04")]
+    [InlineData(131_072, 0, "000000000001c000")]
+    [InlineData(200_000, 1, "e19d5212c9812cd6")]
+    [InlineData(131_072, 2, "60a0df1f5fa1c000")]
+    [InlineData(1_000_003, 3, "3f7fc000408ee243")]
+    public async Task The_reference_computation_matches_the_browser_vectors(int size, int pattern, string expected)
+    {
+        var bytes = new byte[size];
+        for (var i = 0; i < size; i++)
+        {
+            bytes[i] = pattern switch
+            {
+                0 => 0xff,
+                1 => (byte)(i % 251),
+                2 => (byte)((i * 7 + 3) % 256),
+                _ => (byte)((i * 31L) % 256),
+            };
+        }
+        Assert.Equal(expected, await OsHash.ComputeAsync(new MemoryStream(bytes), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     [Trait("Case", "M3-05")]
     public void Technical_details_are_optional_and_a_file_size_below_the_minimum_is_rejected()

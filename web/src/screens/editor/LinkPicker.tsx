@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { useRecordSearch, type LinkCandidate, type RecordType } from '../../api';
 import { useShare } from '../../app/useSession';
@@ -47,6 +47,7 @@ export function LinkPicker({
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [hint, setHint] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), DEBOUNCE_MS);
@@ -98,6 +99,7 @@ export function LinkPicker({
       <div className="list-search-field">
         <Search aria-hidden="true" />
         <input
+          ref={inputRef}
           id={id}
           type="search"
           aria-label={label}
@@ -183,6 +185,9 @@ export function LinkPicker({
                 const value = text.trim();
                 setText('');
                 setQuery('');
+                // The propose button disappears with the text. Focus the search field first so a
+                // dialog opened by onPropose returns there, keeping the member's place in the editor.
+                inputRef.current?.focus({ preventScroll: true });
                 onPropose(value);
               }}
             >

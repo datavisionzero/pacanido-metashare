@@ -2,6 +2,7 @@ import { useState, type SubmitEvent } from 'react';
 import { isApiError, useConfirmMatch, type FileVersion, type FilledField } from '../../api';
 import { Button, Checkbox, Dialog, Notice, TextField, useToast } from '../../components';
 import { formatCount } from '../../lib/format';
+import type { LocalFileDetails } from '../../lib/oshash';
 import { confirmationBody, missingDetails, type DetailValues } from './confirmation';
 import { VersionSummary } from './VersionList';
 
@@ -29,6 +30,22 @@ interface ConfirmMatchDialogProps {
   title: string;
   version: FileVersion | null;
   onClose: () => void;
+  /**
+   * Details the browser read from the member's local file. They prefill the form; nothing is sent
+   * unless the member also ticks the consent box.
+   */
+  prefill?: LocalFileDetails | null;
+}
+
+function prefillValues(details: LocalFileDetails | null | undefined): Values {
+  if (!details) return EMPTY;
+  const text = (value: number | undefined) => (value === undefined ? '' : String(value));
+  return {
+    fileSize: text(details.fileSize),
+    width: text(details.width),
+    height: text(details.height),
+    durationSeconds: text(details.durationSeconds),
+  };
 }
 
 /**
@@ -41,11 +58,12 @@ export function ConfirmMatchDialog({
   title,
   version,
   onClose,
+  prefill,
 }: ConfirmMatchDialogProps) {
   const confirm = useConfirmMatch(videoId);
   const toast = useToast();
   const [consent, setConsent] = useState(false);
-  const [values, setValues] = useState<Values>(EMPTY);
+  const [values, setValues] = useState<Values>(() => prefillValues(prefill));
   const [errors, setErrors] = useState<Partial<Record<DetailKey, string>>>({});
   const [refusal, setRefusal] = useState<{ title: string; message: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,7 +75,7 @@ export function ConfirmMatchDialog({
   const close = () => {
     confirm.reset();
     setConsent(false);
-    setValues(EMPTY);
+    setValues(prefillValues(prefill));
     setErrors({});
     setRefusal(null);
     setProblem(null);

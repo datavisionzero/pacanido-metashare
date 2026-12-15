@@ -12,6 +12,7 @@ import { submissionPath } from '../../lib/records';
 import { REASON_MAX, reasonProblem } from '../archive/archiveLabels';
 import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
+import { LocalFileHash } from '../identify/LocalFileHash';
 import { VersionSummary } from './VersionList';
 
 // Refusals about the hash or the video as a whole, shown above the buttons with the server's explanation.
@@ -259,6 +260,23 @@ export function AddVersionDialog({
           placeholder="16 hexadecimal digits"
           data-autofocus
           required
+        />
+        <LocalFileHash
+          onResult={({ oshash, details }) => {
+            setValues((current) => ({
+              ...current,
+              oshash,
+              fileSize: String(details.fileSize),
+              width: details.width ? String(details.width) : current.width,
+              height: details.height ? String(details.height) : current.height,
+              durationSeconds: details.durationSeconds
+                ? String(details.durationSeconds)
+                : current.durationSeconds,
+            }));
+            setErrors({});
+            setFormError(null);
+            setReserved(false);
+          }}
         />
         <TextField
           id={FIELD_IDS.label}

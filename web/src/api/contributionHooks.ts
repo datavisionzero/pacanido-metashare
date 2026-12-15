@@ -152,12 +152,14 @@ export function useSubmitDraft() {
 
 // ---- Submissions ----
 
-export function useSubmissions() {
+/** The member's own submissions. Pass `enabled = false` for roles that cannot submit. */
+export function useSubmissions(enabled = true) {
   return useQuery({
     queryKey: queryKeys.submissions,
     queryFn: ({ signal }) => api.listSubmissions(undefined, signal),
     // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
     staleTime: 0,
+    enabled,
   });
 }
 
