@@ -92,6 +92,17 @@ function viewButton(page: Page, name: "Grid view" | "Table view") {
     .getByRole("button", { name });
 }
 
+/** Runs a change of the list preferences and waits until the server has stored it. */
+async function savePreference(page: Page, change: () => Promise<void>) {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/web/list-preferences") &&
+      response.request().method() === "PUT",
+  );
+  await change();
+  expect((await saved).ok()).toBe(true);
+}
+
 async function setArtwork(enabled: boolean) {
   const admin = await share.api("admin");
   const response = await admin.patch("/api/web/admin/settings", {
@@ -119,7 +130,7 @@ test("M5-03 grid or table is kept per member and record type, with defaults that
   await screenshot(reader, "videos-grid-desktop");
 
   // The reader picks a table for videos only.
-  await viewButton(reader, "Table view").click();
+  await savePreference(reader, () => viewButton(reader, "Table view").click());
   await expect(reader.getByRole("table", { name: "Videos" })).toBeVisible();
   await reader.goto("/browse/people");
   await expect(viewButton(reader, "Grid view")).toHaveAttribute(
@@ -181,14 +192,28 @@ test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
   await arrange();
   const reader = await share.page(browser, "reader");
   await reader.goto("/browse/videos");
-  await viewButton(reader, "Table view").click();
+  // The previous test left this reader's videos as a table; choose it again only when needed.
+  if (
+    (await viewButton(reader, "Table view").getAttribute("aria-pressed")) !==
+    "true"
+  ) {
+    await savePreference(reader, () =>
+      viewButton(reader, "Table view").click(),
+    );
+  }
   const table = reader.getByRole("table", { name: "Videos" });
   const perPage = reader.getByLabel("Per page");
   await expect(perPage.locator("option")).toHaveText(["25", "50", "100"]);
 
   async function readAll(size: string): Promise<string[]> {
     await reader.goto("/browse/videos");
-    await reader.getByLabel("Per page").selectOption(size);
+    // The page size is saved on the server; wait for it before loading pages anew.
+    await savePreference(reader, () =>
+      reader
+        .getByLabel("Per page")
+        .selectOption(size)
+        .then(() => undefined),
+    );
     const titles: string[] = [];
     for (let page = 1; titles.length < 110; page += 1) {
       await reader.goto(
