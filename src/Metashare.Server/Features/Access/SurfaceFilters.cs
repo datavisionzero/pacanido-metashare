@@ -1,5 +1,7 @@
+using Metashare.Core.Access;
 using Metashare.Core.Errors;
 using Metashare.Server.Features.ApiKeys;
+using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Sessions;
 using Metashare.Server.Hosting;
 
@@ -79,8 +81,18 @@ public sealed class ApiKeyFilter : IEndpointFilter
         var http = context.HttpContext;
         var services = http.RequestServices;
         http.Response.Headers.CacheControl = "no-store";
-        var (actor, member) = await services.GetRequiredService<ApiKeyAuthenticator>()
-            .AuthenticateMemberAsync(http.Request.Headers.Authorization.ToString(), http.RequestAborted);
+        var contribution = http.Request.Path.StartsWithSegments(ErrorResults.ContributionApiPath);
+        Actor actor;
+        MemberEntity member;
+        try
+        {
+            (actor, member) = await services.GetRequiredService<ApiKeyAuthenticator>()
+                .AuthenticateMemberAsync(http.Request.Headers.Authorization.ToString(), http.RequestAborted);
+        }
+        catch (MetashareException ex) when (contribution && ApiRestrictions.Describe(ex, ApiRestrictions.NoApiAccess) is { } described)
+        {
+            throw described;
+        }
         var current = services.GetRequiredService<RequestActor>();
         current.Actor = actor;
         current.Member = member;
@@ -94,11 +106,75 @@ public sealed class ApiKeyFilter : IEndpointFilter
 
         // The Metadata Source API is read-only. Every unsafe Contribution API request is a write.
         var unsafeMethod = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
-        if (unsafeMethod && http.Request.Path.StartsWithSegments("/api/contributions/v1"))
+        if (unsafeMethod && contribution)
         {
-            await services.GetRequiredService<MemberWriteGate>()
-                .EnsureAllowedAsync(member, services.GetRequiredService<TimeProvider>().GetUtcNow(), http.RequestAborted);
+            try
+            {
+                await services.GetRequiredService<MemberWriteGate>()
+                    .EnsureAllowedAsync(member, services.GetRequiredService<TimeProvider>().GetUtcNow(), http.RequestAborted);
+            }
+            catch (MetashareException ex) when (ApiRestrictions.Describe(ex, ApiRestrictions.ReadOnly) is { } described)
+            {
+                throw described;
+            }
         }
         return await next(context);
     }
+}
+
+/// <summary>
+/// The <c>details.restriction</c> of a Contribution API refusal caused by an account restriction: its effect on the API,
+/// what clears it, and the web app page where the member does so (decision record 0022).
+/// </summary>
+public static class ApiRestrictions
+{
+    public const string ReadOnly = "read_only";
+    public const string NoApiAccess = "no_api_access";
+
+    private static readonly Dictionary<string, (string Resolution, string WebPath)> Known = new(StringComparer.Ordinal)
+    {
+        [RestrictionCodes.Acknowledgment] = (
+            "Open the web app, read the community documents, and acknowledge them. Your API keys keep working afterwards.",
+            "/help/acknowledgments"),
+        [RestrictionCodes.TwoFactorEnrollment] = (
+            "Sign in to the web app and set up two-factor authentication. Your API keys keep working afterwards.", "/"),
+        [RestrictionCodes.EmailVerification] = (
+            "Sign in to the web app and verify your email address. Your API keys keep working afterwards.", "/"),
+        ["account_suspended"] = (
+            "Wait for the end of the suspension or contact an Administrator. Keys that were not revoked work again afterwards.", "/"),
+        [RestrictionCodes.DeletionPending] = (
+            "Sign in to the web app to cancel the account deletion, then create new API keys.", "/"),
+        ["share_under_review"] = (
+            "Wait until an Administrator reopens the share. Keys revoked by the restore stay invalid; create new ones afterwards.", "/"),
+    };
+
+    /// <summary>The refusal with its restriction details, or null when <paramref name="ex"/> is not a restriction.</summary>
+    public static MetashareException? Describe(MetashareException ex, string effect)
+    {
+        if (ex.Kind != ErrorKind.Forbidden || !Known.TryGetValue(ex.Code, out var known))
+        {
+            return null;
+        }
+        var details = new Dictionary<string, object?>(ex.Details ?? new Dictionary<string, object?>())
+        {
+            ["restriction"] = Restriction(ex.Code, effect, ex.Message),
+        };
+        return new MetashareException(ex.Kind, ex.Code, ex.Message, ex.Fields) { Details = details, RetryAfterSeconds = ex.RetryAfterSeconds };
+    }
+
+    /// <summary>The restriction view for discovery and refusals.</summary>
+    public static IReadOnlyDictionary<string, object?> Restriction(string code, string effect, string message)
+    {
+        var (resolution, webPath) = Known.TryGetValue(code, out var known) ? known : ("Open the web app for details.", "/");
+        return new Dictionary<string, object?>
+        {
+            ["code"] = code,
+            ["effect"] = effect,
+            ["message"] = message,
+            ["resolution"] = resolution,
+            ["webPath"] = webPath,
+        };
+    }
+
+    public static bool IsKnown(string code) => Known.ContainsKey(code);
 }

@@ -15,9 +15,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "apiVersion": "1",
@@ -201,7 +201,7 @@
               "effect": "read_only",
               "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
               "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
-              "webPath": "/account/acknowledgments"
+              "webPath": "/help/acknowledgments"
             }
           ],
           "profile": {
@@ -485,9 +485,9 @@
       "response": {
         "status": 403,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9989",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9989",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "acknowledgment_required",
@@ -499,7 +499,7 @@
               "effect": "read_only",
               "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
               "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
-              "webPath": "/account/acknowledgments"
+              "webPath": "/help/acknowledgments"
             }
           }
         }
@@ -528,7 +528,7 @@
               "effect": "no_api_access",
               "message": "Your role requires two-factor authentication.",
               "resolution": "Sign in to the web app and set up an authenticator app.",
-              "webPath": "/account/security"
+              "webPath": "/"
             }
           }
         }

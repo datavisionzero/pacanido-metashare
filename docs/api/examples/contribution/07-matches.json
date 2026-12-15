@@ -24,9 +24,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "added",
@@ -65,9 +65,9 @@
       "response": {
         "status": 200,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "exists",
@@ -113,9 +113,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "confirmed",
@@ -155,9 +155,9 @@
       "response": {
         "status": 409,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "hash_reserved",
@@ -200,9 +200,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "submitted",
@@ -237,9 +237,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "id": "5c3f8b40-0000-4000-8000-000000000001",

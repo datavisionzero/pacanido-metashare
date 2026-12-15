@@ -32,7 +32,8 @@ public static class CloseReasons
 /// Published records stay unchanged, and the submission's revisions are kept for the retention period: it schedules
 /// the deletion reminder and the deletion, and reads hide the submission once <c>retained_until</c> has passed.
 /// </summary>
-public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks, SubmissionTimers timers, ExternalIdClaimService claims)
+public sealed class SubmissionCloser(
+    MetashareDbContext db, TimeProvider clock, RecordLockService locks, SubmissionTimers timers, ExternalIdClaimService claims, SubmissionEvents events)
 {
     public const string ScheduledKindPrefix = "submission.";
 
@@ -89,6 +90,12 @@ public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, 
         }
         ClearOpenState(submission);
         submission.RetainedUntil = Retention.DeleteAt(now);
+        events.Record(submission.AuthorId, submission.Id, status switch
+        {
+            SubmissionStatuses.Rejected => SubmissionEventKinds.Rejected,
+            SubmissionStatuses.Withdrawn => SubmissionEventKinds.Withdrawn,
+            _ => SubmissionEventKinds.Closed,
+        }, submission.CurrentRevision);
         await db.SaveChangesAsync(cancellationToken);
         await ReleaseAsync(submissionId, cancellationToken);
         await timers.ScheduleSubmissionRetentionAsync(submissionId, now, cancellationToken);

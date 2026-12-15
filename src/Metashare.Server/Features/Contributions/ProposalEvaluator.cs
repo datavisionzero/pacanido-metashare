@@ -259,7 +259,7 @@ public sealed record EvaluatedProposal(
             };
         }
         var validation = MetashareException.Validation([.. Errors.Select(e => new FieldError(
-            e.Ref is null ? e.Field ?? "items" : e.Field is null ? e.Ref : $"{e.Ref}.{e.Field}", e.Code, e.Message))]);
+            e.Ref is null ? e.Field ?? "items" : e.Field is null ? e.Ref : $"{e.Ref}.{e.Field}", e.Code, e.Message, e.Ref))]);
         var archived = Errors.Where(e => e.Target is not null).Select(e => new { e.Ref, e.Field, e.Target }).ToList();
         // The archived records behind archived_reference errors, so a client can offer reactivation without a preview.
         throw archived.Count == 0 ? validation : new MetashareException(validation.Kind, validation.Code, validation.Message, validation.Fields)

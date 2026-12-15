@@ -29,7 +29,11 @@ public sealed record PreviewView(
     IReadOnlyList<MergeConflict>? Conflicts = null,
     IReadOnlyList<DuplicateFlag>? Duplicates = null,
     IReadOnlyDictionary<string, LinkedRecordView>? LinkedRecords = null,
-    ReviewRouteView? Review = null);
+    ReviewRouteView? Review = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProfileContextView? Profile = null);
+
+/// <summary>The profile ID and revision a proposal was evaluated under.</summary>
+public sealed record ProfileContextView(string Id, long? Revision);
 
 /// <summary>
 /// What confirming will do under the current policy: <c>publish_directly</c>, <c>timed_approval</c> after
@@ -62,7 +66,8 @@ public sealed record SubmissionItem(
     DateTimeOffset? AutomaticApprovalAt = null,
     DateTimeOffset? CorrectionRemindAt = null,
     DateTimeOffset? CorrectionCloseAt = null,
-    DateTimeOffset? RetainedUntil = null);
+    DateTimeOffset? RetainedUntil = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? UpdatedAt = null);
 
 public sealed record SubmissionDetail(
     Guid Id,
@@ -119,15 +124,23 @@ public sealed class ContributionService(
     ExternalIdClaimService claims,
     ContentReports.ContributionRedaction redaction,
     Archive.RequestClaims requestClaims,
-    MemberReferences members)
+    MemberReferences members,
+    SubmissionEvents events)
 {
     public const string NoEligibleReviewer = "no_eligible_reviewer";
 
     private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
 
+    /// <summary>A proposal submitted without a stored draft needs only the permission to contribute (decision record 0022).</summary>
+    private static readonly Permission[] ProposePermissions = [Permission.ContributeChanges];
+
+    /// <summary>Withdrawing is managing one's own submission.</summary>
+    private static readonly Permission[] AuthorPermissions = [Permission.ManageOwnSubmissions];
+
     private IDataProtector TokenProtector => dataProtection.CreateProtector("Metashare.PreviewToken.v1");
 
-    public async Task<PreviewView> PreviewDraftAsync(Actor actor, Guid draftId, int? version, CancellationToken cancellationToken)
+    public async Task<PreviewView> PreviewDraftAsync(
+        Actor actor, Guid draftId, int? version, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
     {
         DraftService.RequireContributor(actor);
         var draft = await drafts.LoadOwnAsync(actor, draftId, cancellationToken);
@@ -141,7 +154,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
-        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), ProfileContext: draft.ProfileId, AuthorId: actor.MemberId), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), Resolutions: resolutions, ProfileContext: draft.ProfileId, AuthorId: actor.MemberId), cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
@@ -149,20 +162,28 @@ public sealed class ContributionService(
         return await WithRouteAsync(ViewOf(evaluation, token), route, actor.MemberId, cancellationToken);
     }
 
-    /// <summary>Previews a proposal that is not stored as a draft, for clients that preview without saving.</summary>
-    public async Task<PreviewView> PreviewAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken)
+    /// <summary>
+    /// Previews a proposal that is not stored as a draft, for clients that preview without saving. When nothing blocks
+    /// it, the token binds the member and the comparison, so a submission that sends it fails once either changed.
+    /// </summary>
+    public async Task<PreviewView> PreviewAsync(
+        Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
     {
-        DraftService.RequireContributor(actor);
+        actor.Require(Permission.ContributeChanges);
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
-        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), new EvaluationOptions(AuthorId: actor.MemberId), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), new EvaluationOptions(Resolutions: resolutions, AuthorId: actor.MemberId), cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reusesWork: false);
-        return await WithRouteAsync(ViewOf(evaluation, null), route, actor.MemberId, cancellationToken);
+        var token = evaluation.Errors.Count == 0
+            ? TokenProtector.Protect(ProposalPayload(actor.MemberId, evaluation.ComparisonDigest()))
+            : null;
+        return await WithRouteAsync(ViewOf(evaluation, token), route, actor.MemberId, cancellationToken);
     }
 
     /// <summary>Submits a draft. With <paramref name="requirePreview"/> the token of a current preview is mandatory.</summary>
     public async Task<SubmitResult> SubmitDraftAsync(
-        Actor actor, Guid draftId, int? version, string? previewToken, bool requirePreview, CancellationToken cancellationToken)
+        Actor actor, Guid draftId, int? version, string? previewToken, bool requirePreview, CancellationToken cancellationToken,
+        IReadOnlyList<MergeResolution>? resolutions = null)
     {
         DraftService.RequireContributor(actor);
         var draft = await drafts.LoadOwnAsync(actor, draftId, cancellationToken);
@@ -175,22 +196,31 @@ public sealed class ContributionService(
         {
             expectedDigest = ReadToken(previewToken, TokenPayload(draft.Id, draft.Version, actor.MemberId, "")) ?? throw PreviewOutdated();
         }
-        return await SubmitAsync(actor, Proposals.FromJson(draft.Proposal), draft, expectedDigest, cancellationToken);
+        return await SubmitAsync(actor, Proposals.FromJson(draft.Proposal), draft, expectedDigest, cancellationToken, resolutions: resolutions);
     }
 
-    /// <summary>Submits a proposal without a draft or preview, with all the usual checks.</summary>
-    public async Task<SubmitResult> SubmitProposalAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken)
+    /// <summary>
+    /// Submits a proposal without a draft, with all the usual checks. A token from <see cref="PreviewAsync"/> is
+    /// optional; when sent, the submission fails unless the comparison is still the one the member previewed.
+    /// </summary>
+    public async Task<SubmitResult> SubmitProposalAsync(
+        Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken,
+        IReadOnlyList<MergeResolution>? resolutions = null, string? previewToken = null)
     {
-        DraftService.RequireContributor(actor);
-        return await SubmitAsync(actor, Proposals.Parse(items), null, null, cancellationToken);
+        actor.Require(Permission.ContributeChanges);
+        var proposal = Proposals.Parse(items);
+        var expectedDigest = previewToken is null ? null : ReadToken(previewToken, ProposalPayload(actor.MemberId, "")) ?? throw PreviewOutdated();
+        return await SubmitAsync(actor, proposal, null, expectedDigest, cancellationToken, resolutions: resolutions, permissions: ProposePermissions);
     }
 
     /// <summary>Previews a revision of the author's open submission and returns a token bound to its current revision.</summary>
-    public async Task<PreviewView> PreviewRevisionAsync(Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken)
+    public async Task<PreviewView> PreviewRevisionAsync(
+        Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken,
+        IReadOnlyList<MergeResolution>? resolutions = null)
     {
         DraftService.RequireContributor(actor);
         var submission = await LoadOwnOpenAsync(actor, submissionId, revision, cancellationToken);
-        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id, Resolutions: resolutions), cancellationToken);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(RevisionPayload(submission.Id, submission.CurrentRevision, actor.MemberId, evaluation.ComparisonDigest()))
             : null;
@@ -207,7 +237,7 @@ public sealed class ContributionService(
     /// </summary>
     public async Task<SubmitResult> ReviseAsync(
         Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, string? previewToken, bool requirePreview,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
     {
         DraftService.RequireContributor(actor);
         var proposal = Proposals.Parse(items);
@@ -217,7 +247,7 @@ public sealed class ContributionService(
             expectedDigest = ReadToken(previewToken, RevisionPayload(submissionId, revision ?? 0, actor.MemberId, "")) ?? throw PreviewOutdated();
         }
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         var (current, _) = await guard.LockAsync(actor, Permissions, cancellationToken);
         var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         var snapshot = await policy.ReadSettingsAsync(cancellationToken);
@@ -231,7 +261,7 @@ public sealed class ContributionService(
         var held = await db.Set<RecordLockEntity>().AsNoTracking().Where(l => l.SubmissionId == submission.Id).Select(l => l.RecordId).ToListAsync(cancellationToken);
         var editIds = EditIds(proposal);
         await locks.LockRowsAsync(editIds.Concat(held), cancellationToken);
-        var evaluation = await evaluator.EvaluateAsync(proposal, ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(proposal, ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id, Resolutions: resolutions), cancellationToken);
         evaluation.ThrowIfInvalid();
         if (expectedDigest is not null && evaluation.ComparisonDigest() != expectedDigest)
         {
@@ -254,7 +284,8 @@ public sealed class ContributionService(
             submission.PreferredReviewerId = submission.ChangesRequestedBy;
             await timers.CancelCorrectionsAsync(submission.Id, cancellationToken);
         }
-        db.Add(RevisionOf(submission.Id, submission.CurrentRevision, evaluation, now));
+        db.Add(RevisionOf(submission.Id, submission.CurrentRevision, evaluation, now, actor));
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.Revised, submission.CurrentRevision);
         await db.SaveChangesAsync(cancellationToken);
         await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
@@ -271,18 +302,21 @@ public sealed class ContributionService(
         return new SubmitResult("revised", submission.Id, Revision: submission.CurrentRevision);
     }
 
-    /// <summary>Withdraws the author's open submission: releases all locks, leaves the catalog unchanged, and keeps the work.</summary>
-    public async Task<SubmissionItem> WithdrawAsync(Actor actor, Guid submissionId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Withdraws the author's open submission: releases all locks, leaves the catalog unchanged, and keeps the work.
+    /// With <paramref name="revision"/> it withdraws only that revision; a newer one is a <c>stale_revision</c> conflict.
+    /// </summary>
+    public async Task<SubmissionItem> WithdrawAsync(Actor actor, Guid submissionId, CancellationToken cancellationToken, int? revision = null)
     {
-        DraftService.RequireContributor(actor);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await guard.LockAsync(actor, Permissions, cancellationToken);
+        DraftService.RequireAuthor(actor);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, AuthorPermissions, cancellationToken);
         var submission = await closer.LockAsync(submissionId, cancellationToken);
         if (submission is null || submission.AuthorId != actor.MemberId)
         {
             throw SubmissionViews.NotFound();
         }
-        RequireOpenRevision(submission, null);
+        RequireOpenRevision(submission, revision);
         await closer.CloseAsync(submission.Id, SubmissionStatuses.Withdrawn, CloseReasons.Withdrawn, null, null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         var stored = await db.Set<SubmissionEntity>().AsNoTracking().SingleAsync(s => s.Id == submissionId, cancellationToken);
@@ -303,9 +337,15 @@ public sealed class ContributionService(
             new LimitUsage(WorkLimits.UnpublishedImages, WorkLimits.UnpublishedImageBudgetBytes, await images.UsageAsync(actor.MemberId, cancellationToken)));
     }
 
-    public async Task<SubmissionList> ListOwnAsync(Actor actor, string? status, CancellationToken cancellationToken)
+    /// <summary>
+    /// The author's retained submissions, newest first. <paramref name="after"/> continues a list after the submission
+    /// with that submission time and ID, for clients that page through it.
+    /// </summary>
+    public async Task<SubmissionList> ListOwnAsync(
+        Actor actor, string? status, CancellationToken cancellationToken, (DateTimeOffset SubmittedAt, Guid Id)? after = null, int limit = 500,
+        IReadOnlyCollection<Guid>? ids = null)
     {
-        DraftService.RequireContributor(actor);
+        DraftService.RequireAuthor(actor);
         if (!string.IsNullOrEmpty(status) && !SubmissionStatuses.IsKnown(status))
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_status", "Filter by pending, approved, rejected, withdrawn, or closed.");
@@ -316,7 +356,16 @@ public sealed class ContributionService(
         {
             query = query.Where(s => s.Status == status);
         }
-        var submissions = await query.OrderByDescending(s => s.SubmittedAt).Take(500).ToListAsync(cancellationToken);
+        if (ids is not null)
+        {
+            var wanted = ids.ToArray();
+            query = query.Where(s => wanted.Contains(s.Id));
+        }
+        if (after is { } position)
+        {
+            query = query.Where(s => s.SubmittedAt < position.SubmittedAt || (s.SubmittedAt == position.SubmittedAt && s.Id.CompareTo(position.Id) < 0));
+        }
+        var submissions = await query.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).Take(Math.Clamp(limit, 1, 500)).ToListAsync(cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
         var redactor = await redaction.ForAsync([], [], cancellationToken);
         return new SubmissionList([.. submissions.Select(s => views.Item(s)).Select(i => i with
@@ -327,7 +376,7 @@ public sealed class ContributionService(
 
     public async Task<SubmissionDetail> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken)
     {
-        DraftService.RequireContributor(actor);
+        DraftService.RequireAuthor(actor);
         var submission = await LoadOwnRetainedAsync(actor, id, cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken, extraMembers: [submission.ChangesRequestedBy]);
         var item = views.Item(submission);
@@ -368,7 +417,7 @@ public sealed class ContributionService(
     /// </summary>
     public async Task<DraftView> CopyToDraftAsync(Actor actor, Guid id, CancellationToken cancellationToken)
     {
-        DraftService.RequireContributor(actor);
+        DraftService.RequireAuthor(actor);
         var submission = await LoadOwnRetainedAsync(actor, id, cancellationToken);
         if (submission.Status is not (SubmissionStatuses.Rejected or SubmissionStatuses.Closed or SubmissionStatuses.Withdrawn))
         {
@@ -451,15 +500,16 @@ public sealed class ContributionService(
 
     private async Task<SubmitResult> SubmitAsync(
         Actor actor, IReadOnlyList<ProposalItem> items, DraftEntity? draft, string? expectedDigest, CancellationToken cancellationToken,
-        Func<Actor, CancellationToken, Task>? check = null)
+        Func<Actor, CancellationToken, Task>? check = null, IReadOnlyList<MergeResolution>? resolutions = null, Permission[]? permissions = null)
     {
         var now = clock.GetUtcNow();
-        var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft), ProfileContext: draft?.ProfileId, AuthorId: actor.MemberId);
+        var options = new EvaluationOptions(
+            Bases: draft is null ? null : DraftService.BasesOf(draft), Resolutions: resolutions, ProfileContext: draft?.ProfileId, AuthorId: actor.MemberId);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         // The outcome comes from the locked member row and settings read inside the transaction, so a demotion or a
         // change of the direct publication setting either applies to this submission or waits for it.
-        var (current, member) = await guard.LockAsync(actor, Permissions, cancellationToken);
+        var (current, member) = await guard.LockAsync(actor, permissions ?? Permissions, cancellationToken);
         if (check is not null)
         {
             await check(current, cancellationToken);
@@ -541,7 +591,8 @@ public sealed class ContributionService(
         };
         db.Add(submission);
         await db.SaveChangesAsync(cancellationToken);
-        db.Add(RevisionOf(submission.Id, 1, evaluation, now));
+        db.Add(RevisionOf(submission.Id, 1, evaluation, now, actor));
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.Submitted, 1);
         await db.SaveChangesAsync(cancellationToken);
         await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
@@ -562,8 +613,9 @@ public sealed class ContributionService(
         return new SubmitResult("submitted", SubmissionId: submission.Id, Revision: 1);
     }
 
-    private static SubmissionRevisionEntity RevisionOf(Guid submissionId, int revision, EvaluatedProposal evaluation, DateTimeOffset now) => new()
+    private static SubmissionRevisionEntity RevisionOf(Guid submissionId, int revision, EvaluatedProposal evaluation, DateTimeOffset now, Actor actor) => new()
     {
+        Source = actor.Channel == AccessChannel.ApiKey ? "api" : "web",
         SubmissionId = submissionId,
         Revision = revision,
         Proposal = Proposals.ToJson(evaluation.NormalizedItems).ToJsonString(),
@@ -611,10 +663,13 @@ public sealed class ContributionService(
 
     private static PreviewView ViewOf(EvaluatedProposal evaluation, string? token) => new(
         token, evaluation.Outcome, evaluation.Records, evaluation.Warnings, evaluation.Errors,
-        evaluation.Conflicts, [.. evaluation.Duplicates.Select(d => d.ForAuthor())], evaluation.LinkedRecords);
+        evaluation.Conflicts, [.. evaluation.Duplicates.Select(d => d.ForAuthor())], evaluation.LinkedRecords,
+        Profile: new ProfileContextView(evaluation.ProfileId, evaluation.ProfileRevision));
 
     private static string TokenPayload(Guid draftId, int version, Guid memberId, string digest) =>
         $"{draftId:N}|{version}|{memberId:N}|{digest}";
+
+    private static string ProposalPayload(Guid memberId, string digest) => $"prop:{memberId:N}|{digest}";
 
     private static string RevisionPayload(Guid submissionId, int revision, Guid memberId, string digest) =>
         $"rev:{submissionId:N}|{revision}|{memberId:N}|{digest}";

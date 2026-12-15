@@ -112,20 +112,20 @@ The usual publication rules apply to the owner's work. No personal key, not even
 
 Each member has one counter per UTC day, shared by all their keys, applications, and both APIs. The limit comes from the member's current role (10,000 by default for every role). Web sessions never count and stay usable when the allowance is exhausted.
 
-- **What counts.** Every request with a valid key that passes the account checks counts once: discovery, reads, previews, image downloads, writes, retries, replays, failed validation, not-found answers, and conflicts. A 401 never counts. A request refused by an [account restriction](#account-restrictions) is refused before the counter and does not count. A 503 caused by an unreachable database cannot count. A 429 does not count, because the counter never exceeds the limit.
+- **What counts.** Every authenticated request counts once, whatever its outcome: discovery, reads, previews, image downloads, writes, retries, replays, and refusals such as 400, 403 `insufficient_scope`, 404, 409, 413, and 422. A write refused because of a read-only [account restriction](#account-restrictions) counts too. Only these do not count: a 401; a refusal of the account itself before the counter (an account restriction with the effect `no_api_access`); the allowance's own refusals, 429 `daily_limit_reached` and 403 `api_access_disabled`; and a 503 while the database is unreachable.
 - **Headers.** Every counted response, and every 429, carries:
 
 | Header | Value |
 |---|---|
-| `Metashare-Daily-Limit` | The limit of the member's current role |
-| `Metashare-Daily-Remaining` | Requests left today after this one |
-| `Metashare-Daily-Reset` | The next reset as an RFC 3339 UTC time, for example `2026-12-16T00:00:00Z` |
+| `X-RateLimit-Limit` | The limit of the member's current role |
+| `X-RateLimit-Remaining` | Requests left today after this one |
+| `X-RateLimit-Reset` | The next reset, midnight UTC, in Unix seconds, for example `1797379200` |
 
-- **Exhausted.** **429** `daily_limit_reached` with `Retry-After` in seconds until midnight UTC. Pause background work until `Metashare-Daily-Reset`; checking again would only return 429.
+- **Exhausted.** **429** `daily_limit_reached` with `Retry-After` in seconds until midnight UTC. Pause background work until `X-RateLimit-Reset`; checking again would only return 429.
 - **Disabled.** A role limit of 0 returns **403** `api_access_disabled` for every request.
 - **Changes.** A changed limit applies at once to the existing counter. Changing roles or replacing a key keeps the day's usage.
 
-The Metadata Source API uses the same three headers, because the allowance is shared.
+The Metadata Source API uses the same three headers, because the allowance is shared ([decision record 0023](../decisions/0023-metadata-source-completion-and-quotas.md)).
 
 ## Operation IDs and safe retries
 
@@ -188,7 +188,7 @@ Clearing a field that a share requirement already satisfied fails with `requirem
 
 In a `document` for `create`, an absent field and `null` both mean "no value".
 
-**Revisions and draft updates** use the same rule one level up. `items` are matched by `ref`. For an item already in the proposal, the item's `changes` (or `document` for a new record) are applied on top of what it proposes now, and item members such as `versions` or `explanation` follow the absent, `null`, value rule. An item with a new `ref` is added and must be complete. Items not mentioned stay. `removeItems` takes items out explicitly. To return a field of an edited record to its published value, send that value.
+**Revisions and draft updates** use the same rule one level up. `items` are matched by `ref`. For an item already in the proposal, the item's `changes` are applied on top of what it proposes now, for a new record as well as an existing one (a new record also accepts the partial fields as `document`), and item members such as `versions` or `explanation` follow the absent, `null`, value rule. An item with a new `ref` is added and must be complete. Items not mentioned stay. `removeItems` takes items out explicitly. To return a field of an edited record to its published value, send that value.
 
 **File version corrections** (`versionCorrections`) follow the same rule per version: a present field changes the value, `null` clears it, an absent field stays. Width and height travel together.
 
@@ -265,7 +265,7 @@ Metashare checks the account on every request. A restriction that leaves read ac
 {"code": "acknowledgment_required", "effect": "read_only",
  "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
  "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
- "webPath": "/account/acknowledgments"}
+ "webPath": "/help/acknowledgments"}
 ```
 
 | Code | Effect in this API | How the member clears it |
@@ -380,8 +380,8 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
 | `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |
 | `image_processing_failed` | 422 | The image could not be decoded or optimized. |
-| `daily_limit_reached` | 429 | Wait until `Metashare-Daily-Reset`. |
-| `service_unavailable` | 503 | Retry later. |
+| `daily_limit_reached` | 429 | Wait until `X-RateLimit-Reset`. |
+| `temporarily_unavailable` | 503 | The database is unreachable or a restore runs. Retry after `Retry-After` seconds. |
 | `storage_unavailable` | 503 | Object storage is unreachable. Records stay available; retry the upload later. |
 
 Some conflicts found by a preview appear as issues in the 200 preview body (for example `name_taken`, `external_id_taken` with a `holder`, `hash_reserved`, `archival_request_open`) and as 409 or 422 at submission when they still apply.
@@ -408,4 +408,4 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.1 | Unreleased | First draft. |
+| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. |

@@ -9,7 +9,8 @@ public sealed record ErrorBody(
     string Code,
     string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FieldError>? Fields = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, object?>? Details = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, object?>? Details = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Documentation = null);
 
 public static class ErrorResults
 {
@@ -24,6 +25,7 @@ public static class ErrorResults
         ErrorKind.TooManyRequests => StatusCodes.Status429TooManyRequests,
         ErrorKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
         ErrorKind.TooLarge => StatusCodes.Status413PayloadTooLarge,
+        ErrorKind.Gone => StatusCodes.Status410Gone,
         _ => StatusCodes.Status500InternalServerError,
     };
 
@@ -40,6 +42,11 @@ public static class ErrorResults
         {
             context.Response.Headers.WWWAuthenticate = "Bearer";
         }
+        if (context.Request.Path.StartsWithSegments(ContributionApiPath))
+        {
+            // Every Contribution API error links the error code table of the integration guide (decision record 0022).
+            body = body with { Documentation = body.Documentation ?? ContributionErrorDocumentation };
+        }
         await context.Response.WriteAsJsonAsync(body);
     }
 
@@ -55,6 +62,11 @@ public static class ErrorResults
         }
         return WriteAsync(context, StatusFor(ex.Kind), new ErrorBody(ex.Code, ex.Message, ex.Fields.Count > 0 ? ex.Fields : null, ex.Details));
     }
+
+    public const string ContributionApiPath = "/api/contributions/v1";
+
+    public const string ContributionErrorDocumentation =
+        "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes";
 
     public static bool IsBearerSurface(PathString path) =>
         path.StartsWithSegments("/api/v1") || path.StartsWithSegments("/api/contributions/v1");

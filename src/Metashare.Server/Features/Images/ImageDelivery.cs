@@ -31,6 +31,25 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
     public async Task<DeliverableImage> AuthorizeAsync(Actor actor, string id, bool thumbnail, CancellationToken cancellationToken)
     {
         actor.RequireWeb();
+        return await DeliverAsync(id, thumbnail, use => MayViewAsync(actor, use, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// An image of the actor's own unpublished work for the Contribution API (decision record 0022): a fresh upload,
+    /// or an image of the actor's draft or submission, while artwork is on and no reviewer hid it. Published artwork
+    /// is delivered by the Metadata Source API, and nothing else is reachable here.
+    /// </summary>
+    public async Task<DeliverableImage> AuthorizeOwnWorkAsync(Actor actor, string id, bool thumbnail, CancellationToken cancellationToken)
+    {
+        if (!actor.Can(Permission.ContributeChanges) && !actor.Can(Permission.ManageOwnSubmissions))
+        {
+            throw MetashareException.Forbidden();
+        }
+        return await DeliverAsync(id, thumbnail, use => MayViewOwnWorkAsync(actor, use, cancellationToken), cancellationToken);
+    }
+
+    private async Task<DeliverableImage> DeliverAsync(string id, bool thumbnail, Func<ImageUseEntity, Task<bool>> mayView, CancellationToken cancellationToken)
+    {
         if (!ImageIds.IsValid(id) || !configuration.IsConfigured)
         {
             throw NotFound();
@@ -39,7 +58,7 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
             .Where(u => u.Id == id)
             .Join(db.Set<ImageFileEntity>().AsNoTracking(), u => u.FileSha256, f => f.Sha256, (u, f) => new { Use = u, File = f })
             .SingleOrDefaultAsync(cancellationToken) ?? throw NotFound();
-        if (!await MayViewAsync(actor, row.Use, cancellationToken))
+        if (!await mayView(row.Use))
         {
             throw NotFound();
         }
@@ -47,6 +66,25 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
         return thumbnail && file.ThumbnailSize is { } size
             ? new DeliverableImage(ImageKeys.Thumbnail(file.Sha256), $"\"{file.Sha256}-t\"", size)
             : new DeliverableImage(ImageKeys.Image(file.Sha256), $"\"{file.Sha256}\"", file.ByteSize);
+    }
+
+    private async Task<bool> MayViewOwnWorkAsync(Actor actor, ImageUseEntity use, CancellationToken cancellationToken)
+    {
+        if (use.Purpose == ImagePurposes.Profile || use.IsHidden || !(await settings.GetAsync(cancellationToken)).Get(ShareSettings.ArtworkEnabled))
+        {
+            return false;
+        }
+        var held = await db.QueryAsync("""
+            SELECT 1 FROM image_references r
+            LEFT JOIN drafts d ON d.id = r.draft_id
+            LEFT JOIN submissions s ON s.id = r.submission_id
+            WHERE r.use_id = @id
+              AND ((r.holder_kind = 'upload' AND r.member_id = @member)
+                OR (r.holder_kind = 'draft' AND d.author_id = @member)
+                OR (r.holder_kind = 'submission' AND s.author_id = @member))
+            LIMIT 1
+            """, r => r.GetInt32(0), cancellationToken, RawSql.Param("id", use.Id), RawSql.Param("member", actor.MemberId));
+        return held.Count > 0;
     }
 
     /// <summary>Whether the actor may see the use now. Shared with previews and comparisons, which must not reveal more.</summary>

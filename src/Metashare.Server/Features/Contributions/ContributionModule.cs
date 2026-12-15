@@ -48,6 +48,7 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<DraftService>();
         services.AddScoped<ProposalEvaluator>();
         services.AddScoped<ContributionService>();
+        services.AddScoped<SubmissionEvents>();
         services.AddScoped<ReviewService>();
         services.AddScoped<RecordLockService>();
         services.AddScoped<SubmissionCloser>();

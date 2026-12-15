@@ -35,9 +35,9 @@
       "response": {
         "status": 409,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9990",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "merge_conflicts",
@@ -103,9 +103,9 @@
       "response": {
         "status": 201,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9989",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9989",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "outcome": "submitted",
@@ -148,9 +148,9 @@
       "response": {
         "status": 409,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9988",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9988",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "stale_revision",
@@ -206,9 +206,9 @@
       "response": {
         "status": 409,
         "headers": {
-          "Metashare-Daily-Limit": "10000",
-          "Metashare-Daily-Remaining": "9987",
-          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9987",
+          "X-RateLimit-Reset": "1797379200"
         },
         "body": {
           "code": "records_locked",

@@ -39,7 +39,9 @@ public sealed record CommentList(IReadOnlyList<CommentView> Items);
 /// acknowledgment of them. A reviewer's comment notifies the author; the author's reply notifies the reviewers taking
 /// part in the thread, or all eligible reviewers when none has yet.
 /// </summary>
-public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ReviewPolicyService policy, INotifier notifier, MemberReferences members)
+public sealed class SubmissionCommentService(
+    MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ReviewPolicyService policy, INotifier notifier, MemberReferences members,
+    SubmissionEvents events)
 {
     public const int MaxFieldLength = 100;
     public const int MaxItemLength = 200;
@@ -58,7 +60,11 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
 
     public async Task<CommentView> AddAsync(Actor actor, Guid submissionId, bool asReviewer, AddCommentRequest request, CancellationToken cancellationToken)
     {
-        actor.RequireWeb();
+        // Reviewers comment in the web app only; authors also reply through the Contribution API (decision record 0022).
+        if (asReviewer)
+        {
+            actor.RequireWeb();
+        }
         var body = request.Body?.Trim() ?? "";
         var errors = new FieldErrors();
         if (body.Length == 0)
@@ -74,7 +80,7 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
 
         var permission = asReviewer ? Permission.ReviewSubmissions : Permission.ManageOwnSubmissions;
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, [permission], cancellationToken);
         var submission = await LoadVisibleAsync(actor, submissionId, asReviewer, cancellationToken);
         if (target is not null)
@@ -106,6 +112,7 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
             CreatedAt = now,
         };
         db.Add(comment);
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.CommentAdded, submission.CurrentRevision, comment.Id);
 
         var data = new { revision = submission.CurrentRevision, commentId = comment.Id };
         var subject = SubmissionTimers.Subject(submission.Id);
@@ -133,14 +140,14 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
 
     private async Task<SubmissionEntity> LoadVisibleAsync(Actor actor, Guid submissionId, bool asReviewer, CancellationToken cancellationToken)
     {
-        actor.RequireWeb();
         if (asReviewer)
         {
+            actor.RequireWeb();
             actor.Require(Permission.ReviewSubmissions);
         }
         else
         {
-            DraftService.RequireContributor(actor);
+            DraftService.RequireAuthor(actor);
         }
         var now = clock.GetUtcNow();
         var submission = await db.Set<SubmissionEntity>().AsNoTracking().SingleOrDefaultAsync(s => s.Id == submissionId, cancellationToken);
