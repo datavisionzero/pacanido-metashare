@@ -25,7 +25,7 @@ public sealed class SettingsAndAuditTests(PostgresFixture postgres)
         await moderator.ExpectStatusAsync(HttpMethod.Get, "/api/web/admin/audit", null, HttpStatusCode.Forbidden);
 
         var settings = await admin.GetAsync<SettingsDto>("/api/web/admin/settings");
-        Assert.Equal(["general", "registration", "email", "landing", "moderation", "audit"], settings.Groups.Select(g => g.Id));
+        Assert.Equal(["general", "registration", "security", "email", "landing", "moderation", "audit"], settings.Groups.Select(g => g.Id));
         Assert.Equal(90, settings.Value("audit.retention_days")!.GetValue<int>());
 
         // One invalid value rejects the whole request.

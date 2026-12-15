@@ -60,7 +60,7 @@ public static class CliApp
         root.Subcommands.Add(backup);
 
         var admin = new Command("admin", "Emergency administration.");
-        admin.Subcommands.Add(Placeholders.AdminRecover(environment, json));
+        admin.Subcommands.Add(AdminCommands.Recover(environment, json));
         root.Subcommands.Add(admin);
         return root;
     }

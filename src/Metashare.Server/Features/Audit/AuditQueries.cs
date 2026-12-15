@@ -95,7 +95,9 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
         if (filter.Actor is { Length: > 0 } username)
         {
             var normalized = username.Trim().ToLowerInvariant();
-            var actorIds = db.Set<MemberEntity>().Where(m => m.UsernameNormalized == normalized).Select(m => (Guid?)m.Id);
+            var actorIds = db.Set<MemberEntity>()
+                .Where(m => m.UsernameNormalized == normalized && m.Status != MemberStatus.Deleted)
+                .Select(m => (Guid?)m.Id);
             query = query.Where(e => actorIds.Contains(e.ActorId));
         }
         if (filter.SubjectType is { Length: > 0 } subjectType)
@@ -121,9 +123,10 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
         var memberIds = page.SelectMany(e => new[] { e.ActorId, e.SubjectType == "member" && Guid.TryParse(e.SubjectId, out var g) ? g : null })
             .OfType<Guid>().Distinct().ToArray();
         var names = await db.Set<MemberEntity>().AsNoTracking()
-            .Where(m => memberIds.Contains(m.Id))
+            .Where(m => memberIds.Contains(m.Id) && m.Status != MemberStatus.Deleted)
             .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
 
+        // A deleted account is a tombstone: it shows as Deleted User without any identifier.
         AuditMemberView? Member(Guid id) => names.TryGetValue(id, out var name) ? new AuditMemberView(name, false) : new AuditMemberView(DeletedUser, true);
 
         var items = page.Select(e => new AuditEntryView(

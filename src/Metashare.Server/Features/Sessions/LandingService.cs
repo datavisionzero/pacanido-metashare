@@ -29,13 +29,16 @@ public sealed record PendingAcknowledgmentView(string Kind, string Title, int Re
 /// <summary>
 /// What currently limits the signed-in member. <paramref name="Restriction"/> is <c>none</c>, <c>read_only</c>, or
 /// <c>full</c>; <paramref name="LimitedTo"/> names the step a limited session must complete, such as
-/// <c>email_verification_required</c> or <c>acknowledgment_required</c>, or is null.
+/// <c>email_verification_required</c>, <c>two_factor_enrollment_required</c>, <c>acknowledgment_required</c>, or
+/// <c>deletion_pending</c>, or is null. <paramref name="DeletionFinalAt"/> is set while a deletion is pending.
 /// </summary>
 public sealed record AccessStateView(
     string Restriction,
     bool EmailVerificationRequired,
     IReadOnlyList<PendingAcknowledgmentView> PendingAcknowledgments,
-    string? LimitedTo);
+    string? LimitedTo,
+    bool TwoFactorEnrollmentRequired = false,
+    DateTimeOffset? DeletionFinalAt = null);
 
 /// <summary>Builds the landing data and the member's access state for <c>GET /api/web/bootstrap</c>.</summary>
 public sealed class LandingService(MetashareDbContext db, AcknowledgmentState acknowledgments)
@@ -94,8 +97,20 @@ public sealed class LandingService(MetashareDbContext db, AcknowledgmentState ac
         var pending = current.Member is { } member ? await acknowledgments.PendingAsync(member, cancellationToken) : [];
         return new AccessStateView(
             DocumentRules.Strictest(pending).ToWire(),
-            current.Restriction?.Code == "email_verification_required",
+            current.Restriction?.Code == RestrictionCodes.EmailVerification,
             [.. pending.Select(p => new PendingAcknowledgmentView(p.Kind.ToWire(), p.Kind.Title(), p.CurrentRevision, p.Restriction.ToWire()))],
-            current.Restriction?.Code);
+            current.Restriction?.Code,
+            current.Restriction?.Code == RestrictionCodes.TwoFactorEnrollment,
+            current.Member?.Status == MemberStatus.DeletionPending ? current.Member.DeletionDueAt : null);
     }
+
+    /// <summary>The bootstrap's <c>nextStep</c> for a session limited by a restriction.</summary>
+    public static string? NextStepFor(AccessDenial? restriction) => restriction?.Code switch
+    {
+        RestrictionCodes.TwoFactorEnrollment => "two_factor_enrollment",
+        RestrictionCodes.EmailVerification => "email_verification",
+        RestrictionCodes.Acknowledgment => "acknowledgment",
+        RestrictionCodes.DeletionPending => "deletion_pending",
+        _ => null,
+    };
 }

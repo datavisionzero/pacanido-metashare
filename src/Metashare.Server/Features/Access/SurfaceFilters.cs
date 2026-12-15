@@ -34,6 +34,7 @@ public sealed class WebSessionFilter : IEndpointFilter
                 current.Session = resolved.Session;
                 current.Member = resolved.Member;
                 current.Restriction = resolved.Restriction;
+                current.PendingSignIn = resolved.PendingSignIn;
                 if (resolved.RefreshedExpiry is { } expiry)
                 {
                     SessionCookies.Write(http, options, token, expiry);
@@ -52,7 +53,7 @@ public sealed class WebSessionFilter : IEndpointFilter
         }
 
         // A limited session reaches only the endpoints that let the member resolve the restriction.
-        if (current.Restriction is { } restriction && metadata?.GetMetadata<AllowWhileRestrictedAttribute>() is null)
+        if (current.Restriction is { } restriction && metadata?.GetMetadata<AllowWhileRestrictedAttribute>()?.Allows(restriction) != true)
         {
             throw restriction.ToException();
         }

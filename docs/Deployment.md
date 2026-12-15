@@ -2,7 +2,7 @@
 
 This guide installs a share with Docker Compose on a VPS or dedicated server and verifies it over HTTPS. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
 
-**Status of this guide** — First version. It covers installation, both proxy modes, setup, verification, safe reruns, and version selection. Backups, emergency recovery, object storage, and the update and restore procedures arrive with later milestones (see [Not available yet](#not-available-yet)).
+**Status of this guide** — First version. It covers installation, both proxy modes, setup, verification, safe reruns, and version selection. Backups, object storage, and the update and restore procedures arrive with later milestones (see [Not available yet](#not-available-yet)).
 
 ## Contents
 
@@ -16,6 +16,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server and
 - [6. Wait for the right state](#6-wait-for-the-right-state)
 - [7. Complete setup without a browser](#7-complete-setup-without-a-browser)
 - [8. Verify over HTTPS](#8-verify-over-https)
+- [Emergency Administrator recovery](#emergency-administrator-recovery)
 - [Safe reruns](#safe-reruns)
 - [Selecting a version](#selecting-a-version)
 - [Building the image locally from a tag](#building-the-image-locally-from-a-tag)
@@ -277,6 +278,16 @@ rm cookies session.json
 
 The second command prints `apiBaseUrl`. The third creates a Reader invitation and prints its `link`. If either shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it.
 
+## Emergency Administrator recovery
+
+When an Administrator has lost their password and their recovery codes, and no other Administrator can issue a temporary code, reset the password from the server console. The command works only for an existing Administrator. It never creates an account or changes a role.
+
+```sh
+printf '%s\n' 'a new long passphrase' | docker compose exec -T app metashare admin recover --username founder --password-file - --json
+```
+
+Standard input keeps the password out of the process list. To keep it out of shell history as well, pipe it from a protected file (`docker compose exec -T app metashare admin recover --username founder --password-file - < new-password`). The command ends every session of that Administrator, invalidates their recovery and backup codes, logs the event with the server console as source, and notifies the other Administrators. Their authenticator stays enrolled. Add `--reset-2fa` only when the authenticator is lost too; the Administrator must then enroll a new one at the next sign-in. Exit codes: 0 recovered, 1 not an existing Administrator, 2 invalid input or a password that breaks the password rules, 6 setup still pending.
+
 ## Safe reruns
 
 Everything above can be repeated against a configured share without changing it.
@@ -342,7 +353,6 @@ Before testing a build that has no published image yet, build it from the checko
 | Feature | State in this version |
 |---|---|
 | `backup create`, `backup verify`, `backup restore` | The commands exist and exit 7 (not available in this build). The backup directory is already mounted at `/data/backups` |
-| `admin recover` | Exists and exits 7 |
 | Object storage for member images (S3-compatible, Bunny Storage as reference) | Not supported yet. `example.env` shows the planned inputs as comments. Nothing reads them, and artwork stays disabled |
 | SMTP | Not supported yet. Setup works without it |
 | Updates with a verified backup, failed-migration recovery, restore-based rollback | Documented with the backup commands |

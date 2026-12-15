@@ -8,6 +8,7 @@ using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Account;
 using Metashare.Server.Features.Audit;
 using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,9 @@ public sealed class SessionEntity
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset LastSeenAt { get; set; }
+
+    /// <summary>The password was accepted and the second factor is still missing. Such a session has no access.</summary>
+    public bool SecondFactorPending { get; set; }
 }
 
 internal sealed class SessionEntityConfiguration : IEntityTypeConfiguration<SessionEntity>
@@ -43,15 +47,28 @@ public sealed record SessionMemberView(Guid Id, string Username, string? Display
 /// <summary>The session part of the web API: the member and the forgery token for unsafe requests.</summary>
 public sealed record SessionView(SessionMemberView Member, string CsrfToken);
 
-/// <summary>A newly started session. The token goes into the cookie and nowhere else.</summary>
-public sealed record StartedSession(string Token, DateTimeOffset ExpiresAt, SessionView View, Actor Actor, WebSession Session);
+/// <summary>
+/// A newly started session. The token goes into the cookie and nowhere else. When <paramref name="SecondFactorPending"/>
+/// is true the session only allows the second-factor step until <paramref name="ExpiresAt"/>.
+/// </summary>
+public sealed record StartedSession(string Token, DateTimeOffset ExpiresAt, SessionView View, Actor Actor, WebSession Session, bool SecondFactorPending = false);
+
+/// <summary>The next step of a sign-in that is not complete yet, such as <c>two_factor_code</c>.</summary>
+public sealed record SignInStepView(string Step, DateTimeOffset ExpiresAt);
 
 /// <summary>
 /// A session found for a request cookie. <paramref name="Restriction"/> limits it to endpoints that let the member
-/// resolve the restriction, such as verifying an email address or acknowledging documents.
+/// resolve the restriction, such as verifying an email address or acknowledging documents. A session that still needs
+/// the second factor has only <paramref name="PendingSignIn"/> and no actor.
 /// </summary>
 public sealed record ResolvedSession(
-    Actor Actor, WebSession Session, SessionView View, DateTimeOffset? RefreshedExpiry, MemberEntity Member, AccessDenial? Restriction = null);
+    Actor? Actor,
+    WebSession? Session,
+    SessionView? View,
+    DateTimeOffset? RefreshedExpiry,
+    MemberEntity? Member,
+    AccessDenial? Restriction = null,
+    PendingSignIn? PendingSignIn = null);
 
 /// <summary>
 /// Server-side web sessions (decision record 0004). The cookie carries a random 256-bit token; the database stores only
@@ -63,8 +80,14 @@ public sealed class SessionService(
     MemberPasswords passwords,
     MemberAccessGate gate,
     AttemptThrottle throttle,
-    AuditLog audit)
+    AuditLog audit,
+    TwoFactorService twoFactor)
 {
+    /// <summary>How long a member has to enter the second factor after the password.</summary>
+    public static readonly TimeSpan SecondFactorTimeout = TimeSpan.FromMinutes(10);
+
+    public const string TwoFactorCodeStep = "two_factor_code";
+
     /// <summary>A session expires after 30 days without activity.</summary>
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromDays(30);
 
@@ -83,10 +106,16 @@ public sealed class SessionService(
         {
             return null;
         }
-        if (row.Session.LastSeenAt + IdleTimeout <= now)
+        if (row.Session.LastSeenAt + IdleTimeout <= now
+            || (row.Session.SecondFactorPending && row.Session.CreatedAt + SecondFactorTimeout <= now))
         {
             await db.Set<SessionEntity>().Where(s => s.Id == row.Session.Id).ExecuteDeleteAsync(cancellationToken);
             return null;
+        }
+        if (row.Session.SecondFactorPending)
+        {
+            return new ResolvedSession(null, null, null, null, null,
+                PendingSignIn: new PendingSignIn(row.Session.Id, row.Member.Id, row.Session.CreatedAt + SecondFactorTimeout));
         }
         var restriction = await gate.EvaluateAsync(new MemberAccessContext(row.Member, AccessChannel.Web, now), cancellationToken);
         if (restriction is { LimitedSession: false })
@@ -156,12 +185,71 @@ public sealed class SessionService(
         {
             member.PasswordHash = passwords.Hash(password!);
         }
+        if (member.TwoFactorEnabled)
+        {
+            // The password is right; the session starts only after the second factor.
+            await db.SaveChangesAsync(cancellationToken);
+            return await StartAsync(member, cancellationToken, secondFactorPending: true);
+        }
         member.LastSignInAt = now;
         return await StartAsync(member, cancellationToken);
     }
 
+    /// <summary>
+    /// Completes a sign-in with a TOTP code or a backup code. The pending session is replaced by a new full session,
+    /// so the token that only passed the password never gains access. Failed codes are throttled and audited.
+    /// </summary>
+    public async Task<StartedSession> CompleteSecondFactorAsync(
+        PendingSignIn? pending, string? code, string? backupCode, string clientAddress, IPAddress? address, CancellationToken cancellationToken)
+    {
+        if (pending is null)
+        {
+            throw new MetashareException(ErrorKind.Unauthenticated, "sign_in_expired", "Sign in again with your username and password.");
+        }
+        bool usedBackup;
+        try
+        {
+            usedBackup = await twoFactor.VerifySignInAsync(pending.MemberId, code, backupCode, clientAddress, cancellationToken);
+        }
+        catch (MetashareException ex) when (ex.Code == "invalid_code")
+        {
+            audit.Security(AuditActions.SecondFactorFailed, AuditOutcomes.Failure, new AuditActor(null, AuditSources.Web), address,
+                "member", pending.MemberId.ToString());
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            throw;
+        }
+
+        var member = await db.Set<MemberEntity>().SingleAsync(m => m.Id == pending.MemberId, cancellationToken);
+        var now = clock.GetUtcNow();
+        var removed = await db.Set<SessionEntity>().Where(s => s.Id == pending.SessionId && s.SecondFactorPending).ExecuteDeleteAsync(cancellationToken);
+        if (removed != 1)
+        {
+            throw new MetashareException(ErrorKind.Unauthenticated, "sign_in_expired", "Sign in again with your username and password.");
+        }
+        if (await gate.EvaluateAsync(new MemberAccessContext(member, AccessChannel.Web, now), cancellationToken) is { LimitedSession: false } denial)
+        {
+            throw denial.ToException();
+        }
+        if (usedBackup)
+        {
+            audit.Security(AuditActions.BackupCodeUsed, AuditOutcomes.Success, new AuditActor(member.Id, AuditSources.Web), address, "member", member.Id.ToString());
+        }
+        member.LastSignInAt = now;
+        return await StartAsync(member, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends every session of a member, including sign-ins waiting for the second factor, except <paramref name="keep"/>.
+    /// Runs in the caller's transaction.
+    /// </summary>
+    public Task<int> EndAllAsync(Guid memberId, Guid? keep, CancellationToken cancellationToken) =>
+        db.Set<SessionEntity>()
+            .Where(s => s.MemberId == memberId && (keep == null || s.Id != keep))
+            .ExecuteDeleteAsync(cancellationToken);
+
     /// <summary>Starts a session for a member who just proved their identity, for example by registering.</summary>
-    public async Task<StartedSession> StartAsync(MemberEntity member, CancellationToken cancellationToken)
+    public async Task<StartedSession> StartAsync(MemberEntity member, CancellationToken cancellationToken, bool secondFactorPending = false)
     {
         var token = Secrets.NewToken(32);
         var now = clock.GetUtcNow();
@@ -172,11 +260,13 @@ public sealed class SessionService(
             TokenHash = Secrets.Hash(token),
             CreatedAt = now,
             LastSeenAt = now,
+            SecondFactorPending = secondFactorPending,
         };
         db.Add(session);
         await db.SaveChangesAsync(cancellationToken);
         var webSession = new WebSession(session.Id, CsrfTokenFor(token));
-        return new StartedSession(token, now + IdleTimeout, ViewFor(member, webSession), ActorFor(member), webSession);
+        return new StartedSession(token, now + (secondFactorPending ? SecondFactorTimeout : IdleTimeout), ViewFor(member, webSession), ActorFor(member), webSession,
+            secondFactorPending);
     }
 
     public async Task SignOutAsync(string token, CancellationToken cancellationToken)

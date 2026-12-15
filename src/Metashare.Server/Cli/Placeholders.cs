@@ -31,15 +31,6 @@ public static class Placeholders
         return NotAvailable(command, "backup restore", environment, json);
     }
 
-    public static Command AdminRecover(CliEnvironment environment, Option<bool> json)
-    {
-        var command = new Command("recover", "Reset the password of an existing Administrator in an emergency.");
-        command.Options.Add(new Option<string>("--username") { Description = "The Administrator's username.", Required = true });
-        command.Options.Add(new Option<string?>("--password-file") { Description = "A file with the new password. Use - for standard input." });
-        command.Options.Add(new Option<bool>("--reset-2fa") { Description = "Also invalidate the account's authenticator." });
-        return NotAvailable(command, "admin recover", environment, json);
-    }
-
     private static Command NotAvailable(Command command, string name, CliEnvironment environment, Option<bool> json)
     {
         command.SetAction((parse, ct) => CliApp.RunCommandAsync(environment, parse.GetValue(json), _ =>

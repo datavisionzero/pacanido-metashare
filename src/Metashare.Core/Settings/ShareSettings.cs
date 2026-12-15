@@ -91,6 +91,10 @@ public static partial class ShareSettings
 
         // Contributions (ShareSettings.Contributions.cs)
         MaxOpenSubmissions,
+
+        // Account security: 2FA policy and deletion grace period (ShareSettings.Security.cs).
+        TwoFactorPolicy,
+        DeletionGraceDays,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);
