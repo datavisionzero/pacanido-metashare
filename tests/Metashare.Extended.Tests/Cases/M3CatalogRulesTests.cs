@@ -1,0 +1,252 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Metashare.Core.Settings;
+using Metashare.Extended.Tests.Infrastructure;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Contributions;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Metashare.Extended.Tests.Cases;
+
+/// <summary>
+/// External ID claims and share requirements through the real web API (M3-02). Claims are held in PostgreSQL by open
+/// proposals and by published and archived records. Archival has no workflow yet (M3 archival strand), so retention
+/// is shown by setting <c>records.state</c> directly.
+/// </summary>
+public sealed class M3CatalogRulesTests(PostgresFixture postgres)
+{
+    private static object Person(string reference, object document) => M2Scenario.Create(reference, "person", document);
+
+    private static async Task<M2World> FilmShareAsync(TestShare share)
+    {
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.PublishProfileAsync(ProfileScenario.FilmDefinition(), name: "Film archive");
+        return world;
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task Open_proposals_and_records_claim_ids_distinct_by_system_type_case_and_leading_zeros()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await FilmShareAsync(share);
+
+        // Carla's open proposal claims the IMDb ID.
+        var carlas = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Ada Lovelace", externalId1 = "nm0001" }));
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{carlas}' AND external_id = 'nm0001'"));
+
+        // Cleo sees only that another open submission claims it, without whose.
+        var pending = await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada L.", externalId1 = "nm0001" })));
+        var issue = Assert.Single(pending.Errors);
+        Assert.Equal(("external_id_pending", "new-1", "externalId1"), (issue.Code, issue.Ref, issue.Field));
+        Assert.DoesNotContain("carla", issue.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(carlas.ToString(), issue.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(pending.PreviewToken);
+
+        // Another case, other leading zeros, another system, and another record type are all different IDs.
+        var cleos = await world.Cleo.SubmitForReviewAsync(
+            Person("new-1", new { name = "Grace Hopper", externalId1 = "NM0001" }),
+            Person("new-2", new { name = "Mary Somerville", externalId1 = "nm001", externalId2 = "nm0001" }),
+            M2Scenario.Create("new-3", "video", new { title = "Engines", externalId1 = "nm0001" }));
+        Assert.Equal(4, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{cleos}'"));
+
+        // Approval moves Carla's claim to the published record.
+        var ada = (await world.Admin.ApproveAsync(carlas, 1)).RecordIds!["new-1"];
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{carlas}'"));
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}' AND external_id = 'nm0001' AND system = 'imdb'"));
+        var taken = Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors);
+        Assert.Equal("external_id_taken", taken.Code);
+        Assert.Contains(ada, taken.Message, StringComparison.Ordinal);
+
+        // An archived record keeps its claim (state set directly: the archival workflow is another M3 strand).
+        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE records SET state = 'archived' WHERE id = '{ada}'");
+        var archived = Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors);
+        Assert.Equal("external_id_taken", archived.Code);
+        Assert.Contains("archived", archived.Message, StringComparison.Ordinal);
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}'"));
+
+        // Withdrawal and rejection release every claim of the submission.
+        await world.Cleo.WithdrawAsync(cleos);
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{cleos}'"));
+        var rejected = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Grace Hopper", externalId1 = "NM0001" }));
+        await world.Admin.RejectAsync(rejected, 1);
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{rejected}'"));
+        await world.Cleo.SubmitForReviewAsync(Person("new-1", new { name = "Grace Hopper", externalId1 = "NM0001" }));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task An_edit_keeps_its_own_ids_and_can_move_an_id_between_records_of_one_proposal()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await FilmShareAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            Person("new-1", new { name = "Ada Lovelace", externalId1 = "nm0001" }),
+            Person("new-2", new { name = "Charles Babbage" }));
+
+        // Moving the ID from Ada to Charles in one proposal is allowed; the published claims follow the documents.
+        await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Edit(ids["new-1"], "person", 1, new { name = "Ada Lovelace", description = "Mathematician" }),
+            M2Scenario.Edit(ids["new-2"], "person", 1, new { name = "Charles Babbage", externalId1 = "nm0001" }));
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ids["new-2"]}' AND external_id = 'nm0001'"));
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ids["new-1"]}'"));
+
+        // A Contributor's edit that keeps the ID claims nothing new.
+        var edit = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["new-2"], "person", 2, new { name = "Charles Babbage", externalId1 = "nm0001", description = "Engineer" }));
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{edit}'"));
+        await world.Admin.ApproveAsync(edit, 1);
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ids["new-2"]}'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task Concurrent_proposals_cannot_claim_the_same_id()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await FilmShareAsync(share);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var id = $"Q{round}00";
+            var drafts = new List<(MemberClient Member, DraftDto Draft, PreviewDto Preview)>();
+            foreach (var member in new[] { world.Carla, world.Cleo })
+            {
+                var draft = await member.CreateDraftAsync(Person("new-1", new { name = $"{member.Username} {round}", externalId2 = id }));
+                var preview = await member.PreviewAsync(draft);
+                Assert.Empty(preview.Errors);
+                drafts.Add((member, draft, preview));
+            }
+
+            // Both previews were clean; both submit at once.
+            var responses = await Task.WhenAll(drafts.Select(d => d.Member.SendAsync(HttpMethod.Post,
+                $"/api/web/contributions/drafts/{d.Draft.Id}/submit", new { version = d.Draft.Version, previewToken = d.Preview.PreviewToken })));
+            try
+            {
+                Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+                var loser = Assert.Single(responses, r => r.StatusCode != HttpStatusCode.Created);
+                var error = await MemberClient.ReadError(loser, loser.StatusCode);
+                // Either both evaluated before either claimed and the primary key decided (409), or the loser's
+                // evaluation already saw the winner's claim (422 with the pending claim on the field).
+                Assert.True(
+                    (loser.StatusCode == HttpStatusCode.Conflict && error.Code == "external_id_taken")
+                    || (loser.StatusCode == HttpStatusCode.UnprocessableEntity && error.Fields!.Single().Code == "external_id_pending"),
+                    $"{loser.StatusCode} {error.Code}");
+                Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"external_id = '{id}'"));
+            }
+            finally
+            {
+                foreach (var response in responses)
+                {
+                    response.Dispose();
+                }
+            }
+        }
+        Assert.Equal(5, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM submissions WHERE status = 'pending'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task A_missed_correction_deadline_releases_the_claim_exactly_once()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await FilmShareAsync(share);
+        var carlas = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Ada Lovelace", externalId1 = "nm0007" }));
+        await world.Admin.RequestChangesAsync(carlas, 1);
+
+        // While corrections are outstanding the claim stays.
+        share.Clock.Advance(TimeSpan.FromHours(47));
+        await share.RunDueActionsAsync();
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{carlas}'"));
+
+        share.Clock.Advance(TimeSpan.FromHours(1));
+        await share.RunDueActionsAsync();
+        Assert.Equal("closed", (await world.Carla.OwnAsync(carlas))["status"]!.GetValue<string>());
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, "external_id = 'nm0007'"));
+
+        // Cleo claims the released ID. A repeated run and a stale closure of Carla's submission leave her claim alone.
+        var cleos = await world.Cleo.SubmitForReviewAsync(Person("new-1", new { name = "Ada King", externalId1 = "nm0007" }));
+        share.Clock.Advance(TimeSpan.FromHours(48));
+        await share.RunDueActionsAsync();
+        await using (var scope = share.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MetashareDbContext>();
+            var closer = scope.ServiceProvider.GetRequiredService<SubmissionCloser>();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            Assert.False(await closer.CloseAsync(carlas, SubmissionStatuses.Closed, CloseReasons.CorrectionDeadline, null, null, CancellationToken.None));
+            await transaction.CommitAsync();
+        }
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"submission_id = '{cleos}' AND external_id = 'nm0007'"));
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, "external_id = 'nm0007'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-02")]
+    public async Task A_newly_required_studio_keeps_old_videos_editable_but_no_edit_can_clear_the_last_studio()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("new-s", "studio", new { name = "North Light" }),
+            M2Scenario.Create("new-1", "video", new { title = "Without studio" }),
+            M2Scenario.Create("new-2", "video", new { title = "With studio", studioIds = new[] { "new-s" } }));
+
+        // None at first; Administrators only; impossible settings are refused per field.
+        var initial = await world.Admin.GetAsync<JsonObject>(ProfileScenario.RequirementsPath);
+        Assert.Empty(initial["requirements"]!.AsObject());
+        Assert.Equal(HttpStatusCode.Forbidden, await world.Carla.StatusAsync(HttpMethod.Get, ProfileScenario.RequirementsPath));
+        Assert.Equal(HttpStatusCode.Forbidden, await world.Carla.StatusAsync(HttpMethod.Put, ProfileScenario.RequirementsPath, new { requirements = new { video = new[] { "studioIds" } } }));
+        var impossible = await world.Admin.FailAsync(HttpMethod.Put, ProfileScenario.RequirementsPath,
+            new { requirements = new { category = new[] { "parentId" }, person = new[] { "genderId" }, video = new[] { "title" } } }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(
+            [("requirements.category[0]", "impossible_requirement"), ("requirements.person[0]", "field_not_enabled"), ("requirements.video[0]", "already_required")],
+            impossible.Fields!.Select(f => (f.Field, f.Code)).Order());
+        // The generic settings endpoint cannot change them.
+        var generic = await world.Admin.FailAsync(HttpMethod.Patch, "/api/web/admin/settings",
+            new { values = new JsonObject { [ShareSettings.CatalogRequirements.Key] = new JsonObject() } }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("unknown_setting", Assert.Single(generic.Fields!).Code);
+
+        // The preview counts published videos that do not meet the new requirement.
+        var preview = await world.Admin.PostJsonAsync($"{ProfileScenario.RequirementsPath}/preview", new { requirements = new { video = new[] { "studioIds" } } });
+        Assert.Equal(1, preview["incompletePublished"]!["video"]!["count"]!.GetValue<int>());
+        Assert.Equal(ids["new-1"], preview["incompletePublished"]!["video"]!["ids"]![0]!.GetValue<string>());
+        await world.Admin.SetRequirementsAsync(new JsonObject { ["video"] = new JsonArray("studioIds") });
+        Assert.Equal(1, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM audit_log WHERE action = 'setting.changed' AND subject_id = 'catalog.requirements'"));
+
+        // A new video needs a studio.
+        var missing = await world.Carla.PreviewAsync(await world.Carla.CreateDraftAsync(CatalogScenario.NewVideo("Fresh")));
+        Assert.Equal(("requirement_missing", "studioIds"), (Assert.Single(missing.Errors).Code, missing.Errors[0].Field));
+
+        // An older incomplete video stays editable, with a warning.
+        var correctionDraft = await world.Carla.CreateDraftAsync(
+            M2Scenario.Edit(ids["new-1"], "video", 1, new { title = "Without studio", description = "Corrected" }));
+        var correction = await world.Carla.PreviewAsync(correctionDraft);
+        Assert.Empty(correction.Errors);
+        Assert.Contains(correction.Warnings, w => w.Code == "requirement_missing" && w.Field == "studioIds");
+        Assert.Equal("submitted", (await world.Carla.PreviewAndSubmitAsync(correctionDraft)).Outcome);
+
+        // The last studio of a video cannot be removed; replacing it is fine.
+        var cleared = await world.Carla.PreviewAsync(await world.Carla.CreateDraftAsync(
+            M2Scenario.Edit(ids["new-2"], "video", 1, new { title = "With studio" })));
+        Assert.Equal(("requirement_cleared", "studioIds"), (Assert.Single(cleared.Errors).Code, cleared.Errors[0].Field));
+
+        // Requirements belong to the share, never to the profile download.
+        var (_, _, file) = await world.Reader.DownloadAsync("/api/web/profile/export");
+        Assert.DoesNotContain("studioIds", file!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Null(file["requirements"]);
+        Assert.Equal(new JsonArray("studioIds").ToJsonString(), (await world.Reader.ActiveProfileAsync())["requirements"]!["video"]!.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Case", "M3-01")]
+    public async Task The_settings_api_rejects_an_empty_share_name()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        foreach (var value in new JsonNode?[] { "", null })
+        {
+            var error = await admin.FailAsync(HttpMethod.Patch, "/api/web/admin/settings",
+                new { values = new JsonObject { [ShareSettings.ShareName.Key] = value } }, HttpStatusCode.UnprocessableEntity);
+            Assert.Equal((ShareSettings.ShareName.Key, "invalid_value"), (Assert.Single(error.Fields!).Field, error.Fields![0].Code));
+        }
+    }
+}

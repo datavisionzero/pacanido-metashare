@@ -383,6 +383,8 @@ public sealed class ProfileEditorService(
             row.PublisherRevision = preview.Next.PublisherRevision;
             row.UpdatedAt = now;
             row.PublishedBy = actor.MemberId;
+            // The profile row first: the revision references it and EF Core knows no relationship to order them.
+            await db.SaveChangesAsync(cancellationToken);
             if (preview.DefinitionChanged)
             {
                 db.Add(new ProfileRevisionEntity
@@ -436,8 +438,8 @@ public sealed class ProfileEditorService(
         next ??= current.Definition;
 
         var switches = draft.ProfileId != current.Id;
-        var previous = switches ? (draft.Mode == ProfileDraftModes.Customize ? current.Definition : null) : current.Definition;
-        var changes = ProfileRules.Changes(previous, next);
+        // Changes are always shown against what members and libraries use now.
+        var changes = ProfileRules.Changes(current.Definition, next);
         var definitionChanged = switches || !next.SameAs(current.Definition);
         long? nextRevision = draft.Mode switch
         {

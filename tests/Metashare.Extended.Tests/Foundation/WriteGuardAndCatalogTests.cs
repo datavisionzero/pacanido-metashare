@@ -118,17 +118,17 @@ public sealed class WriteGuardAndCatalogTests(PostgresFixture postgres)
         // A description at the 5,000-character limit in a three-byte character: 15,000 bytes in the source document.
         var description = new string('\u20AC', 5000);
 
-        // 130 tags with full descriptions and 20 short ones, all linked from one video of about 1.96 MB. The links stay
+        // 135 tags with full descriptions and 10 short ones, all linked from one video of about 2.03 MB. The links stay
         // well within the 300 direct associations a video may have.
         var full = new List<string>();
-        // Drafts store the character escaped (six bytes), so ten drafts of 13 tags stay within the draft size limit.
-        foreach (var count in Enumerable.Repeat(13, 10))
+        // Drafts store the character escaped (six bytes), so drafts of at most 13 tags stay within the draft size limit.
+        foreach (var count in Enumerable.Repeat(13, 10).Append(5))
         {
             var ids = await world.Admin.PublishDirectlyAsync([.. Enumerable.Range(0, count)
                 .Select(i => M2Scenario.Create($"new-{i}", "tag", new { name = $"Tag {Guid.NewGuid():N}", description }))]);
             full.AddRange(ids.Values);
         }
-        var shortNames = Enumerable.Range(0, 20).ToDictionary(i => $"new-{i}", _ => $"Short {Guid.NewGuid():N}");
+        var shortNames = Enumerable.Range(0, 10).ToDictionary(i => $"new-{i}", _ => $"Short {Guid.NewGuid():N}");
         var shortIds = await world.Admin.PublishDirectlyAsync([.. shortNames.Select(n => M2Scenario.Create(n.Key, "tag", new { name = n.Value }))]);
         var video = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("new-1", "video", new
         {
@@ -137,7 +137,7 @@ public sealed class WriteGuardAndCatalogTests(PostgresFixture postgres)
         })))["new-1"];
         var revisions = await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_revisions");
 
-        // Filling the 20 short descriptions would make the video's complete document larger than 2 MiB.
+        // Filling the 10 short descriptions would make the video's complete document larger than 2 MiB.
         var growth = await world.Admin.CreateDraftAsync([.. shortIds.Select(s => M2Scenario.Edit(s.Value, "tag", 1, new { name = shortNames[s.Key], description }))]);
         var preview = await world.Admin.PreviewAsync(growth);
         Assert.Empty(preview.Errors);
