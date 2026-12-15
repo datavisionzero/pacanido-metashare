@@ -11,7 +11,8 @@ public sealed class MigrationRunner(NpgsqlDataSource dataSource, ILogger<Migrati
     /// <summary>The advisory lock key, an arbitrary constant reserved for migrations.</summary>
     public const long AdvisoryLockKey = 0x4D53_4D49_4752_0001;
 
-    private const string CreateHistoryTable = """
+    /// <summary>The history table, also created by <c>backup restore</c> before it applies the backup's migrations.</summary>
+    public const string CreateHistoryTable = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
             name text PRIMARY KEY,
             checksum text NOT NULL,
@@ -58,22 +59,38 @@ public sealed class MigrationRunner(NpgsqlDataSource dataSource, ILogger<Migrati
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         try
         {
+            await ApplyScriptAsync(connection, transaction, script, null, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (MigrationException)
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs one migration in the caller's transaction and records it, with <paramref name="appliedAt"/> or the current
+    /// time. <c>backup restore</c> uses it to rebuild a schema inside its single transaction.
+    /// </summary>
+    public static async Task ApplyScriptAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, MigrationScript script, DateTimeOffset? appliedAt, CancellationToken cancellationToken)
+    {
+        try
+        {
             await using (var command = new NpgsqlCommand(script.Sql, connection, transaction))
             {
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
-            await using (var record = new NpgsqlCommand(
-                "INSERT INTO schema_migrations (name, checksum) VALUES (@name, @checksum)", connection, transaction))
-            {
-                record.Parameters.AddWithValue("name", script.Name);
-                record.Parameters.AddWithValue("checksum", script.Checksum);
-                await record.ExecuteNonQueryAsync(cancellationToken);
-            }
-            await transaction.CommitAsync(cancellationToken);
+            await using var record = new NpgsqlCommand(
+                "INSERT INTO schema_migrations (name, checksum, applied_at) VALUES (@name, @checksum, coalesce(@appliedAt, now()))", connection, transaction);
+            record.Parameters.AddWithValue("name", script.Name);
+            record.Parameters.AddWithValue("checksum", script.Checksum);
+            record.Parameters.Add(new NpgsqlParameter("appliedAt", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = appliedAt is { } at ? at : DBNull.Value });
+            await record.ExecuteNonQueryAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
         {
-            await transaction.RollbackAsync(CancellationToken.None);
             var cause = ex is PostgresException pg ? $"{pg.SqlState}: {pg.MessageText}" : ex.Message;
             throw new MigrationException($"Database migration {script.Name} failed and was rolled back. Cause: {cause}", ex);
         }

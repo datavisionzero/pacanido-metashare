@@ -12,6 +12,7 @@ CURRENT_SHARE=""
 PROJECTS_TO_REMOVE=()
 CONTAINERS_TO_REMOVE=()
 IMAGES_TO_REMOVE=()
+BACKUP_DIRS_TO_RETURN=()
 
 step() { printf '\n--> %s\n' "$*"; printf '\n## %s\n' "$*" >>"$SUMMARY"; }
 
@@ -58,6 +59,8 @@ cleanup() {
   for project_dir in ${PROJECTS_TO_REMOVE[@]+"${PROJECTS_TO_REMOVE[@]}"}; do
     (cd "$project_dir" && docker compose down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1)
   done
+  # Before the images go: it runs the image to give back backup directories owned by the application user.
+  return_backup_dirs
   if [[ "${OPS_KEEP_IMAGE:-0}" != "1" ]]; then
     for image in ${IMAGES_TO_REMOVE[@]+"${IMAGES_TO_REMOVE[@]}"}; do
       docker image rm "$image" >/dev/null 2>&1

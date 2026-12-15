@@ -62,6 +62,10 @@ public static class AuditActions
     public const string SuspensionLifted = "member.suspension_lifted";
     public const string SuspensionEnded = "member.suspension_ended";
     public const string AccountDeleted = "account.deleted";
+
+    // Backup and restore (decision record 0018).
+    public const string ShareRestored = "share.restored";
+    public const string ShareReopenedAfterRestore = "share.reopened_after_restore";
 }
 
 public sealed class AuditEntryEntity

@@ -106,6 +106,8 @@ scenario_proxy() {
   expect_eq "$(out host-after-throttle)" "401" \
     "another client behind nginx is not throttled: the app uses the address the trusted proxy forwards"
 
+  check_backup_and_restore proxyadmin "$input_dir/password"
+
   step "Remove the existing proxy share"
   docker rm -f "$proxy_name" >/dev/null 2>&1
   capture down-final dc down --volumes --remove-orphans

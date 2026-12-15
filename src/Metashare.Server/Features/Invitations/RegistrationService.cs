@@ -7,6 +7,7 @@ using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
 using Metashare.Server.Features.Account;
+using Metashare.Server.Features.Backup;
 using Metashare.Server.Features.Documents;
 using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Sessions;
@@ -40,11 +41,17 @@ public sealed class RegistrationService(
     EmailVerificationService verification,
     MemberPasswords passwords,
     SessionService sessions,
-    AttemptThrottle throttle)
+    AttemptThrottle throttle,
+    RestoreReviewState restoreReview)
 {
     public async Task<StartedSession> RegisterAsync(RegistrationRequest request, string clientAddress, CancellationToken cancellationToken)
     {
         throttle.Acquire((AttemptThrottle.RegistrationPerAddress, clientAddress));
+        // New members join only after an Administrator has reviewed a restored share and reopened it.
+        if (await restoreReview.IsUnderReviewAsync(cancellationToken))
+        {
+            throw RestoreReviewCheck.Denial().ToException();
+        }
 
         var snapshot = await settings.GetAsync(cancellationToken);
         var open = snapshot.Get(ShareSettings.Registration) == RegistrationMode.Open;
