@@ -155,6 +155,8 @@ export interface ProposalItemInput {
   action: "create" | "edit";
   baseRevision?: number;
   document: Record<string, unknown>;
+  /** Why a new record like a published one is distinct; the duplicate check asks for it. */
+  explanation?: string;
 }
 
 export interface ProposalOutcome {
