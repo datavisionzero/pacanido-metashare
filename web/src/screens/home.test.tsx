@@ -144,6 +144,36 @@ describe('Home', () => {
     expect(within(help).getByText('Link the studio that released it.')).toBeInTheDocument();
   });
 
+  it('adds the lists of videos without a cover and people without a portrait while artwork is on', async () => {
+    renderHome('contributor', POPULATED, [], {
+      'GET /api/web/bootstrap': json(
+        200,
+        bootstrap({
+          session: session('contributor'),
+          share: {
+            name: 'Test Share',
+            hasLogo: false,
+            registration: 'invitation',
+            emailPolicy: 'optional',
+            artworkEnabled: true,
+          },
+        }),
+      ),
+    });
+    const help = await screen.findByRole('region', { name: 'Help improve the catalog' });
+    expect(
+      within(help)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['Videos awaiting a first file version', '/browse/videos?versions=without'],
+      ['Incomplete videos', '/browse/videos?incomplete=true'],
+      ['Videos without a studio', '/browse/videos?missing=studioIds'],
+      ['Videos without a cover', '/browse/videos?artwork=without'],
+      ['People without a portrait', '/browse/people?artwork=without'],
+    ]);
+  });
+
   it('never asks for submissions or review counts for a Reader', async () => {
     const calls = renderHome('reader', POPULATED);
     await screen.findByRole('region', { name: 'Recently added' });
