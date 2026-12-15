@@ -33,9 +33,16 @@ const RETURNED: Submission = {
 };
 
 function renderHome(role: Role, home: Partial<HomeSummary>, submissions: Submission[] = []) {
+  const summary = emptyHome(home);
+  const { members, ...catalog } = summary.totals;
   const calls = mockFetch({
     'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
-    'GET /api/web/home': json(200, emptyHome(home)),
+    'GET /api/web/home': json(200, summary),
+    // The "In this share" summary reads the community statistics endpoint (decision record 0027).
+    'GET /api/web/statistics/community': json(200, {
+      published: Object.values(catalog).some((value) => value > 0),
+      totals: { ...summary.totals, members, hashes: summary.totals.versions },
+    }),
     'GET /api/web/contributions/submissions': json(200, { items: submissions }),
     'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
   });

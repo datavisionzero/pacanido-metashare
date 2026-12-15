@@ -135,7 +135,7 @@ public sealed class ArchiveRetentionHandler(
         record.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
         await archive.EndCurrentAsync(recordId, ArchivalEndKinds.Deleted, null, null, null, cancellationToken);
-        audit.Administration("archive.record_deleted", AuditActor.System, "record", recordId,
+        audit.Administration(AuditActions.ArchivedRecordDeleted, AuditActor.System, "record", recordId,
             details: new { type = record.Type, releasedReservations = live.Count, releasedExternalIds = releasedIds, archivedAt = archival.ArchivedAt, retainUntil = archival.RetainUntil });
         await db.SaveChangesAsync(cancellationToken);
         return ScheduledActionOutcome.Done;

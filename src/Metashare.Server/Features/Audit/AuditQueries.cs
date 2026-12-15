@@ -21,7 +21,8 @@ public sealed record AuditFilter(
     DateTimeOffset? From = null,
     DateTimeOffset? To = null,
     string? Cursor = null,
-    int? Limit = null);
+    int? Limit = null,
+    string? Account = null);
 
 /// <summary>An account in the audit log. A deleted account shows as <c>Deleted User</c> without identifiers.</summary>
 public sealed record AuditMemberView(string Username, bool Deleted);
@@ -99,6 +100,15 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
                 .Where(m => m.UsernameNormalized == normalized && m.Status != MemberStatus.Deleted)
                 .Select(m => (Guid?)m.Id);
             query = query.Where(e => actorIds.Contains(e.ActorId));
+        }
+        if (filter.Account is { Length: > 0 } account)
+        {
+            // Entries about the account, by its current username. A deleted account has no username to match.
+            var normalized = account.Trim().ToLowerInvariant();
+            var subjectIds = db.Set<MemberEntity>()
+                .Where(m => m.UsernameNormalized == normalized && m.Status != MemberStatus.Deleted)
+                .Select(m => m.Id.ToString());
+            query = query.Where(e => e.SubjectType == "member" && subjectIds.Contains(e.SubjectId!));
         }
         if (filter.SubjectType is { Length: > 0 } subjectType)
         {

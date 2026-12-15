@@ -1,51 +1,40 @@
-import { useHome, type HomeTotals } from '../../api';
+import { useCommunityStatistics, type CommunityTotals } from '../../api';
+import './CommunityStatistics.css';
 
-// The community statistics panel on Home, mounted below the personal tasks and the activity lists.
-// This is the mount point the dashboard strand replaces with the full community totals panel; Home
-// renders <CommunityStatistics /> without props, so the body can change freely. Until then it shows
-// the compact published totals from the home summary.
-
-const ORDER: readonly (keyof HomeTotals)[] = [
-  'videos',
-  'versions',
-  'people',
-  'studios',
-  'categories',
-  'genres',
-  'tags',
-  'sources',
-  'members',
+const TOTALS: readonly { key: keyof CommunityTotals; singular: string; plural: string }[] = [
+  { key: 'videos', singular: 'video', plural: 'videos' },
+  { key: 'versions', singular: 'file version', plural: 'file versions' },
+  { key: 'hashes', singular: 'OSHash', plural: 'OSHashes' },
+  { key: 'people', singular: 'person', plural: 'people' },
+  { key: 'studios', singular: 'studio', plural: 'studios' },
+  { key: 'categories', singular: 'category', plural: 'categories' },
+  { key: 'genres', singular: 'genre', plural: 'genres' },
+  { key: 'tags', singular: 'tag', plural: 'tags' },
+  { key: 'sources', singular: 'source', plural: 'sources' },
+  { key: 'members', singular: 'member', plural: 'members' },
 ];
 
-const LABELS: Record<keyof HomeTotals, [string, string]> = {
-  videos: ['video', 'videos'],
-  versions: ['file version', 'file versions'],
-  people: ['person', 'people'],
-  studios: ['studio', 'studios'],
-  categories: ['category', 'categories'],
-  genres: ['genre', 'genres'],
-  tags: ['tag', 'tags'],
-  sources: ['source', 'sources'],
-  members: ['member', 'members'],
-};
-
-/** Compact community totals. Hidden until the first publication, and zero values are left out. */
+/**
+ * The compact community totals below the main tasks on the home page. They equal the published catalog: archived,
+ * withheld, and unpublished records stay out. Until the first publication the summary stays hidden, and totals of
+ * zero are left out. A failed load hides the summary too: the totals are secondary to the tasks above.
+ */
 export function CommunityStatistics() {
-  const home = useHome();
-  if (!home.data) return null;
-  const { totals } = home.data;
-  const catalogEmpty = ORDER.every((key) => key === 'members' || totals[key] === 0);
-  if (catalogEmpty) return null;
-  const shown = ORDER.filter((key) => totals[key] > 0);
+  const statistics = useCommunityStatistics();
+  if (!statistics.data?.published) return null;
+  const totals = statistics.data.totals;
+  const shown = TOTALS.filter(({ key }) => totals[key] > 0);
   return (
-    <section className="section" aria-labelledby="totals-heading">
-      <h2 id="totals-heading">In this share</h2>
-      <dl className="home-totals">
-        {shown.map((key) => {
-          const [singular, plural] = LABELS[key];
+    <section
+      className="section community-statistics"
+      aria-labelledby="community-statistics-heading"
+    >
+      <h2 id="community-statistics-heading">In this share</h2>
+      <dl className="community-totals" data-testid="community-totals">
+        {shown.map(({ key, singular, plural }) => {
           const value = totals[key];
           return (
-            <div key={key}>
+            <div key={key} data-total={key}>
               <dt>{value === 1 ? singular : plural}</dt>
               <dd>{value.toLocaleString('en')}</dd>
             </div>

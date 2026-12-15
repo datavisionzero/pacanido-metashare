@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useDocumentTitle } from '../../app/useSession';
+import { AdminDashboardPanel } from './dashboard/AdminDashboardPanel';
 import './AdminHomePage.css';
 
 interface Area {
@@ -19,7 +20,7 @@ interface Area {
   icon: LucideIcon;
 }
 
-// The administration areas that exist today. The dashboard with usage and health charts comes later.
+// The administration areas, below the dashboard.
 const AREAS: readonly Area[] = [
   {
     to: '/admin/settings',
@@ -63,14 +64,16 @@ const AREAS: readonly Area[] = [
   },
 ];
 
-/** Administration: the entry to every administration area. */
+/** Administration: the dashboard with health, backlog, and usage charts, then the entry to every area. */
 export function AdminHomePage() {
   useDocumentTitle('Administration');
   return (
-    <div className="page page-narrow">
+    <div className="page admin-home">
       <div className="page-heading">
         <h1>Administration</h1>
       </div>
+      <AdminDashboardPanel />
+      <h2 className="admin-areas-heading">Areas</h2>
       <ul className="admin-areas">
         {AREAS.map(({ to, title, summary, icon: Icon }) => (
           <li key={to}>

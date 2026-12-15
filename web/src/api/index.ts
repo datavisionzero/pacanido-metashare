@@ -28,3 +28,5 @@ export * from './contentReports';
 export type * from './contentReportTypes';
 export * from './community';
 export * from './search';
+export * from './statistics';
+export type * from './statisticsTypes';

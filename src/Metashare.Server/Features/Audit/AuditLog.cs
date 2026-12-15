@@ -28,7 +28,10 @@ public static class AuditSources
     public const string System = "system";
 }
 
-/// <summary>Stable action names. Add new ones here so the audit filter can offer them.</summary>
+/// <summary>
+/// Every action the audit log can record. <see cref="AuditLog"/> refuses any other name, and a unit test requires a
+/// readable label for each one in the web app (<c>web/src/screens/admin/audit/auditFormat.ts</c>).
+/// </summary>
 public static class AuditActions
 {
     public const string SignInFailed = "session.sign_in_failed";
@@ -82,6 +85,29 @@ public static class AuditActions
     public const string AnnouncementPublished = "announcement.published";
     public const string AnnouncementUpdated = "announcement.updated";
     public const string AnnouncementDeleted = "announcement.deleted";
+    // Direct moderation actions (decision records 0019 and 0020).
+    public const string RecordArchived = "moderation.record_archived";
+    public const string RecordReactivated = "moderation.record_reactivated";
+    public const string VersionRemoved = "moderation.version_removed";
+    public const string ReservedHashTransferred = "moderation.reserved_hash_transferred";
+    public const string ArchivedExternalIdCorrected = "moderation.archived_external_id_corrected";
+    public const string ArchivedProfileValuesRemoved = "moderation.archived_profile_values_removed";
+    public const string DuplicatesMerged = "moderation.duplicates_merged";
+
+    // Archive retention (decision record 0019).
+    public const string ArchivedRecordDeleted = "archive.record_deleted";
+
+    // Content moderation (decision record 0021).
+    public const string ContentReportsDismissed = "content.reports_dismissed";
+    public const string ContentHidden = "content.hidden";
+    public const string ContentRestrictionReversed = "content.restriction_reversed";
+
+    /// <summary>All action names, read once from the constants above.</summary>
+    public static IReadOnlySet<string> All { get; } = typeof(AuditActions)
+        .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+        .Select(f => (string)f.GetRawConstantValue()!)
+        .ToHashSet(StringComparer.Ordinal);
 }
 
 public sealed class AuditEntryEntity
@@ -192,7 +218,12 @@ public sealed class AuditLog(MetashareDbContext db, TimeProvider clock)
         return entry;
     }
 
-    private AuditEntryEntity New(string category, string action, string outcome, AuditActor actor, string? subjectType, string? subjectId, object? details) => new()
+    private AuditEntryEntity New(string category, string action, string outcome, AuditActor actor, string? subjectType, string? subjectId, object? details) =>
+        AuditActions.All.Contains(action)
+            ? Create(category, action, outcome, actor, subjectType, subjectId, details)
+            : throw new InvalidOperationException($"The audit action {action} is not registered in AuditActions.");
+
+    private AuditEntryEntity Create(string category, string action, string outcome, AuditActor actor, string? subjectType, string? subjectId, object? details) => new()
     {
         OccurredAt = clock.GetUtcNow(),
         Category = category,

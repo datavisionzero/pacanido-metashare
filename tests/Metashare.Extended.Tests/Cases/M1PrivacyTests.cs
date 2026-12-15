@@ -25,7 +25,7 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         using var api = share.NewApiClient(world.ReaderKey);
         await MemberClient.Read<CapabilitiesDto>(await api.GetAsync("v1/capabilities"));
 
-        var before = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_request_allowance");
+        var before = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_usage_totals_daily", "api_request_allowance");
         var usageBefore = await UsageAsync(share);
         var allowanceBefore = await AllowanceAsync(share);
         var unknownSingle = PacanidoFixture.NewUnknownOsHash();
@@ -104,7 +104,7 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         Assert.Equal((3L + malformed.Length + 2 + 2, 4L + 3, 2L, 2L + 2), Delta(usageBefore, usageAfter));
         // The daily allowance counts the same authenticated requests in its one row per member and day (M4-03).
         Assert.Equal(usageAfter.Requests - usageBefore.Requests, await AllowanceAsync(share) - allowanceBefore);
-        var after = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_request_allowance");
+        var after = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_usage_totals_daily", "api_request_allowance");
         Assert.Equal(before.Keys, after.Keys);
         foreach (var table in before.Keys)
         {

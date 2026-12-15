@@ -60,3 +60,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.admin-areas-heading {
+  margin-bottom: 0;
+}

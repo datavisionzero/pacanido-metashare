@@ -2,7 +2,6 @@ using Metashare.Core.Documents;
 using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
-using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Documents;
 using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +40,7 @@ public sealed record AccessStateView(
     DateTimeOffset? DeletionFinalAt = null);
 
 /// <summary>Builds the landing data and the member's access state for <c>GET /api/web/bootstrap</c>.</summary>
-public sealed class LandingService(MetashareDbContext db, AcknowledgmentState acknowledgments)
+public sealed class LandingService(MetashareDbContext db, AcknowledgmentState acknowledgments, Statistics.CommunityStatisticsService statistics)
 {
     public async Task<LandingView> GetLandingAsync(ShareSettingsSnapshot settings, CancellationToken cancellationToken)
     {
@@ -73,21 +72,13 @@ public sealed class LandingService(MetashareDbContext db, AcknowledgmentState ac
         LandingCountsView? countsView = null;
         if (counts.Length > 0)
         {
-            // The same totals as the community home: published records and active members.
-            var types = new[] { "video", "person", "studio" };
-            var totals = await db.Set<RecordEntity>().AsNoTracking()
-                .Where(r => r.State == RecordStates.Published && types.Contains(r.Type))
-                .GroupBy(r => r.Type)
-                .Select(g => new { Type = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.Type, g => g.Count, cancellationToken);
-            int? members = counts.Contains(LandingCounts.Members)
-                ? await db.Set<MemberEntity>().CountAsync(m => m.Status == MemberStatus.Active, cancellationToken)
-                : null;
+            // The same totals as the community home (decision record 0027), so withheld records stay out here too.
+            var totals = await statistics.TotalsAsync(cancellationToken);
             countsView = new LandingCountsView(
-                counts.Contains(LandingCounts.Videos) ? totals.GetValueOrDefault("video") : null,
-                counts.Contains(LandingCounts.People) ? totals.GetValueOrDefault("person") : null,
-                counts.Contains(LandingCounts.Studios) ? totals.GetValueOrDefault("studio") : null,
-                members);
+                counts.Contains(LandingCounts.Videos) ? totals.Videos : null,
+                counts.Contains(LandingCounts.People) ? totals.People : null,
+                counts.Contains(LandingCounts.Studios) ? totals.Studios : null,
+                counts.Contains(LandingCounts.Members) ? totals.Members : null);
         }
         return new LandingView(description, documents, countsView, registration);
     }

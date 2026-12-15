@@ -74,14 +74,26 @@ public sealed class UsageRecorder(NpgsqlDataSource dataSource, TimeProvider cloc
     {
         try
         {
+            // The key's aggregate and the share-wide aggregate of the administration dashboard (decision record 0027)
+            // change in one statement, so they always agree.
             await using var command = dataSource.CreateCommand("""
-                INSERT INTO api_usage_daily (day, api_key_id, member_id, requests, hash_checks, matches, misses)
-                VALUES ($1, $2, $3, 1, $4, $5, $6)
-                ON CONFLICT (day, api_key_id) DO UPDATE SET
-                    requests = api_usage_daily.requests + 1,
-                    hash_checks = api_usage_daily.hash_checks + EXCLUDED.hash_checks,
-                    matches = api_usage_daily.matches + EXCLUDED.matches,
-                    misses = api_usage_daily.misses + EXCLUDED.misses
+                WITH per_key AS (
+                    INSERT INTO api_usage_daily (day, api_key_id, member_id, requests, hash_checks, matches, misses)
+                    VALUES ($1, $2, $3, 1, $4, $5, $6)
+                    ON CONFLICT (day, api_key_id) DO UPDATE SET
+                        requests = api_usage_daily.requests + 1,
+                        hash_checks = api_usage_daily.hash_checks + EXCLUDED.hash_checks,
+                        matches = api_usage_daily.matches + EXCLUDED.matches,
+                        misses = api_usage_daily.misses + EXCLUDED.misses
+                    RETURNING 1
+                )
+                INSERT INTO api_usage_totals_daily (day, slot, source_requests, hash_checks, matches, misses)
+                VALUES ($1, $7, 1, $4, $5, $6)
+                ON CONFLICT (day, slot) DO UPDATE SET
+                    source_requests = api_usage_totals_daily.source_requests + 1,
+                    hash_checks = api_usage_totals_daily.hash_checks + EXCLUDED.hash_checks,
+                    matches = api_usage_totals_daily.matches + EXCLUDED.matches,
+                    misses = api_usage_totals_daily.misses + EXCLUDED.misses
                 """);
             command.Parameters.Add(new NpgsqlParameter { Value = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime) });
             command.Parameters.Add(new NpgsqlParameter { Value = apiKeyId });
@@ -89,6 +101,7 @@ public sealed class UsageRecorder(NpgsqlDataSource dataSource, TimeProvider cloc
             command.Parameters.Add(new NpgsqlParameter { Value = (long)tally.HashChecks });
             command.Parameters.Add(new NpgsqlParameter { Value = (long)tally.Matches });
             command.Parameters.Add(new NpgsqlParameter { Value = (long)tally.Misses });
+            command.Parameters.Add(new NpgsqlParameter { Value = Statistics.ApiUsageTotals.NextSlot() });
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
