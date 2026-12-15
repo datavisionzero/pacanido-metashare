@@ -26,9 +26,26 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     public const string Image = "postgres:18-alpine";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
-        .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=300")
-        .Build();
+    /// <summary>
+    /// Set to bind PostgreSQL to fixed host ports instead of random ones, for hosts that reserve port ranges. The first
+    /// container uses this port and each further container of the run (an isolated fixture) the next one.
+    /// </summary>
+    public const string HostPortVariable = "METASHARE_TEST_POSTGRES_PORT";
+
+    private static int _instances;
+
+    private readonly PostgreSqlContainer _container = Build();
+
+    private static PostgreSqlContainer Build()
+    {
+        var builder = new PostgreSqlBuilder(Image)
+            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=300");
+        if (int.TryParse(Environment.GetEnvironmentVariable(HostPortVariable), System.Globalization.CultureInfo.InvariantCulture, out var port))
+        {
+            builder = builder.WithPortBinding(port + Interlocked.Increment(ref _instances) - 1, PostgreSqlBuilder.PostgreSqlPort);
+        }
+        return builder.Build();
+    }
 
     private int _counter;
 

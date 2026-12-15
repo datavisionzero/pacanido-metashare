@@ -5,6 +5,8 @@ using Metashare.Server.Data;
 using Metashare.Server.Features.Account;
 using Metashare.Server.Features.ApiKeys;
 using Metashare.Server.Features.Documents;
+using Metashare.Server.Features.Invitations;
+using Metashare.Server.Features.Scheduling;
 using Metashare.Server.Features.Sessions;
 using Microsoft.EntityFrameworkCore;
 
@@ -109,7 +111,7 @@ public sealed class AdministratorGuard(MetashareDbContext db, TimeProvider clock
 /// elsewhere (record revisions, submissions, invitations, audit entries) keep a valid reference that every view shows
 /// as <c>Deleted User</c>. Other features remove or anonymize their own data in <see cref="IMemberLifecycleHandler.OnDeletedAsync"/>.
 /// </summary>
-public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, MemberLifecycle lifecycle)
+public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, MemberLifecycle lifecycle, ScheduledActionScheduler scheduler)
 {
     /// <summary>Erases the account's personal data in the caller's transaction. Idempotent for a tombstone.</summary>
     public async Task EraseAsync(MemberEntity member, CancellationToken cancellationToken)
@@ -143,6 +145,11 @@ public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, Mem
         await db.Set<AccountCodeEntity>().Where(c => c.MemberId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Set<EmailVerificationEntity>().Where(v => v.MemberId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Set<DocumentAcknowledgmentEntity>().Where(a => a.MemberId == id).ExecuteDeleteAsync(cancellationToken);
+        // The address an invitation was restricted to is the member's address once they redeemed it.
+        await db.Set<InvitationEntity>().Where(i => i.RedeemedBy == id && i.EmailNormalized != null)
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.EmailNormalized, (string?)null), cancellationToken);
+        // The suspension was cleared above, so its end needs no action any more.
+        await scheduler.CancelAsync(SuspensionEndHandler.ActionKind, id.ToString(), cancellationToken);
         await lifecycle.DeletedAsync(id, cancellationToken);
     }
 }

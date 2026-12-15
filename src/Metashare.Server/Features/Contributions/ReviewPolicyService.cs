@@ -153,12 +153,14 @@ public sealed class ReviewPolicyService(
         return cancelled;
     }
 
-    /// <summary>Active Moderators and Administrators, resolved now, except the given member.</summary>
+    /// <summary>Active, unsuspended Moderators and Administrators, resolved now, except the given member.</summary>
     public async Task<IReadOnlyList<Guid>> EligibleReviewersAsync(Guid? except, CancellationToken cancellationToken)
     {
         var roles = new[] { Role.Moderator, Role.Administrator };
+        var now = clock.GetUtcNow();
         var members = await db.Set<MemberEntity>().AsNoTracking()
-            .Where(m => m.Status == MemberStatus.Active && roles.Contains(m.Role))
+            .Where(m => m.Status == MemberStatus.Active && roles.Contains(m.Role)
+                && (m.SuspendedAt == null || (m.SuspendedUntil != null && m.SuspendedUntil <= now)))
             .Select(m => m.Id)
             .ToListAsync(cancellationToken);
         return [.. members.Where(id => id != except).Order()];
