@@ -9,6 +9,7 @@
 #   scripts/extended-tests.sh e2e -- --grep M1-02  browser flows with Playwright (Chromium)
 #   scripts/extended-tests.sh ops                  release image, Compose deployment, and installation checks
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
+#   scripts/extended-tests.sh client               the real pinned pacanido client against a test share (M4-11 to M4-13)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
 # The reference-provider suite never runs by default. It reads the test zone's connection from
@@ -23,7 +24,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration e2e ops conformance)
+AVAILABLE_SUITES=(integration e2e ops conformance client)
 OPT_IN_SUITES=(reference-provider)
 PLANNED_SUITES=(load)
 
@@ -34,9 +35,10 @@ usage() {
   echo "Planned suites (not available yet): ${PLANNED_SUITES[*]}" >&2
 }
 
-# The reference provider check needs credentials and the conformance test needs the pinned pacanido files; each runs
-# only in its own suite, so the integration suite always excludes both, also when the caller passes a filter.
-reference_exclusion="Suite!=reference-provider&Suite!=conformance"
+# The reference provider check needs credentials, the conformance test the pinned pacanido files, and the client tests
+# the pinned pacanido image; each runs only in its own suite, so the integration suite always excludes them, also when
+# the caller passes a filter.
+reference_exclusion="Suite!=reference-provider&Suite!=conformance&Suite!=client"
 
 suite_integration() {
   local args=() filter="" next_is_filter=false
@@ -113,6 +115,34 @@ suite_conformance() {
     "$@"
 }
 # --- end of conformance suite ---
+
+# --- client suite: the real pinned pacanido client against a test share (M4-11 to M4-13, decision record 0023) ---
+# Builds pacanido 0.1.0-rc.29 unmodified from the pinned commit (scripts/build-pacanido-client.sh), then runs the tests of
+# Suite=client. Each test starts a share, exposes it on a loopback port, and starts a fresh pacanido container on the host
+# network with synthetic media. pacanido instances use loopback ports from METASHARE_TEST_CLIENT_PORT (default 5540) up
+# to 19 above it. The image is removed afterwards unless METASHARE_TEST_KEEP_PACANIDO_IMAGE=1; Docker's build cache
+# keeps the next build short.
+suite_client() {
+  local image status=0
+  image="$(scripts/build-pacanido-client.sh)"
+  METASHARE_TEST_PACANIDO_IMAGE="$image" dotnet test tests/Metashare.Extended.Tests \
+    --configuration "$configuration" \
+    --results-directory "$results/client" \
+    --logger "trx;LogFileName=client.trx" \
+    --logger "console;verbosity=normal" \
+    --filter "Suite=client" \
+    "$@" || status=$?
+  # A test that was interrupted can leave its pacanido container behind.
+  local leftover
+  for leftover in $(docker ps --all --quiet --filter label=metashare.test=client); do
+    docker rm --force --volumes "$leftover" >/dev/null
+  done
+  if [[ "${METASHARE_TEST_KEEP_PACANIDO_IMAGE:-0}" != "1" ]]; then
+    docker image rm "$image" >/dev/null || true
+  fi
+  return $status
+}
+# --- end of client suite ---
 
 # --- e2e suite: browser flows against a disposable stack. See tests/e2e/run.sh. ---
 suite_e2e() {

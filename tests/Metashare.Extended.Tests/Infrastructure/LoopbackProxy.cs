@@ -13,7 +13,8 @@ namespace Metashare.Extended.Tests.Infrastructure;
 /// Exposes the in-process test share on a real loopback port, for clients outside the process such as the pinned
 /// pacanido conformance suite in a container on the host network. It passes each request unchanged to the share
 /// (method, path, query, Authorization and content headers, body) and returns the share's status, headers, and body.
-/// It follows no redirects and keeps no cookies.
+/// It follows no redirects and keeps no cookies. An optional observer sees each completed exchange, for example to
+/// count the client's requests and measure the share's responses.
 /// </summary>
 public sealed class LoopbackProxy : IAsyncDisposable
 {
@@ -33,20 +34,20 @@ public sealed class LoopbackProxy : IAsyncDisposable
     public Uri Address { get; }
 
     /// <summary>Starts the proxy on <paramref name="port"/>, or on a free port when it is 0.</summary>
-    public static async Task<LoopbackProxy> StartAsync(TestShare share, int port)
+    public static async Task<LoopbackProxy> StartAsync(TestShare share, int port, Action<ProxyExchange>? observer = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         var app = builder.Build();
         var client = new HttpClient(share.Factory.Server.CreateHandler()) { BaseAddress = TestShare.BaseAddress };
-        app.Run(context => ForwardAsync(client, context));
+        app.Run(context => ForwardAsync(client, context, observer));
         await app.StartAsync();
         var bound = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         return new LoopbackProxy(app, client, new Uri(bound.EndsWith('/') ? bound : bound + "/"));
     }
 
-    private static async Task ForwardAsync(HttpClient client, HttpContext context)
+    private static async Task ForwardAsync(HttpClient client, HttpContext context, Action<ProxyExchange>? observer)
     {
         var path = context.Request.Path.Value!.TrimStart('/') + context.Request.QueryString.Value;
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), path);
@@ -57,11 +58,13 @@ public sealed class LoopbackProxy : IAsyncDisposable
                 request.Headers.TryAddWithoutValidation(name, (IEnumerable<string?>)values);
             }
         }
+        byte[] requestBody = [];
         if (context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0)
         {
             using var body = new MemoryStream();
             await context.Request.Body.CopyToAsync(body, context.RequestAborted);
-            request.Content = new ByteArrayContent(body.ToArray());
+            requestBody = body.ToArray();
+            request.Content = new ByteArrayContent(requestBody);
             if (context.Request.ContentType is { } contentType)
             {
                 request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
@@ -76,7 +79,15 @@ public sealed class LoopbackProxy : IAsyncDisposable
                 context.Response.Headers[header.Key] = header.Value.ToArray();
             }
         }
-        await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
+        if (observer is null)
+        {
+            await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
+            return;
+        }
+        var responseBody = await response.Content.ReadAsByteArrayAsync(context.RequestAborted);
+        await context.Response.Body.WriteAsync(responseBody, context.RequestAborted);
+        observer(new ProxyExchange(context.Request.Method, context.Request.Path.Value!, (int)response.StatusCode,
+            requestBody, responseBody, response.Headers.RetryAfter?.Delta));
     }
 
     public async ValueTask DisposeAsync()
@@ -86,3 +97,6 @@ public sealed class LoopbackProxy : IAsyncDisposable
         _client.Dispose();
     }
 }
+
+/// <summary>One request through the <see cref="LoopbackProxy"/> with the share's answer.</summary>
+public sealed record ProxyExchange(string Method, string Path, int Status, byte[] RequestBody, byte[] ResponseBody, TimeSpan? RetryAfter);
