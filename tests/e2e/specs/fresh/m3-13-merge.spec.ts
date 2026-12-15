@@ -106,14 +106,14 @@ test("M3-13 an open submission that locks the duplicate refuses the merge; the c
 }) => {
   const keptId = await publishRecord(admin, "person", { name: "Talia Brook" });
   const duplicateId = await publishRecord(admin, "person", {
-    name: "Talia Brooke",
+    name: "Wren Ashby",
   });
 
   const page = await share.page(browser, "admin");
   await page.goto(`/review/merge?keep=${keptId}&duplicate=${duplicateId}`);
   await expect(page.getByText("What the merge does")).toBeVisible();
   const reason = page.getByRole("textbox", { name: "Reason" });
-  await reason.fill("The same person with a misspelled name.");
+  await reason.fill("The same person under a stage name.");
 
   // A Contributor's edit of the duplicate is accepted after the preview and locks the record.
   const { revision } = await publishedRecord(admin, duplicateId);
@@ -123,7 +123,7 @@ test("M3-13 an open submission that locks the duplicate refuses the merge; the c
       type: "person",
       action: "edit",
       baseRevision: revision,
-      document: { name: "Talia Brooke", description: "Painter." },
+      document: { name: "Wren Ashby", description: "Painter." },
     },
   ]);
   expect(edit.outcome).toBe("submitted");
@@ -133,7 +133,7 @@ test("M3-13 an open submission that locks the duplicate refuses the merge; the c
   await expect(
     page.getByText(/The comparison was reloaded\. Check it and merge again; your reason is kept\./),
   ).toBeVisible();
-  await expect(reason).toHaveValue("The same person with a misspelled name.");
+  await expect(reason).toHaveValue("The same person under a stage name.");
   await expect(
     page.getByText("This merge cannot be applied now"),
   ).toBeVisible();
@@ -151,7 +151,7 @@ test("M3-13 an open submission that locks the duplicate refuses the merge; the c
   expect(await recordStatus(reader, keptId)).toBe(200);
   expect(await recordStatus(reader, duplicateId)).toBe(200);
   expect((await publishedRecord(reader, duplicateId)).document.name).toBe(
-    "Talia Brooke",
+    "Wren Ashby",
   );
 });
 
