@@ -4,6 +4,7 @@ using Metashare.Extended.Tests.Infrastructure;
 using Metashare.Server.Features.Images;
 using Metashare.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Metashare.Extended.Tests.Cases;
 
@@ -166,6 +167,108 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
         Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_uses WHERE file_sha256 = '{sha}'"));
         await carla.SignInAsync("carla");
         Assert.Equal(HttpStatusCode.NotFound, await carla.ImageStatusAsync(again.Id));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-16")]
+    public async Task A_reference_written_while_the_cleanup_deletes_its_file_keeps_the_file()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        var upload = await carla.UploadAsync(TestImages.Jpeg(1024, 576));
+        var sha = await FileOfAsync(share, upload.Id);
+        var uploader = (await DatabaseSnapshot.ScalarAsync<Guid?>(share.Database, $"SELECT uploaded_by FROM image_uses WHERE id = '{upload.Id}'"))!.Value;
+
+        // The hold ends and the file has been without a reference for longer than the delay.
+        await AdvanceAndRunAsync(share, TimeSpan.FromHours(25));
+        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE image_files SET unreferenced_since = unreferenced_since - interval '31 days' WHERE sha256 = '{sha}'");
+
+        // The uploader references her own use again (as a draft save does) while the cleanup runs, and commits after
+        // the cleanup has started. The cleanup must wait for the writer and then keep the file.
+        await using var writer = new NpgsqlConnection(share.Database.ConnectionString);
+        await writer.OpenAsync();
+        await using var transaction = await writer.BeginTransactionAsync();
+        await using (var insert = new NpgsqlCommand(
+            $"INSERT INTO image_references (use_id, holder_kind, member_id, expires_at) VALUES ('{upload.Id}', 'upload', '{uploader}', now() + interval '1 day')",
+            writer, transaction))
+        {
+            await insert.ExecuteNonQueryAsync();
+        }
+        share.Clock.Advance(TimeSpan.FromHours(1));
+        var cleanup = share.RunDueActionsAsync();
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        await transaction.CommitAsync();
+        await cleanup;
+
+        Assert.Equal(2, await StoredCountAsync(images, sha));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_uses WHERE id = '{upload.Id}'"));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE use_id = '{upload.Id}'"));
+        Assert.Null(await UnreferencedSinceAsync(share, sha));
+        Assert.Equal(HttpStatusCode.OK, await carla.ImageStatusAsync(upload.Id));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-21")]
+    public async Task The_unknown_object_sweep_waits_for_an_upload_of_the_same_bytes_and_keeps_its_objects()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var bytes = TestImages.Jpeg(1024, 576);
+        var first = await admin.UploadAsync(bytes);
+        var sha = await FileOfAsync(share, first.Id);
+
+        // The objects lost their row (as after a failed transaction) and have been unknown for longer than the delay.
+        await M2Scenario.ExecuteAsync(share.Database, $"DELETE FROM image_files WHERE sha256 = '{sha}'");
+        var seen = share.Clock.GetUtcNow().AddDays(-40).ToString("O");
+        await M2Scenario.ExecuteAsync(share.Database, $"""
+            INSERT INTO image_storage_orphans (object_key, first_seen_at)
+            VALUES ('{ImageKeys.Image(sha)}', '{seen}'), ('{ImageKeys.Thumbnail(sha)}', '{seen}')
+            """);
+
+        // An upload of the same bytes has written its row and objects but not committed when the sweep runs.
+        await using (var writer = new NpgsqlConnection(share.Database.ConnectionString))
+        {
+            await writer.OpenAsync();
+            await using var transaction = await writer.BeginTransactionAsync();
+            await using (var insert = new NpgsqlCommand($"""
+                SELECT pg_advisory_xact_lock(1701, hashtext('{sha}'));
+                INSERT INTO image_files (sha256, byte_size, width, height, thumbnail_size, thumbnail_width, thumbnail_height, created_at)
+                VALUES ('{sha}', 1, 1024, 576, 1, 400, 225, now())
+                """, writer, transaction))
+            {
+                await insert.ExecuteNonQueryAsync();
+            }
+            share.Clock.Advance(TimeSpan.FromDays(1));
+            var sweep = share.RunDueActionsAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            Assert.False(sweep.IsCompleted);
+            await transaction.CommitAsync();
+            await sweep;
+        }
+        Assert.Equal(2, await StoredCountAsync(images, sha));
+        // The next sweep sees the objects explained by the committed row and forgets them.
+        await AdvanceAndRunAsync(share, TimeSpan.FromDays(1));
+        Assert.Equal(2, await StoredCountAsync(images, sha));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM image_storage_orphans"));
+
+        // The upload path takes the same lock before it writes the row.
+        await using (var holder = new NpgsqlConnection(share.Database.ConnectionString))
+        {
+            await holder.OpenAsync();
+            await using var transaction = await holder.BeginTransactionAsync();
+            await using (var lockFile = new NpgsqlCommand($"SELECT pg_advisory_xact_lock(1701, hashtext('{sha}'))", holder, transaction))
+            {
+                await lockFile.ExecuteNonQueryAsync();
+            }
+            var upload = admin.UploadAsync(bytes);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            Assert.False(upload.IsCompleted);
+            await transaction.RollbackAsync();
+            Assert.Equal(sha, await FileOfAsync(share, (await upload).Id));
+        }
     }
 
     [Fact]

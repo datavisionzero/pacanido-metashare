@@ -93,7 +93,10 @@ public sealed class ImageCleanupHandler(
             {
                 return deleted;
             }
-            // A fresh statement sees references committed after the selection.
+            // A new reference takes a key share lock on its use row, not on the file row. Locking the uses waits for a
+            // reference that is being written and blocks new ones until this transaction ends, and the fresh statement
+            // below then sees every reference committed before it.
+            await db.ExecuteAsync("SELECT 1 FROM image_uses WHERE file_sha256 = @sha FOR UPDATE", cancellationToken, RawSql.Param("sha", due.Sha));
             var referenced = (await db.QueryAsync("""
                 SELECT EXISTS (SELECT 1 FROM image_references r JOIN image_uses u ON u.id = r.use_id WHERE u.file_sha256 = @sha)
                 """, r => r.GetBoolean(0), cancellationToken, RawSql.Param("sha", due.Sha))).Single();
