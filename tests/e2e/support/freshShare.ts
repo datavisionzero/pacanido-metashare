@@ -1,9 +1,15 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import path from 'node:path';
-import { promisify } from 'node:util';
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import path from "node:path";
+import { promisify } from "node:util";
 import {
   request,
   test,
@@ -13,17 +19,23 @@ import {
   type Page,
   type TestInfo,
   type WorkerInfo,
-} from '@playwright/test';
-import { ADMINISTRATOR, CONTRIBUTOR, READER, SHARE_NAME, type TestMember } from './share';
+} from "@playwright/test";
+import {
+  ADMINISTRATOR,
+  CONTRIBUTOR,
+  READER,
+  SHARE_NAME,
+  type TestMember,
+} from "./share";
 
 // A fresh share for one spec file: a new database in the suite's PostgreSQL container and a fixture host process of
 // its own, set up through the web API with an Administrator, a Contributor, and a Reader. Starting one takes a few
 // seconds, so files that need an untouched share stay independent and can run in parallel workers.
 
 const run = promisify(execFile);
-const CSRF_HEADER = 'X-Metashare-CSRF';
+const CSRF_HEADER = "X-Metashare-CSRF";
 
-export type MemberKey = 'admin' | 'contributor' | 'reader';
+export type MemberKey = "admin" | "contributor" | "reader";
 
 const MEMBERS: Record<MemberKey, TestMember> = {
   admin: ADMINISTRATOR,
@@ -40,19 +52,31 @@ export interface FreshShareOptions {
 
 function env(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set. Run the suite through tests/e2e/run.sh.`);
+  if (!value)
+    throw new Error(
+      `${name} is not set. Run the suite through tests/e2e/run.sh.`,
+    );
   return value;
 }
 
 /** The ports of this worker: every n-th port of the range, so parallel workers never compete for one. */
 function workerPorts(info: WorkerInfo): number[] {
-  const [start, end] = env('E2E_PORT_RANGE').split('-').map(Number) as [number, number];
-  const reserved = new Set((process.env.E2E_RESERVED_PORTS ?? '').split(/\s+/).map(Number));
+  const [start, end] = env("E2E_PORT_RANGE").split("-").map(Number) as [
+    number,
+    number,
+  ];
+  const reserved = new Set(
+    (process.env.E2E_RESERVED_PORTS ?? "").split(/\s+/).map(Number),
+  );
   const ports: number[] = [];
-  for (let port = start; port <= end; port++) if (!reserved.has(port)) ports.push(port);
+  for (let port = start; port <= end; port++)
+    if (!reserved.has(port)) ports.push(port);
   const workers = Math.max(1, info.config.workers);
-  const slice = ports.filter((_, index) => index % workers === info.parallelIndex % workers);
-  if (slice.length === 0) throw new Error('The port range is too small for the number of workers.');
+  const slice = ports.filter(
+    (_, index) => index % workers === info.parallelIndex % workers,
+  );
+  if (slice.length === 0)
+    throw new Error("The port range is too small for the number of workers.");
   return slice;
 }
 
@@ -64,43 +88,48 @@ function portIsFree(port: number): Promise<boolean> {
   if (portsInUse.has(port)) return Promise.resolve(false);
   return new Promise((resolve) => {
     const server = createServer();
-    server.once('error', () => resolve(false));
+    server.once("error", () => resolve(false));
     server.listen(port, () => server.close(() => resolve(true)));
   });
 }
 
 async function psql(database: string, sql: string): Promise<void> {
-  await run('docker', [
-    'exec',
-    env('E2E_PG_CONTAINER'),
-    'psql',
-    '-U',
-    'metashare',
-    '-d',
+  await run("docker", [
+    "exec",
+    env("E2E_PG_CONTAINER"),
+    "psql",
+    "-U",
+    "metashare",
+    "-d",
     database,
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-q',
-    '-c',
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-q",
+    "-c",
     sql,
   ]);
 }
 
-async function expectOk(response: Awaited<ReturnType<APIRequestContext['post']>>, what: string) {
+async function expectOk(
+  response: Awaited<ReturnType<APIRequestContext["post"]>>,
+  what: string,
+) {
   if (!response.ok()) {
-    throw new Error(`${what} failed with ${response.status()}: ${await response.text()}`);
+    throw new Error(
+      `${what} failed with ${response.status()}: ${await response.text()}`,
+    );
   }
   return response;
 }
 
 /** A running fresh share. Created by useFreshShare(); its members exist once the file's first test starts. */
 export class FreshShare {
-  url = '';
+  url = "";
   readonly name = SHARE_NAME;
-  private database = '';
+  private database = "";
   private port = 0;
   private process: ChildProcess | null = null;
-  private logFile = '';
+  private logFile = "";
   private readonly contexts: BrowserContext[] = [];
 
   constructor(private readonly options: FreshShareOptions) {}
@@ -110,21 +139,21 @@ export class FreshShare {
   }
 
   async start(info: WorkerInfo, specFile: string): Promise<void> {
-    this.database = `share_${randomBytes(6).toString('hex')}`;
-    const work = path.join(env('E2E_WORK_DIR'), 'shares');
-    const results = process.env.E2E_RESULTS_DIR ?? path.resolve('test-results');
+    this.database = `share_${randomBytes(6).toString("hex")}`;
+    const work = path.join(env("E2E_WORK_DIR"), "shares");
+    const results = process.env.E2E_RESULTS_DIR ?? path.resolve("test-results");
     mkdirSync(work, { recursive: true });
-    mkdirSync(path.join(results, 'shares'), { recursive: true });
+    mkdirSync(path.join(results, "shares"), { recursive: true });
     const codeFile = path.join(work, `${this.database}.setup-code`);
-    const setupCode = randomBytes(12).toString('hex');
+    const setupCode = randomBytes(12).toString("hex");
     writeFileSync(codeFile, setupCode, { mode: 0o600 });
     this.logFile = path.join(
       results,
-      'shares',
-      `${path.basename(specFile, '.spec.ts')}-${this.database}.log`,
+      "shares",
+      `${path.basename(specFile, ".spec.ts")}-${this.database}.log`,
     );
 
-    await psql('metashare', `CREATE DATABASE ${this.database}`);
+    await psql("metashare", `CREATE DATABASE ${this.database}`);
 
     let lastError: unknown = null;
     for (const port of workerPorts(info)) {
@@ -138,7 +167,8 @@ export class FreshShare {
         await this.kill();
       }
     }
-    if (!this.process) throw lastError ?? new Error('No free port for a fresh share.');
+    if (!this.process)
+      throw lastError ?? new Error("No free port for a fresh share.");
 
     if (!this.options.pendingSetup) await this.setUp(setupCode);
   }
@@ -147,31 +177,34 @@ export class FreshShare {
     this.url = `http://127.0.0.1:${port}`;
     this.port = port;
     portsInUse.add(port);
-    const log = openSync(this.logFile, 'a');
-    const child = spawn('dotnet', [env('E2E_HOST_DLL')], {
+    const log = openSync(this.logFile, "a");
+    const child = spawn("dotnet", [env("E2E_HOST_DLL")], {
       env: {
         ...process.env,
-        METASHARE_DATABASE_HOST: '127.0.0.1',
-        METASHARE_DATABASE_PORT: env('E2E_PG_PORT'),
+        METASHARE_DATABASE_HOST: "127.0.0.1",
+        METASHARE_DATABASE_PORT: env("E2E_PG_PORT"),
         METASHARE_DATABASE_NAME: this.database,
-        METASHARE_DATABASE_PASSWORD_FILE: env('E2E_PG_PASSWORD_FILE'),
+        METASHARE_DATABASE_PASSWORD_FILE: env("E2E_PG_PASSWORD_FILE"),
         METASHARE_HTTP_PORT: String(port),
         METASHARE_PUBLIC_URL: this.url,
-        METASHARE_WEB_ROOT: env('E2E_WEB_ROOT_DIR'),
+        METASHARE_WEB_ROOT: env("E2E_WEB_ROOT_DIR"),
         METASHARE_SETUP_CODE_FILE: codeFile,
-        ASPNETCORE_ENVIRONMENT: 'Production',
+        ASPNETCORE_ENVIRONMENT: "Production",
       },
-      stdio: ['ignore', log, log],
+      stdio: ["ignore", log, log],
     });
     closeSync(log);
     this.process = child;
     let exited = false;
-    child.once('exit', () => {
+    child.once("exit", () => {
       exited = true;
     });
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      if (exited) throw new Error(`The fixture host stopped during startup. See ${this.logFile}.`);
+      if (exited)
+        throw new Error(
+          `The fixture host stopped during startup. See ${this.logFile}.`,
+        );
       try {
         const ready = await fetch(`${this.url}/readyz`);
         if (ready.ok) return;
@@ -180,7 +213,9 @@ export class FreshShare {
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
-    throw new Error(`The fixture host did not become ready. See ${this.logFile}.`);
+    throw new Error(
+      `The fixture host did not become ready. See ${this.logFile}.`,
+    );
   }
 
   /** Completes setup, invites a Contributor and a Reader, and applies the requested settings. */
@@ -188,14 +223,17 @@ export class FreshShare {
     const anonymous = await request.newContext({ baseURL: this.url });
     try {
       await expectOk(
-        await anonymous.post('/api/web/setup', {
+        await anonymous.post("/api/web/setup", {
           data: {
             setupCode,
             shareName: this.name,
-            administrator: { username: ADMINISTRATOR.username, password: ADMINISTRATOR.password },
+            administrator: {
+              username: ADMINISTRATOR.username,
+              password: ADMINISTRATOR.password,
+            },
           },
         }),
-        'Setup',
+        "Setup",
       );
       if (this.options.directPublication === false) {
         await psql(
@@ -204,20 +242,24 @@ export class FreshShare {
            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
         );
       }
-      const admin = await this.api('admin');
+      const admin = await this.api("admin");
       for (const [member, role] of [
-        [CONTRIBUTOR, 'contributor'],
-        [READER, 'reader'],
+        [CONTRIBUTOR, "contributor"],
+        [READER, "reader"],
       ] as const) {
         const created = await expectOk(
-          await admin.post('/api/web/admin/invitations', { data: { role } }),
-          'Creating an invitation',
+          await admin.post("/api/web/admin/invitations", { data: { role } }),
+          "Creating an invitation",
         );
         const { link } = (await created.json()) as { link: string };
-        const token = decodeURIComponent(link.split('#')[1] ?? '');
+        const token = decodeURIComponent(link.split("#")[1] ?? "");
         await expectOk(
-          await anonymous.post('/api/web/registration', {
-            data: { invitationToken: token, username: member.username, password: member.password },
+          await anonymous.post("/api/web/registration", {
+            data: {
+              invitationToken: token,
+              username: member.username,
+              password: member.password,
+            },
           }),
           `Registering ${member.username}`,
         );
@@ -236,7 +278,7 @@ export class FreshShare {
     const member = MEMBERS[key];
     const signIn = await request.newContext({ baseURL: this.url });
     const session = await expectOk(
-      await signIn.post('/api/web/session', {
+      await signIn.post("/api/web/session", {
         data: { username: member.username, password: member.password },
       }),
       `Signing in ${member.username}`,
@@ -255,12 +297,15 @@ export class FreshShare {
   async page(
     browser: Browser,
     key: MemberKey,
-    options: { viewport?: { width: number; height: number }; signedIn?: boolean } = {},
+    options: {
+      viewport?: { width: number; height: number };
+      signedIn?: boolean;
+    } = {},
   ): Promise<Page> {
     const context = await browser.newContext({
       baseURL: this.url,
-      locale: 'en-US',
-      timezoneId: 'UTC',
+      locale: "en-US",
+      timezoneId: "UTC",
       viewport: options.viewport ?? { width: 1360, height: 900 },
       hasTouch: (options.viewport?.width ?? 1360) < 600,
     });
@@ -268,22 +313,28 @@ export class FreshShare {
     if (options.signedIn !== false) {
       const member = MEMBERS[key];
       await expectOk(
-        await context.request.post('/api/web/session', {
+        await context.request.post("/api/web/session", {
           data: { username: member.username, password: member.password },
         }),
         `Signing in ${member.username}`,
       );
     }
     const page = await context.newPage();
-    await page.goto('/');
+    await page.goto("/");
     return page;
   }
 
   /** The server log, attached to a failed test. Playwright itself keeps screenshots and traces of the pages. */
   async capture(testInfo: TestInfo): Promise<void> {
     try {
-      const log = readFileSync(this.logFile, 'utf8').split('\n').slice(-80).join('\n');
-      await testInfo.attach('server log (last lines)', { body: log, contentType: 'text/plain' });
+      const log = readFileSync(this.logFile, "utf8")
+        .split("\n")
+        .slice(-80)
+        .join("\n");
+      await testInfo.attach("server log (last lines)", {
+        body: log,
+        contentType: "text/plain",
+      });
     } catch {
       // No log yet.
     }
@@ -299,24 +350,26 @@ export class FreshShare {
     }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
-        child.kill('SIGKILL');
+        child.kill("SIGKILL");
       }, 5_000);
-      child.once('exit', () => {
+      child.once("exit", () => {
         clearTimeout(timer);
         release();
         resolve();
       });
-      child.kill('SIGTERM');
+      child.kill("SIGTERM");
     });
   }
 
   async stop(): Promise<void> {
-    for (const context of this.contexts.splice(0)) await context.close().catch(() => {});
+    for (const context of this.contexts.splice(0))
+      await context.close().catch(() => {});
     await this.kill();
     if (this.database) {
-      await psql('metashare', `DROP DATABASE IF EXISTS ${this.database} WITH (FORCE)`).catch(
-        () => {},
-      );
+      await psql(
+        "metashare",
+        `DROP DATABASE IF EXISTS ${this.database} WITH (FORCE)`,
+      ).catch(() => {});
     }
   }
 }
@@ -332,7 +385,8 @@ export function useFreshShare(options: FreshShareOptions = {}): FreshShare {
     await share.start(testInfo, testInfo.file);
   });
   test.afterEach(async ({}, testInfo) => {
-    if (testInfo.status !== testInfo.expectedStatus) await share.capture(testInfo);
+    if (testInfo.status !== testInfo.expectedStatus)
+      await share.capture(testInfo);
   });
   test.afterAll(async () => {
     await share.stop();

@@ -33,6 +33,7 @@ describe('setting fields', () => {
     expect(validateSetting(sender, 'not-an-address')).toMatch(/email address/);
     const name = fieldSpec(setting('share.name', 'x'));
     expect(validateSetting(name, 'a'.repeat(101))).toBe('Use at most 100 characters.');
+    expect(validateSetting(name, '  ')).toBe('Enter a name for the share.');
   });
 
   it('compares lists without order and treats empty text as no value', () => {

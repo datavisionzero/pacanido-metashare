@@ -13,7 +13,14 @@ export interface ChoiceOption {
 }
 
 export type Control =
-  | { kind: 'text'; inputType?: 'text' | 'email'; maxLength?: number; placeholder?: string }
+  | {
+      kind: 'text';
+      inputType?: 'text' | 'email';
+      maxLength?: number;
+      placeholder?: string;
+      /** The message when the field is left empty, for settings the web app should not clear. */
+      requiredMessage?: string;
+    }
   | { kind: 'number'; min?: number; max?: number }
   | { kind: 'checkbox'; label: string }
   | { kind: 'radio'; options: readonly ChoiceOption[] }
@@ -31,7 +38,11 @@ export const SHARE_NAME_MAX = 100;
 const KNOWN: Record<string, FieldSpec> = {
   'share.name': {
     label: 'Share name',
-    control: { kind: 'text', maxLength: SHARE_NAME_MAX },
+    control: {
+      kind: 'text',
+      maxLength: SHARE_NAME_MAX,
+      requiredMessage: 'Enter a name for the share.',
+    },
   },
   'registration.mode': {
     label: 'How members join',
@@ -240,8 +251,16 @@ export function validateSetting(spec: FieldSpec, value: SettingValue | undefined
       return `Choose ${control.min} or more.`;
     }
   }
+  if (
+    control.kind === 'text' &&
+    control.requiredMessage &&
+    (value === null || value === undefined)
+  ) {
+    return control.requiredMessage;
+  }
   if (control.kind === 'text' && typeof value === 'string') {
     const text = value.trim();
+    if (!text && control.requiredMessage) return control.requiredMessage;
     if (control.maxLength && characterCount(text) > control.maxLength) {
       return `Use at most ${control.maxLength} characters.`;
     }

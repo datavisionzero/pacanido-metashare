@@ -1,4 +1,6 @@
 .help-list {
+  padding: 0;
+  list-style: none;
   display: grid;
   border-top: 1px solid var(--color-border);
 }

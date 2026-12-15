@@ -39,6 +39,8 @@
 }
 
 .landing-counts {
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -72,6 +74,8 @@
 }
 
 .landing-documents ul {
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-5);
