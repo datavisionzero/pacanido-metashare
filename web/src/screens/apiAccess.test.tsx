@@ -328,7 +328,10 @@ describe('Connect pacanido guide', () => {
     mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/documents': json(200, { items: [] }),
-      'GET /api/web/account/api-keys': json(200, { apiBaseUrl: 'https://share.test/api/', items: [] }),
+      'GET /api/web/account/api-keys': json(200, {
+        apiBaseUrl: 'https://share.test/api/',
+        items: [],
+      }),
       'GET /api/web/profile': json(200, standardProfile),
     });
     const user = userEvent.setup();
