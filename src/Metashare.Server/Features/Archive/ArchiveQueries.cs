@@ -75,7 +75,7 @@ public sealed record ArchiveDetail(ArchiveListItem Archival, JsonObject Document
 public sealed record ArchivedRecordView(string RecordId, string Type, string Title, int Revision, JsonObject Document, bool RequiresOshash, bool ReactivationOpen);
 
 /// <summary>Reads of the internal archive. Browsing it is for Moderators and Administrators only; Contributors can open one archived record by ID.</summary>
-public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries)
+public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ContentReports.PublishedContent content)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -165,10 +165,16 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
     {
         actor.Require(Permission.ContributeChanges);
         var (archival, record) = await LoadArchivedAsync(recordId, cancellationToken);
+        // Content a reviewer hid stays hidden in the archive too; a withheld record is not found (decision record 0021).
+        if ((await content.SnapshotAsync(cancellationToken)).IsWithheld(record.Id))
+        {
+            throw MetashareException.NotFound("record_not_found", "This record does not exist in the archive.");
+        }
         var type = RecordTypes.Parse(record.Type);
         var reactivationOpen = await db.Set<RecordLockEntity>().AnyAsync(l => l.RecordId == recordId, cancellationToken);
         return new ArchivedRecordView(record.Id, record.Type, RecordDocuments.Deserialize(type, record.Document).Label, record.Revision,
-            JsonNode.Parse(record.Document)!.AsObject(), type == RecordType.Video && archival.Cause == ArchiveCauses.LastVersionLost, reactivationOpen);
+            await content.FilterAsync(record.Id, type, JsonNode.Parse(record.Document)!.AsObject(), cancellationToken),
+            type == RecordType.Video && archival.Cause == ArchiveCauses.LastVersionLost, reactivationOpen);
     }
 
     /// <summary>Whether an open request protects the archived record from deletion: a reactivation, or a reassignment of one of its reserved hashes.</summary>

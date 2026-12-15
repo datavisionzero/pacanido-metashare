@@ -51,7 +51,8 @@ public sealed class DraftService(
     SubmissionTimers timers,
     ProfileStore profiles,
     ArtworkReferences artwork,
-    UnpublishedImageUsage images)
+    UnpublishedImageUsage images,
+    ContentReports.ContentRestrictions restrictions)
 {
     private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
 
@@ -71,10 +72,14 @@ public sealed class DraftService(
     {
         RequireContributor(actor);
         var draft = await LoadOwnAsync(actor, id, cancellationToken);
-        var merges = await evaluator.MergeWithCatalogAsync(Proposals.FromJson(draft.Proposal), BasesOf(draft), null, cancellationToken);
+        var proposal = Proposals.FromJson(draft.Proposal);
+        var merges = await evaluator.MergeWithCatalogAsync(proposal, BasesOf(draft), null, cancellationToken);
+        // The merged document comes from the published record, so it leaves out hidden content like every member read.
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        var types = proposal.ToDictionary(i => i.Ref, i => i.Type, StringComparer.Ordinal);
         return ViewOf(draft) with
         {
-            CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, m.Merged, m.Conflicts))],
+            CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, snapshot.Filter(m.Ref, types[m.Ref], m.Merged), m.Conflicts))],
         };
     }
 
@@ -218,7 +223,11 @@ public sealed class DraftService(
             return ViewOf(draft);
         }
         var byRef = merges.ToDictionary(m => m.Ref, StringComparer.Ordinal);
-        var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
+        // The stored draft never holds hidden content; evaluation keeps the hidden values where they are.
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m)
+            ? i with { Document = snapshot.Filter(i.Ref, i.Type, m.Merged), BaseRevision = m.CurrentRevision }
+            : i).ToList();
         var json = await CheckAsync(actor, rebased, cancellationToken);
         return await WriteAsync(actor, draft, rebased, json, [.. byRef.Keys], cancellationToken);
     }

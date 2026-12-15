@@ -6,7 +6,6 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Contributions;
-using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,7 +46,7 @@ public sealed record RecordDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolvedFrom = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
-public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects)
+public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, ContentReports.PublishedContent content, Merges.RecordRedirects redirects)
 {
     public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
     public const int DefaultPageSize = 50;
@@ -97,7 +96,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         }
         else
         {
-            var all = db.Set<RecordEntity>().AsNoTracking().Where(r => r.Type == type.ToWire() && r.State == RecordStates.Published);
+            var withheld = (await content.SnapshotAsync(cancellationToken)).WithheldIds;
+            var all = db.Set<RecordEntity>().AsNoTracking().Where(r => r.Type == type.ToWire() && r.State == RecordStates.Published && !withheld.Contains(r.Id));
             total = await all.CountAsync(cancellationToken);
             rows = await Sort(all, order).Skip(offset).Take(size).ToListAsync(cancellationToken);
         }
@@ -128,7 +128,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
                 .SingleOrDefaultAsync(r => r.Id == survivor && r.State == RecordStates.Published, cancellationToken);
             resolvedFrom = id;
         }
-        if (record is null)
+        // A withheld record (hidden entirely, or by its primary title or name) is not found for members.
+        if (record is null || (await content.SnapshotAsync(cancellationToken)).IsWithheld(record.Id))
         {
             throw RecordNotFound();
         }
@@ -152,7 +153,7 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             record.Id,
             record.Type,
             record.Revision,
-            await artwork.FilterAsync(type, JsonNode.Parse(record.Document)!.AsObject(), cancellationToken),
+            await content.FilterAsync(record.Id, type, JsonNode.Parse(record.Document)!.AsObject(), cancellationToken),
             versions,
             locked ? new LockView("open_submission") : null,
             new AttributionView(revision.PublishedAt, revision.Kind ?? RevisionKinds.Direct, Ref(revision.AuthorId), Ref(revision.ReviewerId)),

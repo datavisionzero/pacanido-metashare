@@ -61,7 +61,7 @@ public sealed record RevisionComparison(string RecordId, string Type, int From, 
 /// history of archived and retired records. Expired detail is hidden from the stored timestamps even before the
 /// cleanup has run.
 /// </summary>
-public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
+public sealed class HistoryService(MetashareDbContext db, TimeProvider clock, ContentReports.ContentRestrictions restrictions)
 {
     public const string RevisionNotFound = "revision_not_found";
     public const string RevisionExpired = "revision_expired";
@@ -147,6 +147,11 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
         var record = await db.Set<RecordEntity>().AsNoTracking().SingleOrDefaultAsync(r => r.Id == recordId, cancellationToken);
         if (record is null || (record.State != RecordStates.Published && !(actor.Can(Permission.ModerateCatalog)
             && record.State is RecordStates.Archived or RecordStates.Retired)))
+        {
+            throw CatalogReadService.RecordNotFound();
+        }
+        // A withheld record has no history page for members; reviewers keep it.
+        if (!actor.Can(Permission.ModerateCatalog) && (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(record.Id))
         {
             throw CatalogReadService.RecordNotFound();
         }

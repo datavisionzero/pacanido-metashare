@@ -29,7 +29,7 @@ public sealed record SourcePayload(byte[] Utf8)
 /// No collection is indexed by a submitted value, so no lookup exception names one, and <see cref="LookupBoundary"/>
 /// strips the messages of any unexpected exception before it can be logged.
 /// </summary>
-public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, ProfileStore profiles)
+public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, ProfileStore profiles, ContentReports.ContentRestrictions restrictions)
 {
     public const int RetryAfterSeconds = 5;
 
@@ -168,6 +168,9 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             return new Dictionary<string, JsonObject>();
         }
+        // A withheld video misses like an unknown one; hidden values leave the match document.
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        rows = [.. rows.Where(r => !snapshot.IsWithheld(r.r.Id))];
         var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
         var counts = await queries.ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
         var profile = await profiles.GetActiveAsync(cancellationToken);
@@ -178,7 +181,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             var live = new LiveVersion(row.v, row.a, counts.GetValueOrDefault(row.a.Id));
             found.TryAdd(row.a.Hash, SourceDocuments.Match(
                 row.r.Id,
-                (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, row.r.Document),
+                (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, snapshot.Filter(row.r.Id, RecordType.Video, JsonNode.Parse(row.r.Document)!.AsObject()).ToJsonString()),
                 CatalogQueries.Published(live),
                 CatalogQueries.ConfidenceOf(live, minimum),
                 profile.Id,
@@ -212,7 +215,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
 /// undated videos last, then title and ID; other collections by name and ID; search by relevance with the ID as
 /// tie-breaker. Cursors are bound to the selection. A page stays within 2 MiB and may end early with a cursor.
 /// </summary>
-public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries, ProfileStore profiles)
+public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries, ProfileStore profiles, ContentReports.ContentRestrictions restrictions)
 {
     public const int PageByteLimit = 2 * 1024 * 1024;
 
@@ -245,12 +248,13 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
             : null;
 
         var profile = await profiles.GetActiveAsync(cancellationToken);
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
         var items = new JsonArray();
         var used = PageReserve;
         RecordEntity? last = null;
         foreach (var row in page)
         {
-            var item = ItemFor(query.Type, row, versions, profile);
+            var item = ItemFor(query.Type, row, snapshot, versions, profile);
             var size = SourceDocuments.ByteSize(item) + 1;
             if (items.Count > 0 && used + size > PageByteLimit)
             {
@@ -277,8 +281,11 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
     private async Task<IReadOnlyList<RecordEntity>> BrowseAsync(SourceQuery query, JsonArray? position, CancellationToken cancellationToken)
     {
         string sql;
+        // Withheld records are skipped in SQL, so pages and cursors stay exact.
+        var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
         var parameters = new List<NpgsqlParameter>
         {
+            Param("withheld", withheld),
             Param("type", query.Type.ToWire()),
             Param("limit", query.Limit + 1),
             Param("hasCursor", position is not null),
@@ -298,7 +305,7 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
             ]);
             sql = """
                 SELECT * FROM records
-                WHERE type = @type AND state = 'published'
+                WHERE type = @type AND state = 'published' AND NOT (id = ANY(@withheld))
                   AND (@from::date IS NULL OR published_on >= @from::date)
                   AND (@to::date IS NULL OR published_on <= @to::date)
                   AND (NOT @hasCursor OR ROW(published_on IS NULL, coalesce(published_on, DATE '0001-01-01'), sort_key COLLATE "C", id COLLATE "C")
@@ -313,7 +320,7 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
             parameters.AddRange([Param("sortKey", sortKey), Param("id", id)]);
             sql = """
                 SELECT * FROM records
-                WHERE type = @type AND state = 'published'
+                WHERE type = @type AND state = 'published' AND NOT (id = ANY(@withheld))
                   AND (NOT @hasCursor OR ROW(sort_key COLLATE "C", id COLLATE "C") > ROW(@sortKey, @id))
                 ORDER BY sort_key COLLATE "C", id COLLATE "C"
                 LIMIT @limit
@@ -322,9 +329,9 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
         return await db.Set<RecordEntity>().FromSqlRaw(sql, [.. parameters]).AsNoTracking().ToListAsync(cancellationToken);
     }
 
-    private static JsonObject ItemFor(RecordType type, RecordEntity row, ILookup<string, LiveVersion>? versions, ActiveProfile profile)
+    private static JsonObject ItemFor(RecordType type, RecordEntity row, ContentReports.RestrictionSnapshot snapshot, ILookup<string, LiveVersion>? versions, ActiveProfile profile)
     {
-        var document = RecordDocuments.Deserialize(type, row.Document);
+        var document = RecordDocuments.Deserialize(type, snapshot.Filter(row.Id, type, JsonNode.Parse(row.Document)!.AsObject()).ToJsonString());
         return document is VideoDocument video
             ? SourceDocuments.CatalogVideo(row.Id, video, versions![row.Id].Select(CatalogQueries.Published), profile.Id, profile.PublisherRevision)
             : SourceDocuments.Named(row.Id, (NamedRecordDocument)document);
