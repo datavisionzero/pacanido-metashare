@@ -31,8 +31,9 @@ public sealed record BackupVerification(
     IReadOnlyList<string> PendingMigrations);
 
 /// <summary>
-/// Verifies a backup file without a database: the archive structure, the header and manifest, every table entry's
-/// SHA-256, size, and row count, and whether this build can restore it. It reads the file only.
+/// Verifies a backup file without a database: first the seal over every byte of the file (<see cref="BackupSeal"/>), then
+/// the archive structure, the header and manifest, every table entry's SHA-256, size, and row count, and whether this
+/// build can restore it. It reads the file only.
 /// </summary>
 public static class BackupReader
 {
@@ -42,10 +43,19 @@ public static class BackupReader
     /// </summary>
     public static async Task<BackupVerification> VerifyAsync(string path, string? expectedSha256, CancellationToken cancellationToken)
     {
-        var (fileBytes, fileSha) = await HashFileAsync(path, cancellationToken);
+        var (fileBytes, fileSha, sealedSha, seal) = await MeasureFileAsync(path, cancellationToken);
         if (expectedSha256 is not null && !string.Equals(expectedSha256.Trim(), fileSha, StringComparison.OrdinalIgnoreCase))
         {
             throw BackupException.Damaged("The file's SHA-256 checksum differs from the expected value. The file was changed or is incomplete.");
+        }
+        if (seal is null)
+        {
+            throw BackupException.Damaged("The file does not end with the seal of a Metashare backup. It is incomplete, was rewritten by another tool, "
+                + "or is not a Metashare backup.");
+        }
+        if (seal != sealedSha)
+        {
+            throw BackupException.Damaged("The file's content does not match its seal. The file was changed or damaged after it was written.");
         }
 
         await using var stream = OpenRead(path);
@@ -58,34 +68,47 @@ public static class BackupReader
         {
             throw BackupException.Damaged("The file is not a readable Metashare backup: the archive structure is damaged or incomplete.", ex);
         }
-        await using (archive)
+        try
         {
-            var header = await ReadJsonAsync<BackupHeader>(archive, BackupFormat.HeaderPath, cancellationToken);
-            if (header.Format != BackupFormat.FormatName)
-            {
-                throw BackupException.Damaged("The file is not a Metashare backup.");
-            }
-            if (header.FormatVersion > BackupFormat.CurrentFormatVersion)
-            {
-                return new BackupVerification(null, header, fileBytes, fileSha, BackupCompatibility.NewerFormat,
-                    $"The backup uses format {header.FormatVersion}, written by Metashare {header.MetashareVersion}. This version reads format "
-                    + $"{BackupFormat.CurrentFormatVersion} and older. Restore it with Metashare {header.MetashareVersion} or later.", []);
-            }
-            if (header.FormatVersion < 1)
-            {
-                throw BackupException.Damaged("The backup header names an unknown format version.");
-            }
-
-            var manifest = await ReadJsonAsync<BackupManifest>(archive, BackupFormat.ManifestPath, cancellationToken);
-            CheckManifest(header, manifest);
-            CheckEntries(archive, manifest);
-            foreach (var part in manifest.Tables)
-            {
-                await CheckPartAsync(archive, part, cancellationToken);
-            }
-            var (compatibility, message, pending) = CheckCompatibility(manifest, MigrationPlanner.LoadEmbedded(), Health.MetashareVersion.Current);
-            return new BackupVerification(manifest, header, fileBytes, fileSha, compatibility, message, pending);
+            return await CheckArchiveAsync(archive, fileBytes, fileSha, cancellationToken);
         }
+        catch (InvalidDataException ex)
+        {
+            throw BackupException.Damaged("The file is not a readable Metashare backup: the archive structure is damaged.", ex);
+        }
+        finally
+        {
+            await archive.DisposeAsync();
+        }
+    }
+
+    private static async Task<BackupVerification> CheckArchiveAsync(ZipArchive archive, long fileBytes, string fileSha, CancellationToken cancellationToken)
+    {
+        var header = await ReadJsonAsync<BackupHeader>(archive, BackupFormat.HeaderPath, cancellationToken);
+        if (header.Format != BackupFormat.FormatName)
+        {
+            throw BackupException.Damaged("The file is not a Metashare backup.");
+        }
+        if (header.FormatVersion > BackupFormat.CurrentFormatVersion)
+        {
+            return new BackupVerification(null, header, fileBytes, fileSha, BackupCompatibility.NewerFormat,
+                $"The backup uses format {header.FormatVersion}, written by Metashare {header.MetashareVersion}. This version reads format "
+                + $"{BackupFormat.CurrentFormatVersion} and older. Restore it with Metashare {header.MetashareVersion} or later.", []);
+        }
+        if (header.FormatVersion < 1)
+        {
+            throw BackupException.Damaged("The backup header names an unknown format version.");
+        }
+
+        var manifest = await ReadJsonAsync<BackupManifest>(archive, BackupFormat.ManifestPath, cancellationToken);
+        CheckManifest(header, manifest);
+        CheckEntries(archive, manifest);
+        foreach (var part in manifest.Tables)
+        {
+            await CheckPartAsync(archive, part, cancellationToken);
+        }
+        var (compatibility, message, pending) = CheckCompatibility(manifest, MigrationPlanner.LoadEmbedded(), Health.MetashareVersion.Current);
+        return new BackupVerification(manifest, header, fileBytes, fileSha, compatibility, message, pending);
     }
 
     /// <summary>Opens a table entry of a verified backup for reading its <c>COPY</c> data.</summary>
@@ -133,8 +156,13 @@ public static class BackupReader
 
     private static void CheckManifest(BackupHeader header, BackupManifest manifest)
     {
+        // JSON may leave any property null, whatever the record declares.
         if (manifest.Schema?.Migrations is null || manifest.Tables is null || manifest.Sequences is null || manifest.CopySettings is null
-            || manifest.Tables.Any(t => t is null) || manifest.Sequences.Any(s => s is null) || manifest.Schema.Migrations.Any(m => m is null))
+            || manifest.ExcludedTables is null || manifest.MetashareVersion is null || manifest.PostgresVersion is null
+            || manifest.Tables.Any(t => t is null) || manifest.Sequences.Any(s => s is null)
+            || manifest.Schema.Migrations.Any(m => m?.Name is null || m.Checksum is null)
+            || manifest.ExcludedTables.Any(e => e?.Table is null || e.Reason is null)
+            || manifest.CopySettings.Values.Any(v => v is null))
         {
             throw BackupException.Damaged("The backup manifest is incomplete.");
         }
@@ -230,12 +258,50 @@ public static class BackupReader
         }
     }
 
-    private static async Task<(long Bytes, string Sha256)> HashFileAsync(string path, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the file once: its size and SHA-256, the SHA-256 of every byte except the last
+    /// <see cref="BackupSeal.DigestLength"/>, and the checksum of the seal at its end (null when the file has none).
+    /// </summary>
+    internal static async Task<(long Bytes, string Sha256, string SealedSha256, string? Seal)> MeasureFileAsync(string path, CancellationToken cancellationToken)
     {
         await using var file = OpenRead(path);
-        await using var measured = new MeasuringStream(file);
-        await measured.CopyToAsync(Stream.Null, cancellationToken);
-        return (measured.Bytes, measured.FinishHash());
+        return await MeasureAsync(file, file.Length, cancellationToken);
+    }
+
+    /// <summary>Like <see cref="MeasureFileAsync"/> for a stream of the given length.</summary>
+    internal static async Task<(long Bytes, string Sha256, string SealedSha256, string? Seal)> MeasureAsync(Stream stream, long length, CancellationToken cancellationToken)
+    {
+        using var whole = BackupFormat.NewHash();
+        using var sealedPart = BackupFormat.NewHash();
+        var sealedLength = length - BackupSeal.DigestLength;
+        var trailerStart = length - BackupSeal.TrailerLength;
+        var trailer = new byte[BackupSeal.TrailerLength];
+        var buffer = new byte[1 << 16];
+        long position = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            var chunk = buffer.AsSpan(0, read);
+            whole.AppendData(chunk);
+            if (position < sealedLength)
+            {
+                sealedPart.AppendData(chunk[..(int)Math.Min(read, sealedLength - position)]);
+            }
+            // The part of the chunk that falls into the trailer.
+            var from = Math.Max(position, trailerStart);
+            var to = Math.Min(position + read, length);
+            if (trailerStart >= 0 && from < to)
+            {
+                chunk[(int)(from - position)..(int)(to - position)].CopyTo(trailer.AsSpan((int)(from - trailerStart)));
+            }
+            position += read;
+        }
+        if (position != length)
+        {
+            throw BackupException.Damaged("The file changed while it was being read.");
+        }
+        var seal = trailerStart >= 0 ? BackupSeal.ReadDigest(trailer) : null;
+        return (position, BackupFormat.Sha256Hex(whole.GetHashAndReset()), BackupFormat.Sha256Hex(sealedPart.GetHashAndReset()), seal);
     }
 }
 

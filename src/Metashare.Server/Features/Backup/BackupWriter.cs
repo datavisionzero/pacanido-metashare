@@ -71,10 +71,9 @@ public static class BackupWriter
             exclusions.Add(new BackupExclusion(table, reason, rows));
         }
 
-        await using var file = new MeasuringStream(output, leaveOpen: true);
         var parts = new List<BackupTablePart>();
-        BackupManifest manifest;
-        await using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
+        BackupManifest? manifest = null;
+        var (bytes, sha256) = await WriteArchiveAsync(output, async archive =>
         {
             var header = new BackupHeader(BackupFormat.FormatName, BackupFormat.CurrentFormatVersion, metashareVersion, createdAt, schemaVersion);
             await WriteJsonEntryAsync(archive, BackupFormat.HeaderPath, header, createdAt, cancellationToken);
@@ -107,9 +106,29 @@ public static class BackupWriter
                 exclusions,
                 BackupFormat.CopySettings.ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal));
             await WriteJsonEntryAsync(archive, BackupFormat.ManifestPath, manifest, createdAt, cancellationToken);
+        }, cancellationToken);
+        return new BackupWritten(manifest!, bytes, sha256);
+    }
+
+    /// <summary>
+    /// Writes a ZIP archive forward-only to <paramref name="output"/>, which is not closed, and seals it: the archive
+    /// comment ends with the SHA-256 of all bytes before it (<see cref="BackupSeal"/>). Returns the size and SHA-256 of
+    /// the whole file. <paramref name="fill"/> adds the entries in order.
+    /// </summary>
+    internal static async Task<(long Bytes, string Sha256)> WriteArchiveAsync(Stream output, Func<ZipArchive, Task> fill, CancellationToken cancellationToken)
+    {
+        await using var file = new MeasuringStream(output, leaveOpen: true);
+        await using (var seal = new BackupSealingStream(file))
+        {
+            await using (var archive = new ZipArchive(seal, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                archive.Comment = BackupSeal.Placeholder;
+                await fill(archive);
+            }
+            await seal.SealAsync(cancellationToken);
         }
         await file.FlushAsync(cancellationToken);
-        return new BackupWritten(manifest, file.Bytes, file.FinishHash());
+        return (file.Bytes, file.FinishHash());
     }
 
     /// <summary>Copies <c>COPY</c> text as UTF-8 into a stream.</summary>

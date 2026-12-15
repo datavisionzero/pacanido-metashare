@@ -1,0 +1,168 @@
+# Publishes a release (Vision, "Releases and updates"; decision record 0029).
+#
+# Trigger: pushing a Git tag vX.Y.Z (stable release) or vX.Y.Z-rc.N (numbered release candidate). Nothing else starts
+# this workflow; a maintainer or an authorized agent pushes the tag. The tag filter below admits only those shapes, and
+# scripts/ci/release-tags.mjs rejects anything else (leading zeros, rc.0) before any step publishes.
+#
+#   1. plan          selects the image tags: the exact version always, `latest` or `rc` only when this version is the
+#                    newest of its group among all release tags, and checks that deploy/compose.yaml pins this version.
+#   2. fast-checks   the fast checks of ci.yml on the tagged commit. No extended suite runs here; they run only in
+#                    nightly.yml.
+#   3. publish       after both pass: packages the pinned Compose configuration, builds the linux/amd64 image, checks
+#                    the version it reports, pushes it to GHCR, and creates the GitHub release with generated notes,
+#                    marked as a pre-release for release candidates.
+#
+# The workflow token is the only credential. It reaches docker login on standard input and is never printed.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash # -e and -o pipefail
+
+# One release at a time, so two tags pushed together compare against each other's published state in order and a
+# moving tag can never end up on the older version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Release plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tags.outputs.version }}
+      prerelease: ${{ steps.tags.outputs.prerelease }}
+      moving: ${{ steps.tags.outputs.moving }}
+      refs: ${{ steps.tags.outputs.refs }}
+      image: ${{ steps.tags.outputs.image }}
+    steps:
+      - name: Check out with all tags
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Select the image tags
+        id: tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          node scripts/ci/release-tags.mjs --tag "$GITHUB_REF_NAME" --image "$image" | tee -a "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Check that deploy/compose.yaml pins this version
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: node scripts/ci/pin-compose.mjs --check "$VERSION" deploy/compose.yaml
+
+  fast-checks:
+    name: Fast checks
+    needs: plan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [plan, fast-checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # create the GitHub release and attach the Compose configuration
+      packages: write # push the image to GHCR
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      REFS: ${{ needs.plan.outputs.refs }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      MOVING: ${{ needs.plan.outputs.moving }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Package the Compose configuration pinned to this version
+        run: scripts/ci/package-deploy.sh "$VERSION" "$IMAGE" dist
+
+      - name: Build the linux/amd64 image
+        run: |
+          docker buildx build --platform linux/amd64 --target release \
+            --build-arg "METASHARE_VERSION=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$VERSION" --load .
+
+      - name: Check the version the image reports
+        run: |
+          reported="$(docker run --rm "$IMAGE:$VERSION" version)"
+          if [[ "$reported" != "$VERSION" ]]; then
+            echo "The image reports version '$reported', expected '$VERSION'." >&2
+            exit 1
+          fi
+          docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION" | grep -qx 'linux/amd64'
+
+      # The exact tag first, then the moving tag the plan selected (if any).
+      - name: Push to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for ref in $REFS; do
+            if [[ "$ref" != "$IMAGE:$VERSION" ]]; then
+              docker tag "$IMAGE:$VERSION" "$ref"
+            fi
+            docker push "$ref"
+          done
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Application image: \`$IMAGE:$VERSION\` (linux/amd64)."
+            echo
+            echo "\`compose.yaml\` and \`metashare-deploy-$VERSION.tar.gz\` pin the application to this exact version;"
+            echo "\`SHA256SUMS\` lists their checksums. Selecting a version and updating are described in"
+            echo "[docs/Releases.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/Releases.md)."
+            echo "Create and verify a backup before updating: there is no in-place downgrade."
+          } > "$RUNNER_TEMP/notes.md"
+          flags=(--verify-tag --generate-notes --notes-file "$RUNNER_TEMP/notes.md" --title "Metashare $VERSION")
+          if [[ "$PRERELEASE" == "true" ]]; then
+            flags+=(--prerelease --latest=false)
+          elif [[ "$MOVING" == "latest" ]]; then
+            flags+=(--latest=true)
+          else
+            flags+=(--latest=false)
+          fi
+          files=("dist/metashare-deploy-$VERSION.tar.gz" dist/compose.yaml dist/SHA256SUMS)
+          # A rerun of the same tag replaces the files of the existing release instead of failing.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" "${flags[@]}"
+          fi

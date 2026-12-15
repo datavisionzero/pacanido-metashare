@@ -91,8 +91,9 @@ public static class BackupCommands
         var file = new Argument<string>("file") { Description = "The backup file." };
         var expected = new Option<string?>("--sha256") { Description = "The SHA-256 that backup create reported, to check the file against it." };
         var command = new Command("verify",
-            "Check a backup file without changing the running share and without a database: the archive structure, the manifest, the "
-            + "checksum and row count of every table, and whether this version can restore it. Exit codes: 0 intact and restorable, "
+            "Check a backup file without changing the running share and without a database: the seal over every byte of the file, the "
+            + "archive structure, the manifest, the checksum and row count of every table, and whether this version can restore it. "
+            + "Exit codes: 0 intact and restorable, "
             + "2 file not readable, 8 damaged, 9 intact but from a newer version or another build.");
         command.Arguments.Add(file);
         command.Options.Add(expected);

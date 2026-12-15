@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Nodes;
 using Metashare.Extended.Tests.Infrastructure;
@@ -377,7 +378,7 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var target = await postgres.CreateDatabaseAsync();
 
         // Newer version: an unknown migration and a higher version number.
-        var newer = BackupScenario.Rewrite(path, directory.File("newer.zip"), m => m with
+        var newer = await BackupScenario.RewriteAsync(path, directory.File("newer.zip"), m => m with
         {
             MetashareVersion = "99.0.0",
             Schema = new BackupSchema("209912312359_future_feature.sql",
@@ -388,29 +389,39 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
             var run = await OperatorCli.RunAsync(target, ["backup", command, newer, "--json"]);
             Assert.Equal((9, "backup_newer_version"), (run.ExitCode, run.ErrorCode));
         }
-        var newerNumber = BackupScenario.Rewrite(path, directory.File("newer-number.zip"), m => m with { MetashareVersion = "99.0.0" });
+        var newerNumber = await BackupScenario.RewriteAsync(path, directory.File("newer-number.zip"), m => m with { MetashareVersion = "99.0.0" });
         Assert.Equal(9, (await OperatorCli.RunAsync(target, ["backup", "restore", newerNumber])).ExitCode);
 
         // Another build: a migration with the same name but different content.
-        var other = BackupScenario.Rewrite(path, directory.File("other.zip"), m => m with
+        var other = await BackupScenario.RewriteAsync(path, directory.File("other.zip"), m => m with
         {
             Schema = m.Schema with { Migrations = [m.Schema.Migrations[0] with { Checksum = new string('b', 64) }, .. m.Schema.Migrations.Skip(1)] },
         });
         Assert.Equal((9, "backup_different_build"), Pick(await OperatorCli.RunAsync(target, ["backup", "restore", other, "--json"])));
 
         // A newer format.
-        var format = BackupScenario.Rewrite(path, directory.File("format.zip"), m => m with { FormatVersion = BackupFormat.CurrentFormatVersion + 1 });
+        var format = await BackupScenario.RewriteAsync(path, directory.File("format.zip"), m => m with { FormatVersion = BackupFormat.CurrentFormatVersion + 1 });
         Assert.Equal((9, "backup_newer_format"), Pick(await OperatorCli.RunAsync(target, ["backup", "verify", format, "--json"])));
 
-        // Damage: a changed byte inside the data, a truncated file, a wrong expected checksum, and a missing file.
+        // Damage: a truncated file, a byte appended, the same entries rezipped without the seal, a wrong expected checksum,
+        // and a missing file. A changed byte anywhere in the file is covered by the next test.
         var bytes = await File.ReadAllBytesAsync(path);
-        var flipped = directory.File("flipped.zip");
-        var changed = (byte[])bytes.Clone();
-        changed[bytes.Length / 2] ^= 0x5A;
-        await File.WriteAllBytesAsync(flipped, changed);
         var truncated = directory.File("truncated.zip");
         await File.WriteAllBytesAsync(truncated, bytes[..(bytes.Length * 2 / 3)]);
-        foreach (var damaged in new[] { flipped, truncated })
+        var extended = directory.File("extended.zip");
+        await File.WriteAllBytesAsync(extended, [.. bytes, (byte)'\n']);
+        var rezipped = directory.File("rezipped.zip");
+        using (var source = ZipFile.OpenRead(path))
+        using (var copy = ZipFile.Open(rezipped, ZipArchiveMode.Create))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var from = entry.Open();
+                using var to = copy.CreateEntry(entry.FullName).Open();
+                from.CopyTo(to);
+            }
+        }
+        foreach (var damaged in new[] { truncated, extended, rezipped })
         {
             Assert.Equal((8, "backup_damaged"), Pick(await OperatorCli.RunAsync(target, ["backup", "verify", damaged, "--json"])));
             Assert.Equal((8, "backup_damaged"), Pick(await OperatorCli.RunAsync(target, ["backup", "restore", damaged, "--json"])));
@@ -421,6 +432,44 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         // Nothing reached the target, and the original still verifies with its reported checksum.
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"));
         Assert.Equal(0, (await OperatorCli.RunAsync(target, ["backup", "verify", path, "--sha256", result["sha256"]!.GetValue<string>()])).ExitCode);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-17")]
+    public async Task A_changed_byte_anywhere_in_the_file_is_rejected_as_damaged_without_changes()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        await share.CompleteSetupAsync();
+        using var directory = new BackupDirectory();
+        var (path, _) = await share.CreateBackupAsync(directory);
+        var target = await postgres.CreateDatabaseAsync();
+        var bytes = await File.ReadAllBytesAsync(path);
+
+        // Every structure of the ZIP file and a sample over the whole file, each with a different change of the byte.
+        // Without the seal, a change to a ZIP field that .NET does not read, or to deflate data of the manifest that
+        // still inflates to valid JSON, went unnoticed.
+        var masks = new byte[] { 0x5A, 0x01, 0x80, 0xFF };
+        var positions = BackupScenario.DamagePositions(bytes, sample: 48);
+        var changed = directory.File("changed.zip");
+        var failures = new List<string>();
+        for (var i = 0; i < positions.Count; i++)
+        {
+            var (structure, position) = positions[i];
+            var copy = (byte[])bytes.Clone();
+            copy[position] ^= masks[i % masks.Length];
+            await File.WriteAllBytesAsync(changed, copy);
+            foreach (var command in new[] { "verify", "restore" })
+            {
+                var outcome = Pick(await OperatorCli.RunAsync(target, ["backup", command, changed, "--json"]));
+                if (outcome != (8, "backup_damaged"))
+                {
+                    failures.Add($"{command}: byte {position} of {bytes.Length} ({structure}) gave {outcome}");
+                }
+            }
+        }
+        Assert.Empty(failures);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"));
+        Assert.Equal(0, (await OperatorCli.RunAsync(target, ["backup", "verify", path])).ExitCode);
     }
 
     [Fact]

@@ -10,7 +10,8 @@ namespace Metashare.Server.Features.Backup;
 /// The backup file (decision record 0018): one ZIP archive with <c>header.json</c> first, one entry per table in
 /// PostgreSQL's <c>COPY</c> text format under <c>tables/</c>, and <c>manifest.json</c> last. The manifest names the
 /// Metashare version, the applied migrations with their checksums, the row count and SHA-256 of every table, and the
-/// sequence positions. The file holds the Data Protection key ring, password hashes, encrypted 2FA secrets, and email
+/// sequence positions. The archive comment at the very end of the file is the <see cref="BackupSeal"/>, a SHA-256 over
+/// every byte before it. The file holds the Data Protection key ring, password hashes, encrypted 2FA secrets, and email
 /// addresses, so the operator must treat it as a secret.
 /// </summary>
 public static partial class BackupFormat
