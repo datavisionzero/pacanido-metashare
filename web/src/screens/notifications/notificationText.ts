@@ -25,6 +25,17 @@ const ROLE_LABELS: Record<string, string> = {
   administrator: 'Administrator',
 };
 
+const REPORT_OUTCOMES: Record<string, string> = {
+  dismissed: 'The match stays unchanged.',
+  removed: 'The match was removed.',
+  reassigned: 'The OSHash was moved to another video.',
+  blocked: 'The OSHash was blocked.',
+};
+
+function reportOutcome(outcome: string | null): string | undefined {
+  return outcome ? REPORT_OUTCOMES[outcome] : undefined;
+}
+
 /** The title and detail line of a notification. Unknown kinds get a neutral title from their code. */
 export function notificationText(notification: AppNotification): NotificationText {
   const data = notification.data ?? {};
@@ -70,6 +81,16 @@ export function notificationText(notification: AppNotification): NotificationTex
             ? 'Your submission closed after the correction deadline'
             : 'Your submission was closed',
         detail: 'Nothing was published. You can copy it into a new draft for 30 days.',
+      };
+    case 'hash_report_decided':
+      return {
+        title: 'A reviewer decided your match report',
+        detail: reportOutcome(text(data.outcome)),
+      };
+    case 'hash_report_closed':
+      return {
+        title: 'Your match report was closed',
+        detail: 'The match was removed or replaced before a decision.',
       };
     case 'submission_conflict':
       return {

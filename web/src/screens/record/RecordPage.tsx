@@ -1,7 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { ArrowLeft, ExternalLink, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
-import { isApiError, useRecord, useRecords, type RecordType, type RecordView } from '../../api';
+import {
+  isApiError,
+  useRecord,
+  useRecords,
+  type FileVersion,
+  type RecordType,
+  type RecordView,
+} from '../../api';
 import { hasRole } from '../../app/roles';
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
@@ -26,8 +33,13 @@ import {
 } from '../../lib/recordSchema';
 import type { ReturnState } from '../browse/CatalogViews';
 import { AddVersionDialog } from './AddVersionDialog';
+import { ConfirmMatchDialog } from './ConfirmMatchDialog';
+import { ReportMatchDialog } from './ReportMatchDialog';
 import { VersionList } from './VersionList';
 import './RecordPage.css';
+
+/** The most published file versions a video can have. Confirming an existing match stays possible at the limit. */
+export const VERSION_LIMIT = 100;
 
 /** A published record in reading mode. The route's ID is the stable record ID. */
 export function RecordPage() {
@@ -200,9 +212,12 @@ function VideoRecord({ record }: { record: RecordView }) {
   const title = documentTitle(record.document);
   useDocumentTitle(title);
   const [adding, setAdding] = useState(false);
+  const [confirming, setConfirming] = useState<FileVersion | null>(null);
+  const [reporting, setReporting] = useState<FileVersion | null>(null);
   const nameOf = useLinkedNames(record);
   const canContribute = hasRole(member.role, 'contributor');
   const versions = record.versions ?? [];
+  const atLimit = versions.length >= VERSION_LIMIT;
   const document = record.document;
   const released = text(document, 'publishedOn');
   const recorded = text(document, 'recordedOn');
@@ -316,13 +331,23 @@ function VideoRecord({ record }: { record: RecordView }) {
               icon={<Plus />}
               variant={versions.length === 0 ? 'primary' : 'secondary'}
               onClick={() => setAdding(true)}
+              disabled={atLimit}
             >
               {versions.length === 0 ? 'Add first version' : 'Add version'}
             </Button>
           )}
         </div>
+        {atLimit && (
+          <Notice tone="info" title={`This video has ${VERSION_LIMIT} file versions`}>
+            That is the most a video can have, so no version can be added. You can still confirm or
+            report the existing matches.
+          </Notice>
+        )}
         {versions.length > 0 ? (
-          <VersionList versions={versions} />
+          <VersionList
+            versions={versions}
+            actions={{ onConfirm: setConfirming, onReport: setReporting }}
+          />
         ) : (
           <p className="text-secondary">
             No file versions yet.
@@ -345,8 +370,26 @@ function VideoRecord({ record }: { record: RecordView }) {
           recordId={record.id}
           title={title}
           onClose={() => setAdding(false)}
+          onConfirmExisting={(version) => {
+            setAdding(false);
+            setConfirming(version);
+          }}
         />
       )}
+      <ConfirmMatchDialog
+        open={confirming !== null}
+        videoId={record.id}
+        title={title}
+        version={confirming}
+        onClose={() => setConfirming(null)}
+      />
+      <ReportMatchDialog
+        open={reporting !== null}
+        videoId={record.id}
+        title={title}
+        version={reporting}
+        onClose={() => setReporting(null)}
+      />
     </article>
   );
 }

@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { Check, Hand, MessageSquareWarning, X, XCircle } from 'lucide-react';
 import {
+  changedArchivals,
   isApiError,
   useDecideSubmission,
   type DecisionKind,
@@ -75,10 +76,29 @@ const DECISIONS: Record<DecisionKind, DecisionSpec> = {
     variant: 'primary',
     icon: <Check />,
     title: 'Approve this submission?',
-    description: () => 'All its records are published at once and the contributor is told.',
+    description: (submission) => {
+      const archived = archivedTitles(submission);
+      return archived.length > 0
+        ? `All its records are published at once and the contributor is told. ${archived.join(', ')} ${archived.length === 1 ? 'loses its' : 'lose their'} last valid version and will be archived.`
+        : 'All its records are published at once and the contributor is told.';
+    },
     text: { label: 'Comment', required: null },
   },
 };
+
+/** The videos the comparison says approval archives, because they lose their last valid version. */
+function archivedTitles(submission: ReviewSubmission): string[] {
+  return submission.comparison
+    .filter((record) => record.consequence === 'archive_last_version_lost')
+    .map((record) => `“${record.title || 'Untitled'}”`);
+}
+
+// Refusals of an approval because a hash changed hands meanwhile. Nothing of the submission was published.
+const HASH_REFUSALS: ReadonlySet<string> = new Set([
+  'hash_conflict',
+  'hash_blocked',
+  'hash_reserved',
+]);
 
 /** The decisions available in each phase, the most consequential last. */
 function availableDecisions(submission: ReviewSubmission): DecisionKind[] {
@@ -125,6 +145,7 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
   const [problem, setProblem] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<'own_submission' | 'forbidden' | null>(null);
   const [stale, setStale] = useState<StaleState | null>(null);
+  const [consequence, setConsequence] = useState<string | null>(null);
 
   const ownSubmission =
     submission.cannotDecideReason === 'own_submission' || refusal === 'own_submission';
@@ -183,6 +204,7 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
     decide.reset();
     setFieldError(null);
     setProblem(null);
+    setConsequence(null);
     setDialog(kind);
   };
 
@@ -269,6 +291,26 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
         });
         return;
       }
+      if (isApiError(error) && error.code === 'consequence_changed') {
+        // The server stored the new consequence; approving again decides with it in view.
+        const ids = changedArchivals(error);
+        const latest = (await reload()) ?? submission;
+        const names = ids.map(
+          (id) => `“${latest.comparison.find((record) => record.ref === id)?.title || 'a video'}”`,
+        );
+        setConsequence(
+          names.length > 0
+            ? `The consequence changed since you opened this submission: approving now archives ${names.join(', ')}, because ${names.length === 1 ? 'it loses its' : 'they lose their'} last valid version. Approve again to publish with this consequence.`
+            : 'The consequence changed since you opened this submission: approving no longer archives any video. Approve again to publish with this consequence.',
+        );
+        return;
+      }
+      if (isApiError(error) && HASH_REFUSALS.has(error.code)) {
+        setProblem(
+          `${error.message} Nothing of this submission was published. Request changes or reject it.`,
+        );
+        return;
+      }
       if (isApiError(error) && error.code === 'own_submission') {
         setDialog(null);
         setRefusal('own_submission');
@@ -344,6 +386,11 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
               error={fieldError ?? undefined}
               data-autofocus
             />
+          )}
+          {consequence && (
+            <Notice tone="warning" title="The consequence changed">
+              {consequence}
+            </Notice>
           )}
           {problem && <Notice tone="danger">{problem}</Notice>}
           <div className="dialog-footer">

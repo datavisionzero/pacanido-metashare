@@ -1,0 +1,438 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type {
+  FileVersion,
+  MemberHashContributions,
+  RecordView,
+  ReportedMatchDetail,
+  Role,
+} from '../api';
+import { ApiError, changedArchivals, hashApi, paths } from '../api';
+import {
+  EMPTY_SELECTION,
+  allSelected,
+  pruneSelection,
+  selectionBody,
+  selectionKey,
+  selectionSize,
+  setAllEntries,
+  sinceParam,
+  toggleEntry,
+  videoTitles,
+} from './hashes/cleanupSelection';
+import { confirmationBody, missingDetails } from './record/confirmation';
+import { withRemovedVersion } from './editor/versionRemoval';
+import { bootstrap, json, mockFetch, renderApp, session } from '../test/utils';
+
+// Synthetic data. The OSHash values are made up for these tests and never ship with the app.
+
+const HASH_A = '00000000000000a1';
+const HASH_B = '00000000000000b2';
+
+function signedIn(role: Role) {
+  return {
+    'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
+    'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+  };
+}
+
+function version(overrides: Partial<FileVersion> = {}): FileVersion {
+  return {
+    id: 'v1',
+    oshash: HASH_A,
+    label: '1080p',
+    fileSize: null,
+    width: null,
+    height: null,
+    durationSeconds: 5400,
+    confirmations: 0,
+    confidence: 'probable',
+    addedAt: '2026-12-01T10:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('hash moderation API', () => {
+  it('names matches by ID and keeps OSHashes out of every path and query', async () => {
+    const calls = mockFetch({
+      'POST /api/web/records/vid1/versions/v1/confirm': json(200, {
+        outcome: 'confirmed',
+        filledFields: [],
+        version: version(),
+      }),
+      'POST /api/web/records/vid1/versions/v1/reports': json(201, { id: 'r1', outcome: 'created' }),
+      'GET /api/web/review/hash-blocks': json(200, { items: [] }),
+      'POST /api/web/review/match-reports/7/decide': json(200, {
+        decision: 'remove',
+        resolvedReports: 2,
+        archivedVideoIds: [],
+      }),
+      'GET /api/web/review/members/carla/hash-contributions': json(200, {}),
+      'POST /api/web/review/members/carla/hash-contributions/remove': json(200, {
+        removedMatches: 1,
+        removedConfirmations: 0,
+        archivedVideoIds: [],
+      }),
+    });
+    await hashApi.confirmMatch('vid1', 'v1', {});
+    await hashApi.reportMatch('vid1', 'v1', { explanation: 'Wrong film' });
+    await hashApi.listHashBlocks(true);
+    await hashApi.decideReports(7, { decision: 'remove', reason: 'Wrong', expectArchival: false });
+    await hashApi.listHashContributions('carla', '2026-12-01T00:00:00Z');
+    await hashApi.removeCleanup('carla', {
+      associationIds: [3],
+      confirmationIds: [],
+      reason: 'Misuse',
+      expectedArchivedVideoIds: ['vid1'],
+    });
+
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'POST /api/web/records/vid1/versions/v1/confirm',
+      'POST /api/web/records/vid1/versions/v1/reports',
+      'GET /api/web/review/hash-blocks',
+      'POST /api/web/review/match-reports/7/decide',
+      'GET /api/web/review/members/carla/hash-contributions',
+      'POST /api/web/review/members/carla/hash-contributions/remove',
+    ]);
+    expect(calls[2]?.query).toBe('includeLifted=true');
+    expect(calls[3]?.body).toEqual({ decision: 'remove', reason: 'Wrong', expectArchival: false });
+    expect(calls[4]?.query).toBe('since=2026-12-01T00%3A00%3A00Z');
+    expect(calls[5]?.body).toMatchObject({ expectedArchivedVideoIds: ['vid1'] });
+    for (const call of calls) {
+      expect(`${call.path}?${call.query}`).not.toMatch(/[0-9a-f]{16}/);
+    }
+  });
+
+  it('encodes usernames in cleanup paths', () => {
+    expect(paths.reviewHashContributions('a b')).toBe(
+      '/api/web/review/members/a%20b/hash-contributions',
+    );
+  });
+
+  it('reads the archivals a consequence_changed refusal names', () => {
+    const error = new ApiError(409, 'consequence_changed', 'Changed', [], null, {
+      archivedVideoIds: ['vid1', 3, 'vid2'],
+    });
+    expect(changedArchivals(error)).toEqual(['vid1', 'vid2']);
+    expect(changedArchivals(new ApiError(409, 'consequence_changed', 'Changed'))).toEqual([]);
+  });
+});
+
+describe('confirmation consent', () => {
+  it('sends no technical detail without consent, even when fields were typed', () => {
+    const values = { fileSize: '2000000', width: '1920', height: '1080', durationSeconds: '' };
+    expect(confirmationBody(version(), false, values)).toEqual({});
+  });
+
+  it('sends only the details the version is missing, with width and height together', () => {
+    const values = { fileSize: '2000000', width: '1920', height: '', durationSeconds: '60' };
+    // Duration is already known, so only the file size is sent; a half resolution is not.
+    expect(confirmationBody(version(), true, values)).toEqual({
+      shareTechnicalDetails: true,
+      fileSize: 2000000,
+    });
+    expect(missingDetails(version({ width: 1920, height: 1080 }))).toEqual({
+      fileSize: true,
+      resolution: false,
+      durationSeconds: false,
+    });
+  });
+
+  it('sends nothing with consent when no detail was typed', () => {
+    const empty = { fileSize: '', width: '', height: '', durationSeconds: '' };
+    expect(confirmationBody(version(), true, empty)).toEqual({});
+  });
+});
+
+describe('cleanup selection', () => {
+  const data: MemberHashContributions = {
+    member: { id: 'm-2', username: 'carla', role: 'contributor', suspended: true },
+    since: null,
+    matches: [
+      {
+        associationId: 11,
+        oshash: HASH_A,
+        video: { id: 'vid1', title: 'Harbor Lights', state: 'published' },
+        versionId: 'v1',
+        suppliedAt: '2026-12-01T10:00:00Z',
+        confirmations: 2,
+        confirmedByOthers: true,
+        lastValidVersion: true,
+      },
+      {
+        associationId: 12,
+        oshash: HASH_B,
+        video: { id: 'vid2', title: 'Lantern Bay', state: 'published' },
+        versionId: 'v2',
+        suppliedAt: '2026-12-02T10:00:00Z',
+        confirmations: 0,
+        confirmedByOthers: false,
+        lastValidVersion: false,
+      },
+    ],
+    confirmations: [
+      {
+        confirmationId: 31,
+        associationId: 40,
+        oshash: HASH_B,
+        video: { id: 'vid3', title: 'Copper Road', state: 'published' },
+        versionId: 'v9',
+        confirmedAt: '2026-12-03T10:00:00Z',
+      },
+    ],
+  };
+
+  it('toggles entries, selects all of a kind, and sends sorted IDs', () => {
+    let selection = toggleEntry(EMPTY_SELECTION, 'matches', 12);
+    selection = toggleEntry(selection, 'matches', 11);
+    selection = toggleEntry(selection, 'confirmations', 31);
+    expect(selectionSize(selection)).toBe(3);
+    expect(selectionBody(selection)).toEqual({ associationIds: [11, 12], confirmationIds: [31] });
+    expect(allSelected(selection, 'matches', [11, 12])).toBe(true);
+    selection = toggleEntry(selection, 'matches', 12);
+    expect(allSelected(selection, 'matches', [11, 12])).toBe(false);
+    selection = setAllEntries(selection, 'matches', [11, 12], true);
+    expect(selection.matches.size).toBe(2);
+    selection = setAllEntries(selection, 'matches', [11, 12], false);
+    expect(selection.matches.size).toBe(0);
+    expect(allSelected(EMPTY_SELECTION, 'matches', [])).toBe(false);
+  });
+
+  it('keys selections independently of order, so a preview follows the selection', () => {
+    const a = toggleEntry(toggleEntry(EMPTY_SELECTION, 'matches', 2), 'matches', 1);
+    const b = toggleEntry(toggleEntry(EMPTY_SELECTION, 'matches', 1), 'matches', 2);
+    expect(selectionKey(a)).toBe(selectionKey(b));
+    expect(selectionKey(toggleEntry(a, 'confirmations', 1))).not.toBe(selectionKey(a));
+  });
+
+  it('drops entries that are no longer listed after a reload', () => {
+    const selection = setAllEntries(
+      setAllEntries(EMPTY_SELECTION, 'matches', [11, 99], true),
+      'confirmations',
+      [31, 77],
+      true,
+    );
+    const pruned = pruneSelection(selection, data);
+    expect(selectionBody(pruned)).toEqual({ associationIds: [11], confirmationIds: [31] });
+  });
+
+  it('names videos from the list and from the server, and turns a date into midnight UTC', () => {
+    expect(
+      videoTitles(['vid2', 'gone', 'vid9'], data, [{ id: 'vid9', title: 'Dune Sea', state: 'x' }]),
+    ).toEqual(['Lantern Bay', 'A video no longer listed', 'Dune Sea']);
+    expect(sinceParam('2026-12-01')).toBe('2026-12-01T00:00:00Z');
+    expect(sinceParam('')).toBeNull();
+    expect(sinceParam('not a date')).toBeNull();
+  });
+});
+
+describe('version removal in a video edit', () => {
+  it('adds and removes version IDs and leaves an empty list out', () => {
+    const item = {
+      ref: 'vid1',
+      type: 'video' as const,
+      action: 'edit' as const,
+      document: { title: 'Harbor Lights' },
+    };
+    const removed = withRemovedVersion(item, 'v1', true);
+    expect(removed.removedVersions).toEqual(['v1']);
+    expect('removedVersions' in withRemovedVersion(removed, 'v1', false)).toBe(false);
+  });
+});
+
+const detail: ReportedMatchDetail = {
+  associationId: 7,
+  oshash: HASH_A,
+  state: 'live',
+  video: { id: 'vid1', title: 'Harbor Lights', state: 'published' },
+  versionId: 'v1',
+  label: '1080p',
+  supplier: { username: 'carla' },
+  supplierRole: 'contributor',
+  suppliedAt: '2026-12-01T10:00:00Z',
+  confirmations: 1,
+  openReports: 2,
+  archivesVideo: false,
+  reports: [
+    {
+      id: 'r1',
+      reporter: { username: 'rita' },
+      explanation: 'This is a different film.',
+      createdAt: '2026-12-02T10:00:00Z',
+      updatedAt: '2026-12-02T10:00:00Z',
+    },
+    {
+      id: 'r2',
+      reporter: { username: 'cleo' },
+      explanation: 'The runtime does not match.',
+      createdAt: '2026-12-03T10:00:00Z',
+      updatedAt: '2026-12-03T10:00:00Z',
+    },
+  ],
+};
+
+const record: RecordView = {
+  id: 'vid1',
+  type: 'video',
+  revision: 1,
+  document: { title: 'Harbor Lights' },
+  versions: [version(), version({ id: 'v2', oshash: HASH_B, label: '720p' })],
+  lock: null,
+  attribution: { publishedAt: '2026-12-01T10:00:00Z', kind: 'direct' },
+};
+
+function renderDecision(decide: Parameters<typeof mockFetch>[0][string]) {
+  const calls = mockFetch({
+    ...signedIn('moderator'),
+    'GET /api/web/review/match-reports/7': json(200, detail),
+    'GET /api/web/review/match-reports': json(200, { items: [] }),
+    'GET /api/web/records/vid1': json(200, record),
+    'POST /api/web/review/match-reports/7/decide': decide,
+  });
+  renderApp('/review/hash-reports/7');
+  return calls;
+}
+
+describe('the decision on reported matches', () => {
+  it('shows every report on the match together and requires a reason', async () => {
+    const user = userEvent.setup();
+    const calls = renderDecision(json(200, { decision: 'dismiss', resolvedReports: 2 }));
+    expect(await screen.findByRole('heading', { name: 'Reported match', level: 1 })).toBeVisible();
+    expect(screen.getByText('This is a different film.')).toBeVisible();
+    expect(screen.getByText('The runtime does not match.')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss reports…' }));
+    expect(
+      await screen.findByText('Explain the decision. The reporters see this reason.'),
+    ).toBeVisible();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'The file matches.');
+    await user.click(screen.getByRole('button', { name: 'Dismiss reports…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Dismiss reports?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Dismiss reports' }));
+    expect(await screen.findByText(/2 reports closed/)).toBeVisible();
+    const sent = calls.find((call) => call.method === 'POST');
+    expect(sent?.body).toEqual({ decision: 'dismiss', reason: 'The file matches.' });
+  });
+
+  it('shows a changed consequence, keeps the reason, and sends the new expectation', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    const calls = renderDecision(() => {
+      attempts++;
+      return attempts === 1
+        ? json(409, {
+            code: 'consequence_changed',
+            message: 'The consequence changed.',
+            details: { archivedVideoIds: ['vid1'] },
+          })
+        : json(200, { decision: 'remove', resolvedReports: 2, archivedVideoIds: ['vid1'] });
+    });
+    await screen.findByRole('heading', { name: 'Reported match', level: 1 });
+    await user.click(screen.getByRole('radio', { name: 'Remove match' }));
+    expect(screen.getByText(/keeps its other versions and stays published/)).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Wrong film.');
+    await user.click(screen.getByRole('button', { name: 'Remove match…' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Remove match?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove match' }));
+
+    dialog = await screen.findByRole('dialog', { name: 'Remove match?' });
+    expect(
+      await within(dialog).findByText(/now the last valid version of “Harbor Lights”/),
+    ).toBeVisible();
+    expect(within(dialog).getByText('The video will be archived')).toBeVisible();
+    expect(within(dialog).getByText('Wrong film.')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Remove match' }));
+    expect(await screen.findByText(/lost its last valid version and was archived/)).toBeVisible();
+
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts.map((call) => call.body)).toEqual([
+      { decision: 'remove', reason: 'Wrong film.', expectArchival: false },
+      { decision: 'remove', reason: 'Wrong film.', expectArchival: true },
+    ]);
+  });
+
+  it('requires an explicit target video for a reassignment', async () => {
+    const user = userEvent.setup();
+    const calls = renderDecision(json(200, { decision: 'reassign', resolvedReports: 2 }));
+    await screen.findByRole('heading', { name: 'Reported match', level: 1 });
+    await user.click(screen.getByRole('radio', { name: 'Reassign match' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Belongs elsewhere.');
+    await user.click(screen.getByRole('button', { name: 'Reassign match…' }));
+    expect(
+      await screen.findByText('Choose the published video the OSHash belongs to.'),
+    ).toBeVisible();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+});
+
+describe('Review routes for hash moderation', () => {
+  it('refuses the match cleanup to Contributors without asking the server', async () => {
+    const calls = mockFetch(signedIn('contributor'));
+    renderApp('/review/match-cleanup?member=carla');
+    expect(
+      await screen.findByRole('heading', { name: 'You do not have access to this page' }),
+    ).toBeVisible();
+    expect(calls.some((call) => call.path.includes('hash-contributions'))).toBe(false);
+  });
+
+  it('removes a cleanup selection with the archivals the preview showed', async () => {
+    const user = userEvent.setup();
+    const contributions: MemberHashContributions = {
+      member: { id: 'm-2', username: 'carla', role: 'contributor', suspended: true },
+      since: null,
+      matches: [
+        {
+          associationId: 11,
+          oshash: HASH_A,
+          video: { id: 'vid1', title: 'Harbor Lights', state: 'published' },
+          versionId: 'v1',
+          suppliedAt: '2026-12-01T10:00:00Z',
+          confirmations: 2,
+          confirmedByOthers: true,
+          lastValidVersion: true,
+        },
+      ],
+      confirmations: [],
+    };
+    const calls = mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/members/carla/hash-contributions': json(200, contributions),
+      'POST /api/web/review/members/carla/hash-contributions/preview': json(200, {
+        matches: contributions.matches,
+        confirmations: [],
+        archivedVideos: [{ id: 'vid1', title: 'Harbor Lights', state: 'published' }],
+      }),
+      'POST /api/web/review/members/carla/hash-contributions/remove': json(200, {
+        removedMatches: 1,
+        removedConfirmations: 0,
+        archivedVideoIds: ['vid1'],
+      }),
+    });
+    renderApp('/review/match-cleanup?member=carla');
+    expect(await screen.findByText('Confirmed by others (2)')).toBeVisible();
+    expect(screen.getByText('Last valid version')).toBeVisible();
+    expect(screen.getByText('Suspended')).toBeVisible();
+
+    await user.click(screen.getByRole('checkbox', { name: /Select match Harbor Lights/ }));
+    await user.click(screen.getByRole('button', { name: 'Preview removal' }));
+    expect(await screen.findByText('These videos will be archived')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Remove selection…' }));
+    expect(await screen.findByText('Explain why these entries are removed.')).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Supplied wrong hashes.');
+    await user.click(screen.getByRole('button', { name: 'Remove selection…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the selection?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 entry' }));
+    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/remove'))).toBe(true));
+    const removal = calls.find((call) => call.path.endsWith('/remove'));
+    expect(removal?.body).toEqual({
+      associationIds: [11],
+      confirmationIds: [],
+      reason: 'Supplied wrong hashes.',
+      expectedArchivedVideoIds: ['vid1'],
+    });
+    expect(await screen.findByText(/Archived: Harbor Lights/)).toBeVisible();
+  });
+});

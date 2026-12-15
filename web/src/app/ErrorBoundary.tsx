@@ -18,7 +18,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error('Metashare could not render this page.', error, info.componentStack);
+    // Only the error's kind and the component stack: a message can quote values from the page, such as an OSHash.
+    const kind = error instanceof Error ? error.name : typeof error;
+    console.error(`Metashare could not render this page (${kind}).`, info.componentStack);
   }
 
   override render() {

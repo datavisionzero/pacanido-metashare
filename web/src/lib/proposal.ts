@@ -41,6 +41,9 @@ export function normalizeItems(items: readonly ProposalItem[]): ProposalItem[] {
     };
     if (item.baseRevision !== undefined) next.baseRevision = item.baseRevision;
     if (item.versions && item.versions.length > 0) next.versions = item.versions;
+    if (item.removedVersions && item.removedVersions.length > 0) {
+      next.removedVersions = item.removedVersions;
+    }
     if (item.explanation && item.explanation.trim()) next.explanation = item.explanation;
     return next;
   });

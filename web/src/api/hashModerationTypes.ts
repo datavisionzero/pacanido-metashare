@@ -1,0 +1,216 @@
+// Types for confirming and reporting OSHash matches, the review of reported matches and hash blocks, and the cleanup
+// after misuse (decision record 0016). The OSHash values here are published or blocked hashes, never lookup input.
+
+import type { FileVersion, MemberRef, Role } from './types';
+
+/**
+ * A confirmation. `shareTechnicalDetails` is the member's explicit consent to send the optional details; without it
+ * no detail may be sent. Width and height travel together.
+ */
+export interface ConfirmMatchRequest {
+  shareTechnicalDetails?: boolean;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+}
+
+/** A technical detail that a confirmation filled because it was still empty. */
+export type FilledField = 'fileSize' | 'resolution' | 'durationSeconds';
+
+export interface ConfirmMatchResult {
+  outcome: 'confirmed' | 'already_confirmed';
+  filledFields: FilledField[];
+  version: FileVersion;
+}
+
+export interface ReportMatchRequest {
+  explanation: string;
+  suggestedVideoId?: string;
+}
+
+/** `created` for a new report, `updated` when the member's open report on the match changed. */
+export interface ReportMatchResult {
+  id: string;
+  outcome: 'created' | 'updated';
+}
+
+export type MatchReportStatus =
+  'open' | 'dismissed' | 'removed' | 'reassigned' | 'blocked' | 'obsolete';
+
+/** The member's own report with its outcome and the reviewer's reason. Other reporters are never named. */
+export interface OwnMatchReport {
+  id: string;
+  videoId: string;
+  versionId: string;
+  oshash: string;
+  explanation: string;
+  suggestedVideoId?: string | null;
+  status: MatchReportStatus;
+  createdAt: string;
+  updatedAt: string;
+  decidedAt?: string | null;
+  decisionReason?: string | null;
+}
+
+export interface OwnMatchReportList {
+  items: OwnMatchReport[];
+}
+
+/** A video named in a review screen, with its catalog state such as `published` or `archived`. */
+export interface VideoRef {
+  id: string;
+  title: string;
+  state: string;
+}
+
+/** A reported association in the review queue. Several reports on one match form one item. */
+export interface ReportedMatchItem {
+  associationId: number;
+  oshash: string;
+  video: VideoRef;
+  versionId: string;
+  label?: string | null;
+  openReports: number;
+  confirmations: number;
+  firstReportedAt: string;
+  lastReportedAt: string;
+}
+
+export interface ReportedMatchList {
+  items: ReportedMatchItem[];
+}
+
+export interface MatchReportView {
+  id: string;
+  reporter?: MemberRef | null;
+  explanation: string;
+  suggestedVideo?: VideoRef | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * The decision screen of one reported association. `archivesVideo` is true when the match is its video's last valid
+ * version, so Remove, Reassign, and Block archive the video.
+ */
+export interface ReportedMatchDetail {
+  associationId: number;
+  oshash: string;
+  /** `live`, or how the association ended. */
+  state: string;
+  video: VideoRef;
+  versionId: string;
+  label?: string | null;
+  fileSize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationSeconds?: number | null;
+  supplier?: MemberRef | null;
+  supplierRole: Role;
+  suppliedAt: string;
+  confirmations: number;
+  openReports: number;
+  archivesVideo: boolean;
+  reports: MatchReportView[];
+}
+
+export type ReportDecisionKind = 'dismiss' | 'remove' | 'reassign' | 'block';
+
+/** `expectArchival` states the consequence the reviewer saw. Every decision except dismiss carries it. */
+export interface DecideReportsRequest {
+  decision: ReportDecisionKind;
+  reason: string;
+  expectArchival?: boolean;
+  targetVideoId?: string;
+  label?: string;
+}
+
+export interface DecideReportsResult {
+  decision: ReportDecisionKind;
+  resolvedReports: number;
+  archivedVideoIds?: string[] | null;
+  newVersionId?: string | null;
+}
+
+export interface HashBlock {
+  id: number;
+  oshash: string;
+  reason: string;
+  blockedAt: string;
+  blockedBy?: MemberRef | null;
+  active: boolean;
+  liftedAt?: string | null;
+  liftedBy?: MemberRef | null;
+  liftReason?: string | null;
+}
+
+export interface HashBlockList {
+  items: HashBlock[];
+}
+
+// ---- Cleanup after misuse ----
+
+export interface CleanupMember {
+  id: string;
+  username: string;
+  role: Role;
+  suspended: boolean;
+}
+
+/**
+ * A live match the member supplied. `confirmedByOthers` marks matches other members confirmed; `lastValidVersion`
+ * marks a match whose removal alone archives its published video.
+ */
+export interface SuppliedMatch {
+  associationId: number;
+  oshash: string;
+  video: VideoRef;
+  versionId: string;
+  label?: string | null;
+  suppliedAt: string;
+  confirmations: number;
+  confirmedByOthers: boolean;
+  lastValidVersion: boolean;
+}
+
+export interface GivenConfirmation {
+  confirmationId: number;
+  associationId: number;
+  oshash: string;
+  video: VideoRef;
+  versionId: string;
+  label?: string | null;
+  confirmedAt: string;
+}
+
+export interface MemberHashContributions {
+  member: CleanupMember;
+  since?: string | null;
+  matches: SuppliedMatch[];
+  confirmations: GivenConfirmation[];
+}
+
+export interface CleanupSelection {
+  associationIds: number[];
+  confirmationIds: number[];
+}
+
+/** The selected entries with their marks and the published videos that would lose their last valid version. */
+export interface CleanupPreview {
+  matches: SuppliedMatch[];
+  confirmations: GivenConfirmation[];
+  archivedVideos: VideoRef[];
+}
+
+/** `expectedArchivedVideoIds` are the videos the preview showed. A different consequence at commit fails. */
+export interface CleanupRemoveRequest extends CleanupSelection {
+  reason: string;
+  expectedArchivedVideoIds: string[];
+}
+
+export interface CleanupResult {
+  removedMatches: number;
+  removedConfirmations: number;
+  archivedVideoIds: string[];
+}
