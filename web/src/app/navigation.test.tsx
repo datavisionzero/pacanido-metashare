@@ -85,12 +85,13 @@ describe('app shell', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the shared placeholder for planned destinations', async () => {
+  it('opens Identify a video with the file chooser for every member', async () => {
     renderShell('reader', '/identify');
     expect(
       await screen.findByRole('heading', { name: 'Identify a video', level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Not available yet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose a video file' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Not available yet' })).not.toBeInTheDocument();
   });
 
   it('shows the share name, the notification bell, and the account menu', async () => {

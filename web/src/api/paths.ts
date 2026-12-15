@@ -19,6 +19,8 @@ export const paths = {
   catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
   recordSearch: `${web}/records/search`,
+  /** Identify a video: the OSHash goes in the body, never into this path. */
+  identify: `${web}/identify`,
   recordVersions: (id: string) => `${web}/records/${encodeURIComponent(id)}/versions`,
   // OSHash matches: confirmations, reports, their review, hash blocks, and the cleanup after misuse. Only IDs and
   // usernames go into these paths; an OSHash never does.

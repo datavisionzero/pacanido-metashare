@@ -20,6 +20,7 @@ import { formatCalendarDate, formatCount } from '../../lib/format';
 import { looksLikeOshash } from '../../lib/oshash';
 import { recordPath, typeLabel } from '../../lib/records';
 import { primaryField } from '../../lib/recordSchema';
+import { clearHandedOffVersion, peekHandedOffVersion } from '../identify/identifyHandoff';
 import { DraftEditor } from './DraftEditor';
 import './AddPages.css';
 
@@ -86,6 +87,9 @@ function AddRecord({ type }: { type: RecordType }) {
   const heading = `Add a ${singular}`;
   useDocumentTitle(heading);
   const [creating, setCreating] = useState<string | null>(null);
+  // A file version handed over from Identify a video, kept in memory until the draft is created.
+  const [fileVersion] = useState(() => (type === 'video' ? peekHandedOffVersion() : null));
+  useEffect(() => clearHandedOffVersion(), []);
 
   if (creating !== null) {
     const item: ProposalItem = {
@@ -93,6 +97,7 @@ function AddRecord({ type }: { type: RecordType }) {
       type,
       action: 'create',
       document: { [primaryField(type)]: creating },
+      ...(fileVersion ? { versions: [fileVersion] } : {}),
     };
     return (
       <div className="page">
@@ -116,6 +121,14 @@ function AddRecord({ type }: { type: RecordType }) {
         <h1>{heading}</h1>
         <p>Check whether the {singular} is already in the catalog.</p>
       </div>
+      {fileVersion && (
+        <Notice tone="info" title="Your file is included">
+          <p>
+            The new video gets your file as its first version. Only its OSHash and the details you
+            kept are sent when you save.
+          </p>
+        </Notice>
+      )}
       <ExistingSearch type={type} onCreate={setCreating} />
     </div>
   );

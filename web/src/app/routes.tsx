@@ -26,6 +26,7 @@ import { HelpPage } from '../screens/help/HelpPage';
 import { ConnectPacanidoGuide } from '../screens/help/ConnectPacanidoGuide';
 import { PendingAcknowledgmentsPage } from '../screens/help/PendingAcknowledgmentsPage';
 import { HomePage } from '../screens/home/HomePage';
+import { IdentifyPage } from '../screens/identify/IdentifyPage';
 import { JoinPage } from '../screens/join/JoinPage';
 import { useFragmentToken } from '../screens/join/useFragmentToken';
 import { AcknowledgmentStepPage } from '../screens/limited/AcknowledgmentStepPage';
@@ -152,6 +153,7 @@ export function SignedInRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         <Route path="search" element={<SearchRedirect />} />
+        <Route path="identify" element={<IdentifyPage />} />
         <Route path="browse" element={<Navigate to="/browse/videos" replace />} />
         <Route path="browse/:collection" element={<BrowsePage />} />
         {COLLECTIONS.map(({ id }) => (

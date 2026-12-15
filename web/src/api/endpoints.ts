@@ -50,6 +50,7 @@ import type {
   Session,
   SetupRequest,
   SignInRequest,
+  IdentifyResult,
 } from './types';
 import type { SetupResult } from './membershipTypes';
 import type { SignInStep } from './securityTypes';
@@ -104,6 +105,8 @@ export const api = {
     apiRequest<RecordView>('GET', paths.record(id), { signal }),
   addVersion: (recordId: string, body: AddVersionRequest) =>
     apiRequest<AddVersionResult>('POST', paths.recordVersions(recordId), { body }),
+  identify: (oshash: string, signal?: AbortSignal) =>
+    apiRequest<IdentifyResult>('POST', paths.identify, { body: { oshash }, signal }),
 
   listDrafts: (signal?: AbortSignal) => apiRequest<DraftList>('GET', paths.drafts, { signal }),
   searchRecords: (type: RecordType, q: string, limit = 10, signal?: AbortSignal) =>
