@@ -19,7 +19,7 @@ public sealed class M1ScenarioTests(PostgresFixture postgres)
         // M1-01: setup on an empty database, then a restart and a replay change nothing.
         var admin = await share.CompleteSetupAsync();
         var bootstrap = await admin.RefreshAsync();
-        Assert.Equal(new ShareDto(ShareScenario.ShareName, false, "invitation", "optional", false), bootstrap.Share);
+        Assert.Equal(new ShareDto(ShareScenario.ShareName, false, "invitation", "optional", false, false), bootstrap.Share);
         Assert.Equal("administrator", bootstrap.Session!.Member.Role);
         Assert.Equal(0, (await admin.GetAsync<HomeDto>("/api/web/home")).Totals.Videos);
         var configured = await DatabaseSnapshot.TakeAsync(share.Database);

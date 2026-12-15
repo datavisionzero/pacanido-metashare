@@ -115,12 +115,13 @@ public sealed class PasswordRecoveryService(
 
     /// <summary>
     /// Sends a reset link to the account's verified address. The answer never reveals whether the account exists or
-    /// has a verified address. Without email delivery the share offers only the code-based methods.
+    /// has a verified address. Without email delivery, or while the email policy is disabled, the share offers only the
+    /// code-based methods.
     /// </summary>
     public async Task<EmailRecoveryAccepted> RequestEmailResetAsync(EmailRecoveryRequest request, string clientAddress, CancellationToken cancellationToken)
     {
         throttle.Acquire((EmailRequestsPerAddress, clientAddress));
-        if (!ShareSettings.EmailDeliveryConfigured(await settings.GetAsync(cancellationToken)))
+        if (!ShareSettings.EmailRecoveryAvailable(await settings.GetAsync(cancellationToken)))
         {
             throw EmailDelivery.Unavailable();
         }

@@ -13,7 +13,8 @@ public sealed record ShareView(
     bool HasLogo,
     string Registration,
     string EmailPolicy,
-    bool ArtworkEnabled);
+    bool ArtworkEnabled,
+    bool EmailRecoveryAvailable);
 
 /// <summary>
 /// The web app's starting point. <paramref name="Landing"/> holds what signed-out visitors may see;
@@ -68,7 +69,8 @@ public sealed class SessionModule : IFeatureModule
             HasLogo: false,
             Wire(snapshot.Get(ShareSettings.Registration)),
             Wire(snapshot.Get(ShareSettings.EmailPolicy)),
-            snapshot.Get(ShareSettings.ArtworkEnabled));
+            snapshot.Get(ShareSettings.ArtworkEnabled),
+            ShareSettings.EmailRecoveryAvailable(snapshot));
         SessionView? session = null;
         if (current is { Actor: { } actor, Session: { } webSession })
         {

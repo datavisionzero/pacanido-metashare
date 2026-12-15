@@ -40,7 +40,7 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         var admin = await share.CompleteSetupAsync();
         var after = await admin.RefreshAsync();
         Assert.Equal("complete", after.Setup);
-        Assert.Equal(new ShareDto(ShareScenario.ShareName, false, "invitation", "optional", false), after.Share);
+        Assert.Equal(new ShareDto(ShareScenario.ShareName, false, "invitation", "optional", false, false), after.Share);
         Assert.Equal("administrator", after.Session!.Member.Role);
         Assert.Equal("complete", (await ReadinessAsync(visitor)).Setup);
 

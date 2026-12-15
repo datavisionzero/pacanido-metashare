@@ -151,6 +151,13 @@ public static partial class ShareSettings
     public static bool EmailDeliveryConfigured(ShareSettingsSnapshot settings) =>
         settings.Get(SmtpEnabled) && settings.Get(SmtpHost) is not null && settings.Get(SmtpSender) is not null;
 
+    /// <summary>
+    /// Whether members can reset a forgotten password through a verified email address: delivery is configured and the
+    /// email policy collects addresses. The sign-in and recovery pages offer the email method only then.
+    /// </summary>
+    public static bool EmailRecoveryAvailable(ShareSettingsSnapshot settings) =>
+        EmailDeliveryConfigured(settings) && settings.Get(EmailPolicy) != global::Metashare.Core.Settings.EmailPolicy.Disabled;
+
     /// <summary>Whether the current SMTP settings delivered a test message.</summary>
     public static bool EmailDeliveryTested(ShareSettingsSnapshot settings) =>
         EmailDeliveryConfigured(settings) && settings.Get(SmtpTestedFingerprint) == SmtpFingerprint(settings);
