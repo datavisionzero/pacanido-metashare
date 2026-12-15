@@ -27,7 +27,11 @@ public sealed record ReportMatchRequest(string? Explanation, string? SuggestedVi
 /// <summary><c>created</c> for a new report, <c>updated</c> when the member's open report on this match changed.</summary>
 public sealed record ReportMatchResult(Guid Id, string Outcome);
 
-/// <summary>A member's own report with its outcome and the reviewer's reason, without other reporters.</summary>
+/// <summary>
+/// A member's own report with its outcome and the reviewer's reason, without other reporters. While the video is
+/// published, <c>videoTitle</c> and <c>versionLabel</c> name what was reported. Once the video left publication
+/// (archived or deleted), <c>noLongerPublished</c> is true and neither is given: the member learns no archive details.
+/// </summary>
 public sealed record OwnReportView(
     Guid Id,
     string VideoId,
@@ -39,7 +43,10 @@ public sealed record OwnReportView(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? DecidedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DecisionReason);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DecisionReason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionLabel = null,
+    bool NoLongerPublished = false);
 
 public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
 
@@ -150,8 +157,22 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             .OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
             .Take(500)
             .ToListAsync(cancellationToken);
-        return new OwnReportList([.. rows.Select(x => new OwnReportView(
-            x.r.Id, x.a.VideoId, x.a.VersionId, x.a.Hash, x.r.Explanation, x.r.SuggestedVideoId, x.r.Status, x.r.CreatedAt, x.r.UpdatedAt, x.r.DecidedAt, x.r.DecisionReason))]);
+        var videoIds = rows.Select(x => x.a.VideoId).Distinct(StringComparer.Ordinal).ToArray();
+        var videos = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => videoIds.Contains(r.Id) && r.State == RecordStates.Published)
+            .ToDictionaryAsync(r => r.Id, r => ((VideoDocument)RecordDocuments.Deserialize(RecordType.Video, r.Document)).Title, StringComparer.Ordinal, cancellationToken);
+        var labels = (await db.Set<VideoVersionEntity>().AsNoTracking()
+            .Where(v => videoIds.Contains(v.VideoId)).Select(v => new { v.VideoId, v.Id, v.Label }).ToListAsync(cancellationToken))
+            .ToDictionary(v => (v.VideoId, v.Id), v => v.Label);
+        return new OwnReportList([.. rows.Select(x =>
+        {
+            var published = videos.TryGetValue(x.a.VideoId, out var title);
+            return new OwnReportView(
+                x.r.Id, x.a.VideoId, x.a.VersionId, x.a.Hash, x.r.Explanation, x.r.SuggestedVideoId, x.r.Status, x.r.CreatedAt, x.r.UpdatedAt, x.r.DecidedAt, x.r.DecisionReason,
+                published ? title : null,
+                published ? labels.GetValueOrDefault((x.a.VideoId, x.a.VersionId)) : null,
+                !published);
+        })]);
     }
 
     public async Task<OwnReportView> GetOwnReportAsync(Actor actor, Guid id, CancellationToken cancellationToken) =>

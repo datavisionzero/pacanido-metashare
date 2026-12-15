@@ -29,7 +29,9 @@ public sealed record VersionView(
     double? DurationSeconds,
     int Confirmations,
     string Confidence,
-    DateTimeOffset AddedAt);
+    DateTimeOffset AddedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SuppliedByYou = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ConfirmedByYou = null);
 
 public sealed record LockView(string Kind);
 
@@ -43,7 +45,8 @@ public sealed record RecordDetail(
     IReadOnlyList<VersionView>? Versions,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LockView? Lock,
     AttributionView Attribution,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolvedFrom = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolvedFrom = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConfirmationThreshold = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
 public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, Merges.RecordRedirects redirects)
@@ -133,10 +136,23 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         }
         var type = RecordTypes.Parse(record.Type);
         IReadOnlyList<VersionView>? versions = null;
+        int? threshold = null;
         if (type == RecordType.Video)
         {
+            // The share's threshold for exact matches, and for each version whether the viewer supplied or confirmed it,
+            // so the page can show "N of M" and offer Confirm match only where it applies. Nothing names other members.
             var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
-            versions = [.. (await queries.LoadVersionsAsync([record.Id], cancellationToken))[record.Id].Select(v => VersionViewOf(v, minimum))];
+            threshold = minimum;
+            var live = (await queries.LoadVersionsAsync([record.Id], cancellationToken))[record.Id].ToList();
+            var associationIds = live.Select(v => v.Association.Id).ToArray();
+            var confirmedByViewer = (await db.Set<HashModeration.HashConfirmationEntity>().AsNoTracking()
+                .Where(c => associationIds.Contains(c.AssociationId) && c.MemberId == actor.MemberId && c.RemovedAt == null)
+                .Select(c => c.AssociationId).ToListAsync(cancellationToken)).ToHashSet();
+            versions = [.. live.Select(v => VersionViewOf(v, minimum) with
+            {
+                SuppliedByYou = v.Association.SuppliedBy == actor.MemberId,
+                ConfirmedByYou = confirmedByViewer.Contains(v.Association.Id),
+            })];
         }
         var locked = await db.Set<RecordLockEntity>().AnyAsync(l => l.RecordId == record.Id, cancellationToken);
         var revision = await db.Set<RecordRevisionEntity>().AsNoTracking()
@@ -155,7 +171,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             versions,
             locked ? new LockView("open_submission") : null,
             new AttributionView(revision.PublishedAt, revision.Kind ?? RevisionKinds.Direct, Ref(revision.AuthorId), Ref(revision.ReviewerId)),
-            resolvedFrom);
+            resolvedFrom,
+            threshold);
     }
 
     public static VideoSummary VideoSummaryOf(RecordEntity record, int versionCount)

@@ -22,6 +22,7 @@ public sealed class ArchiveModule : IFeatureModule
         services.AddScoped<ReservedHashTransfer>();
         services.AddScoped<DirectModeration>();
         services.AddScoped<ModerationService>();
+        services.AddScoped<ArchivedCorrectionService>();
         services.AddScoped<ArchiveQueries>();
         services.AddScoped<ArchiveRequestService>();
         services.AddScoped<IScheduledActionHandler, ArchiveRetentionHandler>();
@@ -52,6 +53,11 @@ public sealed class ArchiveModule : IFeatureModule
             service.ArchiveAsync(current.Require(), recordId, request, ct));
         moderation.MapPost("/records/{recordId}/reactivate", (string recordId, ReactivateRecordRequest request, RequestActor current, ModerationService service, CancellationToken ct) =>
             service.ReactivateAsync(current.Require(), recordId, request, ct));
+        moderation.MapGet("/records/{recordId}/archived-correction", (string recordId, RequestActor current, ArchivedCorrectionService service, CancellationToken ct) =>
+            service.GetAsync(current.Require(), recordId, ct));
+        moderation.MapPost("/records/{recordId}/archived-correction",
+            (string recordId, ArchivedCorrectionRequest request, RequestActor current, ArchivedCorrectionService service, CancellationToken ct) =>
+                service.CorrectAsync(current.Require(), recordId, request, ct));
         moderation.MapPost("/videos/{videoId}/versions/{versionId}/remove",
             (string videoId, string versionId, RemoveVersionRequest request, RequestActor current, ModerationService service, CancellationToken ct) =>
                 service.RemoveVersionAsync(current.Require(), videoId, versionId, request, ct));

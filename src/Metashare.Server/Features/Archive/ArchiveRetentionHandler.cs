@@ -38,7 +38,7 @@ public sealed class NoArchivedRecordReferences : IArchivedRecordReferences
 /// deleted.
 /// <para>
 /// Permanent deletion keeps the record row as a <c>deleted</c> tombstone so the ID is never reused, and removes its
-/// document, remaining revisions, names, and outgoing links. Linked records stay intact. A video's reservations that
+/// document, remaining revisions, names, outgoing links, and external ID claims. Linked records stay intact. A video's reservations that
 /// remain end as <c>released</c>, their confirmations are removed, and their open reports close as obsolete; the hashes
 /// can be submitted again with zero confirmations. Hash blocks stay in effect, and matches already reassigned to other
 /// videos keep their confirmations. Image references are released through <see cref="IArchivedRecordReferences"/>.
@@ -130,6 +130,9 @@ public sealed class ArchiveRetentionHandler(
         await db.Set<RecordRevisionEntity>().Where(r => r.RecordId == recordId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<RecordNameEntity>().Where(n => n.RecordId == recordId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<RecordLinkEntity>().Where(l => l.RecordId == recordId).ExecuteDeleteAsync(cancellationToken);
+        // The external IDs the archived record still held are released, so other records can take them. Deleting by
+        // record ID never touches a later claim of the same ID by another record or submission.
+        var releasedIds = await db.Set<Profiles.ExternalIdClaimEntity>().Where(c => c.RecordId == recordId).ExecuteDeleteAsync(cancellationToken);
         await images.ReleaseAsync(recordId, cancellationToken);
         record.State = RecordStates.Deleted;
         record.Document = "{}";
@@ -139,7 +142,7 @@ public sealed class ArchiveRetentionHandler(
         await db.SaveChangesAsync(cancellationToken);
         await archive.EndCurrentAsync(recordId, ArchivalEndKinds.Deleted, null, null, null, cancellationToken);
         audit.Administration("archive.record_deleted", AuditActor.System, "record", recordId,
-            details: new { type = record.Type, releasedReservations = live.Count, archivedAt = archival.ArchivedAt, retainUntil = archival.RetainUntil });
+            details: new { type = record.Type, releasedReservations = live.Count, releasedExternalIds = releasedIds, archivedAt = archival.ArchivedAt, retainUntil = archival.RetainUntil });
         await db.SaveChangesAsync(cancellationToken);
         return ScheduledActionOutcome.Done;
     }

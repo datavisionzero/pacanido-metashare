@@ -422,6 +422,37 @@ public static class IndexRows
         }
     }
 
+    /// <summary>
+    /// Brings the link rows of one record in line with its document by deleting the links it lost, inserting the links
+    /// it gained, and moving the positions of the others. Unchanged rows are not rewritten, so the link trigger, which
+    /// refuses a new link to a retired or deleted record, checks only links that are new.
+    /// </summary>
+    public static async Task SyncLinksAsync(MetashareDbContext db, string recordId, RecordDocument document, CancellationToken cancellationToken)
+    {
+        var wanted = Links(recordId, document).ToDictionary(l => (l.Kind, l.TargetId));
+        var existing = await db.Set<RecordLinkEntity>().Where(l => l.RecordId == recordId).ToListAsync(cancellationToken);
+        foreach (var row in existing)
+        {
+            if (wanted.Remove((row.Kind, row.TargetId), out var kept))
+            {
+                row.Position = kept.Position;
+            }
+            else
+            {
+                db.Remove(row);
+            }
+        }
+        db.AddRange(wanted.Values);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (DatabaseErrors.IsConstraint(ex, DatabaseErrors.LinkTargetLive))
+        {
+            throw PublicationService.ReferenceMerged();
+        }
+    }
+
     public static IEnumerable<RecordLinkEntity> Links(string recordId, RecordDocument document) =>
         RecordLinks.Of(document.Type, document.ToJson()).Select(l => new RecordLinkEntity
         {
