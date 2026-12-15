@@ -397,6 +397,22 @@ public sealed class BatchBudgetTests
     }
 
     [Fact]
+    public void Source_documents_are_measured_exactly_as_they_are_serialized()
+    {
+        var document = new JsonObject
+        {
+            ["title"] = "Caf\u00e9 \u20ac \U0001F3AC \"quoted\" <tag> & back\\slash\n",
+            ["people"] = new JsonArray(new JsonObject { ["name"] = new string('\u00fc', 3000) }),
+            ["count"] = 3,
+        };
+
+        var serialized = SourceDocuments.Serialize(document);
+
+        Assert.Equal(Encoding.UTF8.GetByteCount(serialized), SourceDocuments.ByteSize(document));
+        Assert.Contains("\u20ac", serialized, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_full_batch_of_status_only_items_always_fits_the_default_limit()
     {
         var candidates = Enumerable.Range(0, 100).Select(i => new BatchCandidate(i, BatchStatus.Missing)).ToList();

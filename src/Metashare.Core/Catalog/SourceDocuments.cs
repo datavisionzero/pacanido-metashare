@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -256,7 +255,53 @@ public static class SourceDocuments
 
     public static string Serialize(JsonNode node) => node.ToJsonString(JsonOptions);
 
-    public static int ByteSize(JsonNode node) => Encoding.UTF8.GetByteCount(Serialize(node));
+    /// <summary>
+    /// The UTF-8 size of <see cref="Serialize"/> without building the string, so measuring large documents, such as
+    /// every match of a batch before the response budget is applied, allocates no copy of them.
+    /// </summary>
+    public static int ByteSize(JsonNode node)
+    {
+        using var counter = new ByteCounter();
+        using (var writer = new Utf8JsonWriter(counter, new JsonWriterOptions { Encoder = JsonOptions.Encoder }))
+        {
+            node.WriteTo(writer, JsonOptions);
+        }
+        return checked((int)counter.Length);
+    }
+
+    /// <summary>A write-only stream that only counts the bytes written to it.</summary>
+    private sealed class ByteCounter : Stream
+    {
+        private long _length;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => _length;
+
+        public override long Position
+        {
+            get => _length;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => _length += count;
+
+        public override void Write(ReadOnlySpan<byte> buffer) => _length += buffer.Length;
+    }
 
     private static JsonObject Hashes(string osHash) => new() { [OsHash.Algorithm] = osHash };
 

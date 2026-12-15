@@ -85,9 +85,11 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             // Every item that could have matched is a temporary failure, never a miss.
         }
 
-        // Serialized match documents, shared by items with the same hash and looked up by item ID afterward.
+        // Match sizes, shared by items with the same hash. Only matches that fit the response budget are serialized
+        // afterward, so a batch of large documents never holds more than the response in memory.
+        var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
         var serialized = new Dictionary<string, string>(StringComparer.Ordinal);
-        var matchById = new Dictionary<int, string>();
+        var hashById = new Dictionary<int, string>();
         var candidates = items.Select(item =>
         {
             if (item.Malformed)
@@ -106,13 +108,13 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             {
                 return new BatchCandidate(item.Id, BatchStatus.Missing);
             }
-            if (!serialized.TryGetValue(item.OsHash, out var json))
+            if (!sizes.TryGetValue(item.OsHash, out var size))
             {
-                json = SourceDocuments.Serialize(match);
-                serialized.Add(item.OsHash, json);
+                size = SourceDocuments.ByteSize(match);
+                sizes.Add(item.OsHash, size);
             }
-            matchById.Add(item.Id, json);
-            return new BatchCandidate(item.Id, BatchStatus.Match, Encoding.UTF8.GetByteCount(json));
+            hashById.Add(item.Id, item.OsHash);
+            return new BatchCandidate(item.Id, BatchStatus.Match, size);
         }).ToList();
 
         var budgeted = BatchBudget.Apply(candidates);
@@ -127,8 +129,13 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             builder.Append("{\"id\":").Append(id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(",\"status\":\"");
             switch (status)
             {
-                case BatchStatus.Match when matchById.TryGetValue(id, out var json):
+                case BatchStatus.Match when hashById.TryGetValue(id, out var hash):
                     tally.Matches += 1;
+                    if (!serialized.TryGetValue(hash, out var json))
+                    {
+                        json = SourceDocuments.Serialize(found![hash]);
+                        serialized.Add(hash, json);
+                    }
                     builder.Append("match\",\"match\":").Append(json).Append('}');
                     break;
                 case BatchStatus.Missing:
