@@ -127,3 +127,7 @@ The image strand was merged with the profile and catalog-rule, backup ([0018](00
 9. **Earlier artwork of the same record is available to every edit.** Any contributor may put back an image that a retained revision of the same record used, not only a restoring moderator. Example: Carla edits a video and restores its previous cover, which nobody had hidden. *Recommendation:* keep. The image was published on this record, and hidden or deleted uses stay refused.
 10. **Merges carry hidden uses and ignore the artwork switch.** Example: a moderator merges two studios while artwork is off, and the survivor keeps the retired studio's logo, which members see again once artwork is on. A hidden logo stays hidden on the survivor. *Recommendation:* keep. A merge moves existing uses and adds no new artwork.
 11. **Restoration refuses every hidden image of the revision.** The current record may still contain the same hidden use, which readers never see. *Recommendation:* keep. The rule is simple, and restoration can never appear to lift a restriction.
+
+### Notes from the content report integration
+
+Proposed decision 5 now holds for profile pictures too: `GET /api/web/account/picture` leaves out a hidden picture for its owner, where it returned the hidden image ID before. The list image fields and `pictureImageId` already left out hidden uses for everyone, uploaders included; the restriction sweep of 0021 now scans the uploader and a hidden profile picture. 0021's proposed decision 6 records why a hidden display name, unlike a picture, stays visible to its owner.
