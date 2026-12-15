@@ -69,8 +69,8 @@ public sealed class ContributionApiModule : IFeatureModule
 
     public void MapEndpoints(MetashareRoutes routes)
     {
-        var api = routes.ContributionApi.AddEndpointFilter<ContributionApiFilter>().AddEndpointFilter<StorageErrorFilter>();
-        const ApiKeyScope Read = ApiKeyScope.Read;
+        // A subgroup, so the operation filter applies only to the contract's operations.
+        var api = routes.ContributionApi.MapGroup("").AddEndpointFilter<ContributionApiFilter>().AddEndpointFilter<StorageErrorFilter>();
         const ApiKeyScope Confirm = ApiKeyScope.Confirm;
         const ApiKeyScope Contribute = ApiKeyScope.Contribute;
         const ApiKeyScope Manage = ApiKeyScope.ManageSubmissions;
@@ -341,7 +341,6 @@ public sealed class ContributionApiModule : IFeatureModule
             ApiJson.Result(await matches.GetOwnReportAsync(current.Require(), reportId, ct)))
             .WithMetadata(ContributionOperation.All("getMatchReport", Confirm));
 
-        _ = Read;
     }
 
     /// <summary>

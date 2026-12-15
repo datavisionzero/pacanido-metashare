@@ -259,11 +259,13 @@ public sealed class ApiProposals(MetashareDbContext db, ContentReports.ContentRe
         }
         if (patch["changes"] is JsonObject changes)
         {
-            if (item.Action is not (ProposalAction.Edit or ProposalAction.Reactivate))
+            // In a patch, changes work on every item with a document: on top of a new record's document as well as an
+            // existing record's proposed fields.
+            if (item.Action is not (ProposalAction.Create or ProposalAction.Edit or ProposalAction.Reactivate))
             {
-                errors.Add($"{path}.changes", "not_allowed", "Only an edit or a reactivation carries changes.");
+                errors.Add($"{path}.changes", "not_allowed", "An archival or reassignment request carries no record fields.");
             }
-            document = ApplyChanges(document, changes);
+            document = item.Action == ProposalAction.Create ? MergeMembers(document, changes) : ApplyChanges(document, changes);
         }
         var result = item with { Document = document };
         if (patch.TryGetPropertyValue("baseRevision", out var baseRevision))

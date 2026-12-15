@@ -6831,7 +6831,7 @@
           "ref"
         ],
         "additionalProperties": false,
-        "description": "An item of a revision or draft update, matched by `ref`. For a `ref` already in the proposal, `changes` (or `document` for a new record) are applied on top of what the item proposes now: present fields replace, null clears, absent fields stay. Item members such as `versions` follow the same rule. A `ref` not yet in the proposal adds a complete item, which must then satisfy the rules of `ProposalItem`.",
+        "description": "An item of a revision or draft update, matched by `ref`. For a `ref` already in the proposal, `changes` are applied on top of what the item proposes now, for a new record as well as an existing one (a new record also accepts the same partial fields as `document`): present fields replace, null clears, absent fields stay. Item members such as `versions` follow the same rule. A `ref` not yet in the proposal adds a complete item, which must then satisfy the rules of `ProposalItem`.",
         "allOf": [
           {
             "if": {
