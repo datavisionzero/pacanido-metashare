@@ -10,8 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Metashare.Extended.Tests.Cases;
 
 /// <summary>
-/// M3-15, enforcement everywhere: one hidden field value, one hidden record title, and one hidden image use are absent
-/// from every read endpoint of the web API and the Metadata Source API for members without review rights. The test
+/// M3-15, enforcement everywhere: one hidden field value, two hidden record titles (one of them archived afterwards),
+/// one hidden image use, and one hidden profile picture are absent from every read endpoint of the web API and the
+/// Metadata Source API for members without review rights, also for the member who uploaded the image. The test
 /// enumerates the routes of the running server, so a new read endpoint must be added to the parameter table below
 /// and is then scanned like the others; a Contribution API endpoint must be added before it ships.
 /// </summary>
@@ -36,7 +37,15 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         var cover = await carla.UploadAsync(bytes);
         var still = await carla.UploadAsync(TestImages.Jpeg(1024, 576));
         var shared = await cleo.UploadAsync(bytes);
+        // Carla's profile picture, and a person whose IMDb ID other proposals will try to take.
+        using (var picture = await carla.SendImageAsync(HttpMethod.Put, "/api/web/account/picture", TestImages.Jpeg(600, 600)))
+        {
+            await MemberClient.Expect(picture, HttpStatusCode.OK);
+        }
+        var pictureId = (await carla.GetAsync<ProfilePictureDto>("/api/web/account/picture")).ImageId!;
+        await admin.PublishProfileAsync(ProfileScenario.FilmDefinition());
         var studio = (await admin.PublishDirectlyAsync(M2Scenario.Create("s", "studio", new { name = "Mooncrest Pictures" })))["s"];
+        var person = (await admin.PublishDirectlyAsync(M2Scenario.Create("p", "person", new { name = "Thistlebane Okoro", externalId1 = "nm0700777" })))["p"];
         var harborDraft = await carla.CreateDraftAsync(M2Scenario.Create("v", "video", new
         {
             title = "Harbor at dawn",
@@ -55,12 +64,17 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             (await rae.ReportFieldAsync(harbor, "description")).Str("subjectKey"),
             (await rae.ReportFieldAsync(studio, "name", "The studio name is a slur.")).Str("subjectKey"),
             (await rae.ReportImageAsync(cover.Id)).Str("subjectKey"),
+            (await rae.ReportFieldAsync(person, "name", "The person's name is a slur.")).Str("subjectKey"),
         };
         foreach (var subject in subjects)
         {
             await mona.DecideAsync(subject, "hide", "Breaks the share rules.");
         }
+        // The person is archived after the hide; its name stays hidden in the archive too.
+        await mona.ArchiveAsync(person, "Placeholder entry.");
+        // Carla's profile is hidden by an Administrator, which hides her picture.
         var profileSubject = (await rae.ReportProfileAsync("carla")).Str("subjectKey");
+        await admin.DecideAsync(profileSubject, "hide", "The picture breaks the share rules.");
 
         // The scanning members work with what they can see: an edit submitted for review with a comment, and a draft.
         var visible = await cleo.RecordAsync(harbor);
@@ -68,9 +82,13 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         var submission = await cleo.SubmitForReviewAsync(M2Scenario.Edit(harbor, "video", 1, visible));
         await cleo.CommentAsync(submission, "Recorded on a winter morning.", asReviewer: false);
         var draft = await cleo.CreateDraftAsync(CatalogScenario.NewVideo("Harbor at dawn"));
+        // A draft that takes the withheld person's IMDb ID and links the archived, withheld person.
+        var claiming = await cleo.CreateDraftAsync(
+            M2Scenario.Create("n", "person", new { name = "Other Okoro", externalId1 = "nm0700777" }),
+            M2Scenario.Create("o", "studio", new { name = "Okoro Films", ownerPersonId = person }));
         var key = (await rhea.CreateApiKeyAsync("Library")).Secret;
 
-        string[] secrets = ["Quillwort", "Mooncrest", studio, cover.Id];
+        string[] secrets = ["Quillwort", "Mooncrest", studio, cover.Id, "Thistlebane", pictureId];
 
         // Every GET route of the web API, the Metadata Source API, and the Contribution API, with values for its parameters.
         var routes = share.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
@@ -88,9 +106,11 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/records/{id}/history/compare"] = [$"/api/web/records/{harbor}/history/compare?from=1", $"/api/web/records/{studio}/history/compare?from=1"],
             ["/api/web/records/{id}/history/{revision}"] = [$"/api/web/records/{harbor}/history/1", $"/api/web/records/{studio}/history/1"],
             ["/api/web/records/{recordId}/archival-request"] = [$"/api/web/records/{harbor}/archival-request", $"/api/web/records/{studio}/archival-request"],
-            ["/api/web/archive/{recordId}"] = [$"/api/web/archive/{harbor}", $"/api/web/archive/{studio}"],
-            ["/api/web/archived-records/{recordId}"] = [$"/api/web/archived-records/{harbor}", $"/api/web/archived-records/{studio}"],
-            ["/api/web/contributions/drafts/{id}"] = [$"/api/web/contributions/drafts/{draft.Id}"],
+            ["/api/web/records/{recordId}/archival-preview"] = [$"/api/web/records/{harbor}/archival-preview", $"/api/web/records/{studio}/archival-preview", $"/api/web/records/{person}/archival-preview"],
+            ["/api/web/moderation/records/{recordId}/archived-correction"] = [$"/api/web/moderation/records/{person}/archived-correction"],
+            ["/api/web/archive/{recordId}"] = [$"/api/web/archive/{harbor}", $"/api/web/archive/{studio}", $"/api/web/archive/{person}"],
+            ["/api/web/archived-records/{recordId}"] = [$"/api/web/archived-records/{harbor}", $"/api/web/archived-records/{studio}", $"/api/web/archived-records/{person}"],
+            ["/api/web/contributions/drafts/{id}"] = [$"/api/web/contributions/drafts/{draft.Id}", $"/api/web/contributions/drafts/{claiming.Id}"],
             ["/api/web/contributions/submissions/{id}"] = [$"/api/web/contributions/submissions/{submission}"],
             ["/api/web/contributions/submissions/{id}/comments"] = [$"/api/web/contributions/submissions/{submission}/comments"],
             ["/api/web/review/submissions/{id}"] = [$"/api/web/review/submissions/{submission}"],
@@ -123,7 +143,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
 
         var webUrls = gets.Where(p => p.StartsWith("/api/web/", StringComparison.Ordinal))
             .SelectMany(p => parameters.TryGetValue(p, out var urls) ? urls : [p]).ToList();
-        foreach (var member in new[] { rhea, cleo })
+        foreach (var member in new[] { rhea, cleo, carla })
         {
             var ok = new HashSet<string>(StringComparer.Ordinal);
             foreach (var url in webUrls)
@@ -144,10 +164,20 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             {
                 "/api/web/home", $"/api/web/records/{harbor}", $"/api/web/records/{pier}", "/api/web/catalog/videos", "/api/web/catalog/studios",
                 "/api/web/catalog/videos?q=Harbor", "/api/web/records/search?type=video", $"/api/web/records/{harbor}/history", "/api/web/notifications",
-                $"/api/web/images/{still.Id}", $"/api/web/images/{shared.Id}",
+                $"/api/web/images/{still.Id}", $"/api/web/images/{shared.Id}", "/api/web/account/picture",
             })
             {
                 Assert.True(ok.Contains(reached), $"GET {reached} failed for {member.Username}.");
+            }
+            if (member != rhea)
+            {
+                // Contributors reach the archival preview of a visible record, never of a withheld one.
+                Assert.Contains($"/api/web/records/{harbor}/archival-preview", ok);
+                Assert.DoesNotContain($"/api/web/records/{studio}/archival-preview", ok);
+            }
+            if (member == cleo)
+            {
+                Assert.Contains($"/api/web/contributions/drafts/{claiming.Id}", ok);
             }
             Assert.DoesNotContain($"/api/web/images/{cover.Id}", ok);
             Assert.DoesNotContain($"/api/web/images/{cover.Id}/thumbnail", ok);
@@ -159,6 +189,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         foreach (var (path, body) in new (string, object)[]
         {
             ($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version }),
+            ($"/api/web/contributions/drafts/{claiming.Id}/preview", new { version = claiming.Version }),
             ($"/api/web/contributions/submissions/{submission}/preview", new { revision = 1, items = new object[] { M2Scenario.Edit(harbor, "video", 1, visible) } }),
         })
         {

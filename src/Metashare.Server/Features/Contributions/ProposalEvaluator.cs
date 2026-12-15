@@ -614,8 +614,23 @@ public sealed class ProposalEvaluator(
         var catalog = known.ToDictionary(p => p.Key, p => new KnownRecord(RecordTypes.Parse(p.Value.Type), p.Value.State), StringComparer.Ordinal);
         var referenceIssues = ReferenceRules.Check([.. normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document))], catalog);
         var archivedTargets = await ArchivedTargetsAsync(normalized, referenceIssues, known, options.Submission, now, cancellationToken);
+        // A link to a withheld record reads like a link to a record that does not exist, whatever its state, so no issue
+        // names it or tells that it is archived (vision: community content reports).
+        var linkTargets = restricted.IsEmpty
+            ? []
+            : normalized.SelectMany(i => RecordLinks.Of(i.Type, i.Document).Select(l => (Key: (i.Ref, l.Path), Link: l)))
+                .GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.First().Link);
+        var reportedLinks = new HashSet<(string, string)>();
         foreach (var (reference, issue) in referenceIssues)
         {
+            if (linkTargets.TryGetValue((reference, issue.Field ?? ""), out var withheldLink) && restricted.IsWithheld(withheldLink.TargetId))
+            {
+                var noun = withheldLink.TargetType.ToWire();
+                errors.Add(new PreviewIssue(ReferenceRules.UnknownReference,
+                    $"This {noun} does not exist. Choose a published {noun} or add it to this proposal.", reference, issue.Field));
+                reportedLinks.Add((reference, issue.Field ?? ""));
+                continue;
+            }
             errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field,
                 Target: issue.Code == ReferenceRules.ArchivedReference ? archivedTargets.GetValueOrDefault((reference, issue.Field ?? "")) : null));
         }
@@ -627,7 +642,7 @@ public sealed class ProposalEvaluator(
                 var existing = item.Action.LocksRecord() && known.TryGetValue(item.Ref, out var current)
                     ? RecordLinks.Of(item.Type, JsonNode.Parse(current.Document)!.AsObject()).Select(l => l.TargetId).ToHashSet(StringComparer.Ordinal)
                     : [];
-                foreach (var link in RecordLinks.Of(item.Type, item.Document).Where(l => restricted.IsWithheld(l.TargetId) && !existing.Contains(l.TargetId)))
+                foreach (var link in RecordLinks.Of(item.Type, item.Document).Where(l => restricted.IsWithheld(l.TargetId) && !existing.Contains(l.TargetId) && !reportedLinks.Contains((item.Ref, l.Path))))
                 {
                     var noun = link.TargetType.ToWire();
                     errors.Add(new PreviewIssue(ReferenceRules.UnknownReference,

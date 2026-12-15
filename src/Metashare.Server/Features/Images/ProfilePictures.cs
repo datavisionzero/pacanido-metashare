@@ -11,7 +11,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Images;
 
-/// <summary>The signed-in member's profile picture: its image ID, or null without one, and whether uploads are possible.</summary>
+/// <summary>
+/// The signed-in member's profile picture: its image ID, or null without one or while a reviewer hides it, and whether
+/// uploads are possible.
+/// </summary>
 public sealed record ProfilePictureView(string? ImageId, bool Available, int? Width = null, int? Height = null);
 
 /// <summary>
@@ -35,6 +38,8 @@ public sealed class ProfilePictureService(
         var current = await db.Set<ImageReferenceEntity>().AsNoTracking()
             .Where(r => r.HolderKind == ImageHolderKinds.Profile && r.MemberId == actor.MemberId)
             .Join(db.Set<ImageUseEntity>(), r => r.UseId, u => u.Id, (r, u) => u)
+            // A hidden picture is hidden for its owner too (decision record 0017, proposed decision 5).
+            .Where(u => u.HiddenAt == null)
             .Join(db.Set<ImageFileEntity>(), u => u.FileSha256, f => f.Sha256, (u, f) => new { u.Id, f.Width, f.Height })
             .SingleOrDefaultAsync(cancellationToken);
         return new ProfilePictureView(current?.Id, available, current?.Width, current?.Height);

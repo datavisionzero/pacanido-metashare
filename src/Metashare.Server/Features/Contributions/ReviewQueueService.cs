@@ -96,7 +96,8 @@ public sealed record PresenceRequest(int? Revision);
 /// <see cref="PresenceTimeout"/>; it clears when the reviewer leaves or becomes inactive, or when the revision leaves the
 /// queue, and has no effect on record locks.
 /// </summary>
-public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, MemberReferences members)
+public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, MemberReferences members,
+    ContentReports.ContributionRedaction redaction)
 {
     public static readonly TimeSpan PresenceTimeout = TimeSpan.FromMinutes(2);
     public const int MaxQueue = 2000;
@@ -160,12 +161,14 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             "submitted_desc" => filtered.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id),
             _ => filtered.OrderBy(s => s.AutoApproveAt is null ? 0 : 1).ThenBy(s => s.SubmittedAt).ThenBy(s => s.Id),
         };
+        // A withheld record is named by its ID in the queue, as in the submission lists (decision record 0021).
+        var titles = await redaction.ForAsync([], [], cancellationToken);
         var items = ordered.Take(500).Select(s => new QueueItem(
             s.Id,
             views.Member(s.AuthorId),
             s.SubmittedAt,
             s.CurrentRevision,
-            views.Records(s),
+            [.. views.Records(s).Select(r => r with { Title = titles.Title(r.RecordId ?? r.Ref, r.Title) })],
             s.HasPotentialDuplicates,
             s.Phase,
             s.AutoApproveAt is null,
@@ -219,6 +222,11 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         {
             comparison = views.StoredComparison(submission);
         }
+        // Hidden content stays in the stored proposal, so approval preserves it, but the review screen leaves it out like
+        // the comparison does; reviewers inspect it in the content review (decision record 0021).
+        var proposal = views.Proposal(submission);
+        var redactor = await redaction.ForAsync(proposal, comparison, cancellationToken);
+        comparison = [.. comparison.Select(redactor.Record)];
         var own = submission.AuthorId == actor.MemberId;
         var noReviewer = submission.Status == SubmissionStatuses.Pending
             && !(await policy.EligibleReviewersAsync(submission.AuthorId, cancellationToken)).Any();
@@ -228,12 +236,12 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             submission.Status,
             submission.CurrentRevision,
             submission.SubmittedAt,
-            views.Records(submission),
+            [.. views.Records(submission).Select(r => r with { Title = redactor.Title(r.RecordId ?? r.Ref, r.Title) })],
             comparison,
             CanDecide: !own && submission.Status == SubmissionStatuses.Pending,
             CannotDecideReason: own ? ReviewService.OwnSubmission : null,
             views.Decision(submission),
-            [.. views.Proposal(submission).Select(Proposals.ItemToJson)],
+            [.. proposal.Select(redactor.Item).Select(Proposals.ItemToJson)],
             views.Duplicates(submission),
             submission.HasPotentialDuplicates,
             linked,

@@ -55,7 +55,8 @@ public sealed class ArchivedCorrectionService(
     ProfileStore profiles,
     ExternalIdClaimService claims,
     HistoryTimers timers,
-    ArchiveService archive)
+    ArchiveService archive,
+    ContentReports.ContentRestrictions restrictions)
 {
     public const string FieldNotCorrectable = "field_not_correctable";
     public const string RemovalOnly = "removal_only";
@@ -131,6 +132,13 @@ public sealed class ArchivedCorrectionService(
             var profile = (await profiles.GetActiveAsync(cancellationToken)).Definition;
             var current = JsonNode.Parse(record.Document)!.AsObject();
             var corrected = Apply(type, current, request.Fields!, profile);
+            // A correction never brings back a value a reviewer hid: restrictions are read again after the row lock.
+            var reintroduced = RestrictedContent.Reintroduced(type, corrected, current, (await restrictions.FreshAsync(cancellationToken)).For(recordId));
+            if (reintroduced.Count > 0)
+            {
+                throw MetashareException.Validation([.. reintroduced.Select(field => new FieldError($"fields.{field}", ProposalEvaluator.ContentRestricted,
+                    "This value was hidden after a content report. It cannot be set again; enter different content."))]);
+            }
 
             // Claims: report a taken or pending ID with the usual codes, then let the primary key decide any race.
             var issue = (await claims.CheckAsync([new ClaimCandidate(recordId, type, ProposalAction.Edit, corrected, current)], profile, null, cancellationToken))
