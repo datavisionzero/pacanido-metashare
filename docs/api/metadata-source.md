@@ -160,7 +160,7 @@ A temporary failure is never reported as a miss.
 
 ### What pacanido does and does not do today
 
-Observed with pacanido 0.1.0-rc.29 against a share by the client test suite. These are client behaviours, not share settings. [Decision record 0023](../decisions/0023-metadata-source-completion-and-quotas.md#client-dependencies) tracks them.
+Observed with pacanido 0.1.0-rc.29 against a share by the client test suite. These are client behaviours, not share settings. Metashare decision record 0023 tracks them.
 
 pacanido does:
 
