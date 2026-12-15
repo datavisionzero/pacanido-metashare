@@ -28,3 +28,15 @@ Remaining work and gaps (backend, outside this strand's scope):
 - Setup always verifies a configured storage connection, so a share in the "configured but unverified" or "unreachable" state cannot be arranged in the browser suite without a fixture-host hook. Vitest covers those states.
 - The 1 GB image budget has no setting, so its refusal cannot be reached in a browser run (see M2-17).
 - An image uploaded and then removed from a draft keeps counting toward the budget until its 24-hour hold ends. The editor does not call `DELETE /api/web/images/{id}`, because the same image may still be referenced by another tab's copy of the draft.
+
+## Follow-up on branch `t3/m3-web-screens`
+
+Local runs on 2026-12-15 on branch `t3/m3-web-screens`: `npm run check` in `web/` passed (lint, type check, 236 Vitest tests in 20 files, formatting) and `npm run build` passed. `E2E_PORT_RANGE=5360-5379 scripts/extended-tests.sh e2e` passed all 113 browser tests, none skipped.
+
+| Case | Spec (tests) | What the browser run shows | Local | Nightly |
+|---|---|---|---|---|
+| Layout (covers) | `tests/e2e/specs/fresh/m3-images.spec.ts` (1 new) | At 1360 and 390 px, Browse → Videos shows the published video's cover thumbnail in the grid (lazy, loaded from `/api/web/images/{id}/thumbnail`) and, in Table view, a 64 × 36 thumbnail beside the title. No horizontal overflow; screenshots `m3-video-grid-covers-*` and `m3-video-table-covers-*`. | Passed | Pending |
+
+The web app now shows `coverImageId` in video tables (Browse and Home), `portraitImageId` and `logoImageId` in people and studio lists, and all three in link-picker results. Member pictures (`pictureImageId`) appear in record attribution, submissions, review views, comments, and match reports, and fall back to initials when absent. Every image uses a fixed box, lazy loading, and the neutral placeholder when the ID is absent (also for hidden uses).
+
+Still open (backend): the Administrators' member list and detail (`MemberListItem`, `MemberDetail`) carry no `pictureImageId`. The member administration screens render the initials until the server adds it.

@@ -19,3 +19,16 @@ Local runs on 2026-12-15 on branch `t3/hash-moderation-screens`:
 Remaining work and gaps:
 - The record endpoint (`GET /api/web/records/{id}`, `VersionView`) does not expose the share's confirmation threshold (`matches.minimum_confirmations`) to members, so the page shows the count and the confidence but not "N of M". It also has no viewer flags such as `suppliedByYou` or `confirmedByYou`, so the own-match and already-confirmed refusals appear after the click instead of in advance.
 - `OwnReportView` has no version label or video title. The page loads them separately, so a report on a video that was archived meanwhile shows the video as no longer published.
+
+## Follow-up on branch `t3/m3-web-screens`
+
+Local runs on 2026-12-15 on branch `t3/m3-web-screens`: `npm run check` in `web/` passed (lint, type check, 236 Vitest tests in 20 files, formatting) and `npm run build` passed. `E2E_PORT_RANGE=5360-5379 scripts/extended-tests.sh e2e` passed all 113 browser tests, none skipped.
+
+| Case | Spec (tests) | What the browser run shows | Local | Nightly |
+|---|---|---|---|---|
+| M3-05 / M3-07 (version corrections) | `tests/e2e/specs/fresh/m3-05-version-correction.spec.ts` (2) | A Contributor opens Edit on a video with a confirmed 720p version and chooses "Correct details of 720p". The form says the OSHash, its supplier, and its confirmations stay unchanged. A file size of 1000 is refused with "An OSHash needs a file of at least 131,072 bytes…". A width without a height gets "Correct the width and the height together, or clear both." The row is marked "Corrected". The preview and the review show the rows "Label 720p → 1080p" and "Resolution 1280×720 → 1920×1080" with "OSHash and confirmations unchanged". After approval the version keeps its OSHash and its 1 confirmation, and the Reader sees "Confirmed by you". The Administrator's history shows "Corrected 1080p". The layout test covers the correction form with an error at 1360 and 390 px (screenshots `m3-version-correction-*`). | Passed | Pending |
+| M3-06 | `tests/e2e/specs/fresh/m3-06-confirmations.spec.ts` (2) | Rewritten for `confirmationThreshold` and the viewer flags. At threshold 2 the supplier sees "0 of 2 confirmations" and "Your match" instead of Confirm match. The Reader confirms with consented resolution ("1 of 2"), then sees "Confirmed by you". The Administrator's confirmation makes it "Exact match" with "2 of 2 confirmations". Race test: the Reader's page loads, the Reader confirms through the API, and the stale button gets "You already confirmed this match"; the count stays 1. | Passed | Pending |
+
+Vitest in `web/src/screens/corrections.test.tsx` (12 tests) covers the correction rules and messages, the editor form (errors beside fields, Corrected badge, Undo), N of M and the viewer flags, holders, the archival preview, and the archived correction dialog. Own match reports use `videoTitle`, `versionLabel`, and `noLongerPublished` without extra requests. A report whose title is absent (withheld video) shows "A video that is not available" without a link.
+
+The two gaps above (no threshold or viewer flags, no title or label in `OwnReportView`) are closed by the backend fields now used.

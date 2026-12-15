@@ -16,3 +16,15 @@ Browser evidence for M3-01 to M3-04 and the web part of M3-17, to merge into the
 - **Kept or revoked API keys.** `GET /api/web/admin/restore-review` does not say whether keys were kept. The banner reads `details.apiKeysKept` of the latest `share.restored` audit entry instead; a `apiKeysKept` field on the review state would remove that dependency on audit retention.
 - **Open proposals in the requirements preview.** `POST /api/web/admin/catalog/requirements/preview` returns `incompletePublished` only. The screen cannot list open proposals the new requirements would affect.
 - **Holder of a taken external ID.** `external_id_taken` names the holding record by its ID only; the editor cannot show its name or link without a `details.recordId` field.
+
+## Follow-up on branch `t3/m3-web-screens`
+
+Local runs on 2026-12-15 on branch `t3/m3-web-screens`: `npm run check` in `web/` passed (lint, type check, 236 Vitest tests in 20 files, formatting) and `npm run build` passed. `E2E_PORT_RANGE=5360-5379 scripts/extended-tests.sh e2e` passed all 113 browser tests, none skipped.
+
+| Case | Evidence | What the browser run shows | Remaining work |
+|---|---|---|---|
+| M3-02 | `tests/e2e/specs/fresh/m3-02-external-ids.spec.ts` (5 tests) | A taken ID's issue now shows the `holder`. A published holder shows "Held by person … · published" with the name linked, and the field message ends "(published): Ada Vance.". New test: an archived holder shows only its ID, type, and "archived", without a name or link. An ID claimed by another member's pending proposal shows only "Claimed by a pending proposal.". Vitest also covers the `unavailable_record` kind ("Claimed by a record that is not available.", no link). | — |
+| M3-17 (web) | `web/src/screens/profile.test.tsx` | The restore banner reads `apiKeysKept` from `GET /api/web/admin/restore-review` ("… (3 active)" or "All restored API keys were revoked permanently") and no longer reads the audit log. The fixture now sets `restored_api_keys_kept`. | — |
+| Requirements preview | `web/src/screens/profile.test.tsx` | The requirements preview lists `openProposals`: "Open proposals that would need a manual decision (N)" with links to the review pages, and the confirmation mentions the count. | Nightly browser coverage pending |
+
+The server gaps "Kept or revoked API keys", "Open proposals in the requirements preview", and "Holder of a taken external ID" above are closed. "External ID links" stays open.
