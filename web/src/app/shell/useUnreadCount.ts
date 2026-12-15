@@ -1,8 +1,7 @@
-/**
- * Unread notification count for the header bell.
- * The notifications endpoint does not exist yet. Replace this with a query hook in src/api when it
- * does; the bell already renders counts above zero.
- */
+import { useUnreadNotifications } from '../../api';
+
+/** The unread notification count for the header bell. Polls modestly; zero until the first answer arrives. */
 export function useUnreadCount(): number {
-  return 0;
+  const unread = useUnreadNotifications();
+  return unread.data?.unread ?? 0;
 }

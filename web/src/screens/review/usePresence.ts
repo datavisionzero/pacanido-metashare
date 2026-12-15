@@ -37,7 +37,7 @@ export function usePresence(
           setState({
             key,
             presence: {
-              others: (reviewers ?? []).filter((member) => member.username !== self),
+              others: reviewers.filter((member) => member.username !== self),
               outdated: false,
             },
           });

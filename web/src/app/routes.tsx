@@ -36,6 +36,7 @@ import { ResetPasswordPage } from '../screens/recovery/ResetPasswordPage';
 import { SecondFactorPage } from '../screens/signin/SecondFactorPage';
 import { NotAvailableYet } from '../screens/NotAvailableYet';
 import { NotFoundPage } from '../screens/NotFoundPage';
+import { NotificationsPage } from '../screens/notifications/NotificationsPage';
 import { RecordPage } from '../screens/record/RecordPage';
 import { ReviewQueuePage } from '../screens/review/ReviewQueuePage';
 import { ReviewSubmissionPage } from '../screens/review/ReviewSubmissionPage';
@@ -171,6 +172,7 @@ export function SignedInRoutes() {
             </RequireRole>
           }
         />
+        <Route path="notifications" element={<NotificationsPage />} />
         <Route path={API_ACCESS_PATH.slice(1)} element={<ApiAccessPage />} />
         {/* Membership: account, help and community documents, and administration. */}
         <Route path={ACCOUNT_PATH.slice(1)} element={<AccountPage />} />

@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { FilePen, History, Hourglass } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { FilePen, History, Hourglass, MessageSquareWarning } from 'lucide-react';
 import {
   isApiError,
   useContributionLimits,
+  useCopySubmission,
   useDiscardDraft,
   useDrafts,
   useSubmissions,
@@ -26,17 +27,21 @@ import {
   Tabs,
   useToast,
 } from '../../components';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatRelative } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
+import { awaitingCorrections, canCopy, closedReasonText, timerState } from '../review/reviewState';
 import { LIMIT_LABELS, usageText } from './limits';
-import { lastActivity, SUBMISSION_STATUS } from './submissionStatus';
+import { lastActivity, submissionBadge } from './submissionStatus';
 import './Contributions.css';
 
-type TabId = 'drafts' | 'pending' | 'history';
+type TabId = 'changes' | 'drafts' | 'pending' | 'history';
 
-const TAB_IDS: readonly TabId[] = ['drafts', 'pending', 'history'];
+const TAB_IDS: readonly TabId[] = ['changes', 'drafts', 'pending', 'history'];
 
-/** My contributions: private drafts, submissions awaiting review, and decided submissions. */
+/**
+ * My contributions: submissions returned for changes, private drafts, submissions awaiting review, and decided
+ * submissions.
+ */
 export function ContributionsPage() {
   useDocumentTitle('My contributions');
   const [params, setParams] = useSearchParams();
@@ -45,7 +50,11 @@ export function ContributionsPage() {
   const drafts = useDrafts();
   const submissions = useSubmissions();
 
-  const pending = submissions.data?.items.filter((item) => item.status === 'pending') ?? [];
+  const changes = submissions.data?.items.filter((item) => awaitingCorrections(item)) ?? [];
+  const pending =
+    submissions.data?.items.filter(
+      (item) => item.status === 'pending' && !awaitingCorrections(item),
+    ) ?? [];
   const decided =
     submissions.data?.items
       .filter((item) => item.status !== 'pending')
@@ -66,6 +75,11 @@ export function ContributionsPage() {
         value={tab}
         onChange={(next) => setParams(next === 'drafts' ? {} : { tab: next }, { replace: true })}
         tabs={[
+          {
+            id: 'changes',
+            label: 'Changes requested',
+            count: submissions.data ? changes.length : undefined,
+          },
           { id: 'drafts', label: 'Drafts', count: drafts.data?.items.length },
           { id: 'pending', label: 'Pending', count: submissions.data ? pending.length : undefined },
           { id: 'history', label: 'History' },
@@ -77,9 +91,21 @@ export function ContributionsPage() {
         ) : (
           <SubmissionsPanel
             query={submissions}
-            items={tab === 'pending' ? pending : decided}
+            items={tab === 'changes' ? changes : tab === 'pending' ? pending : decided}
             empty={
-              tab === 'pending' ? (
+              tab === 'changes' ? (
+                <EmptyState
+                  compact
+                  icon={<MessageSquareWarning />}
+                  title="No changes requested"
+                  headingLevel={2}
+                >
+                  <p>
+                    When a reviewer asks you to correct a submission, it appears here with the
+                    deadline for your revision.
+                  </p>
+                </EmptyState>
+              ) : tab === 'pending' ? (
                 <EmptyState
                   compact
                   icon={<Hourglass />}
@@ -91,8 +117,8 @@ export function ContributionsPage() {
               ) : (
                 <EmptyState compact icon={<History />} title="No decisions yet" headingLevel={2}>
                   <p>
-                    Approved, rejected, and withdrawn submissions appear here with the reviewer’s
-                    reason.
+                    Approved, rejected, withdrawn, and closed submissions appear here with the
+                    reviewer’s reason. Unsuccessful ones are kept for 30 days.
                   </p>
                 </EmptyState>
               )
@@ -252,13 +278,29 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
   );
 }
 
-const NEXT_ACTION: Record<Submission['status'], string> = {
-  pending: 'Next: a reviewer decides it. You can revise or withdraw it until then.',
-  approved: 'Published.',
-  rejected: 'Nothing was published. You can start a new proposal.',
-  withdrawn: 'Nothing was published.',
-  closed: 'Nothing was published.',
-};
+/** What comes next for the member, with the next deadline where there is one. */
+function nextAction(submission: Submission): string {
+  switch (submission.status) {
+    case 'pending': {
+      const timer = timerState(submission);
+      if (timer.kind === 'corrections') {
+        return timer.deadline
+          ? `Next: revise and resubmit by ${timer.at} (${timer.relative}), or it closes.`
+          : 'Next: revise and resubmit it.';
+      }
+      if (timer.kind === 'automatic') {
+        return `Next: ${timer.label.toLowerCase()} (${timer.at}) unless a reviewer intervenes.`;
+      }
+      return 'Next: a reviewer decides it. You can revise or withdraw it until then.';
+    }
+    case 'approved':
+      return 'Published.';
+    case 'closed':
+      return `${closedReasonText(submission.closedReason) ?? 'Closed.'} Nothing was published.`;
+    default:
+      return 'Nothing was published.';
+  }
+}
 
 function activityText(submission: Submission): string {
   switch (submission.status) {
@@ -283,6 +325,8 @@ function SubmissionsPanel({
   empty: ReactNode;
 }) {
   const withdraw = useWithdrawSubmission();
+  const copy = useCopySubmission();
+  const navigate = useNavigate();
   const toast = useToast();
   const [withdrawing, setWithdrawing] = useState<Submission | null>(null);
 
@@ -302,8 +346,10 @@ function SubmissionsPanel({
     <>
       <ul className="work-list" aria-label="Submissions">
         {items.map((submission) => {
-          const status = SUBMISSION_STATUS[submission.status];
+          const status = submissionBadge(submission);
           const pending = submission.status === 'pending';
+          const corrections = awaitingCorrections(submission);
+          const copyable = canCopy(submission);
           return (
             <li key={submission.id} className="work-item">
               <AffectedRecords records={submission.records} />
@@ -320,7 +366,13 @@ function SubmissionsPanel({
                   <strong>Comment:</strong> {submission.decision.comment}
                 </p>
               )}
-              <p className="text-meta">{NEXT_ACTION[submission.status]}</p>
+              <p className="text-meta">{nextAction(submission)}</p>
+              {copyable && submission.retainedUntil && (
+                <p className="text-meta">
+                  Kept until {formatDateTime(submission.retainedUntil)} (deleted{' '}
+                  {formatRelative(submission.retainedUntil)}).
+                </p>
+              )}
               <div className="work-actions">
                 {pending && (
                   <ButtonLink
@@ -328,12 +380,36 @@ function SubmissionsPanel({
                     variant="primary"
                     size="small"
                   >
-                    Revise
+                    {corrections ? 'Revise and resubmit' : 'Revise'}
                   </ButtonLink>
                 )}
                 <ButtonLink to={submissionPath(submission.id)} variant="secondary" size="small">
                   {pending ? 'View status' : 'View details'}
                 </ButtonLink>
+                {copyable && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    loading={copy.isPending && copy.variables === submission.id}
+                    onClick={() =>
+                      copy.mutate(submission.id, {
+                        onSuccess: (draft) => {
+                          toast.show({ message: 'Copied into a new private draft.' });
+                          void navigate(draftPath(draft.id));
+                        },
+                        onError: (error) =>
+                          toast.show({
+                            tone: 'danger',
+                            message: isApiError(error)
+                              ? error.message
+                              : 'The submission could not be copied. Try again.',
+                          }),
+                      })
+                    }
+                  >
+                    Copy to a new draft
+                  </Button>
+                )}
                 {pending && (
                   <Button
                     variant="quiet"

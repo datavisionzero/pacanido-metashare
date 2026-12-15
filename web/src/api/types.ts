@@ -18,6 +18,11 @@ export interface ShareInfo {
   registration: RegistrationMode;
   emailPolicy: EmailPolicy;
   artworkEnabled: boolean;
+  /**
+   * Whether a password reset link can be emailed: delivery works and the email policy is not disabled. Absent from
+   * older servers, which offer the email option whenever the policy allows addresses.
+   */
+  emailRecoveryAvailable?: boolean;
 }
 
 export interface Member {
@@ -663,7 +668,8 @@ export interface SubmissionComment {
   id: string;
   /** The revision the comment was written on. */
   revision: number;
-  kind: 'comment' | 'changes_requested' | 'closure' | string;
+  /** `comment`, `changes_requested`, or `closure`. */
+  kind: string;
   author: MemberRef;
   byContributor: boolean;
   parentId?: string | null;

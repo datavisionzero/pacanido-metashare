@@ -11,6 +11,7 @@ import {
 import { Button, Dialog, Notice, TextArea, useToast } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
+import { describeChange } from './reviewState';
 
 export interface Decided {
   status: SubmissionStatus;
@@ -28,7 +29,7 @@ interface DecisionSpec {
   text: { label: string; required: string | null; hint?: string } | null;
 }
 
-export const DECISIONS: Record<DecisionKind, DecisionSpec> = {
+const DECISIONS: Record<DecisionKind, DecisionSpec> = {
   reject: {
     label: 'Reject',
     variant: 'danger',
@@ -102,35 +103,6 @@ interface StaleState {
   stillOpen: boolean;
 }
 
-/** Explains how the submission changed between the reviewed state and the latest one. */
-export function describeChange(
-  before: Pick<ReviewSubmission, 'status' | 'revision' | 'phase'>,
-  after: Pick<ReviewSubmission, 'status' | 'revision' | 'phase' | 'decision'> | null,
-  details: Record<string, unknown>,
-): string {
-  const status = (after?.status ?? details.status) as SubmissionStatus | undefined;
-  const revision = (after?.revision ?? details.revision) as number | undefined;
-  const phase = (after?.phase ?? details.phase) as string | undefined;
-  if (status && status !== 'pending') {
-    const reviewer = after?.decision?.reviewer?.username;
-    const label = SUBMISSION_STATUS[status]?.label.toLowerCase() ?? status;
-    if (status === 'approved' && after?.decision?.kind === 'automatic') {
-      return 'It was approved automatically when its waiting period ended.';
-    }
-    if (status === 'withdrawn') return 'The author withdrew it.';
-    return `It was ${label}${reviewer ? ` by ${reviewer}` : ''}.`;
-  }
-  if (typeof revision === 'number' && revision !== before.revision) {
-    return `The author sent revision ${revision}. The page now shows it.`;
-  }
-  if (phase && phase !== before.phase) {
-    return phase === 'awaiting_corrections'
-      ? 'Another reviewer requested changes.'
-      : 'The author resubmitted it.';
-  }
-  return 'Another action changed it first.';
-}
-
 interface DecisionPanelProps {
   submission: ReviewSubmission;
   /** Loads the latest state and returns it. */
@@ -154,7 +126,8 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
   const [refusal, setRefusal] = useState<'own_submission' | 'forbidden' | null>(null);
   const [stale, setStale] = useState<StaleState | null>(null);
 
-  const ownSubmission = submission.cannotDecideReason === 'own_submission' || refusal === 'own_submission';
+  const ownSubmission =
+    submission.cannotDecideReason === 'own_submission' || refusal === 'own_submission';
 
   if (submission.status !== 'pending') {
     const status = SUBMISSION_STATUS[submission.status];
@@ -173,7 +146,9 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
         >
           {stale ? stale.summary : 'This submission is no longer waiting for a decision.'}
           {submission.status === 'rejected' && decision?.reason && <> Reason: {decision.reason}</>}
-          {submission.status === 'approved' && decision?.comment && <> Comment: {decision.comment}</>}
+          {submission.status === 'approved' && decision?.comment && (
+            <> Comment: {decision.comment}</>
+          )}
         </Notice>
         {kept && (
           <div className="kept-text">
@@ -231,73 +206,85 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
     const before = { status: submission.status, revision, phase: submission.phase };
     const kind = dialog;
     decide.mutate(decision, {
-      onSuccess: async (result) => {
-        setDialog(null);
-        setStale(null);
-        setTexts((current) => ({ ...current, [kind]: '' }));
-        if (kind === 'require_manual_review') {
-          toast.show({ message: 'Manual review is now required. The automatic approval was cancelled.' });
-          await reload();
-          return;
-        }
-        if (kind === 'request_changes') {
-          const latest = await reload();
-          const closeAt = latest?.correctionCloseAt;
-          onDecided({
-            status: 'pending',
-            title: 'Changes requested',
-            message: closeAt
-              ? `The contributor sees your feedback and has until ${formatDateTime(closeAt)} (${formatRelative(closeAt)}) to send a revision. It returns to the queue then.`
-              : 'The contributor sees your feedback. A revision returns to the queue.',
-          });
-          return;
-        }
-        if (kind === 'close') {
-          onDecided({
-            status: 'closed',
-            title: 'Closed',
-            message: 'Nothing was published and its records are unlocked. The contributor sees your reason.',
-          });
-          return;
-        }
-        onDecided({
-          status: result.status,
-          title: result.status === 'approved' ? 'Approved' : 'Rejected',
-          message:
-            result.status === 'approved'
-              ? 'The changes are published and the contributor sees the approval.'
-              : 'Nothing was published. The contributor sees your reason.',
-        });
-      },
-      onError: async (error) => {
-        if (isApiError(error) && (error.code === 'stale_decision' || error.code === 'awaiting_corrections' || error.code === 'not_awaiting_corrections')) {
-          setDialog(null);
-          const latest = await reload();
-          setStale({
-            summary: describeChange(before, latest, error.details),
-            message: error.message,
-            kind,
-            stillOpen: latest?.status === 'pending',
-          });
-          return;
-        }
-        if (isApiError(error) && error.code === 'own_submission') {
-          setDialog(null);
-          setRefusal('own_submission');
-          return;
-        }
-        if (isApiError(error) && error.status === 403 && error.code === 'forbidden') {
-          setDialog(null);
-          setRefusal('forbidden');
-          return;
-        }
-        const reasonError = isApiError(error)
-          ? error.fields.find((field) => field.field === 'reason' || field.field === 'comment')
-          : undefined;
-        if (reasonError) setFieldError(reasonError.message);
-        else setProblem(isApiError(error) ? error.message : 'The decision could not be saved.');
-      },
+      onSuccess: (result) => void handleSuccess(result),
+      onError: (error) => void handleError(error),
     });
+
+    async function handleSuccess(result: { status: SubmissionStatus }) {
+      setDialog(null);
+      setStale(null);
+      setTexts((current) => ({ ...current, [kind]: '' }));
+      if (kind === 'require_manual_review') {
+        toast.show({
+          message: 'Manual review is now required. The automatic approval was cancelled.',
+        });
+        await reload();
+        return;
+      }
+      if (kind === 'request_changes') {
+        const latest = await reload();
+        const closeAt = latest?.correctionCloseAt;
+        onDecided({
+          status: 'pending',
+          title: 'Changes requested',
+          message: closeAt
+            ? `The contributor sees your feedback and has until ${formatDateTime(closeAt)} (${formatRelative(closeAt)}) to send a revision. It returns to the queue then.`
+            : 'The contributor sees your feedback. A revision returns to the queue.',
+        });
+        return;
+      }
+      if (kind === 'close') {
+        onDecided({
+          status: 'closed',
+          title: 'Closed',
+          message:
+            'Nothing was published and its records are unlocked. The contributor sees your reason.',
+        });
+        return;
+      }
+      onDecided({
+        status: result.status,
+        title: result.status === 'approved' ? 'Approved' : 'Rejected',
+        message:
+          result.status === 'approved'
+            ? 'The changes are published and the contributor sees the approval.'
+            : 'Nothing was published. The contributor sees your reason.',
+      });
+    }
+
+    async function handleError(error: Error) {
+      if (
+        isApiError(error) &&
+        (error.code === 'stale_decision' ||
+          error.code === 'awaiting_corrections' ||
+          error.code === 'not_awaiting_corrections')
+      ) {
+        setDialog(null);
+        const latest = await reload();
+        setStale({
+          summary: describeChange(before, latest, error.details),
+          message: error.message,
+          kind,
+          stillOpen: latest?.status === 'pending',
+        });
+        return;
+      }
+      if (isApiError(error) && error.code === 'own_submission') {
+        setDialog(null);
+        setRefusal('own_submission');
+        return;
+      }
+      if (isApiError(error) && error.status === 403 && error.code === 'forbidden') {
+        setDialog(null);
+        setRefusal('forbidden');
+        return;
+      }
+      const reasonError = isApiError(error)
+        ? error.fields.find((field) => field.field === 'reason' || field.field === 'comment')
+        : undefined;
+      if (reasonError) setFieldError(reasonError.message);
+      else setProblem(isApiError(error) ? error.message : 'The decision could not be saved.');
+    }
   };
 
   const spec = dialog ? DECISIONS[dialog] : null;

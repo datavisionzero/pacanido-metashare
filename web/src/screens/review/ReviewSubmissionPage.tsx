@@ -144,7 +144,12 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
           tone="warning"
           title="This revision is no longer the one in the queue"
           actions={
-            <Button size="small" icon={<RefreshCw />} loading={reloading} onClick={() => void reload()}>
+            <Button
+              size="small"
+              icon={<RefreshCw />}
+              loading={reloading}
+              onClick={() => void reload()}
+            >
               Load the latest state
             </Button>
           }
@@ -319,7 +324,8 @@ function ReviewState({ data, memberName }: { data: ReviewSubmission; memberName:
   if (data.manualReviewRequirement && data.manualReviewRequirement !== data.reviewReason) {
     lines.push(
       <p key="sticky" className="text-meta">
-        Every later revision also needs a manual decision: {reviewReasonText(data.manualReviewRequirement).toLowerCase()}.
+        Every later revision also needs a manual decision:{' '}
+        {reviewReasonText(data.manualReviewRequirement).toLowerCase()}.
       </p>,
     );
   }

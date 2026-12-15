@@ -23,6 +23,7 @@ import {
   Notice,
   ServiceFailureState,
 } from '../../components';
+import { formatDateTime, formatRelative } from '../../lib/format';
 import { itemTitle, normalizeItems, rewriteLinks, serializeItems } from '../../lib/proposal';
 import { submissionPath } from '../../lib/records';
 import { primaryField } from '../../lib/recordSchema';
@@ -95,6 +96,7 @@ function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
   const done = useRef(false);
   const changed = serializeItems(items) !== initial;
   const mainRef = initialItems[0]?.ref ?? '';
+  const corrections = submission.phase === 'awaiting_corrections';
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -186,10 +188,27 @@ function RevisionEditor({ submission }: { submission: SubmissionDetail }) {
       <div className="page-heading">
         <h1>Revise submission</h1>
         <p>
-          Revision {submission.revision + 1}. The submission keeps waiting in review with its
-          current revision until you send this one. Nothing is saved until then.
+          Revision {submission.revision + 1}.{' '}
+          {corrections
+            ? 'Sending it returns the submission to the review queue and cancels the correction deadline.'
+            : 'The submission keeps waiting in review with its current revision until you send this one.'}{' '}
+          Nothing is saved until then.
         </p>
       </div>
+      {corrections && submission.changesRequested && (
+        <Notice
+          tone="warning"
+          title={`Changes requested${submission.changesRequested.reviewer ? ` by ${submission.changesRequested.reviewer.username}` : ''}`}
+        >
+          <p className="decision-reason">{submission.changesRequested.reason}</p>
+          {submission.correctionCloseAt && (
+            <p>
+              Send the revision by {formatDateTime(submission.correctionCloseAt)} (
+              {formatRelative(submission.correctionCloseAt)}).
+            </p>
+          )}
+        </Notice>
+      )}
     </>
   );
 

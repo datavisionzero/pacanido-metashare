@@ -1,4 +1,5 @@
-import type { Submission, SubmissionPhase, SubmissionStatus } from '../../api';
+import type { ReviewSubmission, Submission, SubmissionPhase, SubmissionStatus } from '../../api';
+import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { formatDateTime, formatRelative } from '../../lib/format';
 
 // Texts for the review policy's stable codes and the timer state of a submission. Shared by the queue, the review
@@ -82,7 +83,8 @@ interface TimerInput {
  * the author. A pending submission without either waits for a manual decision, which has no time limit.
  */
 export function timerState(submission: TimerInput, now: number = Date.now()): TimerState {
-  if (submission.status !== 'pending') return { kind: 'none', label: '', at: null, relative: null, deadline: null };
+  if (submission.status !== 'pending')
+    return { kind: 'none', label: '', at: null, relative: null, deadline: null };
   if (submission.phase === 'awaiting_corrections') {
     const deadline = submission.correctionCloseAt ?? null;
     return {
@@ -123,7 +125,39 @@ export function awaitingCorrections(submission: Pick<Submission, 'status' | 'pha
 }
 
 /** Whether the author can copy the submission into a new draft. */
-export function canCopy(submission: Pick<Submission, 'status' | 'retainedUntil'>, now = Date.now()) {
+export function canCopy(
+  submission: Pick<Submission, 'status' | 'retainedUntil'>,
+  now = Date.now(),
+) {
   if (!['rejected', 'closed', 'withdrawn'].includes(submission.status)) return false;
   return !submission.retainedUntil || new Date(submission.retainedUntil).getTime() > now;
+}
+
+/** Explains how the submission changed between the reviewed state and the latest one. */
+export function describeChange(
+  before: Pick<ReviewSubmission, 'status' | 'revision' | 'phase'>,
+  after: Pick<ReviewSubmission, 'status' | 'revision' | 'phase' | 'decision'> | null,
+  details: Record<string, unknown>,
+): string {
+  const status = (after?.status ?? details.status) as SubmissionStatus | undefined;
+  const revision = (after?.revision ?? details.revision) as number | undefined;
+  const phase = (after?.phase ?? details.phase) as string | undefined;
+  if (status && status !== 'pending') {
+    const reviewer = after?.decision?.reviewer?.username;
+    const label = SUBMISSION_STATUS[status].label.toLowerCase();
+    if (status === 'approved' && after?.decision?.kind === 'automatic') {
+      return 'It was approved automatically when its waiting period ended.';
+    }
+    if (status === 'withdrawn') return 'The author withdrew it.';
+    return `It was ${label}${reviewer ? ` by ${reviewer}` : ''}.`;
+  }
+  if (typeof revision === 'number' && revision !== before.revision) {
+    return `The author sent revision ${revision}. The page now shows it.`;
+  }
+  if (phase && phase !== before.phase) {
+    return phase === 'awaiting_corrections'
+      ? 'Another reviewer requested changes.'
+      : 'The author resubmitted it.';
+  }
+  return 'Another action changed it first.';
 }
