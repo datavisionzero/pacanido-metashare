@@ -1,17 +1,10 @@
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Flag } from 'lucide-react';
-import {
-  isApiError,
-  useOwnContentReport,
-  useOwnContentReports,
-  useRecords,
-  type OwnContentReport,
-  type RecordView,
-} from '../../api';
+import { isApiError, useOwnContentReport, useOwnContentReports, type OwnContentReport } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import { Badge, ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
 import { formatDateTime } from '../../lib/format';
-import { documentTitle, recordPath } from '../../lib/records';
+import { recordPath } from '../../lib/records';
 import {
   KIND_LABELS,
   OWN_CONTENT_REPORTS_PATH,
@@ -22,24 +15,19 @@ import {
 import './ContentReports.css';
 
 // My reports: the member's own content reports with their outcome and the reviewer's reason. The server never names
-// other reporters. Reported records the member can no longer open are named neutrally.
+// other reporters. It sends the reported record's type and title only while members can see them, so reported records
+// the member can no longer open are named neutrally.
 
-function useReportedRecords(reports: readonly OwnContentReport[]) {
-  const ids = reports.flatMap((report) => (report.recordId ? [report.recordId] : []));
-  const { records } = useRecords(ids);
-  return (id: string | undefined): RecordView | null => (id ? (records.get(id) ?? null) : null);
-}
-
-function SubjectName({ report, record }: { report: OwnContentReport; record: RecordView | null }) {
+function SubjectName({ report }: { report: OwnContentReport }) {
   const text = subjectText({
     kind: report.kind,
     field: report.field,
     username: report.username,
-    recordType: record?.type,
-    title: record ? documentTitle(record.document) : null,
+    recordType: report.recordType,
+    title: report.recordTitle,
   });
   if (report.kind === 'profile') return <>{text}</>;
-  if (report.recordId && !record) {
+  if (report.recordId && !report.recordTitle) {
     return (
       <>{report.kind === 'image' ? 'An image' : 'Content of a record that is not available'}</>
     );
@@ -51,7 +39,6 @@ function SubjectName({ report, record }: { report: OwnContentReport; record: Rec
 export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const reports = useOwnContentReports();
   const items = reports.data?.items ?? [];
-  const recordOf = useReportedRecords(items);
   const Heading = `h${headingLevel + 1}` as 'h3' | 'h4';
 
   if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
@@ -79,13 +66,12 @@ export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 
     <ul className="own-content-report-list" aria-label="Your content reports">
       {items.map((report) => {
         const status = REPORT_STATUS[report.status];
-        const record = recordOf(report.recordId);
         return (
           <li key={report.id} className="own-content-report">
             <div className="own-content-report-head">
               <Heading>
                 <Link to={ownContentReportPath(report.id)}>
-                  <SubjectName report={report} record={record} />
+                  <SubjectName report={report} />
                 </Link>
               </Heading>
               <Badge tone={status.tone}>{status.label}</Badge>
@@ -130,7 +116,6 @@ export function OwnContentReportsPage() {
 export function OwnContentReportPage() {
   const { reportId = '' } = useParams();
   const report = useOwnContentReport(reportId);
-  const recordOf = useReportedRecords(report.data ? [report.data] : []);
   useDocumentTitle('Content report');
 
   if (report.isPending) return <LoadingState label="Loading the report" />;
@@ -162,7 +147,6 @@ export function OwnContentReportPage() {
   }
   const data = report.data;
   const status = REPORT_STATUS[data.status];
-  const record = recordOf(data.recordId);
   return (
     <div className="page page-narrow">
       <Link to={OWN_CONTENT_REPORTS_PATH} className="back-link">
@@ -179,12 +163,12 @@ export function OwnContentReportPage() {
         <div>
           <dt>Reported</dt>
           <dd>
-            {record ? (
-              <Link to={recordPath(record.type, record.id)}>
-                <SubjectName report={data} record={record} />
+            {data.recordId && data.recordType && data.recordTitle ? (
+              <Link to={recordPath(data.recordType, data.recordId)}>
+                <SubjectName report={data} />
               </Link>
             ) : (
-              <SubjectName report={data} record={null} />
+              <SubjectName report={data} />
             )}
           </dd>
         </div>

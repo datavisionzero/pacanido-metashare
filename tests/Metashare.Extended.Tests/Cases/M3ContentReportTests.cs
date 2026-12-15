@@ -47,7 +47,8 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
         await cleo.ReportImageAsync(first.Id);
 
         // The members who handle catalog reports hear about the subject once; the reporters do not.
-        Assert.Single(await mona.NoticesAsync("content_report_received"));
+        var received = Assert.Single(await mona.NoticesAsync("content_report_received"));
+        Assert.Equal($"/review/content-reports/{Uri.EscapeDataString(subject)}", received.Str("link"));
         Assert.Single(await admin.NoticesAsync("content_report_received"));
         Assert.Empty(await rhea.NoticesAsync("content_report_received"));
 
@@ -94,8 +95,9 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
         // Each reporter hears the outcome of their own report and sees the reviewer's reason.
         foreach (var reporter in new[] { rhea, cleo })
         {
-            Assert.Single(await reporter.NoticesAsync("content_report_decided"));
+            var decided = Assert.Single(await reporter.NoticesAsync("content_report_decided"));
             var own = Assert.Single(await reporter.OwnReportsAsync());
+            Assert.Equal($"/contributions/content-reports/{own.Str("id")}", decided.Str("link"));
             Assert.Equal(("hidden", "The picture breaks the share rules."), (own.Str("status"), own.Str("decisionReason")));
         }
         Assert.Empty(await mona.ReportQueueAsync());
@@ -189,7 +191,8 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
         var profileReport = await rhea.ReportProfileAsync("carla");
         var profileKey = profileReport.Str("subjectKey");
         Assert.StartsWith("profile:", profileKey, StringComparison.Ordinal);
-        Assert.Single(await admin.NoticesAsync("profile_report_received"));
+        var profileNotice = Assert.Single(await admin.NoticesAsync("profile_report_received"));
+        Assert.Equal($"/admin/profile-reports/{Uri.EscapeDataString(profileKey)}", profileNotice.Str("link"));
         Assert.Empty(await mona.NoticesAsync("profile_report_received"));
         Assert.DoesNotContain(await mona.ReportQueueAsync(), s => s.Str("kind") == "profile");
         await mona.FailAsync(HttpMethod.Get, ContentReportScenario.ProfileQueue, null, HttpStatusCode.Forbidden);
@@ -257,6 +260,12 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
             decision["restrictions"]!.AsArray().Select(r => r!.ToJsonString()));
         Assert.Null((await rhea.RecordAsync(ferry))["description"]);
         Assert.Equal("Night ferry", (await rhea.RecordAsync(ferry)).Str("title"));
+        // Members who can edit learn which field is restricted, never its content; Readers are not told.
+        var editorView = await carla.GetAsync<JsonObject>($"/api/web/records/{ferry}");
+        Assert.Equal(["description"], editorView["restrictedFields"]!.AsArray().Select(f => f!.GetValue<string>()));
+        Assert.DoesNotContain("Quillwort insults", editorView.ToJsonString(), StringComparison.Ordinal);
+        Assert.Null((await rhea.GetAsync<JsonObject>($"/api/web/records/{ferry}"))["restrictedFields"]);
+        Assert.Null((await carla.GetAsync<JsonObject>($"/api/web/records/{crossing}"))["restrictedFields"]);
 
         // An edit from the visible document keeps the hidden value stored and hidden; nobody sees it in comparisons.
         var visible = await carla.RecordAsync(ferry);
@@ -336,7 +345,18 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
         var (studio, video) = (ids["s"], ids["v"]);
 
         var report = await rhea.ReportFieldAsync(studio, "name", "The studio name is a slur.");
+        // My reports names the record from what members see: the title now, nothing once the name is hidden.
+        var videoReport = await rhea.ReportAsync(new { kind = "record", recordId = video, explanation = "Wrong studio." }, HttpStatusCode.Created);
+        async Task<(string? Type, string? Title)> OwnTitleAsync(string id)
+        {
+            var own = (await rhea.OwnReportsAsync()).Single(r => r.Str("id") == id)!;
+            return (own["recordType"]?.GetValue<string>(), own["recordTitle"]?.GetValue<string>());
+        }
+        Assert.Equal(("studio", "Mooncrest Slurs Inc"), await OwnTitleAsync(report.Str("id")));
         await admin.DecideAsync(report.Str("subjectKey"), "hide", "The name is a slur.");
+        Assert.Equal((null, null), await OwnTitleAsync(report.Str("id")));
+        Assert.Equal(("video", "Lighthouse keeper"), await OwnTitleAsync(videoReport.Str("id")));
+        Assert.DoesNotContain("Mooncrest", (await rhea.GetAsync<JsonObject>(ContentReportScenario.Reports)).ToJsonString(), StringComparison.Ordinal);
 
         // The record cannot be shown without its name, so members do not get it at all; the linked video stays usable.
         await rhea.FailAsync(HttpMethod.Get, $"/api/web/records/{studio}", null, HttpStatusCode.NotFound);
@@ -370,6 +390,7 @@ public sealed class M3ContentReportTests(PostgresFixture postgres, ObjectStorage
         var decision = Assert.Single((await admin.GetAsync<JsonObject>($"/api/web/review/content-decisions?recordId={studio}&activeOnly=true"))["items"]!.AsArray());
         await admin.ReverseAsync(decision!.AsObject());
         Assert.Equal("Mooncrest Slurs Inc", (await rhea.RecordAsync(studio)).Str("name"));
+        Assert.Equal(("studio", "Mooncrest Slurs Inc"), await OwnTitleAsync(report.Str("id")));
         Assert.Equal([studio], (await rhea.RecordAsync(video))["studioIds"]!.AsArray().Select(s => s!.GetValue<string>()));
     }
 

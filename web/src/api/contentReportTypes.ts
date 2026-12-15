@@ -29,6 +29,9 @@ export interface OwnContentReport {
   kind: ContentSubjectKind;
   subjectKey: string;
   recordId?: string;
+  /** The reported record's type and title, sent only while members can see the record and its name. */
+  recordType?: RecordType;
+  recordTitle?: string;
   field?: string;
   imageId?: string;
   username?: string;

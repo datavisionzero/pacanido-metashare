@@ -19,6 +19,7 @@ import { ARTWORK_SECTION } from './ArtworkSection';
 import { hasArtwork } from '../../lib/artwork';
 import { useShare } from '../../app/useSession';
 import { RecordForm } from './RecordForm';
+import { RestrictedFieldsNotice } from './RestrictedFieldsNotice';
 import { ReactivateByIdForm } from '../contributions/Reactivation';
 import { includeForReactivation } from '../../lib/reactivation';
 import { useProposalNames } from './useProposalNames';
@@ -224,6 +225,7 @@ export function ProposalEditor({
           )}
         </nav>
         {notices}
+        <RestrictedFieldsNotice item={main} />
         {linkProblem && (
           <Notice tone="info" onDismiss={() => setLinkProblem(null)}>
             {linkProblem}

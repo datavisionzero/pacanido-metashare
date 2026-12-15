@@ -54,6 +54,15 @@ public static class NotificationSubjects
     /// <summary>The reporter's view of their own report of an incorrect match.</summary>
     public const string HashReport = "hash_report";
 
+    /// <summary>The reporter's view of their own content report.</summary>
+    public const string ContentReport = "content_report";
+
+    /// <summary>
+    /// A reported subject, identified by its subject key: profiles open in member administration, catalog subjects in
+    /// the content review queue.
+    /// </summary>
+    public const string ContentReview = "content_review";
+
     /// <summary>The path in the web app a notification opens, or null when it has no subject.</summary>
     public static string? Link(string? subjectType, string? subjectId) => (subjectType, subjectId) switch
     {
@@ -62,6 +71,9 @@ public static class NotificationSubjects
         (Draft, { } id) => $"/contributions/drafts/{id}",
         (Document, { } id) => $"/documents/{id}",
         (HashReport, { } id) => $"/contributions/match-reports/{id}",
+        (ContentReport, { } id) => $"/contributions/content-reports/{Uri.EscapeDataString(id)}",
+        (ContentReview, { } key) when key.StartsWith("profile:", StringComparison.Ordinal) => $"/admin/profile-reports/{Uri.EscapeDataString(key)}",
+        (ContentReview, { } key) => $"/review/content-reports/{Uri.EscapeDataString(key)}",
         _ => null,
     };
 }
