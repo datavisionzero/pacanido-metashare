@@ -13,6 +13,9 @@ public static class RecordStates
 
     /// <summary>Permanently deleted by archive retention. The row stays so the ID is never reused; nothing else remains.</summary>
     public const string Deleted = "deleted";
+
+    /// <summary>Merged into another record of the same type. The ID resolves to the survivor through <c>record_merges</c>.</summary>
+    public const string Retired = "retired";
 }
 
 public static class RevisionKinds
@@ -20,6 +23,9 @@ public static class RevisionKinds
     public const string Direct = "direct";
     public const string Manual = "manual";
     public const string Automatic = "automatic";
+
+    /// <summary>Written by a merge of published duplicates: the survivor and each record whose link was repointed.</summary>
+    public const string Merge = "merge";
 }
 
 public sealed class RecordEntity
@@ -51,9 +57,11 @@ public sealed class RecordRevisionEntity
 
     public int Revision { get; set; }
 
-    public string Document { get; set; } = "{}";
+    /// <summary>The complete snapshot, or null once the revision expired and keeps only its minimal attribution.</summary>
+    public string? Document { get; set; } = "{}";
 
-    public string Kind { get; set; } = RevisionKinds.Direct;
+    /// <summary>One of <see cref="RevisionKinds"/>, or null once the revision expired.</summary>
+    public string? Kind { get; set; } = RevisionKinds.Direct;
 
     public Guid? AuthorId { get; set; }
 
@@ -64,6 +72,9 @@ public sealed class RecordRevisionEntity
     public int? SubmissionRevision { get; set; }
 
     public DateTimeOffset PublishedAt { get; set; }
+
+    /// <summary>When the detailed data was removed, 30 days after publication once the revision was no longer current.</summary>
+    public DateTimeOffset? ExpiredAt { get; set; }
 }
 
 public sealed class RecordNameEntity

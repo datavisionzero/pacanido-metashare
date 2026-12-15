@@ -109,13 +109,16 @@ public static class DuplicateKinds
 
 /// <summary>
 /// Inputs beyond the items: the submission whose own locks and names do not count, the comparison data of a draft
-/// per reference, and the author's conflict resolutions.
+/// per reference, and the author's conflict resolutions. <c>MergeRewrite</c> marks the moderation write of a merge of
+/// published duplicates: it rewrites links of records other submissions may lock, and asks for no duplicate
+/// explanations (decision record 0020).
 /// </summary>
 public sealed record EvaluationOptions(
     Guid? Submission = null,
     IReadOnlyDictionary<string, DraftBase>? Bases = null,
     IReadOnlyList<MergeResolution>? Resolutions = null,
-    string? ProfileContext = null);
+    string? ProfileContext = null,
+    bool MergeRewrite = false);
 
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
@@ -224,7 +227,7 @@ public sealed record EvaluatedProposal(
 /// them. The final set of records is validated together: fields, references, unique names, file versions, and
 /// potential duplicates, and every problem is reported per record and field.
 /// </summary>
-public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profiles, ExternalIdClaimService claims, TimeProvider clock, Archive.RequestEvaluator requests)
+public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profiles, ExternalIdClaimService claims, TimeProvider clock, Archive.RequestEvaluator requests, Merges.RecordRedirects redirects)
 {
     public const string ProfileContextChanged = "profile_context_changed";
     public const string NotArchived = "record_not_archived";
@@ -236,6 +239,8 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
     public const string MergeConflict = "merge_conflict";
     public const string HashConflict = "hash_conflict";
     public const string ExplanationRequired = "explanation_required";
+    public const string ReferenceMerged = "reference_merged";
+    public const string RecordMerged = "record_merged";
 
     /// <summary>Whether confirming a proposal publishes it now or submits it for review.</summary>
     public static string OutcomeFor(Actor actor, ShareSettingsSnapshot settings) =>
@@ -294,6 +299,10 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
         var errors = new List<PreviewIssue>();
         var warnings = new List<PreviewIssue>();
         input = await FillReactivationsAsync(input, cancellationToken);
+
+        // 0. Links to a record that was merged resolve to the survivor; the comparison shows each substitution.
+        var (resolvedInput, merged) = await ResolveMergedReferencesAsync(input, warnings, cancellationToken);
+        input = resolvedInput;
 
         // 1. Carry over intervening catalog changes into outdated edits.
         var merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
@@ -386,7 +395,11 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
             }
             if (item.Action == ProposalAction.Edit)
             {
-                if (!known.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published || record.Type != item.Type.ToWire())
+                if (merged.TryGetValue(item.Ref, out var survivor))
+                {
+                    errors.Add(new PreviewIssue(RecordMerged, $"This record was merged into {survivor}. Edit {survivor} instead.", item.Ref));
+                }
+                else if (!known.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published || record.Type != item.Type.ToWire())
                 {
                     errors.Add(new PreviewIssue("record_not_found", "This record does not exist or is not published.", item.Ref));
                 }
@@ -399,7 +412,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
                         errors.Add(new PreviewIssue(BaseRevisionOutdated,
                             "This record changed after the proposal started. Compare it with the latest published record.", item.Ref));
                     }
-                    if (locks.TryGetValue(item.Ref, out var owner) && owner != options.Submission)
+                    if (locks.TryGetValue(item.Ref, out var owner) && owner != options.Submission && !options.MergeRewrite)
                     {
                         errors.Add(new PreviewIssue(RecordLocked,
                             "Another open submission is changing this record. It can be edited again after that submission is decided.", item.Ref));
@@ -496,7 +509,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
         var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
         // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
         var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
-        foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref)))
+        foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref) && !options.MergeRewrite))
         {
             errors.Add(new PreviewIssue(ExplanationRequired, flag.Matches.Any(m => m.Kind == DuplicateKinds.Published)
                 ? "A published record looks like this one. Link to it, edit it instead, or explain why this record is distinct."
@@ -504,6 +517,44 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
         }
 
         return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
+    }
+
+    /// <summary>
+    /// Rewrites every link to a retired record to the record it was merged into, without repeating a link the item
+    /// already has, and reports each substitution as a warning. Also returns the survivors of retired records that an
+    /// item edits, which can no longer be edited themselves.
+    /// </summary>
+    private async Task<(IReadOnlyList<ProposalItem> Items, IReadOnlyDictionary<string, string> Merged)> ResolveMergedReferencesAsync(
+        IReadOnlyList<ProposalItem> items, List<PreviewIssue> warnings, CancellationToken cancellationToken)
+    {
+        var created = items.Where(i => i.Action == ProposalAction.Create).Select(i => i.Ref).ToHashSet(StringComparer.Ordinal);
+        var candidates = items.SelectMany(i => RecordLinks.Of(i.Type, i.Document)).Select(l => l.TargetId)
+            .Concat(items.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref))
+            .Where(id => !created.Contains(id))
+            .ToHashSet(StringComparer.Ordinal);
+        var map = await redirects.ResolveAsync(candidates, cancellationToken);
+        if (map.Count == 0)
+        {
+            return (items, map);
+        }
+        var result = new List<ProposalItem>();
+        foreach (var item in items)
+        {
+            var links = RecordLinks.Of(item.Type, item.Document).Where(l => map.ContainsKey(l.TargetId)).ToList();
+            if (links.Count == 0)
+            {
+                result.Add(item);
+                continue;
+            }
+            foreach (var link in links)
+            {
+                var survivor = map[link.TargetId];
+                warnings.Add(new PreviewIssue(ReferenceMerged,
+                    $"The linked record {link.TargetId} was merged into {survivor}. The link now points to {survivor}.", item.Ref, link.Path));
+            }
+            result.Add(item with { Document = RecordLinks.Deduplicate(item.Type, RecordLinks.Rewrite(item.Type, item.Document, map)) });
+        }
+        return (result, map);
     }
 
     private async Task CheckUniqueNamesAsync(

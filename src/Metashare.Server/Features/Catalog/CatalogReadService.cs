@@ -42,10 +42,11 @@ public sealed record RecordDetail(
     JsonObject Document,
     IReadOnlyList<VersionView>? Versions,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] LockView? Lock,
-    AttributionView Attribution);
+    AttributionView Attribution,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResolvedFrom = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
-public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries)
+public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, Merges.RecordRedirects redirects)
 {
     public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
     public const int DefaultPageSize = 50;
@@ -117,8 +118,19 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
     {
         actor.Require(Permission.BrowseCatalog);
         var record = await db.Set<RecordEntity>().AsNoTracking()
-            .SingleOrDefaultAsync(r => r.Id == id && r.State == RecordStates.Published, cancellationToken)
-            ?? throw RecordNotFound();
+            .SingleOrDefaultAsync(r => r.Id == id && r.State == RecordStates.Published, cancellationToken);
+        string? resolvedFrom = null;
+        if (record is null && await redirects.ResolveAsync(id, cancellationToken) is { } survivor)
+        {
+            // A retired ID resolves to the record it was merged into (vision: merging published duplicates).
+            record = await db.Set<RecordEntity>().AsNoTracking()
+                .SingleOrDefaultAsync(r => r.Id == survivor && r.State == RecordStates.Published, cancellationToken);
+            resolvedFrom = id;
+        }
+        if (record is null)
+        {
+            throw RecordNotFound();
+        }
         var type = RecordTypes.Parse(record.Type);
         IReadOnlyList<VersionView>? versions = null;
         if (type == RecordType.Video)
@@ -133,7 +145,7 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         var names = await db.Set<MemberEntity>().AsNoTracking()
             .Where(m => people.Contains(m.Id))
             .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-        MemberRef? Ref(Guid? memberId) => memberId is { } value ? new MemberRef(names.GetValueOrDefault(value, "former member")) : null;
+        MemberRef? Ref(Guid? memberId) => memberId is { } value ? new MemberRef(names.GetValueOrDefault(value, SubmissionViews.DeletedUser)) : null;
 
         return new RecordDetail(
             record.Id,
@@ -142,7 +154,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             JsonNode.Parse(record.Document)!.AsObject(),
             versions,
             locked ? new LockView("open_submission") : null,
-            new AttributionView(revision.PublishedAt, revision.Kind, Ref(revision.AuthorId), Ref(revision.ReviewerId)));
+            new AttributionView(revision.PublishedAt, revision.Kind ?? RevisionKinds.Direct, Ref(revision.AuthorId), Ref(revision.ReviewerId)),
+            resolvedFrom);
     }
 
     public static VideoSummary VideoSummaryOf(RecordEntity record, int versionCount)
