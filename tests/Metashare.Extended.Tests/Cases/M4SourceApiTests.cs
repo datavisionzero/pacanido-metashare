@@ -227,7 +227,7 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
                 ? LookupBody(known) + padding
                 : Items(Item(1, known)) + padding;
             var (tooLarge, text) = await SourceApi.PostRawAsync(api, path, body);
-            Assert.True(tooLarge is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge, $"Unexpected status {(int)tooLarge}.");
+            Assert.Equal(HttpStatusCode.BadRequest, tooLarge);
             Assert.Contains("request_too_large", text, StringComparison.Ordinal);
         }
         var limit = Items([.. Enumerable.Range(0, 100).Select(i => Item(i, i % 2 == 0 ? known : unknown))]);
