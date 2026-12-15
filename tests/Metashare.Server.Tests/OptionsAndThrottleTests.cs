@@ -89,6 +89,16 @@ public sealed class MetashareOptionsTests
         Assert.False(builder.IncludeErrorDetail);
         Assert.Equal("metashare", builder.ApplicationName);
     }
+
+    [Fact]
+    public void The_connection_pool_stays_below_the_default_postgres_connection_limit()
+    {
+        // PostgreSQL allows 100 connections by default. A full pool must leave room for the command line and backups,
+        // and requests beyond the pool wait instead of failing with "too many clients" (decision record 0031).
+        Assert.Equal(50, new NpgsqlConnectionStringBuilder(Load().ConnectionString).MaxPoolSize);
+        Assert.Equal(20, new NpgsqlConnectionStringBuilder(Load(("DATABASE_MAX_CONNECTIONS", "20")).ConnectionString).MaxPoolSize);
+        Assert.Throws<InvalidOperationException>(() => Load(("DATABASE_MAX_CONNECTIONS", "0")));
+    }
 }
 
 public sealed class AttemptThrottleTests

@@ -105,6 +105,7 @@ The server reads environment variables with the prefix `METASHARE_`. Secrets als
 | `METASHARE_DATABASE_HOST`, `_PORT`, `_NAME`, `_USER` | `postgres`, `5432`, `metashare`, `metashare` | PostgreSQL connection |
 | `METASHARE_DATABASE_PASSWORD` or `METASHARE_DATABASE_PASSWORD_FILE` | none | PostgreSQL password |
 | `METASHARE_DATABASE_STARTUP_TIMEOUT_SECONDS` | `60` | How long startup waits for PostgreSQL |
+| `METASHARE_DATABASE_MAX_CONNECTIONS` | `50` | Most PostgreSQL connections the server opens at once. Further requests wait for a free one. Keep it below PostgreSQL's `max_connections` (100 by default) so the command line and backups still connect |
 | `METASHARE_PUBLIC_URL` | `http://localhost:<port>/` | Public root address. Used for invitation links, the API base URL, and secure cookies over HTTPS |
 | `METASHARE_HTTP_PORT` | `8080` | HTTP port of the server |
 | `METASHARE_TRUSTED_PROXIES` | none | Comma-separated proxy addresses or networks (CIDR) whose forwarded headers are trusted |
