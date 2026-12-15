@@ -1,0 +1,487 @@
+# shellcheck shell=bash disable=SC2034,SC2153
+# Updates, failed migrations, rollback, and the PostgreSQL major move (acceptance case M6-04). Sourced by run.sh; the
+# extended suite `upgrade` runs the scenarios `upgrade` and `pgmajor`.
+#
+# No release exists yet, so the earlier release is built honestly from an earlier commit of this repository
+# (OPS_UPGRADE_FROM, by default the M4 milestone commit): its release image from `git archive` of that commit, and its
+# deployment files from the same commit. The failed migration needs nothing in any image: the suite creates, directly in
+# PostgreSQL, the table that the last pending migration of the update creates, so that real migration fails the way a
+# conflicting object left by an operator would make it fail. See decision record 0030.
+
+# The migration advisory lock of MigrationRunner.AdvisoryLockKey (0x4D534D4947520001).
+MIGRATION_LOCK_KEY=5571882141111943169
+
+psql_q() { dc exec -T postgres psql -U metashare -d metashare -v ON_ERROR_STOP=1 -tA -c "$1"; }
+
+migration_count() { psql_q "SELECT count(*) FROM schema_migrations"; }
+
+prepare_old_release() {
+  step "Build the earlier release from commit $UPGRADE_FROM"
+  if ! git -C "$REPO_ROOT" cat-file -e "$UPGRADE_FROM^{commit}" 2>/dev/null; then
+    capture fetch-old git -C "$REPO_ROOT" fetch --no-tags --depth 1 origin "$UPGRADE_FROM"
+    [[ $RC -eq 0 ]] || fail "commit $UPGRADE_FROM is not in the checkout and could not be fetched: $(head -c 400 "$OUT_DIR/fetch-old.err")"
+  fi
+  OLD_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short=7 "$UPGRADE_FROM^{commit}")
+  OLD_VERSION="0.0.0-old.$OLD_COMMIT"
+  OLD_IMAGE="metashare-ops-old:$RUN_ID"
+  LAST_CAPTURE=build-old
+  if ! git -C "$REPO_ROOT" archive --format=tar "$OLD_COMMIT" |
+    docker build --target release --build-arg "METASHARE_VERSION=$OLD_VERSION" -t "$OLD_IMAGE" - >"$OUT_DIR/build-old.out" 2>&1; then
+    tail -n 60 "$OUT_DIR/build-old.out" >&2
+    fail "building the release image of commit $OLD_COMMIT failed"
+  fi
+  IMAGES_TO_REMOVE+=("$OLD_IMAGE")
+  capture old-version docker run --rm "$OLD_IMAGE" version
+  expect_eq "$(out old-version)" "$OLD_VERSION" "the earlier release ($OLD_COMMIT) builds from git archive and reports version $OLD_VERSION"
+  OLD_DEPLOY="$WORK/old-deploy"
+  mkdir -p "$OLD_DEPLOY"
+  git -C "$REPO_ROOT" archive --format=tar "$OLD_COMMIT" deploy | tar -x -C "$OLD_DEPLOY" --strip-components=1
+  [[ -f "$OLD_DEPLOY/compose.yaml" ]] || fail "commit $OLD_COMMIT has no deploy/compose.yaml"
+  pass "the deployment files come from the same commit"
+
+  local old_list="$WORK/old-migrations" new_list="$WORK/new-migrations"
+  git -C "$REPO_ROOT" ls-tree --name-only "$OLD_COMMIT" src/Metashare.Server/Data/Migrations/ | sed -n 's|.*/||; /\.sql$/p' | sort >"$old_list"
+  (cd "$REPO_ROOT/src/Metashare.Server/Data/Migrations" && ls ./*.sql | sed 's|^\./||' | sort) >"$new_list"
+  OLD_MIGRATIONS=$(wc -l <"$old_list" | tr -d ' ')
+  NEW_MIGRATIONS=$(wc -l <"$new_list" | tr -d ' ')
+  PENDING_MIGRATIONS=$(comm -13 "$old_list" "$new_list")
+  local pending_count
+  pending_count=$(printf '%s\n' "$PENDING_MIGRATIONS" | grep -c . || true)
+  if comm -23 "$old_list" "$new_list" | grep -q .; then fail "the checkout lacks migrations of commit $OLD_COMMIT"; fi
+  ((pending_count >= 2)) || fail "the update from $OLD_COMMIT must apply at least two migrations (found $pending_count); choose an earlier OPS_UPGRADE_FROM"
+  pass "the update applies $pending_count migrations ($OLD_MIGRATIONS to $NEW_MIGRATIONS)"
+  FAILING_MIGRATION=$(printf '%s\n' "$PENDING_MIGRATIONS" | tail -n 1)
+  CONFLICT_TABLE=$(sed -n 's/^CREATE TABLE \([a-z_][a-z0-9_]*\).*/\1/p' "$REPO_ROOT/src/Metashare.Server/Data/Migrations/$FAILING_MIGRATION" | head -n 1)
+  [[ -n "$CONFLICT_TABLE" ]] || fail "the last pending migration $FAILING_MIGRATION creates no table the suite can pre-empt"
+  pass "the failing update will stop at $FAILING_MIGRATION, which creates table $CONFLICT_TABLE"
+}
+
+# Installs a share in Caddy mode through the guide's blocks with the given deployment files and image, and sets it up.
+upgrade_install() { # <name> <deploy-dir> <image> <http-port> <https-port>
+  local name=$1 deploy=$2 image=$3
+  local GUIDE_HTTP_PORT=$4
+  PROJECT="metashare-ops-$name-$RUN_ID"
+  new_guide_share "$name" "$deploy"
+  GUIDE_EDGE_PREFIX="10.$((RANDOM % 30 + 220)).$((RANDOM % 200 + 20))"
+  SHARE_HOST="metashare.test"
+  SHARE_PORT=$5
+  SHARE_CA="$CURRENT_SHARE/root.crt"
+  guide_run "$name-configure" configure
+  expect_rc 0 "block 'configure'"
+  guide_env env-caddy
+  guide_env env-local
+  guide_overrides caddy
+  set_env "$CURRENT_SHARE/.env" METASHARE_IMAGE "$image"
+  guide_run "$name-protected" protected-files
+  expect_rc 0 "block 'protected-files'"
+  guide_run "$name-start" start
+  expect_rc 0 "block 'start'"
+  guide_run "$name-wait" wait 240
+  expect_rc 0 "block 'wait'"
+  guide_run "$name-trust" trust-local-ca 90
+  expect_rc 0 "block 'trust-local-ca'"
+  chmod 0644 "$SHARE_CA"
+  guide_run "$name-setup-code" setup-code
+  expect_rc 0 "block 'setup-code'"
+  guide_run "$name-admin-password" admin-password
+  expect_rc 0 "block 'admin-password'"
+  guide_run "$name-setup" setup-stdin
+  expect_rc 0 "block 'setup-stdin' completes setup"
+}
+
+# Fills the share through its public interfaces: a Reader invited and registered with a personal key, an
+# Administrator key for the Contribution API, and a video the Administrator publishes directly.
+populate_share() { # <label>
+  local label=$1 dir="$WORK/$1-data"
+  install -d -m 0700 "$dir"
+  POP_DIR=$dir
+  json_body "$dir/admin-signin.json" '{username: "admin", password: ($p | rtrimstr("\n"))}' --rawfile p "$CURRENT_SHARE/admin-password"
+  web "$label-admin" "$dir/admin.jar" POST /api/web/session "$dir/admin-signin.json"
+  expect_status "$label-admin" 200 "the Administrator signs in over HTTPS"
+  json_body "$dir/invite.json" '{role: "reader"}'
+  web "$label-invite" "$dir/admin.jar" POST /api/web/admin/invitations "$dir/invite.json"
+  expect_status "$label-invite" 201 "the Administrator invites a Reader"
+  write_secret "$dir/reader-password" "$(random_secret 16)"
+  json_body "$dir/register.json" '{invitationToken: $t, username: "opsreader", password: ($p | rtrimstr("\n"))}' \
+    --arg t "$(jq -r '.link | split("#")[1]' "$OUT_DIR/$label-invite.out")" --rawfile p "$dir/reader-password"
+  : >"$OUT_DIR/$label-invite.out"
+  web "$label-register" "$dir/reader.jar" POST /api/web/registration "$dir/register.json"
+  expect_status "$label-register" 201 "the Reader registers through the invitation"
+  json_body "$dir/reader-key.json" '{name: "Library", permissions: ["read"]}'
+  web "$label-reader-key" "$dir/reader.jar" POST /api/web/account/api-keys "$dir/reader-key.json"
+  expect_status "$label-reader-key" 201 "the Reader creates a personal API key"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(jq -r .secret "$OUT_DIR/$label-reader-key.out")" >"$dir/reader-key.header")
+  : >"$OUT_DIR/$label-reader-key.out"
+  json_body "$dir/admin-key.json" '{name: "Editor", permissions: ["read", "contribute", "manage_submissions"]}'
+  web "$label-admin-key" "$dir/admin.jar" POST /api/web/account/api-keys "$dir/admin-key.json"
+  expect_status "$label-admin-key" 201 "the Administrator creates a key for the Contribution API"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(jq -r .secret "$OUT_DIR/$label-admin-key.out")" >"$dir/admin-key.header")
+  : >"$OUT_DIR/$label-admin-key.out"
+  capture "$label-video" share_https -H "@$dir/admin-key.header" -H "Idempotency-Key: $(uuidgen 2>/dev/null || random_secret 16)" \
+    -H 'Content-Type: application/json' -d '{"items":[{"ref":"v","type":"video","action":"create","document":{"title":"Harbor Lights","publishedOn":"2026-03-14"}}]}' \
+    "$(share_url /api/contributions/v1/proposals)"
+  expect_json "$label-video" '.outcome == "published"' "the Administrator publishes a video through the Contribution API"
+  expect_catalog "$dir/reader-key.header" "$label-catalog" "the Reader's key reads the video from the Metadata Source API"
+}
+
+expect_catalog() { # <key-header-file> <capture> <description>
+  capture "$2" share_https -H "@$1" -H 'Content-Type: application/json' -d '{"collection":"videos","limit":10}' "$(share_url /api/v1/catalog)"
+  expect_json "$2" '[.items[].video.title] == ["Harbor Lights"]' "$3"
+}
+
+# Writes the statements of a data digest: one md5 per table over the columns the table has now, in a stable order.
+# Run later with digest_run, the same statements ignore columns that a newer schema adds.
+digest_statements() { # <output-file>
+  dc exec -T postgres psql -U metashare -d metashare -v ON_ERROR_STOP=1 -tA >"$1" <<'SQL'
+SELECT format(
+  'SELECT %L || ''|'' || md5(coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''')) FROM (SELECT %s FROM public.%I) t;',
+  c.table_name,
+  string_agg(quote_ident(c.column_name), ', ' ORDER BY c.ordinal_position),
+  c.table_name)
+FROM information_schema.columns c
+JOIN information_schema.tables t
+  ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+WHERE c.table_schema = 'public'
+GROUP BY c.table_name
+ORDER BY c.table_name;
+SQL
+}
+
+digest_run() { # <statements-file> <output-file>
+  dc exec -T postgres psql -U metashare -d metashare -v ON_ERROR_STOP=1 -tA <"$1" >"$2"
+}
+
+# compare_digests <before> <after> <allowed-tables> <description>: every table outside the allowed list is identical.
+compare_digests() {
+  local before=$1 after=$2 allowed=" $3 " table differing=()
+  while IFS='|' read -r table _; do
+    [[ "$allowed" == *" $table "* ]] && continue
+    if [[ "$(grep "^$table|" "$before")" != "$(grep "^$table|" "$after")" ]]; then differing+=("$table"); fi
+  done <"$before"
+  if [[ ${#differing[@]} -eq 0 ]]; then
+    pass "$4 ($(wc -l <"$before" | tr -d ' ') tables compared)"
+  else
+    fail "$4: tables differ: ${differing[*]}"
+  fi
+}
+
+# The tables that BackupTables.Excluded leaves out of every backup, read from the source so the list cannot drift.
+backup_excluded_tables() {
+  awk '/IReadOnlyDictionary<string, string> Excluded/ { on = 1; next } on && /^    };/ { exit }
+    on && match($0, /\["[a-z_]+"\]/) { print substr($0, RSTART + 2, RLENGTH - 4) }' \
+    "$REPO_ROOT/src/Metashare.Server/Features/Backup/BackupFormat.cs" | tr '\n' ' '
+}
+
+app_state() { docker inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}' "$(dc ps -aq app)"; }
+
+# Every file in the backup directory with its size and modification time. Fails when the directory has no backup.
+backup_listing() {
+  local listing
+  listing=$(docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" --user 0 --entrypoint sh \
+    -v "$CURRENT_SHARE/backups:/b:ro" "$IMAGE" -c 'find /b -mindepth 1 -exec stat -c "%n %s %Y" {} + | sort') ||
+    fail "listing the backup directory failed"
+  [[ "$listing" == *metashare-backup-*.zip* ]] || fail "the backup directory holds no backup: $listing"
+  printf '%s\n' "$listing"
+}
+
+# Waits until the application container has failed at least twice in a row with a nonzero exit code.
+wait_for_failed_start() { # <description>
+  local deadline=$((SECONDS + 150)) state
+  while :; do
+    state=$(app_state)
+    read -r status code restarts <<<"$state"
+    if [[ "$code" != 0 && "$restarts" -ge 2 ]]; then
+      pass "$1 (container $status, exit code $code, $restarts restarts)"
+      return 0
+    fi
+    ((SECONDS < deadline)) || fail "$1: container state '$state' after 150 s"
+    sleep 2
+  done
+}
+
+# Asserts that the share does not serve requests: the proxy has no application to forward to.
+expect_unavailable() { # <label> <description>
+  local i code codes=""
+  for i in 1 2 3 4 5; do
+    code=$(share_https -o /dev/null -w '%{http_code}' "$(share_url /readyz)" 2>/dev/null || echo 000)
+    codes+="$code "
+    code=$(share_https -o /dev/null -w '%{http_code}' "$(share_url /api/web/bootstrap)" 2>/dev/null || echo 000)
+    codes+="$code "
+    sleep 2
+  done
+  if [[ "$codes" =~ ^(502\ )+$ ]]; then pass "$2: /readyz and /api/web/bootstrap answer 502 throughout ($codes)"; else fail "$2: $codes"; fi
+}
+
+scenario_upgrade() {
+  local source_key
+  source_key=$(sed -n 's/.*AdvisoryLockKey = 0x\([0-9A-Fa-f_]*\);.*/\1/p' "$REPO_ROOT/src/Metashare.Server/Data/Migrations/MigrationRunner.cs")
+  expect_eq "$((16#${source_key//_/}))" "$MIGRATION_LOCK_KEY" "the suite holds the same advisory lock key as MigrationRunner"
+  prepare_old_release
+  step "Upgrade: install the earlier release ($OLD_VERSION) with its own deployment files"
+  upgrade_install upgrade "$OLD_DEPLOY" "$OLD_IMAGE" "$UPGRADE_HTTP_PORT" "$UPGRADE_HTTPS_PORT"
+  capture up-version cli version
+  expect_eq "$(out up-version)" "$OLD_VERSION" "the share runs the earlier release"
+  expect_eq "$(migration_count)" "$OLD_MIGRATIONS" "the database has the earlier release's $OLD_MIGRATIONS migrations"
+
+  step "Upgrade: populate the share"
+  populate_share up
+  local data=$POP_DIR
+
+  step "Upgrade: back up before the update, with the guide's block 'backup'"
+  guide_run up-backup backup
+  expect_rc 0 "block 'backup' creates and verifies a backup with the earlier release"
+  [[ -s "$CURRENT_SHARE/backup.json" ]] || fail "backup.json is missing"
+  expect_json up-backup ".intact and .restorable" "the earlier release verifies its own backup as intact and restorable"
+  cp "$CURRENT_SHARE/backup.json" "$WORK/upgrade-backup-old.json"
+  # The new release reads the same file directly, before anything is updated.
+  capture new-verifies-old docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" -v "$CURRENT_SHARE/backups:/data/backups:ro" \
+    "$IMAGE" backup verify "$(jq -r .file "$CURRENT_SHARE/backup.json")" --json
+  expect_rc 0 "the new release accepts the older backup"
+  expect_json new-verifies-old '.restorable and (.pendingMigrations | length) > 0' "and lists the migrations a restore would apply"
+  local listing_before="$WORK/upgrade-backups-before"
+  backup_listing >"$listing_before"
+
+  step "Failed update: a conflicting object stops migration $FAILING_MIGRATION"
+  capture plant psql_q "CREATE TABLE $CONFLICT_TABLE (ops_conflicting_object integer)"
+  expect_rc 0 "a table named $CONFLICT_TABLE exists before the update, as if an operator had created it"
+  # The update replaces the deployment files with the new release's, keeping .env, secrets/, and backups/.
+  cp "$REPO_ROOT/deploy/compose.yaml" "$REPO_ROOT/deploy/compose.caddy.yaml" "$REPO_ROOT/deploy/compose.proxy.yaml" \
+    "$REPO_ROOT/deploy/compose.storage.yaml" "$REPO_ROOT/deploy/Caddyfile" "$REPO_ROOT/deploy/example.env" "$CURRENT_SHARE/"
+  local GUIDE_NEW_IMAGE=$IMAGE GUIDE_OLD_IMAGE=$OLD_IMAGE
+  guide_env env-update
+  guide_run up-update-fail update 240
+  if [[ $RC -ne 0 && $RC -ne 124 ]]; then pass "block 'update' ends with exit $RC instead of reporting a version"; else fail "block 'update' exited $RC"; fi
+  wait_for_failed_start "the application exits with a nonzero status and stays down across restarts"
+  capture up-fail-logs dc logs --no-color app
+  if grep -q "Database migration $FAILING_MIGRATION failed and was rolled back. Cause: 42P07" "$OUT_DIR/up-fail-logs.out"; then
+    pass "the log names the failed migration and the cause"
+  else
+    fail "the log lacks the migration failure: $(grep -i migration "$OUT_DIR/up-fail-logs.out" | tail -n 3)"
+  fi
+  assert_no_secret "$CURRENT_SHARE/secrets/db_password" "the log of the failed start contains no database password" "$OUT_DIR/up-fail-logs.out"
+  assert_no_secret "$CURRENT_SHARE/admin-password" "the log of the failed start contains no account password" "$OUT_DIR/up-fail-logs.out"
+  capture up-fail-status cli status --json
+  if [[ $RC -ne 0 && $RC -ne 6 ]]; then pass "status does not report the share as ready or awaiting setup (exit $RC)"; else fail "status exited $RC"; fi
+  expect_unavailable up-fail "the share serves no requests on the half-migrated database"
+  local applied
+  applied=$(psql_q "SELECT count(*) FILTER (WHERE name = '$FAILING_MIGRATION') || ' ' || count(*) FROM schema_migrations")
+  expect_eq "$applied" "0 $((NEW_MIGRATIONS - 1))" "the failed migration left no trace; the migrations before it stay applied"
+  backup_listing >"$WORK/upgrade-backups-after-fail"
+  if cmp -s "$listing_before" "$WORK/upgrade-backups-after-fail"; then
+    pass "the update made no automatic backup ($(wc -l <"$listing_before" | tr -d ' ') files unchanged)"
+  else
+    fail "the backup directory changed during the update"
+  fi
+
+  step "No in-place downgrade: the earlier release refuses the newer schema"
+  guide_env env-rollback
+  capture up-downgrade dc up -d app
+  expect_rc 0 "docker compose up -d with the earlier image"
+  wait_for_failed_start "the earlier release exits with a nonzero status on the newer schema"
+  capture up-downgrade-logs dc logs --no-color app
+  if grep -q "in-place downgrades are not supported" "$OUT_DIR/up-downgrade-logs.out"; then
+    pass "its log explains that in-place downgrades are not supported"
+  else
+    fail "the downgrade refusal is missing from the log"
+  fi
+  expect_unavailable up-downgrade "the share stays unavailable"
+
+  step "Rollback: the earlier release restores the compatible backup with the guide's block 'rollback'"
+  guide_run up-rollback rollback 300
+  expect_rc 0 "block 'rollback' restores the backup with the earlier release and starts it"
+  if grep -q '"restored":true' "$OUT_DIR/up-rollback.out" && grep -q '"replacedExisting":true' "$OUT_DIR/up-rollback.out" \
+    && grep -q '"migrationsApplied":\[\]' "$OUT_DIR/up-rollback.out"; then
+    pass "the restore replaced the half-migrated share and applied no migration"
+  else
+    fail "rollback output: $(head -c 800 "$OUT_DIR/up-rollback.out")"
+  fi
+  if grep -qx "$OLD_VERSION" "$OUT_DIR/up-rollback.out"; then pass "version reports the earlier release"; else fail "version after the rollback: $(tail -n 1 "$OUT_DIR/up-rollback.out")"; fi
+  expect_eq "$(migration_count)" "$OLD_MIGRATIONS" "the schema is the earlier release's again"
+  expect_eq "$(psql_q "SELECT to_regclass('public.$CONFLICT_TABLE') IS NULL")" "t" "the conflicting table is gone with the replaced share"
+  json_body "$data/admin-signin2.json" '{username: "admin", password: ($p | rtrimstr("\n"))}' --rawfile p "$CURRENT_SHARE/admin-password"
+  web up-rb-admin "$data/admin2.jar" POST /api/web/session "$data/admin-signin2.json"
+  expect_status up-rb-admin 200 "the Administrator signs in with the password from the backup"
+  web up-rb-review "$data/admin2.jar" GET /api/web/admin/restore-review
+  expect_json up-rb-review '.underReview == true' "the restored share is under review"
+  json_body "$data/empty.json" '{}'
+  web up-rb-reopen "$data/admin2.jar" POST /api/web/admin/restore-review/reopen "$data/empty.json"
+  expect_status up-rb-reopen 200 "the Administrator reopens the share"
+  json_body "$data/reader-signin.json" '{username: "opsreader", password: ($p | rtrimstr("\n"))}' --rawfile p "$data/reader-password"
+  web up-rb-reader "$data/reader2.jar" POST /api/web/session "$data/reader-signin.json"
+  expect_status up-rb-reader 200 "the Reader from the backup signs in"
+  json_body "$data/reader-key2.json" '{name: "Library 2", permissions: ["read"]}'
+  web up-rb-reader-key "$data/reader2.jar" POST /api/web/account/api-keys "$data/reader-key2.json"
+  expect_status up-rb-reader-key 201 "the Reader creates a new key (the restore revoked the old one)"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(jq -r .secret "$OUT_DIR/up-rb-reader-key.out")" >"$data/reader-key2.header")
+  : >"$OUT_DIR/up-rb-reader-key.out"
+  expect_catalog "$data/reader-key2.header" up-rb-catalog "the published video from the backup is in the catalog"
+
+  step "Successful update: migrations finish before readiness"
+  capture up-stop dc stop app
+  expect_rc 0 "docker compose stop app (a quiescent database for the comparison)"
+  local statements="$WORK/upgrade-digest.sql" digest_before="$WORK/upgrade-digest-before" digest_after="$WORK/upgrade-digest-after"
+  digest_statements "$statements"
+  digest_run "$statements" "$digest_before"
+  backup_listing >"$listing_before"
+  # Hold the migration lock, so the new release must wait inside its migration step and the waiting is observable.
+  (cd "$CURRENT_SHARE" && docker compose exec -T -e PGAPPNAME=ops-migration-lock postgres psql -U metashare -d metashare \
+    -c "SELECT pg_advisory_lock($MIGRATION_LOCK_KEY)" -c "SELECT pg_sleep(900)") >/dev/null 2>&1 &
+  local holder=$! deadline=$((SECONDS + 30))
+  until [[ "$(psql_q "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'ops-migration-lock' AND l.locktype = 'advisory' AND l.granted")" == 1 ]]; do
+    ((SECONDS < deadline)) || fail "the test could not take the migration lock"
+    sleep 1
+  done
+  pass "the test holds the migration lock"
+  guide_env env-update
+  (
+    guide_run up-update update 600
+    exit "$RC"
+  ) &
+  local updater=$!
+  deadline=$((SECONDS + 120))
+  until [[ "$(docker inspect -f '{{.Config.Image}} {{.State.Running}}' "$(dc ps -aq app)" 2>/dev/null)" == "$IMAGE true" ]]; do
+    ((SECONDS < deadline)) || fail "the new release did not start"
+    sleep 1
+  done
+  local i states=""
+  for i in 1 2 3 4 5 6; do
+    capture up-hold-status cli status --json
+    states+="$RC:$(jq -r .state "$OUT_DIR/up-hold-status.out" 2>/dev/null) "
+    sleep 2
+  done
+  if [[ "$states" =~ ^(4:starting\ )+$ ]]; then
+    pass "while migrations wait, status reports starting (exit 4) every time: $states"
+  else
+    fail "status while the migration lock was held: $states"
+  fi
+  expect_unavailable up-hold "while migrations wait, the share serves no requests"
+  expect_eq "$(migration_count)" "$OLD_MIGRATIONS" "no migration has been applied yet"
+  capture up-release psql_q "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'ops-migration-lock'"
+  wait "$holder" 2>/dev/null || true
+  set +e
+  wait "$updater"
+  RC=$?
+  set -e
+  LAST_CAPTURE=up-update
+  expect_rc 0 "block 'update' finishes once the lock is released"
+  if grep -qx "$IMAGE_VERSION" "$OUT_DIR/up-update.out"; then pass "version reports the new release ($IMAGE_VERSION)"; else fail "update output: $(tail -n 3 "$OUT_DIR/up-update.out")"; fi
+  expect_eq "$(migration_count)" "$NEW_MIGRATIONS" "all $NEW_MIGRATIONS migrations are applied"
+  capture up-logs dc logs --no-color app
+  if grep -q "Database schema is current ($((NEW_MIGRATIONS - OLD_MIGRATIONS)) migrations applied now)" "$OUT_DIR/up-logs.out"; then
+    pass "the log reports the pending migrations as applied at this start"
+  else
+    fail "the log lacks the migration summary"
+  fi
+  if grep -i 'backup' "$OUT_DIR/up-logs.out" | grep -v 'RequestLogging' | grep -q .; then
+    fail "the application log of the update mentions a backup: $(grep -i backup "$OUT_DIR/up-logs.out" | head -n 2)"
+  else
+    pass "the application log of the update mentions no backup"
+  fi
+  capture up-readyz share_https "$(share_url /readyz)"
+  expect_json up-readyz ".status == \"ready\" and .setup == \"complete\" and .version == \"$IMAGE_VERSION\"" "/readyz reports the new release as ready"
+  backup_listing >"$WORK/upgrade-backups-after"
+  if cmp -s "$listing_before" "$WORK/upgrade-backups-after"; then
+    pass "the update made no automatic backup ($(wc -l <"$listing_before" | tr -d ' ') files unchanged)"
+  else
+    fail "the backup directory changed during the update"
+  fi
+
+  step "Successful update: the data survives"
+  capture up-stop2 dc stop app
+  expect_rc 0 "docker compose stop app right after the update"
+  digest_run "$statements" "$digest_after"
+  # schema_migrations gains the new rows by definition (checked above), and the new release's worker schedules and runs
+  # its own recurring jobs in scheduled_actions as soon as it starts.
+  compare_digests "$digest_before" "$digest_after" "schema_migrations scheduled_actions" \
+    "every other table keeps exactly its rows in the earlier release's columns across the update"
+  capture up-start dc up -d app
+  wait_for_cli_status 0 180 "the new release starts again on the migrated database"
+  expect_catalog "$data/reader-key2.header" up-new-catalog "the Reader's key from before the update reads the published video"
+  web up-new-admin "$data/admin3.jar" POST /api/web/session "$data/admin-signin2.json"
+  expect_status up-new-admin 200 "the Administrator signs in with the same password"
+  web up-new-reader "$data/reader3.jar" POST /api/web/session "$data/reader-signin.json"
+  expect_status up-new-reader 200 "the Reader signs in with the same password"
+
+  step "A newer backup is incompatible with the earlier release"
+  guide_run up-backup-new backup
+  expect_rc 0 "block 'backup' with the new release"
+  capture old-verifies-new docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" -v "$CURRENT_SHARE/backups:/data/backups:ro" \
+    "$OLD_IMAGE" backup verify "$(jq -r .file "$CURRENT_SHARE/backup.json")" --json
+  expect_rc 9 "the earlier release refuses a backup of the newer release"
+
+  step "Upgrade: remove the disposable share"
+  capture up-down dc down --volumes --remove-orphans
+  expect_rc 0 "docker compose down --volumes"
+}
+
+scenario_pgmajor() {
+  step "PostgreSQL major: an earlier release pinned PostgreSQL 17"
+  local deploy17="$WORK/pg17-deploy"
+  mkdir -p "$deploy17"
+  cp -R "$REPO_ROOT/deploy/." "$deploy17/"
+  local pins
+  pins=$(grep -c 'image: postgres:18-alpine' "$deploy17/compose.yaml" || true)
+  expect_eq "$pins" "1" "compose.yaml pins exactly one PostgreSQL image, postgres:18-alpine"
+  sed -i.orig 's|image: postgres:18-alpine|image: postgres:17-alpine|' "$deploy17/compose.yaml" && rm -f "$deploy17/compose.yaml.orig"
+  upgrade_install pgmajor "$deploy17" "$IMAGE" "$PGMAJOR_HTTP_PORT" "$PGMAJOR_HTTPS_PORT"
+  capture pg-version-17 psql_q "SHOW server_version_num"
+  if [[ "$(out pg-version-17)" == 17* ]]; then pass "the share runs on PostgreSQL $(out pg-version-17)"; else fail "server version: $(out pg-version-17)"; fi
+
+  step "PostgreSQL major: populate and back up"
+  populate_share pg
+  local data=$POP_DIR
+  guide_run pg-backup backup
+  expect_rc 0 "block 'backup' creates and verifies the backup"
+  capture pg-stop dc stop app
+  local statements="$WORK/pg-digest.sql" before="$WORK/pg-digest-before" after="$WORK/pg-digest-after"
+  digest_statements "$statements"
+  digest_run "$statements" "$before"
+
+  step "PostgreSQL major: only switching the image shows an empty share (the guide's warning)"
+  cp "$REPO_ROOT/deploy/compose.yaml" "$CURRENT_SHARE/compose.yaml"
+  capture pg-switch dc up -d
+  expect_rc 0 "docker compose up -d with the release that pins PostgreSQL 18, on the old volume"
+  wait_for_cli_status 6 180 "status reports awaiting setup: PostgreSQL 18 created a new, empty database next to the old one"
+
+  step "PostgreSQL major: backup, fresh volume, restore with the guide's blocks"
+  guide_run pg-remove pg-major-remove 120
+  expect_rc 0 "block 'pg-major-remove' stops the share and removes the database volume"
+  capture pg-volume docker volume ls -q --filter "name=^${PROJECT}_pgdata$"
+  expect_eq "$(out pg-volume)" "" "the database volume is gone"
+  guide_run pg-restore pg-major-restore 300
+  expect_rc 0 "block 'pg-major-restore' starts PostgreSQL 18 on a fresh volume, restores, and starts the share"
+  if grep -q '"restored":true' "$OUT_DIR/pg-restore.out" && grep -q '"replacedExisting":false' "$OUT_DIR/pg-restore.out" \
+    && grep -q '"apiKeysRevoked":0' "$OUT_DIR/pg-restore.out"; then
+    pass "the restore into the fresh volume needed no confirmation and kept the API keys"
+  else
+    fail "restore output: $(head -c 800 "$OUT_DIR/pg-restore.out")"
+  fi
+  capture pg-status cli status --json
+  expect_rc 0 "status reports ready"
+  capture pg-version-18 psql_q "SHOW server_version_num"
+  if [[ "$(out pg-version-18)" == 18* ]]; then pass "the share now runs on PostgreSQL $(out pg-version-18)"; else fail "server version: $(out pg-version-18)"; fi
+
+  step "PostgreSQL major: the data is the same"
+  capture pg-stop2 dc stop app
+  digest_run "$statements" "$after"
+  # A backup leaves out the tables of BackupTables.Excluded by design (decision record 0018). The restore marks the
+  # share for review (setup_state), logs itself (audit_log), and schedules its post-restore checks (scheduled_actions).
+  local excluded
+  excluded=$(backup_excluded_tables)
+  [[ "$excluded" == *sessions* ]] || fail "could not read BackupTables.Excluded from the source"
+  compare_digests "$before" "$after" "$excluded setup_state audit_log scheduled_actions" \
+    "every table the backup covers is identical after the move, apart from the restore's own review state, log entry, and checks"
+  capture pg-start dc up -d app
+  wait_for_cli_status 0 180 "the share starts again"
+  json_body "$data/admin-signin2.json" '{username: "admin", password: ($p | rtrimstr("\n"))}' --rawfile p "$CURRENT_SHARE/admin-password"
+  web pg-admin "$data/admin2.jar" POST /api/web/session "$data/admin-signin2.json"
+  expect_status pg-admin 200 "the Administrator signs in"
+  json_body "$data/empty.json" '{}'
+  web pg-reopen "$data/admin2.jar" POST /api/web/admin/restore-review/reopen "$data/empty.json"
+  expect_status pg-reopen 200 "the Administrator reopens the share"
+  expect_catalog "$data/reader-key.header" pg-catalog "the Reader's key from before the move still reads the published video"
+
+  step "PostgreSQL major: remove the disposable share"
+  capture pg-down dc down --volumes --remove-orphans
+  expect_rc 0 "docker compose down --volumes"
+}
