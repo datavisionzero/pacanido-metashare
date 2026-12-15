@@ -128,6 +128,38 @@ public sealed class M3ConfirmationTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M3-06")]
+    public async Task Matches_published_through_review_take_the_role_of_the_original_submitter_not_of_the_reviewer()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var tara = await share.AddMemberAsync(world.Admin, "trusted_contributor", "tara");
+        await world.Admin.SetMinimumConfirmationsAsync(3);
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Quiet harbor" }),
+            M2Scenario.Create("b", "video", new { title = "Lantern bridge" }));
+        await M2Scenario.SetSettingAsync(share, "contributions.direct_publication", "false");
+        var (plainHash, trustedHash) = (HashScenario.Hash(7), HashScenario.Hash(8));
+
+        // A Contributor's match approved by the Administrator stays probable and keeps the Contributor as supplier.
+        var plain = await world.Carla.SubmitForReviewAsync(new { @ref = ids["a"], type = "video", action = "edit", baseRevision = 1,
+            document = new JsonObject { ["title"] = "Quiet harbor" }, versions = new[] { new { oshash = plainHash } } });
+        // A Trusted Contributor's match waits for review; the author is demoted before the approval.
+        var trusted = await tara.SubmitForReviewAsync(new { @ref = ids["b"], type = "video", action = "edit", baseRevision = 1,
+            document = new JsonObject { ["title"] = "Lantern bridge" }, versions = new[] { new { oshash = trustedHash } } });
+        await world.Admin.ChangeRoleAsync(tara.Id(), "contributor");
+        await world.Admin.ApproveAsync(plain, 1);
+        await world.Admin.ApproveAsync(trusted, 1);
+
+        Assert.Equal(("probable", "exact"), (await HashScenario.LookupConfidenceAsync(api, plainHash), await HashScenario.LookupConfidenceAsync(api, trustedHash)));
+        Assert.Equal([$"carla|contributor", $"tara|trusted_contributor"], await DatabaseSnapshot.TakeAsync(share.Database, $"""
+            SELECT m.username || '|' || a.supplier_role FROM hash_associations a JOIN members m ON m.id = a.supplied_by
+            WHERE a.hash IN ('{plainHash}', '{trustedHash}') ORDER BY a.hash
+            """));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-06")]
     public async Task Consented_technical_details_fill_only_fields_that_are_still_empty()
     {
         await using var share = await TestShare.StartAsync(postgres);

@@ -245,4 +245,98 @@ public sealed class M3ArchivalTests(PostgresFixture postgres)
         Assert.Equal("Relay notes", (await M2Scenario.RecordAsync(world.Reader, ids["b"]))["title"]!.GetValue<string>());
         await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["b"], "video", 1, new { title = "Relay notes (restored)" }));
     }
+    [Fact]
+    [Trait("Case", "M3-08")]
+    public async Task Reassigning_or_blocking_the_last_version_archives_the_video_in_the_same_decision()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Pebble beach" }),
+            M2Scenario.Create("b", "video", new { title = "Quarry lake" }),
+            M2Scenario.Create("c", "video", new { title = "Saltmarsh" }));
+        var (a, b, c) = (ids["a"], ids["b"], ids["c"]);
+        var (moving, blocking) = (HashScenario.Hash(90), HashScenario.Hash(91));
+        var movingVersion = await world.Carla.AddVersionAsync(a, moving);
+        await world.Reader.ConfirmAsync(a, movingVersion);
+        var blockingVersion = await world.Carla.AddVersionAsync(c, blocking);
+        await world.Cleo.ReportAsync(a, movingVersion, "This file is the other film.", b);
+        await world.Cleo.ReportAsync(c, blockingVersion, "Two films share this hash.");
+
+        // Reassignment of the only version: the decision states the archival and the source is archived at once.
+        var movingAssociation = await HashScenario.LiveAssociationAsync(share, moving);
+        Assert.True((await world.Admin.ReportedMatchAsync(movingAssociation))["archivesVideo"]!.GetValue<bool>());
+        Assert.Equal("consequence_changed", (await world.Admin.FailAsync(HttpMethod.Post, $"/api/web/review/match-reports/{movingAssociation}/decide",
+            new { decision = "reassign", reason = "Belongs to the other film.", expectArchival = false, targetVideoId = b }, HttpStatusCode.Conflict)).Code);
+        var reassigned = await world.Admin.DecideAsync(movingAssociation,
+            new { decision = "reassign", reason = "Belongs to the other film.", expectArchival = true, targetVideoId = b });
+        Assert.Equal([a], reassigned["archivedVideoIds"]!.AsArray().Select(v => v!.GetValue<string>()));
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, a));
+        Assert.Equal("last_version_lost", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT cause FROM record_archivals WHERE record_id = '{a}' AND ended_at IS NULL"));
+        var moved = Assert.Single((await world.Reader.VisibleVersionsAsync(b))!);
+        Assert.Equal((moving, 0), (moved.Oshash, moved.Confirmations));
+
+        // Blocking the only version archives the video the same way.
+        var blocked = await world.Admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, blocking),
+            new { decision = "block", reason = "Known collision.", expectArchival = true });
+        Assert.Equal([c], blocked["archivedVideoIds"]!.AsArray().Select(v => v!.GetValue<string>()));
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, c));
+        Assert.Equal("last_version_lost", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT cause FROM record_archivals WHERE record_id = '{c}' AND ended_at IS NULL"));
+        Assert.Null(await world.Reader.VisibleVersionsAsync(c));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-08")]
+    public async Task An_archival_that_no_longer_follows_at_approval_needs_a_fresh_decision_and_keeps_the_video_published()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var videoId = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = "Thistle down" })))["a"];
+        var only = await world.Carla.AddVersionAsync(videoId, HashScenario.Hash(92));
+
+        // Submitted as a removal of the last version, the proposal would archive the video.
+        var submissionId = await world.Carla.SubmitForReviewAsync(RemoveVersions(videoId, 1, "Thistle down", [only]));
+        // Another member adds a version meanwhile, so approval would no longer archive anything.
+        await world.Cleo.AddVersionAsync(videoId, HashScenario.Hash(93));
+
+        Assert.Equal("consequence_changed", (await world.Admin.FailAsync(HttpMethod.Post, $"/api/web/review/submissions/{submissionId}/approve",
+            new { revision = 1 }, HttpStatusCode.Conflict)).Code);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, videoId));
+        Assert.Equal(2, (await world.Reader.VisibleVersionsAsync(videoId))!.Count);
+
+        // The fresh decision removes the version and the video stays published with the other one.
+        await world.Admin.ApproveAsync(submissionId, 1);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, videoId));
+        Assert.Equal(HashScenario.Hash(93), Assert.Single((await world.Reader.VisibleVersionsAsync(videoId))!).Oshash);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, $"SELECT count(*) FROM record_archivals WHERE record_id = '{videoId}'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-08")]
+    public async Task Automatic_approval_never_archives_a_video_and_leaves_the_changed_consequence_to_a_reviewer()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.EnableAutomaticApprovalAsync(hours: 24);
+        var videoId = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = "Fern hollow" })))["a"];
+        var first = await world.Carla.AddVersionAsync(videoId, HashScenario.Hash(94));
+        var second = await world.Carla.AddVersionAsync(videoId, HashScenario.Hash(95));
+
+        // Removing one of two versions is eligible for automatic approval.
+        var submissionId = await world.Carla.SubmitForReviewAsync(RemoveVersions(videoId, 1, "Fern hollow", [first]));
+        Assert.Contains("submission.automatic_approval:pending", await ReviewScenario.ActionsAsync(share, submissionId));
+
+        // A Moderator removes the other version meanwhile; the timed approval would now archive the video.
+        await world.Admin.RemoveVersionDirectlyAsync(videoId, second, expectArchival: false, "Wrong film.");
+        share.Clock.Advance(TimeSpan.FromHours(25));
+        await share.RunDueActionsAsync();
+
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, videoId));
+        Assert.Single((await world.Reader.VisibleVersionsAsync(videoId))!);
+        var stored = await DatabaseSnapshot.ScalarAsync<string>(share.Database,
+            $"SELECT status || '|' || coalesce(auto_approve_at::text, 'none') || '|' || coalesce(review_issues::text, '') FROM submissions WHERE id = '{submissionId}'");
+        Assert.StartsWith("pending|none|", stored, StringComparison.Ordinal);
+        Assert.Contains("consequence_changed", stored, StringComparison.Ordinal);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, $"SELECT count(*) FROM record_archivals WHERE record_id = '{videoId}'"));
+    }
 }

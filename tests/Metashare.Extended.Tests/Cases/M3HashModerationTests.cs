@@ -160,6 +160,7 @@ public sealed class M3HashModerationTests(PostgresFixture postgres)
             versions.Add(await world.Carla.AddVersionAsync(a, hash, "Upload"));
         }
         await world.Cleo.ConfirmAsync(a, versions[2]);
+        await world.Reader.ConfirmAsync(a, versions[0]);
         var reportIds = new List<Guid>();
         for (var i = 0; i < hashes.Length; i++)
         {
@@ -181,10 +182,12 @@ public sealed class M3HashModerationTests(PostgresFixture postgres)
         Assert.Equal("consequence_changed", (await world.Admin.FailAsync(HttpMethod.Post, $"/api/web/review/match-reports/{associations[1]}/decide",
             new { decision = "remove", reason = "Wrong film.", expectArchival = true }, HttpStatusCode.Conflict)).Code);
 
-        // Dismissal: the match stays as it was.
+        // Dismissal: the match stays as it was, with its confirmations.
         await world.Admin.DecideAsync(associations[0], new { decision = "dismiss", reason = "The match is correct." });
         Assert.True(await HashScenario.ResolvesAsync(api, hashes[0]));
         Assert.Equal("dismissed", await HashScenario.ReportStatusAsync(share, reportIds[0]));
+        Assert.Equal((versions[0], 1), (await world.Reader.VisibleVersionsAsync(a))!.Where(v => v.Id == versions[0]).Select(v => (v.Id, v.Confirmations)).Single());
+        Assert.Equal(1L, await HashScenario.CountedConfirmationsAsync(share, associations[0]));
 
         // Removal: the hash stops resolving and the version leaves the video; the history keeps who and why.
         await world.Admin.DecideAsync(associations[1], new { decision = "remove", reason = "Wrong film.", expectArchival = false });
@@ -236,5 +239,148 @@ public sealed class M3HashModerationTests(PostgresFixture postgres)
         Assert.Equal(4, (await world.Cleo.NoticesAsync("hash_report_decided")).Count);
         Assert.Equal(4, (await world.Cleo.GetAsync<JsonObject>("/api/web/match-reports"))["items"]!.AsArray().Count);
         Assert.Contains((await world.Reader.VisibleVersionsAsync(a))!, v => v.Id == anchor);
+    }
+    [Fact]
+    [Trait("Case", "M3-07")]
+    public async Task A_block_is_checked_again_at_publication_so_an_earlier_submission_cannot_restore_the_blocked_match()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Copper kettle" }),
+            M2Scenario.Create("b", "video", new { title = "Northern ferry" }));
+        var (a, b) = (ids["a"], ids["b"]);
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        await world.Cleo.AddVersionAsync(b, HashScenario.Hash(41));
+
+        // Carla's proposal adds the hash to video a and waits for review.
+        var hash = HashScenario.Hash(40);
+        var pending = await world.Carla.SubmitForReviewAsync(EditWithVersions(a, 1, "Copper kettle (restored)", hash));
+
+        // Meanwhile the hash goes live on video b, is reported, and is blocked as a known collision.
+        var versionOnB = await world.Cleo.AddVersionAsync(b, hash);
+        await world.Reader.ReportAsync(b, versionOnB, "Two different films share this hash.");
+        await world.Admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, hash), new { decision = "block", reason = "Known collision.", expectArchival = false });
+        Assert.Equal(0L, await HashScenario.LiveAssociationAsync(share, hash));
+
+        // Approving the earlier submission is refused: the block is checked again at publication.
+        using (var approval = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{pending}/approve", new { revision = 1 }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, approval.StatusCode);
+            Assert.Contains("hash_blocked", await approval.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal("Copper kettle", (await M2Scenario.RecordAsync(world.Reader, a))["title"]!.GetValue<string>());
+        Assert.Empty((await world.Reader.VisibleVersionsAsync(a))!);
+        Assert.Equal(0L, await HashScenario.LiveAssociationAsync(share, hash));
+        Assert.False(await HashScenario.ResolvesAsync(api, hash));
+        Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, $"SELECT count(*) FROM hash_blocks WHERE hash = '{hash}' AND lifted_at IS NULL"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-07")]
+    public async Task Reports_on_a_match_that_ends_another_way_close_as_obsolete_and_the_reporters_are_told_once()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var tara = await share.AddMemberAsync(world.Admin, "trusted_contributor", "tara");
+        var videoId = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = "Granite quarry" })))["a"];
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        await world.Carla.AddVersionAsync(videoId, HashScenario.Hash(51));
+        var hash = HashScenario.Hash(50);
+        var versionId = await world.Carla.AddVersionAsync(videoId, hash);
+        var association = await HashScenario.LiveAssociationAsync(share, hash);
+        var cleoReport = await world.Cleo.ReportAsync(videoId, versionId, "This file is a different film.");
+        var rheaReport = await world.Reader.ReportAsync(videoId, versionId, "Wrong film.");
+
+        // A Trusted Contributor's edit removes the reported version; the reports did not decide it.
+        await tara.PublishDirectlyAsync(new
+        {
+            @ref = videoId, type = "video", action = "edit", baseRevision = 1,
+            document = new JsonObject { ["title"] = "Granite quarry" }, removedVersions = new[] { versionId },
+        });
+        Assert.False(await HashScenario.ResolvesAsync(api, hash));
+
+        // Both reports are closed as obsolete, each reporter hears it once, and the queue no longer lists the match.
+        Assert.Equal(["obsolete", "obsolete"], [await HashScenario.ReportStatusAsync(share, cleoReport), await HashScenario.ReportStatusAsync(share, rheaReport)]);
+        Assert.Single(await world.Cleo.NoticesAsync("hash_report_closed", cleoReport));
+        Assert.Single(await world.Reader.NoticesAsync("hash_report_closed", rheaReport));
+        Assert.Empty(await world.Cleo.NoticesAsync("hash_report_decided"));
+        Assert.Equal("obsolete", (await world.Reader.GetAsync<JsonObject>($"/api/web/match-reports/{rheaReport}"))["status"]!.GetValue<string>());
+        Assert.Empty((await world.Admin.GetAsync<JsonObject>("/api/web/review/match-reports"))["items"]!.AsArray());
+        Assert.Equal("no_open_reports", (await M2Scenario.ExpectErrorAsync(
+            await world.Admin.TryDecideAsync(association, new { decision = "dismiss", reason = "Late." }), HttpStatusCode.Conflict)).Code);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-07")]
+    public async Task Deciding_a_report_on_an_archived_video_never_republishes_it_and_keeps_its_archival()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Silent harbor" }),
+            M2Scenario.Create("b", "video", new { title = "Winter orchard" }));
+        var a = ids["a"];
+        var (kept, removed) = (HashScenario.Hash(60), HashScenario.Hash(61));
+        var keptVersion = await world.Carla.AddVersionAsync(a, kept);
+        var removedVersion = await world.Carla.AddVersionAsync(a, removed);
+        await world.Cleo.ReportAsync(a, keptVersion, "Is this the right film?");
+        await world.Reader.ReportAsync(a, removedVersion, "This is the trailer.");
+        await world.Admin.ArchiveAsync(a, "Duplicate of another record.");
+        const string ArchivalSql = "SELECT cause || '|' || reason || '|' || archived_at::text FROM record_archivals WHERE record_id = '{0}' AND ended_at IS NULL";
+        var archival = await DatabaseSnapshot.ScalarAsync<string>(share.Database, string.Format(ArchivalSql, a));
+        Assert.StartsWith("manual|Duplicate of another record.|", archival, StringComparison.Ordinal);
+
+        // A dismissal and a removal on the archived video both take effect without publishing it again.
+        await world.Admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, kept), new { decision = "dismiss", reason = "The match is correct." });
+        await world.Admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, removed), new { decision = "remove", reason = "The trailer.", expectArchival = false });
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, a));
+        Assert.Equal(archival, await DatabaseSnapshot.ScalarAsync<string>(share.Database, string.Format(ArchivalSql, a)));
+        Assert.Null(await world.Reader.VisibleVersionsAsync(a));
+        Assert.Equal("removed", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT state FROM hash_associations WHERE hash = '{removed}'"));
+        Assert.Equal("live", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT state FROM hash_associations WHERE hash = '{kept}'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M2-06")]
+    [Trait("Case", "M3-07")]
+    public async Task Hash_reports_survive_the_reporters_demotion_and_suspension_and_are_still_decided()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var videoId = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = "Amber valley" })))["a"];
+        var other = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("b", "video", new { title = "Basalt coast" })))["b"];
+        await world.Admin.AddVersionAsync(videoId, HashScenario.Hash(71));
+        var hash = HashScenario.Hash(70);
+        var versionId = await world.Admin.AddVersionAsync(videoId, hash);
+        var association = await HashScenario.LiveAssociationAsync(share, hash);
+
+        // Carla reports the match and has an open catalog edit; Cleo reports it too.
+        var carlaReport = await world.Carla.ReportAsync(videoId, versionId, "This is a different film.");
+        var cleoReport = await world.Cleo.ReportAsync(videoId, versionId, "Wrong film.");
+        var edit = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(other, "video", 1, new { title = "Basalt coast (1971)" }));
+
+        // Demotion to Reader closes the catalog edit but keeps the report; suspension with closure keeps Cleo's.
+        await world.Admin.ChangeRoleAsync(world.Carla.Id(), "reader");
+        await world.Admin.SuspendAsync(world.Cleo.Id(), new { openSubmissions = "close" });
+        Assert.StartsWith("closed/", await ReviewScenario.SubmissionStateAsync(share, edit), StringComparison.Ordinal);
+        Assert.Equal(["open", "open"], [await HashScenario.ReportStatusAsync(share, carlaReport), await HashScenario.ReportStatusAsync(share, cleoReport)]);
+        var entry = Assert.Single((await world.Admin.GetAsync<JsonObject>("/api/web/review/match-reports"))["items"]!.AsArray());
+        Assert.Equal((association, 2), (entry!["associationId"]!.GetValue<long>(), entry["openReports"]!.GetValue<int>()));
+
+        // As a Reader, Carla still sees and updates her own report.
+        await world.Carla.SignInAsync("carla");
+        Assert.Single((await world.Carla.GetAsync<JsonObject>("/api/web/match-reports"))["items"]!.AsArray());
+        using (var repeat = await world.Carla.TryReportAsync(videoId, versionId, "It is the sequel, not this film."))
+        {
+            Assert.Equal((HttpStatusCode.OK, "updated"), (repeat.StatusCode, (await MemberClient.Read<JsonObject>(repeat))["outcome"]!.GetValue<string>()));
+        }
+
+        // The decision resolves both reports, and each reporter is told once.
+        await world.Admin.DecideAsync(association, new { decision = "remove", reason = "A different film.", expectArchival = false });
+        Assert.Equal(["removed", "removed"], [await HashScenario.ReportStatusAsync(share, carlaReport), await HashScenario.ReportStatusAsync(share, cleoReport)]);
+        Assert.Single(await world.Carla.NoticesAsync("hash_report_decided", carlaReport));
+        Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
+            $"SELECT count(*) FROM notifications WHERE member_id = '{world.Cleo.Id()}' AND kind = 'hash_report_decided' AND subject_id = '{cleoReport}'"));
     }
 }
