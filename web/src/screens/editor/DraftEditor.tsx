@@ -24,7 +24,7 @@ export interface DraftEditorProps {
   items: ProposalItem[];
   mainRef: string;
   catalogChanges?: CatalogChange[];
-  focus?: { ref?: string | null; field?: string | null } | null;
+  focus?: { ref?: string | null; field?: string | null; message?: string | null } | null;
 }
 
 /**

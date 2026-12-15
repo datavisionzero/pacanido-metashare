@@ -30,6 +30,8 @@ import { clearHandoff, peekHandoff } from './editorHandoff';
 interface FocusState {
   focusRef?: string;
   focusField?: string;
+  /** The preview's message about the focused field. */
+  focusMessage?: string;
   /** The element id of a conflict to show, when the preview links to it. */
   focusConflict?: string;
 }
@@ -273,7 +275,15 @@ export function DraftEditorPage() {
         items={items}
         mainRef={main.ref}
         catalogChanges={handoff ? [] : (data.catalogChanges ?? [])}
-        focus={state ? { ref: state.focusRef ?? null, field: state.focusField ?? null } : null}
+        focus={
+          state
+            ? {
+                ref: state.focusRef ?? null,
+                field: state.focusField ?? null,
+                message: state.focusMessage ?? null,
+              }
+            : null
+        }
       />
     </div>
   );

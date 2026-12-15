@@ -83,7 +83,7 @@ export function errorTarget(
   path: string,
   items: readonly ProposalItem[],
 ): { ref: string | null; field: string | null } {
-  const match = /^items\[(\d+)\](?:\.document)?\.?([A-Za-z]+)?/.exec(path);
+  const match = /^items\[(\d+)\](?:\.document)?\.?([A-Za-z][A-Za-z0-9]*)?/.exec(path);
   if (!match) return { ref: null, field: null };
   const item = items[Number(match[1])];
   return { ref: item?.ref ?? null, field: match[2] && match[2] !== 'ref' ? match[2] : null };

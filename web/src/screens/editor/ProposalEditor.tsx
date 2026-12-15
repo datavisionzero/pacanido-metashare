@@ -1,13 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { PenLine, Trash2 } from 'lucide-react';
-import { api, isApiError, useDrafts, type ProposalItem, type RecordType } from '../../api';
+import {
+  api,
+  isApiError,
+  useActiveProfile,
+  useDrafts,
+  type ProposalItem,
+  type RecordType,
+} from '../../api';
 import { Badge, Button, ConfirmDialog, Dialog, Notice } from '../../components';
 import { itemTitle, nextRef, removeItem, replaceItem } from '../../lib/proposal';
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
-import { groupLabel, groupsOf, primaryField } from '../../lib/recordSchema';
+import { formFor, profileFieldsOf } from '../../lib/profileForms';
+import { groupLabel, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
-import { RecordForm } from './RecordForm';
+import { editorGroups, RecordForm } from './RecordForm';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';
@@ -20,8 +28,8 @@ export interface ProposalEditorProps {
   errors?: readonly ItemFieldError[];
   /** The saved draft, so linked edits that belong to another draft can be explained. */
   draftId?: string | null;
-  /** A record and field to focus on open, for example from a preview error. */
-  focus?: { ref?: string | null; field?: string | null } | null;
+  /** A record and field to focus on open, for example from a preview error with its message. */
+  focus?: { ref?: string | null; field?: string | null; message?: string | null } | null;
   /** Shown above the main form, for example save problems or conflicts. */
   notices?: ReactNode;
 }
@@ -33,6 +41,11 @@ interface OpenRecord {
   added: boolean;
   /** Links a newly proposed record where the member asked for it. */
   attach?: (ref: string) => void;
+}
+
+/** The document field of an error path such as `alternativeNames[3]`. */
+function baseField(path: string | null | undefined): string | null {
+  return path ? (/^[A-Za-z][A-Za-z0-9]*/.exec(path)?.[0] ?? null) : null;
 }
 
 function errorsFor(errors: readonly ItemFieldError[], ref: string): Record<string, string> {
@@ -59,7 +72,31 @@ export function ProposalEditor({
 }: ProposalEditorProps) {
   const { nameOf, remember } = useProposalNames(items);
   const drafts = useDrafts();
+  const profile = useActiveProfile().data;
   const main = items.find((item) => item.ref === mainRef) ?? items[0];
+  // The preview's message for the focused field stays beside it until the member changes that field.
+  const [focusError] = useState(() => {
+    const field = baseField(focus?.field);
+    if (!focus?.message || !field) return null;
+    const target = items.find((item) => item.ref === focus.ref) ?? main;
+    if (!target) return null;
+    return {
+      ref: target.ref,
+      field,
+      message: focus.message,
+      value: JSON.stringify(target.document[field] ?? null),
+    };
+  });
+  const shownErrors: readonly ItemFieldError[] = (() => {
+    if (!focusError) return errors;
+    const target = items.find((item) => item.ref === focusError.ref);
+    const unchanged =
+      target && JSON.stringify(target.document[focusError.field] ?? null) === focusError.value;
+    const covered = errors.some(
+      (error) => error.ref === focusError.ref && error.field === focusError.field,
+    );
+    return unchanged && !covered ? [...errors, focusError] : errors;
+  })();
   // A focus target in a linked record opens that record's dialog right away.
   const [open, setOpen] = useState<OpenRecord | null>(() => {
     const target = focus?.ref ? items.find((item) => item.ref === focus.ref) : undefined;
@@ -72,7 +109,7 @@ export function ProposalEditor({
     if (!focus?.ref && !focus?.field) return;
     const target = items.find((item) => item.ref === focus.ref) ?? main;
     if (!target || target.ref !== main?.ref) return;
-    const field = focus.field ?? primaryField(target.type);
+    const field = baseField(focus.field) ?? primaryField(target.type);
     const element = document.getElementById(fieldId(target.ref, field));
     element?.focus();
     if (typeof element?.scrollIntoView === 'function') element.scrollIntoView({ block: 'center' });
@@ -158,7 +195,10 @@ export function ProposalEditor({
     section?.focus();
     if (typeof section?.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
   };
-  const groups = [...groupsOf(main.type), ...(main.type === 'video' ? ['versions' as const] : [])];
+  const groups = [
+    ...editorGroups(main.type, profileFieldsOf(formFor(profile, main.type)).length > 0),
+    ...(main.type === 'video' ? ['versions' as const] : []),
+  ];
 
   return (
     <div className="proposal-layout">
@@ -180,7 +220,7 @@ export function ProposalEditor({
           item={main}
           items={items}
           onChange={update}
-          errors={errorsFor(errors, main.ref)}
+          errors={errorsFor(shownErrors, main.ref)}
           nameOf={nameOf}
           onRemember={remember}
           onPropose={propose}
@@ -251,7 +291,7 @@ export function ProposalEditor({
           key={open.item.ref}
           open={open}
           items={items}
-          errors={errorsFor(errors, open.item.ref)}
+          errors={errorsFor(shownErrors, open.item.ref)}
           nameOf={nameOf}
           onRemember={remember}
           onPropose={proposeQuick}

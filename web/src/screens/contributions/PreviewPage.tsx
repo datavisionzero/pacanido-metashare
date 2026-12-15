@@ -269,7 +269,11 @@ export function PreviewPage() {
         editorLink={(message, text) => (
           <Link
             to={draftPath(draftId)}
-            state={{ focusRef: message.ref ?? undefined, focusField: message.field ?? undefined }}
+            state={{
+              focusRef: message.ref ?? undefined,
+              focusField: message.field ?? undefined,
+              focusMessage: message.field ? message.message : undefined,
+            }}
           >
             {text}
           </Link>
