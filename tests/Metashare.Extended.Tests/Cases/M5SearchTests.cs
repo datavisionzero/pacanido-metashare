@@ -45,13 +45,16 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         var title = (await Search("videos", "morning tide")).Items.Single();
         Assert.Equal(("Harbor at Dawn", "Morning Tide"), (title.Str("title"), title.Str("matchedName")));
         // Minor typos: a missing, a swapped, and a wrong letter.
-        foreach (var typo in new[] { "Muler", "Jürgne", "Odete Varga", "Harbr at Dawn" })
+        foreach (var (typo, collection, expected) in new[]
         {
-            var collection = typo.StartsWith("Harb", StringComparison.Ordinal) ? "videos" : "people";
+            ("Muler", "people", ids["p"]), ("Jürgne", "people", ids["p"]),
+            ("Odete Varga", "people", ids["q"]), ("Harbr at Dawn", "videos", ids["v"]),
+        })
+        {
             var page = await Search(collection, typo);
             Assert.True(page.Total >= 1, $"No result for a minor typo ({typo}).");
+            Assert.Equal(expected, page.Items[0].Str("id"));
         }
-        Assert.Equal(ids["q"], (await Search("people", "Odete Varga")).Items[0].Str("id"));
         // Primary title and two alternatives all contain "harbor": still one result, under the primary title.
         var harbor = await Search("videos", "harbor");
         Assert.Equal(1, harbor.Total);
@@ -60,6 +63,9 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         // Exact matches rank first; a short query is not typo-matched.
         Assert.Equal(0, (await Search("videos", "Fiel")).Items.Count(i => i.Str("id") != ids["w"]));
         Assert.Equal(0, (await Search("people", "zzzz")).Total);
+        // A four-character typo ("Vrga" for "Varga") finds nothing, while the same typo in a longer query does.
+        Assert.Equal(0, (await Search("people", "Vrga")).Total);
+        Assert.Equal(ids["q"], (await Search("people", "Odette Vrga")).Items[0].Str("id"));
         // The record ID matches exactly.
         Assert.Equal(ids["v"], (await Search("videos", ids["v"])).Items.Single().Str("id"));
 
