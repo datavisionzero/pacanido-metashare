@@ -46,6 +46,10 @@ import { MatchReportPage } from '../screens/hashes/MatchReportPage';
 import { MatchReportsPage } from '../screens/hashes/MatchReportsPage';
 import { OwnMatchReportPage, OwnMatchReportsPage } from '../screens/hashes/OwnMatchReports';
 import { RecordPage } from '../screens/record/RecordPage';
+import { ContentReportPage } from '../screens/reports/ContentReportPage';
+import { ContentReportsPage } from '../screens/reports/ContentReportsPage';
+import { InspectRecordPage } from '../screens/reports/InspectRecordPage';
+import { OwnContentReportPage, OwnContentReportsPage } from '../screens/reports/OwnContentReports';
 import { ArchivePage } from '../screens/archive/ArchivePage';
 import { ArchivedRecordPage } from '../screens/archive/ArchivedRecordPage';
 import { MergePage } from '../screens/archive/MergePage';
@@ -198,6 +202,29 @@ export function SignedInRoutes() {
         <Route path="review/hash-reports/:associationId" element={moderator(<MatchReportPage />)} />
         <Route path="review/blocked-hashes" element={moderator(<HashBlocksPage />)} />
         <Route path="review/match-cleanup" element={moderator(<MatchCleanupPage />)} />
+        {/* Community content reports: the member's own reports (every role), catalog review, and profile reports. */}
+        <Route path="contributions/content-reports" element={<OwnContentReportsPage />} />
+        <Route path="contributions/content-reports/:reportId" element={<OwnContentReportPage />} />
+        <Route
+          path="review/content-reports"
+          element={moderator(<ContentReportsPage area="catalog" />)}
+        />
+        <Route
+          path="review/content-reports/records/:recordId"
+          element={moderator(<InspectRecordPage />)}
+        />
+        <Route
+          path="review/content-reports/:subjectKey"
+          element={moderator(<ContentReportPage area="catalog" />)}
+        />
+        <Route
+          path="admin/profile-reports"
+          element={administrator(<ContentReportsPage area="profiles" />)}
+        />
+        <Route
+          path="admin/profile-reports/:subjectKey"
+          element={administrator(<ContentReportPage area="profiles" />)}
+        />
         {/* Archival, reactivation, and merges of published duplicates. */}
         <Route path="review/archive" element={moderator(<ArchivePage />)} />
         <Route path="review/archive/:recordId" element={moderator(<ArchivedRecordPage />)} />

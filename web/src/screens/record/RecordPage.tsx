@@ -48,6 +48,9 @@ import { VersionList } from './VersionList';
 import { RecordPortrait, VideoCover, VideoGallery } from './RecordArtwork';
 import { useGalleryViewer } from './useGalleryViewer';
 import { coverOf, singleImageOf } from '../../lib/artwork';
+import { RecordReportMenu, ReportSectionButton } from '../reports/ReportActions';
+import { reportableFields } from '../reports/reportLabels';
+import { RecordRestrictionNotice, WithheldRecordNotice } from '../reports/Restricted';
 import './RecordPage.css';
 
 /** The most published file versions a video can have. Confirming an existing match stays possible at the limit. */
@@ -60,7 +63,7 @@ export function RecordPage() {
 
   if (record.isPending) return <LoadingState label="Loading the record" />;
   if (record.isError) {
-    if (isApiError(record.error) && record.error.status === 404) return <RecordNotFound />;
+    if (isApiError(record.error) && record.error.status === 404) return <RecordNotFound id={id} />;
     return (
       <ServiceFailureState
         headingLevel={1}
@@ -77,21 +80,25 @@ export function RecordPage() {
   );
 }
 
-function RecordNotFound() {
+function RecordNotFound({ id }: { id: string }) {
   useDocumentTitle('Record not found');
   return (
-    <EmptyState
-      icon={<FileQuestion />}
-      headingLevel={1}
-      title="This record is not available"
-      actions={
-        <ButtonLink to="/browse/videos" variant="secondary">
-          Browse the catalog
-        </ButtonLink>
-      }
-    >
-      <p>It may not be published yet, or the link may be mistyped.</p>
-    </EmptyState>
+    <>
+      {/* Reviewers learn whether the record is withheld after a content report; members see the neutral state. */}
+      <WithheldRecordNotice recordId={id} />
+      <EmptyState
+        icon={<FileQuestion />}
+        headingLevel={1}
+        title="This record is not available"
+        actions={
+          <ButtonLink to="/browse/videos" variant="secondary">
+            Browse the catalog
+          </ButtonLink>
+        }
+      >
+        <p>It may not be published yet, or the link may be mistyped.</p>
+      </EmptyState>
+    </>
   );
 }
 
@@ -166,11 +173,27 @@ interface DetailRow {
 }
 
 /** A labelled list of details. Rows without a value are left out by the caller. */
-function DetailSection({ id, title, rows }: { id: string; title: string; rows: DetailRow[] }) {
+function DetailSection({
+  id,
+  title,
+  rows,
+  report,
+}: {
+  id: string;
+  title: string;
+  rows: DetailRow[];
+  /** The record and the section's fields, for the section's Report action. */
+  report?: { record: RecordView; fields: readonly string[] };
+}) {
   if (rows.length === 0) return null;
   return (
     <section className="record-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      <div className="section-title-row">
+        <h2 id={id}>{title}</h2>
+        {report && (
+          <ReportSectionButton record={report.record} fields={report.fields} section={title} />
+        )}
+      </div>
       <dl className="detail-list">
         {rows.map((row) => (
           <div key={row.term}>
@@ -318,17 +341,34 @@ function VideoRecord({ record }: { record: RecordView }) {
         <div className="record-actions">
           {canContribute && <EditAction record={record} />}
           <RecordManagementActions record={record} />
+          <RecordReportMenu record={record} />
         </div>
       </header>
 
       <LockNotice record={record} canContribute={canContribute} />
       <RecordManagementNotices record={record} />
+      <RecordRestrictionNotice recordId={record.id} />
 
       {description && <p className="record-description">{description}</p>}
 
-      <DetailSection id="people-heading" title="People" rows={people} />
-      <DetailSection id="classification-heading" title="Classification" rows={classification} />
-      <DetailSection id="source-heading" title="Source" rows={source} />
+      <DetailSection
+        id="people-heading"
+        title="People"
+        rows={people}
+        report={{ record, fields: ['credits'] }}
+      />
+      <DetailSection
+        id="classification-heading"
+        title="Classification"
+        rows={classification}
+        report={{ record, fields: ['categoryIds', 'genreIds', 'tagIds'] }}
+      />
+      <DetailSection
+        id="source-heading"
+        title="Source"
+        rows={source}
+        report={{ record, fields: ['sourceId', 'sourceUrl'] }}
+      />
       <VideoGallery record={record} viewer={gallery} />
       {alternativeTitles.length > 0 && (
         <section className="record-section" aria-labelledby="alternative-titles-heading">
@@ -472,12 +512,19 @@ function NamedRecord({ record }: { record: RecordView }) {
         <div className="record-actions">
           {canContribute && <EditAction record={record} />}
           <RecordManagementActions record={record} />
+          <RecordReportMenu record={record} />
         </div>
       </header>
       <LockNotice record={record} canContribute={canContribute} />
       <RecordManagementNotices record={record} />
+      <RecordRestrictionNotice recordId={record.id} />
       {description && <p className="record-description">{description}</p>}
-      <DetailSection id="links-heading" title="Details" rows={[...links, ...standard]} />
+      <DetailSection
+        id="links-heading"
+        title="Details"
+        rows={[...links, ...standard]}
+        report={{ record, fields: detailFields(record) }}
+      />
       {alternativeNames.length > 0 && (
         <section className="record-section" aria-labelledby="alternative-names-heading">
           <h2 id="alternative-names-heading">Alternative names</h2>
@@ -487,6 +534,13 @@ function NamedRecord({ record }: { record: RecordView }) {
       <MoreDetails record={record} extra={[]} />
       <Attribution record={record} />
     </article>
+  );
+}
+
+/** The fields of a named record's Details section: everything except its names and description. */
+function detailFields(record: RecordView): string[] {
+  return reportableFields(record.type, record.document).filter(
+    (name) => !['name', 'description', 'alternativeNames'].includes(name),
   );
 }
 

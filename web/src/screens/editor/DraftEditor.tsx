@@ -19,6 +19,7 @@ import { LimitNotice } from '../contributions/LimitNotice';
 import { describeValue } from '../contributions/values';
 import { handOff } from './editorHandoff';
 import { ProposalEditor } from './ProposalEditor';
+import { HiddenFieldsNotice } from '../reports/Restricted';
 import { fieldId } from './fieldIds';
 import { useDraftSession, type SavedDraftState } from './useDraftSession';
 import { useProposalNames } from './useProposalNames';
@@ -141,6 +142,11 @@ export function DraftEditor({ draft, items, mainRef, catalogChanges, focus }: Dr
         focus={focus}
         notices={
           <>
+            {session.items
+              .filter((item) => item.action === 'edit')
+              .map((item) => (
+                <HiddenFieldsNotice key={item.ref} recordId={item.ref} type={item.type} />
+              ))}
             {session.formError && <Notice tone="danger">{session.formError}</Notice>}
             {session.limitError && <LimitNotice error={session.limitError} />}
             {session.otherDraft && (

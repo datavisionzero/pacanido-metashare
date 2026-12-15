@@ -19,16 +19,4 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     purpose: 'Check a local file or a pasted OSHash against the catalog.',
     minRole: 'reader',
   },
-  {
-    path: 'review/content-reports/*',
-    title: 'Content reports',
-    purpose: 'Resolve reports about catalog content.',
-    minRole: 'moderator',
-  },
-  {
-    path: 'admin/profile-reports/*',
-    title: 'Profile reports',
-    purpose: 'Resolve reports about member profiles.',
-    minRole: 'administrator',
-  },
 ];
