@@ -143,4 +143,56 @@ public sealed class M4ContributionWorkflowTests(PostgresFixture postgres)
         Assert.Equal("approved", fresh["items"]![0]!.Str("status"));
         (await client.GetAsync($"submission-changes?checkpoint={fresh.Str("checkpoint")}")).Expect(HttpStatusCode.OK);
     }
+
+    [Fact]
+    [Trait("Case", "M4-08")]
+    public async Task An_edit_through_the_api_changes_only_the_named_fields_and_keeps_every_omitted_field_through_publication()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        await admin.PublishProfileAsync(ProfileScenario.FilmDefinition());
+        var mona = await share.AddModeratorAsync(admin, "mona");
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        var ids = await admin.PublishDirectlyAsync(
+            M2Scenario.Create("p", "person", new { name = "Ada Lindqvist" }),
+            M2Scenario.Create("s", "studio", new { name = "Northwind Pictures" }),
+            M2Scenario.Create("t", "tag", new { name = "Harbor" }),
+            M2Scenario.Create("v", "video", new
+            {
+                title = "Harbor Lights",
+                description = "A walk along the harbor.",
+                publishedOn = "2026-03-14",
+                externalId1 = "tt0000042",
+                studioIds = new[] { "s" },
+                tagIds = new[] { "t" },
+                credits = new[] { new { personId = "p", role = "Director" } },
+            }));
+        var video = ids["v"];
+        var before = await admin.RecordAsync(video);
+        using var client = new ContributionClient(share, (await carla.CreateApiKeyAsync("Organizer", "read", "contribute", "manage_submissions")).Secret);
+
+        // The client knows only the description and the release date: it changes one and removes the other explicitly.
+        var record = (await client.GetAsync($"records/{video}")).Expect(HttpStatusCode.OK).Json;
+        var edit = ApiItems.Proposal(ApiItems.Edit(video, "video", record["revision"]!.GetValue<int>(), new JsonObject
+        {
+            ["description"] = "A night walk along the harbor.",
+            ["publishedOn"] = null,
+        }));
+        var preview = (await client.PostAsync("proposals/preview", edit, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        Assert.True(preview["valid"]!.GetValue<bool>(), preview.ToJsonString());
+        var id = (await client.PostAsync("proposals", edit)).Expect(HttpStatusCode.Created).SubmissionId();
+        var proposed = (await client.GetAsync($"submissions/{id}")).Expect(HttpStatusCode.OK).Json["items"]![0]!["changes"]!.AsObject();
+        Assert.Equal(["description", "publishedOn"], proposed.Select(p => p.Key).Order(StringComparer.Ordinal));
+
+        // After approval, the named fields changed and every omitted field, the profile's external ID included, is kept.
+        await mona.ApproveAsync(id, 1);
+        var after = await admin.RecordAsync(video);
+        Assert.Equal("A night walk along the harbor.", after.Str("description"));
+        Assert.Null(after["publishedOn"]);
+        foreach (var field in new[] { "title", "externalId1", "studioIds", "tagIds", "credits" })
+        {
+            Assert.True(JsonNode.DeepEquals(before[field], after[field]), $"{field} changed: {before[field]?.ToJsonString()} -> {after[field]?.ToJsonString()}");
+        }
+        Assert.Equal("tt0000042", after.Str("externalId1"));
+    }
 }
