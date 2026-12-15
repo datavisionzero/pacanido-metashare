@@ -17,7 +17,7 @@ import {
   useToast,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
-import { notificationText } from './notificationText';
+import { notificationLink, notificationText } from './notificationText';
 import './Notifications.css';
 
 type Filter = 'all' | 'unread';
@@ -111,19 +111,20 @@ function NotificationRow({ notification }: { notification: AppNotification }) {
   const navigate = useNavigate();
   const { title, detail } = notificationText(notification);
   const unread = !notification.readAt;
+  const link = notificationLink(notification);
 
   const open = () => {
     if (unread) markRead.mutate(notification.id);
-    if (notification.link) void navigate(notification.link);
+    if (link) void navigate(link);
   };
 
   return (
     <li className={unread ? 'notification notification-unread' : 'notification'}>
       <span className="notification-dot" aria-hidden="true" />
       <div className="notification-content">
-        {notification.link ? (
+        {link ? (
           <a
-            href={notification.link}
+            href={link}
             className="notification-title"
             onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {

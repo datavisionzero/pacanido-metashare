@@ -5,6 +5,7 @@ import { ArtworkImage, Badge, Dialog, IconButton } from '../../components';
 import { coverOf, imageFieldsOf, singleImageOf, type ImageFieldSpec } from '../../lib/artwork';
 import { documentTitle } from '../../lib/records';
 import type { GalleryViewer } from './useGalleryViewer';
+import { ReportImageButton } from '../reports/ReportActions';
 import './RecordArtwork.css';
 
 // Artwork on record pages. The server leaves image fields out while artwork is off and drops hidden images, so the
@@ -57,6 +58,7 @@ export function RecordPortrait({ record }: { record: RecordView }) {
         index={open ? 0 : null}
         field={field}
         title={field.label}
+        recordTitle={title}
         onIndex={() => undefined}
         onClose={() => setOpen(false)}
       />
@@ -108,6 +110,7 @@ export function VideoGallery({ record, viewer }: { record: RecordView; viewer: G
         index={index}
         field={field}
         title="Gallery"
+        recordTitle={documentTitle(record.document)}
         cover={cover}
         onIndex={setIndex}
         onClose={() => {
@@ -130,6 +133,7 @@ export function ImageViewer({
   index,
   field,
   title,
+  recordTitle,
   cover = null,
   onIndex,
   onClose,
@@ -138,6 +142,8 @@ export function ImageViewer({
   index: number | null;
   field: ImageFieldSpec | undefined;
   title: string;
+  /** The record's title; with it the viewer offers Report image. */
+  recordTitle?: string;
   cover?: string | null;
   onIndex: (index: number) => void;
   onClose: () => void;
@@ -219,6 +225,21 @@ export function ImageViewer({
           />
         )}
       </div>
+      {recordTitle && (
+        <div className="image-viewer-actions">
+          <ReportImageButton
+            imageId={id}
+            title={recordTitle}
+            label={
+              id === cover
+                ? 'The cover'
+                : count > 1
+                  ? `Gallery image ${position}`
+                  : `The ${(field?.label ?? 'image').toLowerCase()}`
+            }
+          />
+        </div>
+      )}
     </Dialog>
   );
 }

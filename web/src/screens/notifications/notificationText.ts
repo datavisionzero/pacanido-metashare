@@ -36,6 +36,31 @@ function reportOutcome(outcome: string | null): string | undefined {
   return outcome ? REPORT_OUTCOMES[outcome] : undefined;
 }
 
+const CONTENT_OUTCOMES: Record<string, string> = {
+  dismissed: 'The content stays as it was. Read the reviewer’s reason in My reports.',
+  hidden: 'The reported content is hidden from members. Read the reviewer’s reason in My reports.',
+};
+
+/**
+ * The path a notification opens. The server sends one for most subjects; content report notifications carry their
+ * subject without a link (decision record 0021), so the path is derived here from the subject type and ID.
+ */
+export function notificationLink(notification: AppNotification): string | null {
+  if (notification.link) return notification.link;
+  const id = notification.subjectId;
+  if (!id) return null;
+  switch (notification.subjectType) {
+    case 'content_report':
+      return `/contributions/content-reports/${encodeURIComponent(id)}`;
+    case 'content_review':
+      return id.startsWith('profile:')
+        ? `/admin/profile-reports/${encodeURIComponent(id)}`
+        : `/review/content-reports/${encodeURIComponent(id)}`;
+    default:
+      return null;
+  }
+}
+
 /** The title and detail line of a notification. Unknown kinds get a neutral title from their code. */
 export function notificationText(notification: AppNotification): NotificationText {
   const data = notification.data ?? {};
@@ -92,6 +117,20 @@ export function notificationText(notification: AppNotification): NotificationTex
         title: 'Your match report was closed',
         detail: 'The match was removed or replaced before a decision.',
       };
+    case 'content_report_decided':
+      return {
+        title: 'A reviewer decided your content report',
+        detail: CONTENT_OUTCOMES[text(data.outcome) ?? ''],
+      };
+    case 'content_report_closed':
+      return {
+        title: 'Your content report was closed',
+        detail: 'The reported content was removed before a decision.',
+      };
+    case 'content_report_received':
+      return { title: 'New content report to review' };
+    case 'profile_report_received':
+      return { title: 'New profile report to review' };
     case 'submission_conflict':
       return {
         title: 'The catalog changed under your submission',

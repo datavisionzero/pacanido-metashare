@@ -31,14 +31,22 @@ import { formatDateTime, formatRelative } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
 import { awaitingCorrections, canCopy, closedReasonText, timerState } from '../review/reviewState';
 import { OwnMatchReportList } from '../hashes/OwnMatchReports';
+import { OwnContentReportList } from '../reports/OwnContentReports';
 import { LIMIT_LABELS, usageText } from './limits';
 import { lastActivity, submissionBadge } from './submissionStatus';
 import './Contributions.css';
 import { actionLabel, actionTone } from '../../lib/actions';
 
-type TabId = 'changes' | 'drafts' | 'pending' | 'history' | 'reports';
+type TabId = 'changes' | 'drafts' | 'pending' | 'history' | 'reports' | 'content-reports';
 
-const TAB_IDS: readonly TabId[] = ['changes', 'drafts', 'pending', 'history', 'reports'];
+const TAB_IDS: readonly TabId[] = [
+  'changes',
+  'drafts',
+  'pending',
+  'history',
+  'reports',
+  'content-reports',
+];
 
 /**
  * My contributions: submissions returned for changes, private drafts, submissions awaiting review, and decided
@@ -86,6 +94,7 @@ export function ContributionsPage() {
           { id: 'pending', label: 'Pending', count: submissions.data ? pending.length : undefined },
           { id: 'history', label: 'History' },
           { id: 'reports', label: 'Match reports' },
+          { id: 'content-reports', label: 'Content reports' },
         ]}
       />
       <TabPanel idPrefix="contributions" id={tab}>
@@ -93,6 +102,8 @@ export function ContributionsPage() {
           <DraftsPanel drafts={drafts} />
         ) : tab === 'reports' ? (
           <OwnMatchReportList />
+        ) : tab === 'content-reports' ? (
+          <OwnContentReportList />
         ) : (
           <SubmissionsPanel
             query={submissions}

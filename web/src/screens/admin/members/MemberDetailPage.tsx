@@ -1,3 +1,4 @@
+import { ReportProfileButton } from '../../reports/ReportActions';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { ArrowLeft, Eraser, UserX } from 'lucide-react';
@@ -90,9 +91,12 @@ function MemberDetails({ member }: { member: MemberDetail }) {
             {self && <Badge>You</Badge>}
           </div>
         </div>
-        <ButtonLink to={matchCleanupPath(member.username)} variant="secondary" icon={<Eraser />}>
-          Matches and confirmations
-        </ButtonLink>
+        <div className="row">
+          <ButtonLink to={matchCleanupPath(member.username)} variant="secondary" icon={<Eraser />}>
+            Matches and confirmations
+          </ButtonLink>
+          {!self && <ReportProfileButton username={member.username} />}
+        </div>
       </div>
 
       <section className="section" aria-labelledby="member-facts-heading">
