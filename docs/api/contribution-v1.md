@@ -188,7 +188,7 @@ Clearing a field that a share requirement already satisfied fails with `requirem
 
 In a `document` for `create`, an absent field and `null` both mean "no value".
 
-**Revisions and draft updates** use the same rule one level up. `items` are matched by `ref`. For an item already in the proposal, the item's `changes` (or `document` for a new record) are applied on top of what it proposes now, and item members such as `versions` or `explanation` follow the absent, `null`, value rule. An item with a new `ref` is added and must be complete. Items not mentioned stay. `removeItems` takes items out explicitly. To return a field of an edited record to its published value, send that value.
+**Revisions and draft updates** use the same rule one level up. `items` are matched by `ref`. For an item already in the proposal, the item's `changes` are applied on top of what it proposes now, for a new record as well as an existing one (a new record also accepts the partial fields as `document`), and item members such as `versions` or `explanation` follow the absent, `null`, value rule. An item with a new `ref` is added and must be complete. Items not mentioned stay. `removeItems` takes items out explicitly. To return a field of an edited record to its published value, send that value.
 
 **File version corrections** (`versionCorrections`) follow the same rule per version: a present field changes the value, `null` clears it, an absent field stays. Width and height travel together.
 
@@ -408,4 +408,4 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.1 | Unreleased | First draft. |
+| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. |
