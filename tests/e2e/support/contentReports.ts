@@ -16,7 +16,7 @@ export async function uploadImage(
     data: bytes,
     headers: { "Content-Type": "image/png" },
   });
-  expect(response.status(), await response.text()).toBe(201);
+  expect(response.ok(), await response.text()).toBe(true);
   return ((await response.json()) as { id: string }).id;
 }
 

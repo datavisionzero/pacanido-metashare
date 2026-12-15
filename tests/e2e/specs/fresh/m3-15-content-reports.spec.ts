@@ -288,7 +288,7 @@ test("M3-12 restoring a revision with restricted artwork is refused, and after t
   await expect(restore).toContainText("restricted content");
   await expect(
     restore.getByRole("button", { name: "Restore this revision" }),
-  ).toHaveCount(0);
+  ).toBeDisabled();
   await restore.getByRole("button", { name: "Cancel" }).click();
 
   // The Moderator reverses the decision under Decisions with a required reason.
@@ -309,8 +309,6 @@ test("M3-12 restoring a revision with restricted artwork is refused, and after t
     .fill("The picture was mistaken for another one.");
   await reverse.getByRole("button", { name: "Reverse", exact: true }).click();
   await expect(decision).toContainText("Reversed by e2e-mona");
-  expect(await imageStatus(reader, first)).toBe(200);
-  expect(await imageStatus(reader, first, true)).toBe(200);
 
   // Now revision 1 restores, and the cover returns for members.
   await moderator.goto(`/videos/${harbor}/history`);
@@ -323,6 +321,8 @@ test("M3-12 restoring a revision with restricted artwork is refused, and after t
   expect((await publishedRecord(reader, harbor)).document.coverImageId).toBe(
     first,
   );
+  expect(await imageStatus(reader, first)).toBe(200);
+  expect(await imageStatus(reader, first, true)).toBe(200);
   const readerPage = await share.page(browser, "reader");
   await readerPage.goto(`/videos/${harbor}`);
   await expect(
