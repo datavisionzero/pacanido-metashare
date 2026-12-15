@@ -80,7 +80,7 @@ public sealed class M3ArchiveLinkTests(PostgresFixture postgres)
         Assert.Equal(("manual_decision", "action_requires_decision"), (preview["review"]!["route"]!.GetValue<string>(), preview["review"]!["reason"]!.GetValue<string>()));
         var submitted = await tara.PreviewAndSubmitAsync(draft);
         Assert.Equal("submitted", submitted.Outcome);
-        Assert.Equal([ids["e"], ids["s"]], (await M2Scenario.LockedRecordsAsync(share, submitted.SubmissionId)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { ids["e"], ids["s"] }.Order(StringComparer.Ordinal), (await M2Scenario.LockedRecordsAsync(share, submitted.SubmissionId)).Order(StringComparer.Ordinal));
         Assert.True((await world.Carla.GetAsync<JsonObject>($"/api/web/archived-records/{ids["s"]}"))["reactivationOpen"]!.GetValue<bool>());
         Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ids["s"]));
 

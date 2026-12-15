@@ -10,7 +10,8 @@ All hashes are synthetic.
 
 Local runs on 2026-12-15 on branch `t3/archival-reactivation-retention`:
 - `scripts/check.sh` passed: Core 268, Server 55, and web 165 tests.
-- `scripts/extended-tests.sh integration` passed (counts in the final report of this strand).
+- `scripts/extended-tests.sh integration` passed 184 of 184 tests, none skipped.
+- The 14 tests of this strand, including the three race tests, passed three more times in a row.
 
 | Case | Evidence | Local | Nightly | Remaining work |
 |---|---|---|---|---|
