@@ -1,0 +1,567 @@
+{
+  "title": "Account restrictions",
+  "description": "Discovery explains restrictions that leave read access. Every refused request names the restriction and sends the member to the web app to clear it.",
+  "exchanges": [
+    {
+      "name": "Discovery shows a read-only restriction",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "apiVersion": "1",
+          "contractVersion": "1.0.0-draft.1",
+          "name": "Example Share",
+          "authentication": "bearer",
+          "member": {
+            "username": "example-contributor",
+            "role": "contributor"
+          },
+          "rights": {
+            "keyPermissions": [
+              "read",
+              "contribute",
+              "manage_submissions"
+            ],
+            "effectivePermissions": [
+              "read",
+              "contribute",
+              "manage_submissions"
+            ],
+            "actions": [
+              {
+                "action": "read_records",
+                "allowed": true,
+                "requiredPermissions": [],
+                "missingPermissions": [],
+                "minimumRole": "reader",
+                "blockedBy": null
+              },
+              {
+                "action": "preview_proposal",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "submit_proposal",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "manage_drafts",
+                "allowed": false,
+                "requiredPermissions": [
+                  "manage_submissions"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "follow_submissions",
+                "allowed": true,
+                "requiredPermissions": [
+                  "manage_submissions"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": null
+              },
+              {
+                "action": "reply_to_feedback",
+                "allowed": false,
+                "requiredPermissions": [
+                  "manage_submissions"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "revise_submission",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute",
+                  "manage_submissions"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "withdraw_submission",
+                "allowed": false,
+                "requiredPermissions": [
+                  "manage_submissions"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "upload_images",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "add_versions",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "confirm_matches",
+                "allowed": false,
+                "requiredPermissions": [
+                  "confirm"
+                ],
+                "missingPermissions": [
+                  "confirm"
+                ],
+                "minimumRole": "reader",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "report_matches",
+                "allowed": false,
+                "requiredPermissions": [
+                  "confirm"
+                ],
+                "missingPermissions": [
+                  "confirm"
+                ],
+                "minimumRole": "reader",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "request_archival",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "request_reactivation",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
+                "action": "request_reassignment",
+                "allowed": false,
+                "requiredPermissions": [
+                  "contribute"
+                ],
+                "missingPermissions": [],
+                "minimumRole": "contributor",
+                "blockedBy": "acknowledgment_required"
+              }
+            ]
+          },
+          "restrictions": [
+            {
+              "code": "acknowledgment_required",
+              "effect": "read_only",
+              "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
+              "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
+              "webPath": "/account/acknowledgments"
+            }
+          ],
+          "profile": {
+            "id": "metashare.examplecustomprof",
+            "revision": 3,
+            "name": "Example profile",
+            "standard": false
+          },
+          "proposalActions": [
+            "create",
+            "edit",
+            "reactivate",
+            "archive",
+            "reassign"
+          ],
+          "recordTypes": [
+            {
+              "type": "video",
+              "primaryField": "title",
+              "fields": [
+                {
+                  "name": "title",
+                  "kind": "name",
+                  "required": true,
+                  "requiredBy": "catalog",
+                  "maxLength": 255
+                },
+                {
+                  "name": "publishedOn",
+                  "kind": "date",
+                  "required": true,
+                  "requiredBy": "share"
+                },
+                {
+                  "name": "studioIds",
+                  "kind": "referenceList",
+                  "required": true,
+                  "requiredBy": "share",
+                  "target": "studio"
+                },
+                {
+                  "name": "credits",
+                  "kind": "credits",
+                  "required": false,
+                  "target": "person"
+                },
+                {
+                  "name": "tagIds",
+                  "kind": "referenceList",
+                  "required": false,
+                  "target": "tag"
+                },
+                {
+                  "name": "externalId1",
+                  "kind": "externalId",
+                  "label": "Example catalog number",
+                  "required": false,
+                  "system": "example-catalog",
+                  "maxLength": 36
+                },
+                {
+                  "name": "imageIds",
+                  "kind": "imageList",
+                  "required": false,
+                  "maxItems": 20,
+                  "imagePurpose": "video"
+                },
+                {
+                  "name": "coverImageId",
+                  "kind": "imageSelection",
+                  "required": false,
+                  "imagePurpose": "video"
+                }
+              ]
+            },
+            {
+              "type": "person",
+              "primaryField": "name",
+              "fields": [
+                {
+                  "name": "name",
+                  "kind": "name",
+                  "required": true,
+                  "requiredBy": "catalog",
+                  "maxLength": 255
+                },
+                {
+                  "name": "birthDate",
+                  "kind": "date",
+                  "required": false
+                },
+                {
+                  "name": "genderId",
+                  "kind": "code",
+                  "required": false,
+                  "codes": [
+                    {
+                      "id": 1,
+                      "meaning": "Female",
+                      "deprecated": false
+                    },
+                    {
+                      "id": 2,
+                      "meaning": "Male",
+                      "deprecated": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "studio",
+              "primaryField": "name",
+              "fields": [
+                {
+                  "name": "name",
+                  "kind": "name",
+                  "required": true,
+                  "requiredBy": "catalog",
+                  "maxLength": 255
+                },
+                {
+                  "name": "ownerPersonId",
+                  "kind": "reference",
+                  "required": false,
+                  "target": "person"
+                }
+              ]
+            }
+          ],
+          "hashAlgorithms": [
+            "oshash"
+          ],
+          "review": {
+            "directPublication": false,
+            "automaticApproval": {
+              "enabled": false,
+              "hours": null,
+              "withPotentialDuplicates": false
+            },
+            "alwaysManual": [
+              "archival",
+              "reactivation",
+              "reassignment",
+              "loss_of_last_valid_version"
+            ],
+            "correctionReminderHours": 24,
+            "correctionCloseHours": 48,
+            "eligibleReviewerAvailable": true,
+            "minimumConfirmations": 1,
+            "yourMatchesStartExact": false
+          },
+          "uploads": {
+            "artworkEnabled": true,
+            "maxImageBytes": 20971520,
+            "acceptedMediaTypes": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/gif"
+            ],
+            "outputMediaType": "image/webp",
+            "maxImagesPerVideo": 20,
+            "purposes": [
+              {
+                "purpose": "video",
+                "maxWidth": 2560,
+                "maxHeight": 2560
+              },
+              {
+                "purpose": "portrait",
+                "maxWidth": 1600,
+                "maxHeight": 1600
+              },
+              {
+                "purpose": "logo",
+                "maxWidth": 1024,
+                "maxHeight": 1024
+              }
+            ],
+            "thumbnailMaxSize": 400,
+            "uploadHoldHours": 24
+          },
+          "capacity": {
+            "openSubmissions": {
+              "maximum": 20,
+              "usage": 2,
+              "remaining": 18
+            },
+            "drafts": {
+              "maximum": 50,
+              "usage": 1,
+              "remaining": 49
+            },
+            "unpublishedImageBytes": {
+              "maximum": 1073741824,
+              "usage": 5242880,
+              "remaining": 1068498944
+            },
+            "recordsPerSubmission": 100
+          },
+          "limits": {
+            "maxRequestBytes": 1048576,
+            "maxProposalItems": 100,
+            "maxPageSize": 100,
+            "operationIdWindowHours": 24,
+            "checkpointLifetimeHours": 168,
+            "draftRetentionDays": 30
+          },
+          "dailyRequests": {
+            "limit": 10000,
+            "remaining": 9987,
+            "resetAt": "2026-12-16T00:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "A write is refused until the member acknowledges in the web app",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a1"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "new-video",
+              "type": "video",
+              "action": "create",
+              "document": {
+                "title": "Harbor Lights",
+                "publishedOn": "2026-03-14",
+                "studioIds": [
+                  "new-studio"
+                ],
+                "credits": [
+                  {
+                    "personId": "new-person",
+                    "role": "Actor"
+                  }
+                ],
+                "tagIds": [
+                  "extag00000000001"
+                ]
+              },
+              "versions": [
+                {
+                  "oshash": "a1b2c3d4e5f60718",
+                  "label": "1080p",
+                  "width": 1920,
+                  "height": 1080,
+                  "durationSeconds": 1834.5
+                }
+              ]
+            },
+            {
+              "ref": "new-studio",
+              "type": "studio",
+              "action": "create",
+              "document": {
+                "name": "Northwind Pictures"
+              }
+            },
+            {
+              "ref": "new-person",
+              "type": "person",
+              "action": "create",
+              "document": {
+                "name": "Rowan Example",
+                "birthDate": "1990-05-01"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9989",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "code": "acknowledgment_required",
+          "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes. Open the web app to acknowledge them.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "restriction": {
+              "code": "acknowledgment_required",
+              "effect": "read_only",
+              "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
+              "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
+              "webPath": "/account/acknowledgments"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Mandatory two-factor enrollment blocks every API request",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {},
+        "body": {
+          "code": "two_factor_enrollment_required",
+          "message": "Your role requires two-factor authentication. Set it up in the web app; your API keys work again afterwards.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "restriction": {
+              "code": "two_factor_enrollment_required",
+              "effect": "no_api_access",
+              "message": "Your role requires two-factor authentication.",
+              "resolution": "Sign in to the web app and set up an authenticator app.",
+              "webPath": "/account/security"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "A suspended account",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {},
+        "body": {
+          "code": "account_suspended",
+          "message": "This account is suspended until 2026-12-20 12:00 UTC.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "restriction": {
+              "code": "account_suspended",
+              "effect": "no_api_access",
+              "message": "This account is suspended until 2026-12-20 12:00 UTC.",
+              "resolution": "Wait until the suspension ends or contact an Administrator of the share. Keys that were not revoked work again afterwards.",
+              "webPath": "/"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

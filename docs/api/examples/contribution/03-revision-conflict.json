@@ -1,0 +1,226 @@
+{
+  "title": "Stale revisions and locks",
+  "description": "A stale base revision merges independent changes and refuses conflicting ones with the details needed to rebase. A lock held by another member's submission names only the record.",
+  "exchanges": [
+    {
+      "name": "Edit from revision 4 while revision 5 changed the same field",
+      "note": "Only publishedOn conflicts. The tag and the cleared description merge automatically with revision 5.",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a1"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "exvideo000000002",
+              "type": "video",
+              "action": "edit",
+              "baseRevision": 4,
+              "changes": {
+                "publishedOn": "2025-11-02",
+                "description": null,
+                "tagIds": [
+                  "extag00000000001"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "code": "merge_conflicts",
+          "message": "The record changed since your base revision and some changes conflict. Resolve each conflict and send the proposal again with a new operation ID.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "conflicts": [
+              {
+                "ref": "exvideo000000002",
+                "field": "publishedOn",
+                "item": null,
+                "kind": "both_changed",
+                "base": "2025-11-01",
+                "proposed": "2025-11-02",
+                "current": "2025-11-03",
+                "baseKnown": true
+              }
+            ],
+            "currentRevisions": {
+              "exvideo000000002": 5
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Send again with a resolution and a new operation ID",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a3"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "exvideo000000002",
+              "type": "video",
+              "action": "edit",
+              "baseRevision": 4,
+              "changes": {
+                "publishedOn": "2025-11-02",
+                "description": null,
+                "tagIds": [
+                  "extag00000000001"
+                ]
+              }
+            }
+          ],
+          "resolutions": [
+            {
+              "ref": "exvideo000000002",
+              "field": "publishedOn",
+              "item": null,
+              "choice": "proposed"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9989",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "submitted",
+          "submissionId": "3f0c2a8e-0000-4000-8000-000000000002",
+          "revision": 1,
+          "status": "pending",
+          "phase": "awaiting_review",
+          "review": {
+            "route": "manual_decision",
+            "reason": "automatic_approval_off",
+            "noEligibleReviewer": false
+          }
+        }
+      }
+    },
+    {
+      "name": "Revise from a stale submission revision with a conflicting change",
+      "note": "Only the caller's own submission values appear. A conflict with another member's pending work names neither the author nor the values.",
+      "operationId": "reviseSubmission",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/submissions/3f0c2a8e-0000-4000-8000-000000000001/revisions",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a2"
+        },
+        "body": {
+          "revision": 2,
+          "items": [
+            {
+              "ref": "new-person",
+              "changes": {
+                "birthDate": null
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9988",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "code": "stale_revision",
+          "message": "This submission has a newer revision and your changes conflict with it. Load it, resolve the conflicts, and send the revision again with a new operation ID.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "currentRevision": 3,
+            "conflicts": [
+              {
+                "ref": "new-person",
+                "field": "birthDate",
+                "item": null,
+                "kind": "both_changed",
+                "base": "1990-05-01",
+                "proposed": null,
+                "current": "1990-06-01",
+                "baseKnown": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "A record locked by another member's submission",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a4"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "exvideo000000002",
+              "type": "video",
+              "action": "edit",
+              "baseRevision": 5,
+              "changes": {
+                "publishedOn": "2025-11-02",
+                "description": null,
+                "tagIds": [
+                  "extag00000000001"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9987",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "code": "records_locked",
+          "message": "Another open submission is changing these records. Retry after it has been reviewed.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "lockedRecordIds": [
+              "exvideo000000002"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

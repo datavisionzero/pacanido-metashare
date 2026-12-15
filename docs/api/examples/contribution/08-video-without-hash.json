@@ -1,0 +1,90 @@
+{
+  "title": "A video without a file version",
+  "description": "A video can be published before anyone has a file. Direct publication returns the permanent IDs.",
+  "exchanges": [
+    {
+      "name": "A Trusted Contributor publishes a video without a file version",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a1"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "new-video",
+              "type": "video",
+              "action": "create",
+              "document": {
+                "title": "Harbor Lights",
+                "publishedOn": "2026-03-14",
+                "studioIds": [
+                  "exstudio00000001"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "published",
+          "recordIds": {
+            "new-video": "exvideo000000001"
+          }
+        }
+      }
+    },
+    {
+      "name": "Edit it later: only the changed fields",
+      "note": "Fields the request does not name keep their published values, including fields the client cannot represent.",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a2"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "exvideo000000001",
+              "type": "video",
+              "action": "edit",
+              "baseRevision": 1,
+              "changes": {
+                "description": "A night walk along the harbor."
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "published",
+          "recordIds": {
+            "exvideo000000001": "exvideo000000001"
+          }
+        }
+      }
+    }
+  ]
+}
