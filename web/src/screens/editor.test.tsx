@@ -389,6 +389,50 @@ describe('editor links', () => {
     expect(within(dialog).getByRole('textbox', { name: /Name/ })).toHaveValue('North Pier');
     expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
   });
+
+  it('marks linked records that are new, edited, or proposed for reactivation', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [
+          {
+            ...VIDEO,
+            document: { title: 'Harbor Lights', studioIds: ['new-s', 's-2', 's-3'] },
+          },
+          { ref: 'new-s', type: 'studio', action: 'create', document: { name: 'Quay Films' } },
+          {
+            ref: 's-2',
+            type: 'studio',
+            action: 'edit',
+            baseRevision: 1,
+            document: { name: 'North Pier' },
+          },
+          {
+            ref: 's-3',
+            type: 'studio',
+            action: 'reactivate',
+            baseRevision: 2,
+            document: { name: 'Old Mill' },
+          },
+        ],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+    });
+    renderApp('/contributions/drafts/d-1');
+    const badgeOf = async (name: string) => {
+      const chip = (await screen.findByText(name, { selector: '.linked-chip-name' })).closest(
+        'li',
+      )!;
+      return [...chip.querySelectorAll('.badge')].map((badge) => badge.textContent);
+    };
+    expect(await badgeOf('Quay Films')).toEqual(['New']);
+    expect(await badgeOf('North Pier')).toEqual(['Edited']);
+    expect(await badgeOf('Old Mill')).toEqual(['Reactivated']);
+  });
 });
 
 describe('record page', () => {
