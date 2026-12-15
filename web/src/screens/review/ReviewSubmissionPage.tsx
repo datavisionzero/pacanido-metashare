@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, Eye, FileQuestion, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Combine, Eye, FileQuestion, RefreshCw } from 'lucide-react';
 import {
   isApiError,
   useReviewQueue,
@@ -31,7 +31,7 @@ import { hasRole } from '../../app/roles';
 import { DecisionPanel, type Decided } from './DecisionPanel';
 import { RequestSummary } from './RequestSummary';
 import { requestLink } from '../../lib/actions';
-import { archivePath } from '../archive/archiveLabels';
+import { archivePath, mergePath } from '../archive/archiveLabels';
 import { closedReasonText, reviewReasonText, timerState } from './reviewState';
 import { joinNames, usePresence } from './usePresence';
 import '../contributions/Contributions.css';
@@ -104,6 +104,15 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
   const items = data.items ?? [];
   const duplicates = data.duplicates ?? [];
+  // Once approved, a new record flagged as a potential duplicate is published beside its match: Moderators and
+  // Administrators can merge the two from the hint.
+  const publishedIds = new Map(
+    data.status === 'approved' && hasRole(member.role, 'moderator')
+      ? data.records.flatMap((record) =>
+          record.action === 'create' && record.recordId ? [[record.ref, record.recordId]] : [],
+        )
+      : [],
+  );
   const nameOf = comparisonNames(data.comparison, data.linkedRecords, items);
   const edits = data.comparison.filter((record) => record.action === 'edit');
   const creates = data.comparison.filter((record) => record.action === 'create');
@@ -180,7 +189,32 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             Each new record below resembles an existing one. Compare it with the matches and read
             the author’s explanation.
           </p>
-          <DuplicateReview mode="reviewer" flags={duplicates} />
+          {publishedIds.size > 0 && (
+            <p className="text-secondary">
+              The new records are published now. If one is the same as its match, merge the two.
+            </p>
+          )}
+          <DuplicateReview
+            mode="reviewer"
+            flags={duplicates}
+            mergeLink={(flag, match) => {
+              const newId = publishedIds.get(flag.ref);
+              if (!newId || !match.recordId || match.recordId === newId) return null;
+              return (
+                <span className="duplicate-actions">
+                  <ButtonLink
+                    size="small"
+                    variant="secondary"
+                    icon={<Combine aria-hidden="true" />}
+                    to={mergePath(match.recordId, newId)}
+                    aria-label={`Merge “${flag.proposedName}” with “${match.name ?? match.recordId}”…`}
+                  >
+                    Merge…
+                  </ButtonLink>
+                </span>
+              );
+            }}
+          />
         </section>
       )}
 

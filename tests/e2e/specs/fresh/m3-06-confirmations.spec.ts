@@ -1,11 +1,17 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
-import { publishVideo, syntheticOshash } from "../../support/hashes";
+import {
+  confirmMatch,
+  publishVideo,
+  syntheticOshash,
+  versionsOf,
+} from "../../support/hashes";
 
-// Confirm match in the browser at a threshold of two: an ordinary Contributor's match starts probable, the supplier
-// cannot confirm it, a member counts once, consented empty details are filled, and two different members make it
-// exact.
+// Confirm match in the browser at a threshold of two: an ordinary Contributor's match starts probable and reads
+// "0 of 2 confirmations", the supplier sees "Your match" instead of Confirm match, a member who confirmed sees
+// "Confirmed by you", consented empty details are filled, and two different members make it exact. The refusals
+// still cover a confirmation that raced with the page.
 
 const share = useFreshShare();
 const TITLE = "Harbor Lights";
@@ -43,22 +49,20 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
   ).toBeVisible();
   const row = versionRow(contributor, "1080p");
   await expect(row).toContainText("Probable match");
-  await expect(row).toContainText("0 confirmations");
+  await expect(row).toContainText("0 of 2 confirmations");
 
-  // The supplier cannot confirm their own match.
-  let dialog = await openConfirm(contributor, "1080p");
-  await dialog.getByRole("button", { name: "Confirm match" }).click();
-  const refusal = contributor.getByRole("dialog", {
-    name: "You supplied this match",
-  });
-  await expect(refusal).toContainText("you cannot confirm it");
-  await refusal.getByRole("button", { name: "Done" }).click();
-  await expect(row).toContainText("0 confirmations");
+  // The supplier sees their match marked and no Confirm match button.
+  await expect(row).toContainText("Your match");
+  await expect(
+    contributor.getByRole("button", { name: "Confirm match of 1080p" }),
+  ).toHaveCount(0);
 
   // The Reader confirms and consents to fill the missing resolution. Without consent no field is shown.
   const reader = await share.page(browser, "reader");
   await reader.goto(`/videos/${videoId}`);
-  dialog = await openConfirm(reader, "1080p");
+  const readerRow = versionRow(reader, "1080p");
+  await expect(readerRow).not.toContainText("Your match");
+  let dialog = await openConfirm(reader, "1080p");
   await expect(dialog.getByRole("textbox", { name: /Width/ })).toHaveCount(0);
   await dialog
     .getByRole("checkbox", { name: "Also share technical details of my file" })
@@ -71,28 +75,14 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
       "Match confirmed. It now has 1 confirmation. Added the resolution.",
     ),
   ).toBeVisible();
-  const readerRow = versionRow(reader, "1080p");
   await expect(readerRow).toContainText("1920×1080");
-  await expect(readerRow).toContainText("1 confirmation");
+  await expect(readerRow).toContainText("1 of 2 confirmations");
   await expect(readerRow).toContainText("Probable match");
-
-  // A second confirmation by the same member does not count again.
-  dialog = await openConfirm(reader, "1080p");
-  // The resolution is known now, so it is no longer offered for filling.
-  await dialog
-    .getByRole("checkbox", { name: "Also share technical details of my file" })
-    .check();
-  await expect(dialog.getByRole("textbox", { name: /Width/ })).toHaveCount(0);
-  await dialog
-    .getByRole("checkbox", { name: "Also share technical details of my file" })
-    .uncheck();
-  await dialog.getByRole("button", { name: "Confirm match" }).click();
-  const repeated = reader.getByRole("dialog", {
-    name: "You already confirmed this match",
-  });
-  await expect(repeated).toContainText("counts once");
-  await repeated.getByRole("button", { name: "Done" }).click();
-  await expect(readerRow).toContainText("1 confirmation");
+  // A member's confirmation counts once: the button gives way to the marker.
+  await expect(readerRow).toContainText("Confirmed by you");
+  await expect(
+    reader.getByRole("button", { name: "Confirm match of 1080p" }),
+  ).toHaveCount(0);
 
   // A second, different member reaches the threshold: the match is exact.
   const admin = await share.page(browser, "admin");
@@ -104,5 +94,41 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
   ).toBeVisible();
   const adminRow = versionRow(admin, "1080p");
   await expect(adminRow).toContainText("Exact match");
-  await expect(adminRow).toContainText("2 confirmations");
+  await expect(adminRow).toContainText("2 of 2 confirmations");
+  await expect(adminRow).toContainText("Confirmed by you");
+});
+
+test("M3-06 a confirmation that raced with the page is refused as a repeat and counts once", async ({
+  browser,
+}) => {
+  const admin = await share.api("admin");
+  const contributorApi = await share.api("contributor");
+  const raceVideo = await publishVideo(admin, "Harbor Lights Again");
+  const added = await contributorApi.post(
+    `/api/web/records/${raceVideo}/versions`,
+    { data: { oshash: syntheticOshash(), label: "720p" } },
+  );
+  expect(added.ok(), await added.text()).toBe(true);
+  const versionId = ((await added.json()) as { version: { id: string } })
+    .version.id;
+
+  // The Reader opens the page, then confirms in another tab before using the button.
+  const reader = await share.page(browser, "reader");
+  await reader.goto(`/videos/${raceVideo}`);
+  const row = versionRow(reader, "720p");
+  await expect(row).toContainText("0 of 2 confirmations");
+  const readerApi = await share.api("reader");
+  await confirmMatch(readerApi, raceVideo, versionId);
+
+  const dialog = await openConfirm(reader, "720p");
+  await dialog.getByRole("button", { name: "Confirm match" }).click();
+  const repeated = reader.getByRole("dialog", {
+    name: "You already confirmed this match",
+  });
+  await expect(repeated).toContainText("counts once");
+  await repeated.getByRole("button", { name: "Done" }).click();
+  await expect(row).toContainText("1 of 2 confirmations");
+  await expect(row).toContainText("Confirmed by you");
+  expect((await versionsOf(admin, raceVideo))[0]?.confirmations).toBe(1);
+  for (const context of [admin, contributorApi, readerApi]) await context.dispose();
 });

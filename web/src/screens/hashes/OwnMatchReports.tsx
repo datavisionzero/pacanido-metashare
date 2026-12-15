@@ -16,11 +16,17 @@ import { OWN_REPORTS_PATH, ownReportPath } from './hashPaths';
 import './Hashes.css';
 
 const NO_LONGER_PUBLISHED = 'A video that is no longer published';
+const UNAVAILABLE = 'A video that is not available';
 
-/** The reported video by the title the report carries. A video that left the catalog has no public page. */
+/** The neutral name of a video the report cannot name: one that left the catalog, or one withheld from the member. */
+function unnamedVideo(report: OwnMatchReport): string {
+  return report.noLongerPublished ? NO_LONGER_PUBLISHED : UNAVAILABLE;
+}
+
+/** The reported video by the title the report carries. A video that left the catalog or is withheld is not linked. */
 function ReportedVideo({ report }: { report: OwnMatchReport }) {
   if (report.noLongerPublished || !report.videoTitle) {
-    return <span className="text-secondary">{NO_LONGER_PUBLISHED}</span>;
+    return <span className="text-secondary">{unnamedVideo(report)}</span>;
   }
   return <Link to={recordPath('video', report.videoId)}>{report.videoTitle}</Link>;
 }
@@ -37,8 +43,9 @@ function SuggestedVideo({ id }: { id: string }) {
 }
 
 function reportHeading(report: OwnMatchReport): string {
-  if (report.noLongerPublished || !report.videoTitle)
-    return 'Report on a video that is no longer published';
+  if (report.noLongerPublished || !report.videoTitle) {
+    return `Report on ${unnamedVideo(report).replace(/^A /, 'a ')}`;
+  }
   return `Report on ${report.videoTitle}${report.versionLabel ? ` (${report.versionLabel})` : ''}`;
 }
 

@@ -506,7 +506,7 @@ export interface PreviewMessage {
  * another member's open submission gives only `kind: pending_proposal`.
  */
 export interface ClaimHolder {
-  kind: 'record' | 'pending_proposal';
+  kind: 'record' | 'pending_proposal' | 'unavailable_record';
   recordId?: string | null;
   type?: RecordType | null;
   state?: string | null;

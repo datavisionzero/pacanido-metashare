@@ -1,11 +1,18 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
-import { publishedRecord } from "../../support/catalog";
-import { recordStatus } from "../../support/hashes";
+import { propose, publishedRecord } from "../../support/catalog";
+import {
+  addVersion,
+  publishVideo,
+  recordStatus,
+  syntheticOshash,
+  versionsOf,
+} from "../../support/hashes";
 import { reviewState } from "../../support/review";
 import {
   archiveDirectly,
+  archiveRow,
   manage,
   publishRecord,
   saveDraft,
@@ -149,4 +156,81 @@ test("M3-10 a published incoming link blocks archival; a reactivation, a new vid
   await expect(
     page.getByRole("heading", { name: studio, level: 1 }),
   ).toBeVisible();
+});
+
+test("M3-10 a video archived after losing its last version needs a new OSHash to return", async ({
+  browser,
+}) => {
+  // Arrange: a reviewer approves the edit that deletes the video's only version, which archives the video.
+  const title = "Quarry Echo";
+  const videoId = await publishVideo(admin, title);
+  const { versionId } = await addVersion(
+    contributor,
+    videoId,
+    syntheticOshash(),
+    { label: "720p" },
+  );
+  const { revision } = await publishedRecord(admin, videoId);
+  const proposal = await propose(contributor, [
+    {
+      ref: videoId,
+      type: "video",
+      action: "edit",
+      baseRevision: revision,
+      document: { title },
+      removedVersions: [versionId],
+    } as never,
+  ]);
+  expect(proposal.outcome).toBe("submitted");
+  const { revision: submissionRevision } = await reviewState(
+    admin,
+    proposal.submissionId!,
+  );
+  const approved = await admin.post(
+    `/api/web/review/submissions/${proposal.submissionId}/approve`,
+    { data: { revision: submissionRevision } },
+  );
+  expect(approved.ok(), await approved.text()).toBe(true);
+  expect(await recordStatus(reader, videoId)).toBe(404);
+
+  // The archive marks it, and the detail page explains why.
+  const page = await share.page(browser, "admin");
+  await page.goto("/review/archive");
+  const row = archiveRow(page, title);
+  await expect(row).toContainText("Last version lost");
+  await expect(row).toContainText("Needs a new OSHash");
+  await page.goto(`/review/archive/${videoId}`);
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  await expect(
+    page.getByText("reactivation needs a new valid, unblocked OSHash"),
+  ).toBeVisible();
+
+  // Reactivation without a hash is refused next to the field; with a new valid hash the video returns.
+  await page.getByRole("button", { name: "Reactivate" }).click();
+  const dialog = page.getByRole("dialog", { name: `Reactivate “${title}”?` });
+  await expect(dialog.getByText("A new OSHash is required")).toBeVisible();
+  await dialog
+    .getByRole("textbox", { name: "Reason" })
+    .fill("A valid file of this video was found.");
+  await dialog.getByRole("button", { name: "Reactivate" }).click();
+  await expect(
+    dialog.getByText("Enter the OSHash of a valid file of this video."),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("textbox", { name: "OSHash of a new version" }),
+  ).toBeFocused();
+  await dialog
+    .getByRole("textbox", { name: "OSHash of a new version" })
+    .fill(syntheticOshash());
+  await dialog
+    .getByRole("textbox", { name: /Label of the new version/ })
+    .fill("1080p");
+  await dialog.getByRole("button", { name: "Reactivate" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/videos/${videoId}$`));
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  expect(await recordStatus(reader, videoId)).toBe(200);
+  const versions = await versionsOf(reader, videoId);
+  expect(versions).toHaveLength(1);
+  expect(versions[0]).toMatchObject({ label: "1080p" });
 });

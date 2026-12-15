@@ -12,6 +12,13 @@ export function ClaimHolderNote({ holder }: { holder: ClaimHolder }) {
   if (holder.kind === 'pending_proposal') {
     return <span className="claim-holder text-secondary">Claimed by a pending proposal.</span>;
   }
+  if (holder.kind === 'unavailable_record' || !holder.recordId) {
+    return (
+      <span className="claim-holder text-secondary">
+        Claimed by a record that is not available.
+      </span>
+    );
+  }
   const type = holder.type ? typeLabel(holder.type) : 'Record';
   const published = holder.state === 'published';
   return (

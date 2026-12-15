@@ -1,6 +1,7 @@
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
 import { propose, startVideo } from "../../support/catalog";
+import { archiveDirectly } from "../../support/archive";
 import {
   checkLayout,
   filmDefinition,
@@ -52,12 +53,19 @@ test("M3-02 an external ID held by another record is refused beside the field; l
   const summary = admin.locator(".error-summary");
   // The server names the holding record by its ID.
   await expect(summary).toContainText("The IMDb ID 00123 already belongs to the person");
+  // A published holder is named and linked, with its type and state.
+  await expect(summary).toContainText("Held by person");
+  await expect(summary).toContainText("published");
+  await expect(summary.getByRole("link", { name: "Ada Vance" })).toHaveAttribute(
+    "href",
+    /^\/people\//,
+  );
   await summary.getByRole("link").first().click();
   await expect(imdb).toBeFocused();
   await expect(imdb).toHaveValue("00123");
   await expect(
     admin.locator(".field-error").filter({ hasText: "The IMDb ID 00123 already belongs to the person" }),
-  ).toBeVisible();
+  ).toContainText("(published): Ada Vance.");
 
   // Without the leading zeros it is another ID, kept exactly as typed.
   await imdb.fill("123");
@@ -78,6 +86,55 @@ test("M3-02 an external ID held by another record is refused beside the field; l
   await previewAndPublish(second);
   await second.getByText("More details").click();
   await expect(second.locator(".copy-value-text").filter({ hasText: "NM0001" })).toBeVisible();
+});
+
+test("M3-02 an archived holder shows only its ID and type; a pending proposal shows only that it claims the ID", async ({
+  browser,
+}) => {
+  const api = await share.api("admin");
+  const archived = await propose(api, [
+    {
+      ref: "new-1",
+      type: "person",
+      action: "create",
+      document: { name: "Eli Stone", externalId1: "nm0500" },
+    },
+  ]);
+  const archivedId = archived.recordIds["new-1"]!;
+  await archiveDirectly(api, archivedId, "A duplicate entry.");
+  await api.dispose();
+  const contributor = await share.api("contributor");
+  const pending = await propose(contributor, [
+    {
+      ref: "new-1",
+      type: "person",
+      action: "create",
+      document: { name: "Fay Lin", externalId1: "nm0600" },
+    },
+  ]);
+  expect(pending.outcome).toBe("submitted");
+  await contributor.dispose();
+
+  const admin = await share.page(browser, "admin");
+  await startRecord(admin, "person", "person", "Gus Hart");
+  await admin.getByRole("button", { name: "More details", exact: true }).click();
+  await admin.getByRole("textbox", { name: /^IMDb ID/ }).fill("nm0500");
+  await admin.getByRole("button", { name: "Preview changes" }).click();
+  const summary = admin.locator(".error-summary");
+  await expect(summary).toContainText(`Held by person ${archivedId}`);
+  await expect(summary).toContainText("archived");
+  await expect(summary).not.toContainText("Eli Stone");
+  await expect(summary.getByRole("link", { name: "Eli Stone" })).toHaveCount(0);
+
+  const second = await share.page(browser, "admin");
+  await startRecord(second, "person", "person", "Hal Ives");
+  await second.getByRole("button", { name: "More details", exact: true }).click();
+  await second.getByRole("textbox", { name: /^IMDb ID/ }).fill("nm0600");
+  await second.getByRole("button", { name: "Preview changes" }).click();
+  const pendingSummary = second.locator(".error-summary");
+  await expect(pendingSummary).toContainText("Claimed by a pending proposal.");
+  await expect(pendingSummary).not.toContainText("Fay Lin");
+  await expect(pendingSummary).not.toContainText("Held by");
 });
 
 test("M3-02 the record page lists profile fields under More details at 1360 and 390 px", async ({
