@@ -34,6 +34,11 @@ public sealed class ReviewPolicyService(
         ShareSettings.AutomaticApprovalWithDuplicates,
         ShareSettings.CorrectionReminderHours,
         ShareSettings.CorrectionCloseHours,
+
+        // The profile and the share requirements the proposal is validated against: a profile change, which locks every
+        // setting FOR UPDATE in key order, either commits before this write and is seen, or waits for it.
+        ShareSettings.ActiveProfileId,
+        ShareSettings.CatalogRequirements,
     ];
 
     public Task<ShareSettingsSnapshot> ReadSettingsAsync(CancellationToken cancellationToken) =>

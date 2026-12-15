@@ -11,6 +11,7 @@ using Metashare.Core.Security;
 using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -107,7 +108,8 @@ public static class DuplicateKinds
 public sealed record EvaluationOptions(
     Guid? Submission = null,
     IReadOnlyDictionary<string, DraftBase>? Bases = null,
-    IReadOnlyList<MergeResolution>? Resolutions = null);
+    IReadOnlyList<MergeResolution>? Resolutions = null,
+    string? ProfileContext = null);
 
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
@@ -128,7 +130,9 @@ public sealed record EvaluatedProposal(
     IReadOnlyList<ProposalItem> NormalizedItems,
     IReadOnlyList<MergeConflict> Conflicts,
     IReadOnlyList<DuplicateFlag> Duplicates,
-    IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords)
+    IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords,
+    string ProfileId = Metashare.Core.Profiles.StandardProfile.Id,
+    long? ProfileRevision = null)
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -157,6 +161,9 @@ public sealed record EvaluatedProposal(
             Duplicates = Duplicates.Select(d => d.ForAuthor()),
             Conflicts,
             Items = NormalizedItems.Select(Proposals.ItemToJson),
+            // A profile publication invalidates every outdated preview.
+            ProfileId,
+            ProfileRevision,
         }, JsonOptions);
         return Secrets.Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
@@ -208,8 +215,10 @@ public sealed record EvaluatedProposal(
 /// them. The final set of records is validated together: fields, references, unique names, file versions, and
 /// potential duplicates, and every problem is reported per record and field.
 /// </summary>
-public sealed class ProposalEvaluator(MetashareDbContext db)
+public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profiles, ExternalIdClaimService claims)
 {
+    public const string ProfileContextChanged = "profile_context_changed";
+
     public const string RecordLocked = "record_locked";
     public const string BaseRevisionOutdated = "base_revision_outdated";
     public const string MergeConflict = "merge_conflict";
@@ -279,17 +288,51 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         }
         var items = input.Select(i => merges.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
 
-        // 2. Validate every document on its own.
+        // 2. Validate every document on its own against the active profile. An edit sees the published document, so a
+        //    deprecated code the record already holds may stay. Values written under another profile ID are never
+        //    reinterpreted: they are reported for explicit correction and left out of the validation.
+        var rules = await profiles.GetRulesAsync(cancellationToken);
+        var profile = rules.Profile;
+        var editRefs = items.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToArray();
+        var published = (await db.Set<RecordEntity>().AsNoTracking()
+                .Where(r => editRefs.Contains(r.Id) && r.State == RecordStates.Published)
+                .Select(r => new { r.Id, r.Type, r.Document }).ToListAsync(cancellationToken))
+            .ToDictionary(r => r.Id, r => (r.Type, Json: JsonNode.Parse(r.Document)!.AsObject()), StringComparer.Ordinal);
         var validated = new Dictionary<string, ValidatedDocument>(StringComparer.Ordinal);
         foreach (var item in items)
         {
-            var result = RecordValidator.Validate(item.Type, item.Document);
+            var current = published.TryGetValue(item.Ref, out var row) && row.Type == item.Type.ToWire() ? row.Json : null;
+            var document = item.Document;
+            if (options.ProfileContext is { } context && context != profile.Id)
+            {
+                document = (JsonObject)document.DeepClone();
+                foreach (var field in RecordFields.ProfileDependent(item.Type).Where(f => document[f.Name] is not null).ToList())
+                {
+                    errors.Add(new PreviewIssue(ProfileContextChanged,
+                        "This value was entered under another metadata profile. Remove it or enter it again for the current profile.", item.Ref, field.Name));
+                    document.Remove(field.Name);
+                }
+            }
+            var result = RecordValidator.Validate(item.Type, document, new ValidationContext(profile.Definition, current));
             validated[item.Ref] = result;
             errors.AddRange(result.Errors.Select(e => new PreviewIssue(e.Code, e.Message, item.Ref, e.Field)));
             warnings.AddRange(result.Warnings.Select(w => new PreviewIssue(w.Code, w.Message, item.Ref, w.Field)));
             if (item.Explanation is { } explanation && Metashare.Core.Accounts.AccountRules.CountCharacters(explanation.Trim()) > CatalogLimits.ExplanationMaxLength)
             {
                 errors.Add(new PreviewIssue("length", $"Use at most {CatalogLimits.ExplanationMaxLength:N0} characters for the explanation.", item.Ref, "explanation"));
+            }
+
+            // The share's minimum requirements: complete for a new record; for an edit, met requirements stay met.
+            var proposed = result.Document.ToJson();
+            if (item.Action == ProposalAction.Create)
+            {
+                errors.AddRange(rules.Requirements.Missing(item.Type, proposed).Select(m => new PreviewIssue(m.Code, m.Message, item.Ref, m.Field)));
+            }
+            else if (current is not null)
+            {
+                var (cleared, unmet) = rules.Requirements.CheckEdit(item.Type, current, proposed);
+                errors.AddRange(cleared.Select(m => new PreviewIssue(m.Code, m.Message, item.Ref, m.Field)));
+                warnings.AddRange(unmet.Select(m => new PreviewIssue(m.Code, m.Message, item.Ref, m.Field)));
             }
         }
         var normalized = items.Select(i => i with
@@ -357,6 +400,18 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         {
             errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
         }
+        var referencedItems = normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)).ToList();
+        var involved = CategoryHierarchy.Involved(referencedItems).ToArray();
+        if (involved.Length > 0)
+        {
+            var parentLinks = await db.Set<RecordLinkEntity>().AsNoTracking()
+                .Where(l => l.Kind == "parent" && (involved.Contains(l.RecordId) || involved.Contains(l.TargetId)))
+                .Select(l => new { l.RecordId, l.TargetId }).ToListAsync(cancellationToken);
+            foreach (var (reference, issue) in CategoryHierarchy.Check(referencedItems, parentLinks.Select(l => (l.RecordId, l.TargetId))))
+            {
+                errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
+            }
+        }
         var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published)
             .ToDictionary(id => id, id => new LinkedRecordView(known[id].Type, RecordDocuments.Deserialize(RecordTypes.Parse(known[id].Type), known[id].Document).Label), StringComparer.Ordinal);
 
@@ -369,7 +424,14 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
             ? r with { Versions = v, Consequence = archived.Contains(r.Ref) ? ProposalConsequences.ArchiveLastVersionLost : null }
             : r)];
 
-        // 7. Potential duplicates against published records and other pending submissions.
+        // 7. External IDs: one record per type, system, and ID across the proposal, published and archived records, and
+        //    other open submissions.
+        errors.AddRange(await claims.CheckAsync(
+            [.. normalized.Where(i => validated[i.Ref].IsValid).Select(i => new ClaimCandidate(i.Ref, i.Type, i.Action, i.Document,
+                published.TryGetValue(i.Ref, out var p) && p.Type == i.Type.ToWire() ? p.Json : null))],
+            profile.Definition, options.Submission, cancellationToken));
+
+        // 8. Potential duplicates against published records and other pending submissions.
         var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
         // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
         var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
@@ -379,7 +441,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 "A published record looks like this one. Link to it, edit it instead, or explain why this record is distinct.", flag.Ref, "explanation"));
         }
 
-        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked);
+        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
     }
 
     private async Task CheckUniqueNamesAsync(

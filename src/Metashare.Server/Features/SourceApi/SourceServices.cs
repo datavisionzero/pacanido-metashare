@@ -7,6 +7,7 @@ using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -28,7 +29,7 @@ public sealed record SourcePayload(byte[] Utf8)
 /// No collection is indexed by a submitted value, so no lookup exception names one, and <see cref="LookupBoundary"/>
 /// strips the messages of any unexpected exception before it can be logged.
 /// </summary>
-public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally)
+public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, ProfileStore profiles)
 {
     public const int RetryAfterSeconds = 5;
 
@@ -169,6 +170,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         }
         var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
         var counts = await queries.ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
+        var profile = await profiles.GetActiveAsync(cancellationToken);
         // A live hash is unique, so TryAdd never skips a row; unlike ToDictionary it cannot name a hash in an exception.
         var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var row in rows)
@@ -178,7 +180,9 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
                 row.r.Id,
                 (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, row.r.Document),
                 CatalogQueries.Published(live),
-                CatalogQueries.ConfidenceOf(live, minimum)));
+                CatalogQueries.ConfidenceOf(live, minimum),
+                profile.Id,
+                profile.PublisherRevision));
         }
         return found;
     }
@@ -208,7 +212,7 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
 /// undated videos last, then title and ID; other collections by name and ID; search by relevance with the ID as
 /// tie-breaker. Cursors are bound to the selection. A page stays within 2 MiB and may end early with a cursor.
 /// </summary>
-public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries)
+public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries queries, ProfileStore profiles)
 {
     public const int PageByteLimit = 2 * 1024 * 1024;
 
@@ -240,12 +244,13 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
             ? await queries.LoadVersionsAsync([.. page.Select(r => r.Id)], cancellationToken)
             : null;
 
+        var profile = await profiles.GetActiveAsync(cancellationToken);
         var items = new JsonArray();
         var used = PageReserve;
         RecordEntity? last = null;
         foreach (var row in page)
         {
-            var item = ItemFor(query.Type, row, versions);
+            var item = ItemFor(query.Type, row, versions, profile);
             var size = SourceDocuments.ByteSize(item) + 1;
             if (items.Count > 0 && used + size > PageByteLimit)
             {
@@ -317,11 +322,11 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
         return await db.Set<RecordEntity>().FromSqlRaw(sql, [.. parameters]).AsNoTracking().ToListAsync(cancellationToken);
     }
 
-    private static JsonObject ItemFor(RecordType type, RecordEntity row, ILookup<string, LiveVersion>? versions)
+    private static JsonObject ItemFor(RecordType type, RecordEntity row, ILookup<string, LiveVersion>? versions, ActiveProfile profile)
     {
         var document = RecordDocuments.Deserialize(type, row.Document);
         return document is VideoDocument video
-            ? SourceDocuments.CatalogVideo(row.Id, video, versions![row.Id].Select(CatalogQueries.Published))
+            ? SourceDocuments.CatalogVideo(row.Id, video, versions![row.Id].Select(CatalogQueries.Published), profile.Id, profile.PublisherRevision)
             : SourceDocuments.Named(row.Id, (NamedRecordDocument)document);
     }
 

@@ -20,6 +20,11 @@ public sealed class ProfileEntity
     public string Source { get; set; } = "builtin";
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>When the current definition, name, or description was published. Null for the built-in profile.</summary>
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    public Guid? PublishedBy { get; set; }
 }
 
 internal sealed class ProfileEntityConfiguration : IEntityTypeConfiguration<ProfileEntity>

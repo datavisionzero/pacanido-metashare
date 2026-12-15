@@ -20,6 +20,25 @@ public abstract record RecordDocument
 
     public string? Description { get; init; }
 
+    /// <summary>
+    /// The profile slots of the record (<c>externalIdN</c>, <c>customIntegerN</c>, <c>customStringN</c>, and
+    /// <c>customBooleanN</c>) by field name. Validation admits only slots the profile enables, so a stored document
+    /// never carries anything else here.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Slots { get; init; }
+
+    /// <summary>The value of a profile slot, or null when it is not set.</summary>
+    public JsonElement? Slot(string name) => Slots is not null && Slots.TryGetValue(name, out var value) ? value : null;
+
+    /// <summary>The external IDs of the record by slot name, in slot order.</summary>
+    [JsonIgnore]
+    public IEnumerable<KeyValuePair<string, string>> ExternalIds =>
+        RecordFields.For(Type).Where(f => f.Kind == FieldKind.ExternalId)
+            .Select(f => (f.Name, Value: Slot(f.Name)))
+            .Where(p => p.Value is { ValueKind: JsonValueKind.String })
+            .Select(p => KeyValuePair.Create(p.Name, p.Value!.Value.GetString()!));
+
     /// <summary>Alternative names or titles, for the types that have them.</summary>
     [JsonIgnore]
     public virtual IReadOnlyList<string> Alternatives => [];
@@ -88,6 +107,28 @@ public sealed record PersonDocument : NamedRecordDocument
 
     [JsonIgnore]
     public override IReadOnlyList<string> Alternatives => AlternativeNames ?? [];
+
+    public string? Handle { get; init; }
+
+    /// <summary>A code of the profile's gender table.</summary>
+    public int? GenderId { get; init; }
+
+    /// <summary>Birth date as <c>YYYY-MM-DD</c>.</summary>
+    public string? BirthDate { get; init; }
+
+    /// <summary>A code of the profile's country table.</summary>
+    public int? CountryId { get; init; }
+
+    /// <summary>A code of the profile's orientation table.</summary>
+    public int? OrientationId { get; init; }
+
+    public string? WebsiteUrl { get; init; }
+
+    public string? CustomSocialUrl1 { get; init; }
+
+    public string? CustomSocialUrl2 { get; init; }
+
+    public string? CustomSocialUrl3 { get; init; }
 }
 
 public sealed record StudioDocument : NamedRecordDocument
@@ -99,8 +140,18 @@ public sealed record StudioDocument : NamedRecordDocument
     [JsonIgnore]
     public override IReadOnlyList<string> Alternatives => AlternativeNames ?? [];
 
+    public string? Handle { get; init; }
+
+    public string? WebsiteUrl { get; init; }
+
     /// <summary>The person who owns the studio. Owning a studio never creates a credit.</summary>
     public string? OwnerPersonId { get; init; }
+
+    public string? CustomSocialUrl1 { get; init; }
+
+    public string? CustomSocialUrl2 { get; init; }
+
+    public string? CustomSocialUrl3 { get; init; }
 }
 
 public sealed record CategoryDocument : NamedRecordDocument
@@ -124,6 +175,9 @@ public sealed record TagDocument : NamedRecordDocument
 public sealed record SourceDocument : NamedRecordDocument
 {
     public override RecordType Type => RecordType.Source;
+
+    /// <summary>The source's website, an absolute HTTP or HTTPS URL.</summary>
+    public string? WebsiteUrl { get; init; }
 }
 
 /// <summary>Serialization of record documents. Stored documents and API payloads use the same shape.</summary>

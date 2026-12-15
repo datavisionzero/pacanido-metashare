@@ -1,5 +1,6 @@
 using Metashare.Core.Catalog;
 using Metashare.Server.Data;
+using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -20,12 +21,12 @@ public static class CloseReasons
 /// The single internal operation that ends an open submission without publishing it: withdrawal by the author,
 /// rejection by a reviewer, or closure by the system (suspension, demotion, archival, a missed correction deadline).
 /// It requires the caller's transaction, locks the submission row, and does nothing when the submission is no longer
-/// open, so a repeated or competing call never acts twice. It releases all record locks and name claims and cancels
+/// open, so a repeated or competing call never acts twice. It releases all record locks, name claims, and external ID claims and cancels
 /// every scheduled action for the submission (kinds starting with <c>submission.</c>, subject = submission ID).
 /// Published records stay unchanged, and the submission's revisions are kept for the retention period: it schedules
 /// the deletion reminder and the deletion, and reads hide the submission once <c>retained_until</c> has passed.
 /// </summary>
-public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks, SubmissionTimers timers)
+public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, RecordLockService locks, SubmissionTimers timers, ExternalIdClaimService claims)
 {
     public const string ScheduledKindPrefix = "submission.";
 
@@ -97,10 +98,14 @@ public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, 
         submission.CorrectionCloseAt = null;
     }
 
-    /// <summary>Releases locks and name claims and cancels scheduled actions, for every way a submission leaves the open state.</summary>
+    /// <summary>
+    /// Releases locks, name claims, and external ID claims and cancels scheduled actions, for every way a submission
+    /// leaves the open state. Claims are deleted by submission ID, so a repeated release never touches another holder.
+    /// </summary>
     public async Task ReleaseAsync(Guid submissionId, CancellationToken cancellationToken)
     {
         await locks.ReleaseAsync(submissionId, cancellationToken);
+        await claims.ReleaseSubmissionAsync(submissionId, cancellationToken);
         await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         await timers.CancelByPrefixAsync(SubjectId(submissionId), ScheduledKindPrefix, cancellationToken);
