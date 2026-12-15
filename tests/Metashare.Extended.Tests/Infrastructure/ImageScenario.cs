@@ -57,9 +57,21 @@ public sealed class ImageShare : IAsyncDisposable
 
     /// <summary>Starts a share. With <paramref name="storage"/> it is connected to a fresh private bucket.</summary>
     public static async Task<ImageShare> StartAsync(
-        PostgresFixture postgres, ObjectStorageFixture? storage, Action<IServiceCollection>? configure = null, IReadOnlyDictionary<string, string?>? settings = null)
+        PostgresFixture postgres, ObjectStorageFixture? storage, Action<IServiceCollection>? configure = null, IReadOnlyDictionary<string, string?>? settings = null) =>
+        await StartOnBucketAsync(postgres, storage is null ? null : await storage.CreateBucketAsync(), configure, settings);
+
+    /// <summary>
+    /// Starts a share connected to an existing bucket, optionally on an existing database at a given time, for example
+    /// the target of a restore that keeps using the bucket of the backed-up share.
+    /// </summary>
+    public static async Task<ImageShare> StartOnBucketAsync(
+        PostgresFixture postgres,
+        TestBucket? bucket,
+        Action<IServiceCollection>? configure = null,
+        IReadOnlyDictionary<string, string?>? settings = null,
+        TestDatabase? database = null,
+        DateTimeOffset? startAt = null)
     {
-        var bucket = storage is null ? null : await storage.CreateBucketAsync();
         var storageSwitch = new StorageSwitch();
         var all = new Dictionary<string, string?>(bucket?.Settings ?? new Dictionary<string, string?>());
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
@@ -69,6 +81,8 @@ public sealed class ImageShare : IAsyncDisposable
         var share = await TestShare.StartAsync(postgres, new TestShareOptions
         {
             Settings = all,
+            Database = database,
+            StartAt = startAt,
             ConfigureServices = services =>
             {
                 if (bucket is not null)

@@ -478,7 +478,7 @@ public sealed class ProfileEditorService(
         JsonObject requirementsJson;
         if (requestedRequirements is not null)
         {
-            var (parsed, problems) = CatalogRequirements.Parse(requestedRequirements, next);
+            var (parsed, problems) = CatalogRequirements.Parse(requestedRequirements, next, rules.ArtworkEnabled);
             errors.AddRange(problems.Select(p => p with { Field = $"requirements.{p.Field}" }));
             requirementsJson = parsed?.ToJson() ?? (JsonObject)requestedRequirements.DeepClone();
         }
@@ -489,7 +489,7 @@ public sealed class ProfileEditorService(
             {
                 foreach (var field in rules.Requirements.For(type))
                 {
-                    if (CatalogRequirements.CheckRequirable(type, field, next) is { } problem)
+                    if (CatalogRequirements.CheckRequirable(type, field, next, rules.ArtworkEnabled) is { } problem)
                     {
                         requirementImpact.Add(new RequirementImpact(type.ToWire(), field, "requirement_unsupported",
                             "The share requires this field, but the new profile does not offer it. Change the requirements together with the profile."));

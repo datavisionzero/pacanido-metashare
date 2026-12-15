@@ -112,13 +112,14 @@ public static class BackupScenario
 
     /// <summary>
     /// Columns that a restore changes on purpose, left out of the comparison: the review state on the setup row, the
-    /// revocation of keys, and the restore's own audit entry.
+    /// revocation of keys, the restore's own audit entry, and the image check it schedules.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> Projections = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["setup_state"] = "SELECT row(id, code_hash, code_protected, code_source, completed_at, completed_by)::text AS x FROM setup_state",
         ["api_keys"] = "SELECT row(id, member_id, name, secret_hash, permissions, created_at, expires_at, last_used_at)::text AS x FROM api_keys",
         ["audit_log"] = "SELECT t::text AS x FROM audit_log t WHERE action NOT IN ('share.restored', 'share.reopened_after_restore')",
+        ["scheduled_actions"] = "SELECT t::text AS x FROM scheduled_actions t WHERE kind <> 'image_restore_check'",
     };
 
     /// <summary>The row count and an order-independent digest of every included table, plus the applied migrations.</summary>

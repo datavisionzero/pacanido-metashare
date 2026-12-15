@@ -18,6 +18,7 @@ public sealed class ProfileModule : IFeatureModule
         services.AddScoped<ProfileDependencies>();
         services.AddScoped<ProfileEditorService>();
         services.AddScoped<CatalogRequirementsService>();
+        services.AddScoped<Images.IArtworkRequirementSource, CatalogArtworkRequirements>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)

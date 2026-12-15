@@ -96,6 +96,9 @@ public static class BackupTables
         "hash_blocks",
         "hash_confirmations",
         "hash_reports",
+        "image_files",
+        "image_references",
+        "image_uses",
         "invitations",
         "members",
         "notifications",
@@ -113,6 +116,7 @@ public static class BackupTables
         "review_queue_preferences",
         "scheduled_actions",
         "setup_state",
+        "share_logo",
         "share_settings",
         "submission_comments",
         "submission_names",
@@ -126,6 +130,8 @@ public static class BackupTables
         ["schema_migrations"] = "The manifest lists the applied migrations with their checksums; a restore rebuilds the table by applying them.",
         ["sessions"] = "Every restored session must end, so no session verifier leaves the server.",
         ["review_presence"] = "Short-lived markers of who is viewing a review, which count as gone after a few minutes.",
+        ["object_storage_state"] = "A digest derived from the object storage connection, including its keys. A restored share verifies its own connection again.",
+        ["image_storage_orphans"] = "Transient sweep state about objects in the bucket; the sweep after a restore finds unknown objects again and waits the full delay.",
     };
 }
 

@@ -92,7 +92,8 @@ public sealed class ArtworkSwitch(MetashareDbContext db, ShareSettingsStore sett
         foreach (var item in items.Where(i => RecordFields.Images(i.Type).Any()))
         {
             JsonObject? current = null;
-            if (item.Action == ProposalAction.Edit)
+            // An edit changes the published document and a reactivation the archived one.
+            if (item.Action is ProposalAction.Edit or ProposalAction.Reactivate)
             {
                 var stored = await db.Set<Catalog.RecordEntity>().AsNoTracking().Where(r => r.Id == item.Ref).Select(r => r.Document).SingleOrDefaultAsync(cancellationToken);
                 current = stored is null ? null : JsonNode.Parse(stored)!.AsObject();

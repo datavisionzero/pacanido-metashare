@@ -73,12 +73,16 @@ public sealed class ImagesModule : IFeatureModule
         services.AddScoped<ProfilePictureService>();
         services.AddScoped<ShareLogoService>();
         services.AddScoped<ImageModerationService>();
+        services.AddScoped<Archive.IArchivedRecordReferences, ArchivedRecordImages>();
         services.AddSingleton(new SettingsGroup("member_profiles", "Member profiles", 60, [ShareSettings.ProfilePicturesEnabled]));
         services.AddScoped<IShareSettingsChangeHandler, ArtworkSettingsChangeHandler>();
         services.AddScoped<IMemberLifecycleHandler, ProfilePictureLifecycleHandler>();
         services.AddScoped<IScheduledActionHandler, ImageCleanupHandler>();
         services.AddScoped<IScheduledActionHandler, ImagePurgeHandler>();
         services.AddScoped<IScheduledActionHandler, ImageOrphanSweepHandler>();
+        services.AddScoped<IScheduledActionHandler, ImageRestoreCheckHandler>();
+        services.AddScoped<MissingImagesService>();
+        services.AddSingleton<Backup.IPostRestoreStep, ImagesAfterRestoreStep>();
         services.AddScoped<IStartupTask, ObjectStorageStartupTask>();
         services.AddScoped<IStartupTask, ImageCleanupStartupTask>();
 
@@ -146,6 +150,7 @@ public sealed class ImagesModule : IFeatureModule
         // The storage connection and the artwork switch.
         web.MapGet("/admin/storage", (RequestActor current, ObjectStorageService service, CancellationToken ct) => service.GetStatusAsync(current.Require(), ct));
         web.MapPost("/admin/storage/verify", (RequestActor current, ObjectStorageService service, CancellationToken ct) => service.VerifyAsync(current.Require(), ct));
+        web.MapGet("/admin/images/missing", (RequestActor current, MissingImagesService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
         web.MapGet("/admin/artwork/disable-preview", (RequestActor current, ArtworkSwitch service, CancellationToken ct) =>
             service.PreviewDisableAsync(current.Require(), ct));
     }
