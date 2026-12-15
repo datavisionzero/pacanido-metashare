@@ -8,6 +8,8 @@ export const queryKeys = {
   catalogList: (collection: string, query: object) => ['catalog', collection, query] as const,
   record: (id: string) => ['records', id] as const,
   records: ['records'] as const,
+  recordSearch: (type: string, q: string) => ['record-search', type, q] as const,
+  contributionLimits: ['contributions', 'limits'] as const,
   drafts: ['contributions', 'drafts'] as const,
   draft: (id: string) => ['contributions', 'drafts', id] as const,
   preview: (id: string, version: number) => ['contributions', 'preview', id, version] as const,

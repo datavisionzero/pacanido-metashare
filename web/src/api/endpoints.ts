@@ -8,16 +8,22 @@ import type {
   CatalogCollection,
   CatalogPage,
   CatalogQuery,
+  ContributionLimits,
   Draft,
+  DraftMerge,
   DraftList,
   HomeSummary,
+  LinkCandidateList,
+  MergeResolution,
   NamedSummary,
   Preview,
   ProposalItem,
+  RecordType,
   RecordView,
   RejectResult,
   ReviewQueue,
   ReviewSubmission,
+  Submission,
   SubmissionDetail,
   SubmissionList,
   SubmissionStatus,
@@ -86,13 +92,36 @@ export const api = {
     apiRequest<AddVersionResult>('POST', paths.recordVersions(recordId), { body }),
 
   listDrafts: (signal?: AbortSignal) => apiRequest<DraftList>('GET', paths.drafts, { signal }),
-  createDraft: (items: ProposalItem[]) =>
-    apiRequest<Draft>('POST', paths.drafts, { body: { items } }),
+  searchRecords: (type: RecordType, q: string, limit = 10, signal?: AbortSignal) =>
+    apiRequest<LinkCandidateList>('GET', withQuery(paths.recordSearch, { type, q, limit }), {
+      signal,
+    }),
+
+  getContributionLimits: (signal?: AbortSignal) =>
+    apiRequest<ContributionLimits>('GET', paths.contributionLimits, { signal }),
+  /** With `replaceDraftId` the member's existing draft is discarded in the same step, after confirmation. */
+  createDraft: (items: ProposalItem[], replaceDraftId?: string) =>
+    apiRequest<Draft>('POST', paths.drafts, {
+      body: replaceDraftId ? { items, replaceDraftId } : { items },
+    }),
   getDraft: (id: string, signal?: AbortSignal) =>
     apiRequest<Draft>('GET', paths.draft(id), { signal }),
   saveDraft: (id: string, version: number, items: ProposalItem[]) =>
     apiRequest<Draft>('PUT', paths.draft(id), { body: { version, items } }),
   discardDraft: (id: string) => apiRequest<undefined>('DELETE', paths.draft(id)),
+  /** Combines local items with the latest saved draft against the items the editor started from. Saves nothing. */
+  mergeDraft: (
+    id: string,
+    baseItems: ProposalItem[],
+    items: ProposalItem[],
+    resolutions: MergeResolution[] = [],
+  ) =>
+    apiRequest<DraftMerge>('POST', paths.draftMerge(id), {
+      body: { baseItems, items, resolutions },
+    }),
+  /** Applies the latest published records to the draft with the author's resolutions. */
+  resolveDraft: (id: string, version: number, resolutions: MergeResolution[]) =>
+    apiRequest<Draft>('POST', paths.draftResolve(id), { body: { version, resolutions } }),
   previewDraft: (id: string, version: number, signal?: AbortSignal) =>
     apiRequest<Preview>('POST', paths.draftPreview(id), { body: { version }, signal }),
   submitDraft: (id: string, version: number, previewToken: string) =>
@@ -102,6 +131,14 @@ export const api = {
     apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status }), { signal }),
   getSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<SubmissionDetail>('GET', paths.submission(id), { signal }),
+  previewRevision: (id: string, revision: number, items: ProposalItem[]) =>
+    apiRequest<Preview>('POST', paths.submissionPreview(id), { body: { revision, items } }),
+  reviseSubmission: (id: string, revision: number, items: ProposalItem[], previewToken: string) =>
+    apiRequest<SubmitResult>('POST', paths.submissionRevise(id), {
+      body: { revision, items, previewToken },
+    }),
+  withdrawSubmission: (id: string) =>
+    apiRequest<Submission>('POST', paths.submissionWithdraw(id)),
 
   getReviewQueue: (signal?: AbortSignal) =>
     apiRequest<ReviewQueue>('GET', paths.reviewSubmissions, { signal }),

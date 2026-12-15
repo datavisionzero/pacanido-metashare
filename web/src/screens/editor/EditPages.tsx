@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { FileQuestion, Lock } from 'lucide-react';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  Badge,
   Button,
   ButtonLink,
   ConfirmDialog,
@@ -21,16 +22,22 @@ import {
   ServiceFailureState,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
-import { documentTitle, recordPath } from '../../lib/records';
-import { draftPath } from '../../lib/records';
-import { VideoEditor } from './VideoEditor';
+import { itemTitle } from '../../lib/proposal';
+import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
+import { DraftEditor } from './DraftEditor';
+import { clearHandoff, peekHandoff } from './editorHandoff';
 
 interface FocusState {
+  focusRef?: string;
   focusField?: string;
 }
 
-/** Edit a published video. Opens the member's existing draft for it instead of a second one. */
-export function EditVideoPage() {
+/**
+ * Edit a published record of any type. When the member already has a draft that edits this
+ * record, alone or together with other records, the page offers to resume it or to discard the
+ * whole draft and start over before anything is saved.
+ */
+export function EditRecordPage() {
   const { id = '' } = useParams();
   const record = useRecord(id);
   const drafts = useDrafts();
@@ -38,15 +45,15 @@ export function EditVideoPage() {
   const discard = useDiscardDraft();
   const [confirmDiscard, setConfirmDiscard] = useState<DraftSummary | null>(null);
   const [startOver, setStartOver] = useState(false);
-  const title = record.data ? documentTitle(record.data.document) : 'Edit video';
+  const title = record.data ? documentTitle(record.data.document) : 'Edit';
   useDocumentTitle(`Edit ${title}`);
 
-  if (record.isPending || drafts.isPending) return <LoadingState label="Loading the video" />;
+  if (record.isPending || drafts.isPending) return <LoadingState label="Loading the record" />;
   if (record.isError || drafts.isError) {
     const error = record.error ?? drafts.error;
     if (isApiError(error) && error.status === 404) {
       return (
-        <EmptyState icon={<FileQuestion />} headingLevel={1} title="This video is not available">
+        <EmptyState icon={<FileQuestion />} headingLevel={1} title="This record is not available">
           <p>It may not be published, or the link may be mistyped.</p>
         </EmptyState>
       );
@@ -64,6 +71,7 @@ export function EditVideoPage() {
   }
 
   const published = record.data;
+  const singular = typeLabel(published.type).toLowerCase();
   const existing = drafts.data.items.find((draft) =>
     draft.records.some((entry) => entry.ref === published.id),
   );
@@ -73,7 +81,7 @@ export function EditVideoPage() {
       <h1>Edit {title}</h1>
       <p>
         Only you can see the draft until you submit it.{' '}
-        <Link to={recordPath('video', published.id)}>Back to the video</Link>
+        <Link to={recordPath(published.type, published.id)}>Back to the {singular}</Link>
       </p>
     </div>
   );
@@ -83,12 +91,13 @@ export function EditVideoPage() {
       <div className="page page-narrow">
         {heading}
         <Notice tone="info" title="A submission is waiting for review">
-          It changes this video, so a new edit can start once a reviewer decides it. You can still
-          add file versions on the video page.
+          It changes this {singular}, so a new edit can start once a reviewer decides it. You can
+          still link to it from other records
+          {published.type === 'video' ? ' and add file versions on the video page' : ''}.
         </Notice>
         <div>
-          <ButtonLink to={recordPath('video', published.id)} icon={<Lock />}>
-            Back to the video
+          <ButtonLink to={recordPath(published.type, published.id)} icon={<Lock />}>
+            Back to the {singular}
           </ButtonLink>
         </div>
       </div>
@@ -96,18 +105,21 @@ export function EditVideoPage() {
   }
 
   if (existing && !startOver) {
+    const others = existing.records.filter((entry) => entry.ref !== published.id);
     return (
       <div className="page page-narrow">
         {heading}
         <Notice
           tone="info"
-          title="You already have a draft for this video"
+          title={`You already have a draft for this ${singular}`}
           actions={
             <>
               <Button
                 variant="primary"
                 size="small"
-                onClick={() => void navigate(draftPath(existing.id))}
+                onClick={() =>
+                  void navigate(draftPath(existing.id), { state: { focusRef: published.id } })
+                }
               >
                 Resume draft
               </Button>
@@ -125,6 +137,8 @@ export function EditVideoPage() {
           }
         >
           Last saved {formatDateTime(existing.updatedAt)}.
+          {others.length > 0 &&
+            ` The draft also changes ${others.map((entry) => entry.title || 'an untitled record').join(', ')}.`}
         </Notice>
         <ConfirmDialog
           open={confirmDiscard !== null}
@@ -143,13 +157,18 @@ export function EditVideoPage() {
             });
           }}
         >
-          <p>The whole draft is removed, including:</p>
+          <p>The whole draft is removed, with every record in it:</p>
           <ul className="dialog-list">
             {confirmDiscard?.records.map((entry) => (
-              <li key={entry.ref}>{entry.title}</li>
+              <li key={entry.ref}>
+                <Badge tone={entry.action === 'create' ? 'accent' : 'neutral'}>
+                  {entry.action === 'create' ? 'New' : 'Edit'}
+                </Badge>{' '}
+                {entry.title || 'Untitled'} ({typeLabel(entry.type)})
+              </li>
             ))}
           </ul>
-          <p>The editor then opens the published video.</p>
+          <p>The editor then opens the published {singular}.</p>
         </ConfirmDialog>
       </div>
     );
@@ -157,15 +176,15 @@ export function EditVideoPage() {
 
   const item: ProposalItem = {
     ref: published.id,
-    type: 'video',
+    type: published.type,
     action: 'edit',
     baseRevision: published.revision,
     document: published.document,
   };
   return (
-    <div className="page page-narrow">
+    <div className="page">
       {heading}
-      <VideoEditor draft={null} items={[]} item={item} />
+      <DraftEditor draft={null} items={[item]} mainRef={published.id} />
     </div>
   );
 }
@@ -175,7 +194,11 @@ export function DraftEditorPage() {
   const { draftId = '' } = useParams();
   const location = useLocation();
   const draft = useDraft(draftId);
-  const focusField = (location.state as FocusState | null)?.focusField ?? null;
+  const [handoff] = useState(() => peekHandoff(draftId));
+  useEffect(() => {
+    clearHandoff(draftId);
+  }, [draftId]);
+  const state = location.state as FocusState | null;
   useDocumentTitle('Draft');
 
   if (draft.isPending) return <LoadingState label="Loading the draft" />;
@@ -206,32 +229,40 @@ export function DraftEditorPage() {
     );
   }
 
-  const item =
-    draft.data.items.find((entry) => entry.type === 'video') ?? draft.data.items[0] ?? null;
-  if (!item || item.type !== 'video') {
+  const data = draft.data;
+  const items = handoff?.items ?? data.items;
+  const main = items[0];
+  if (!main) {
     return (
-      <EmptyState icon={<FileQuestion />} headingLevel={1} title="This draft cannot be edited here">
-        <p>The web editor supports videos so far. Use the application that created the draft.</p>
+      <EmptyState icon={<FileQuestion />} headingLevel={1} title="This draft is empty">
+        <p>Discard it under My contributions.</p>
       </EmptyState>
     );
   }
-
-  const isNew = item.action === 'create';
+  const singular = typeLabel(main.type).toLowerCase();
+  const isNew = main.action === 'create';
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <div className="page-heading">
-        <h1>{isNew ? 'Add a video' : `Edit ${documentTitle(item.document)}`}</h1>
+        <h1>{isNew ? `Add a ${singular}` : `Edit ${itemTitle(main) || singular}`}</h1>
         <p>
           Only you can see this draft until you submit it. It is kept until{' '}
-          {formatDateTime(draft.data.expiresAt)} unless you change it.
+          {formatDateTime(data.expiresAt)} unless you change it.
         </p>
       </div>
-      <VideoEditor
-        key={draft.data.id}
-        draft={{ id: draft.data.id, version: draft.data.version, updatedAt: draft.data.updatedAt }}
-        items={draft.data.items}
-        item={item}
-        focusField={focusField}
+      <DraftEditor
+        key={data.id}
+        draft={{
+          id: data.id,
+          version: data.version,
+          updatedAt: data.updatedAt,
+          expiresAt: data.expiresAt,
+          items: data.items,
+        }}
+        items={items}
+        mainRef={main.ref}
+        catalogChanges={handoff ? [] : (data.catalogChanges ?? [])}
+        focus={state ? { ref: state.focusRef ?? null, field: state.focusField ?? null } : null}
       />
     </div>
   );

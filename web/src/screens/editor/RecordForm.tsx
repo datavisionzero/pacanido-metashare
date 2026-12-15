@@ -1,0 +1,591 @@
+import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, PenLine, Plus, Trash2, X } from 'lucide-react';
+import type { ProposalItem, ProposedVersionInput, RecordType } from '../../api';
+import { Badge, Button, FormField, IconButton, TextArea, TextField } from '../../components';
+import { isOshash, normalizeOshash } from '../../lib/oshash';
+import { itemTitle, moveCredit, orderCredits, setField } from '../../lib/proposal';
+import { typeLabel } from '../../lib/records';
+import {
+  CREDIT_ROLES,
+  MAX_ALTERNATIVES,
+  creditsValue,
+  fieldsOf,
+  groupLabel,
+  groupsOf,
+  listValue,
+  roleLabel,
+  textValue,
+  type CreditRole,
+  type FieldGroup,
+  type FieldSpec,
+} from '../../lib/recordSchema';
+import { LinkPicker, type ProposedOption } from './LinkPicker';
+import type { NameOf } from './useProposalNames';
+
+/** The id of the control that edits a field of a record, for labels, focus, and error links. */
+export function fieldId(ref: string, field: string): string {
+  return `f-${ref}-${field}`.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+export function sectionId(ref: string, group: string): string {
+  return `s-${ref}-${group}`.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+export interface RecordFormProps {
+  item: ProposalItem;
+  /** Every record of the proposal, so new records can be linked before they are published. */
+  items: readonly ProposalItem[];
+  onChange: (item: ProposalItem) => void;
+  /** Field errors by field name. */
+  errors: Readonly<Record<string, string>>;
+  nameOf: NameOf;
+  onRemember: (id: string, name: string, type: RecordType) => void;
+  /** Proposes a missing record of `type`, then links it with `attach`. */
+  onPropose?: (type: RecordType, text: string, attach: (ref: string) => void) => void;
+  /** Opens a linked record for editing within the same proposal. */
+  onEditLinked?: (id: string, type: RecordType) => void;
+  /** Show field groups as sections with headings, for the main editor. */
+  sections?: boolean;
+  /** Limit the form to these groups, for the short form of a linked record. */
+  groups?: readonly FieldGroup[];
+  headingLevel?: 2 | 3;
+}
+
+/** The fields of one record of any type, grouped by purpose. */
+export function RecordForm({
+  item,
+  items,
+  onChange,
+  errors,
+  nameOf,
+  onRemember,
+  onPropose,
+  onEditLinked,
+  sections = false,
+  groups,
+  headingLevel = 2,
+}: RecordFormProps) {
+  const Heading = `h${headingLevel}` as const;
+  const shown = groupsOf(item.type).filter((group) => !groups || groups.includes(group));
+  const setDocumentField = (field: string, value: unknown) =>
+    onChange({ ...item, document: setField(item.type, item.document, field, value) });
+
+  const renderField = (field: FieldSpec) => (
+    <FieldControl
+      key={field.name}
+      field={field}
+      item={item}
+      items={items}
+      error={errors[field.name]}
+      onValue={(value) => setDocumentField(field.name, value)}
+      nameOf={nameOf}
+      onRemember={onRemember}
+      onPropose={onPropose}
+      onEditLinked={onEditLinked}
+    />
+  );
+
+  const body = shown.map((group) => {
+    const fields = fieldsOf(item.type).filter((field) => field.group === group);
+    if (!sections) return <div key={group} className="record-form-group">{fields.map(renderField)}</div>;
+    return (
+      <section
+        key={group}
+        id={sectionId(item.ref, group)}
+        className="editor-section"
+        aria-labelledby={`${sectionId(item.ref, group)}-h`}
+        tabIndex={-1}
+      >
+        <Heading id={`${sectionId(item.ref, group)}-h`}>{groupLabel(item.type, group)}</Heading>
+        {group === 'basics' ? (
+          <BasicsLayout fields={fields} render={renderField} />
+        ) : (
+          fields.map(renderField)
+        )}
+      </section>
+    );
+  });
+
+  return (
+    <div className="record-form">
+      {body}
+      {item.type === 'video' && (!groups || groups.includes('basics')) && (
+        <VersionsSection
+          item={item}
+          onChange={onChange}
+          errors={errors}
+          sections={sections}
+          Heading={Heading}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Puts the two dates of a video side by side. */
+function BasicsLayout({
+  fields,
+  render,
+}: {
+  fields: readonly FieldSpec[];
+  render: (field: FieldSpec) => ReactNode;
+}) {
+  const dates = fields.filter((field) => field.kind === 'date');
+  const others = fields.filter((field) => field.kind !== 'date');
+  const [first, ...rest] = others;
+  return (
+    <>
+      {first && render(first)}
+      {dates.length > 0 && <div className="editor-dates">{dates.map(render)}</div>}
+      {rest.map(render)}
+    </>
+  );
+}
+
+interface FieldControlProps {
+  field: FieldSpec;
+  item: ProposalItem;
+  items: readonly ProposalItem[];
+  error?: string | undefined;
+  onValue: (value: unknown) => void;
+  nameOf: NameOf;
+  onRemember: (id: string, name: string, type: RecordType) => void;
+  onPropose?: (type: RecordType, text: string, attach: (ref: string) => void) => void;
+  onEditLinked?: (id: string, type: RecordType) => void;
+}
+
+function FieldControl(props: FieldControlProps) {
+  const { field, item, error, onValue } = props;
+  const id = fieldId(item.ref, field.name);
+  switch (field.kind) {
+    case 'name':
+      return (
+        <TextField
+          id={id}
+          label={field.label}
+          value={textValue(item.document, field.name)}
+          onChange={(event) => onValue(event.target.value)}
+          error={error}
+          autoComplete="off"
+          required
+        />
+      );
+    case 'text':
+      return (
+        <TextArea
+          id={id}
+          label={field.label}
+          optional
+          rows={4}
+          value={textValue(item.document, field.name)}
+          onChange={(event) => onValue(event.target.value)}
+          error={error}
+        />
+      );
+    case 'date':
+      return (
+        <TextField
+          id={id}
+          label={field.label}
+          optional
+          type="date"
+          value={textValue(item.document, field.name)}
+          onChange={(event) => onValue(event.target.value)}
+          error={error}
+        />
+      );
+    case 'url':
+      return (
+        <TextField
+          id={id}
+          label={field.label}
+          optional
+          type="url"
+          inputMode="url"
+          hint={field.hint}
+          value={textValue(item.document, field.name)}
+          onChange={(event) => onValue(event.target.value)}
+          error={error}
+          autoComplete="off"
+        />
+      );
+    case 'nameList':
+      return <NameListField {...props} id={id} />;
+    case 'reference':
+    case 'referenceList':
+      return <ReferenceField {...props} id={id} />;
+    case 'credits':
+      return <CreditsField {...props} id={id} />;
+  }
+}
+
+function NameListField({ field, item, error, onValue, id }: FieldControlProps & { id: string }) {
+  const values = Array.isArray(item.document[field.name])
+    ? (item.document[field.name] as unknown[]).map((value) =>
+        typeof value === 'string' ? value : '',
+      )
+    : [];
+  const singular = field.name === 'alternativeTitles' ? 'alternative title' : 'alternative name';
+  const full = values.length >= (field.maxItems ?? MAX_ALTERNATIVES);
+  return (
+    <FormField id={id} label={field.label} optional hint={field.hint} error={error}>
+      <div className="name-list">
+        {values.length === 0 && (
+          <p className="text-meta" id={id} tabIndex={-1}>
+            None yet.
+          </p>
+        )}
+        {values.map((value, index) => (
+          <div className="name-list-row" key={index}>
+            <input
+              id={index === 0 ? id : undefined}
+              className="input"
+              aria-label={`${field.label} ${index + 1}`}
+              value={value}
+              autoComplete="off"
+              onChange={(event) =>
+                onValue(values.map((entry, position) => (position === index ? event.target.value : entry)))
+              }
+            />
+            <IconButton
+              label={`Remove ${value || `${singular} ${index + 1}`}`}
+              icon={<X />}
+              size="small"
+              onClick={() => onValue(values.filter((_, position) => position !== index))}
+            />
+          </div>
+        ))}
+        <div className="row">
+          <Button
+            size="small"
+            variant="quiet"
+            icon={<Plus />}
+            disabled={full}
+            onClick={() => onValue([...values, ''])}
+          >
+            Add {singular}
+          </Button>
+          <span className="text-meta">
+            {values.length} of {field.maxItems ?? MAX_ALTERNATIVES}
+          </span>
+        </div>
+      </div>
+    </FormField>
+  );
+}
+
+/** The records of `type` proposed in the same proposal, as link choices. */
+function proposedOf(items: readonly ProposalItem[], type: RecordType, self: string): ProposedOption[] {
+  return items
+    .filter((entry) => entry.type === type && entry.ref !== self)
+    .map((entry) => ({ ref: entry.ref, name: itemTitle(entry) || 'Untitled' }));
+}
+
+interface LinkedChipProps {
+  id: string;
+  type: RecordType;
+  nameOf: NameOf;
+  onRemove: () => void;
+  onEditLinked?: (id: string, type: RecordType) => void;
+  children?: ReactNode;
+}
+
+/** One linked record with its state in the proposal and its actions. */
+function LinkedChip({ id, type, nameOf, onRemove, onEditLinked, children }: LinkedChipProps) {
+  const known = nameOf(id);
+  const name = known?.name ?? 'Loading…';
+  return (
+    <li className="linked-chip">
+      <span className="linked-chip-name">{name}</span>
+      {known?.inProposal === 'new' && <Badge tone="accent">New</Badge>}
+      {known?.inProposal === 'edit' && <Badge tone="warning">Edited</Badge>}
+      <span className="linked-chip-actions">
+        {children}
+        {onEditLinked && (
+          <IconButton
+            label={known?.inProposal ? `Edit details of ${name}` : `Edit ${name} in this proposal`}
+            icon={<PenLine />}
+            size="small"
+            onClick={() => onEditLinked(id, type)}
+          />
+        )}
+        <IconButton label={`Remove ${name}`} icon={<X />} size="small" onClick={onRemove} />
+      </span>
+    </li>
+  );
+}
+
+function ReferenceField({
+  field,
+  item,
+  items,
+  error,
+  onValue,
+  nameOf,
+  onRemember,
+  onPropose,
+  onEditLinked,
+  id,
+}: FieldControlProps & { id: string }) {
+  const target = field.target!;
+  const single = field.kind === 'reference';
+  const values = single
+    ? textValue(item.document, field.name)
+      ? [textValue(item.document, field.name)]
+      : []
+    : listValue(item.document, field.name);
+  const singular = typeLabel(target).toLowerCase();
+  const add = (linked: string) => onValue(single ? linked : [...values, linked]);
+  return (
+    <FormField id={id} label={field.label} optional hint={field.hint} error={error}>
+      <div className="reference-field">
+        {values.length > 0 && (
+          <ul className="linked-list" aria-label={field.label}>
+            {values.map((value) => (
+              <LinkedChip
+                key={value}
+                id={value}
+                type={target}
+                nameOf={nameOf}
+                onEditLinked={onEditLinked}
+                onRemove={() => onValue(single ? '' : values.filter((entry) => entry !== value))}
+              />
+            ))}
+          </ul>
+        )}
+        {(!single || values.length === 0) && (
+          <LinkPicker
+            id={id}
+            label={single ? `Choose a ${singular}` : `Add a ${singular}`}
+            type={target}
+            proposed={proposedOf(items, target, item.ref)}
+            exclude={[...values, item.ref]}
+            onSelect={(linked, name) => {
+              onRemember(linked, name, target);
+              add(linked);
+            }}
+            onPropose={onPropose ? (text) => onPropose(target, text, add) : undefined}
+          />
+        )}
+      </div>
+    </FormField>
+  );
+}
+
+function CreditsField({
+  field,
+  item,
+  items,
+  error,
+  onValue,
+  nameOf,
+  onRemember,
+  onPropose,
+  onEditLinked,
+  id,
+}: FieldControlProps & { id: string }) {
+  const credits = creditsValue(item.document);
+  const addCredit = (role: CreditRole) => (personId: string) => {
+    if (credits.some((credit) => credit.personId === personId && credit.role === role)) return;
+    onValue(orderCredits([...credits, { personId, role }]));
+  };
+  return (
+    <FormField id={id} label={field.label} optional error={error}>
+      <div className="credits-field">
+        {CREDIT_ROLES.map((role) => {
+          const ofRole = credits.filter((credit) => credit.role === role);
+          return (
+            <div key={role} className="credit-role">
+              <h4 className="credit-role-heading">{roleLabel(role)}</h4>
+              {ofRole.length > 0 && (
+                <ol className="linked-list" aria-label={roleLabel(role)}>
+                  {ofRole.map((credit, index) => {
+                    const name = nameOf(credit.personId)?.name ?? 'this person';
+                    return (
+                      <LinkedChip
+                        key={credit.personId}
+                        id={credit.personId}
+                        type="person"
+                        nameOf={nameOf}
+                        onEditLinked={onEditLinked}
+                        onRemove={() =>
+                          onValue(
+                            credits.filter(
+                              (entry) => !(entry.personId === credit.personId && entry.role === role),
+                            ),
+                          )
+                        }
+                      >
+                        <IconButton
+                          label={`Move ${name} up`}
+                          icon={<ArrowUp />}
+                          size="small"
+                          disabled={index === 0}
+                          onClick={() => onValue(moveCredit(credits, role, index, -1))}
+                        />
+                        <IconButton
+                          label={`Move ${name} down`}
+                          icon={<ArrowDown />}
+                          size="small"
+                          disabled={index === ofRole.length - 1}
+                          onClick={() => onValue(moveCredit(credits, role, index, 1))}
+                        />
+                      </LinkedChip>
+                    );
+                  })}
+                </ol>
+              )}
+              <LinkPicker
+                id={role === 'Actor' ? id : `${id}-${role}`}
+                label={`Add a person as ${role === 'Actor' ? 'an actor' : 'a director'}`}
+                type="person"
+                proposed={proposedOf(items, 'person', item.ref)}
+                exclude={ofRole.map((credit) => credit.personId)}
+                onSelect={(personId, name) => {
+                  onRemember(personId, name, 'person');
+                  addCredit(role)(personId);
+                }}
+                onPropose={
+                  onPropose ? (text) => onPropose('person', text, addCredit(role)) : undefined
+                }
+              />
+            </div>
+          );
+        })}
+      </div>
+    </FormField>
+  );
+}
+
+const VERSION_NUMBERS = [
+  ['fileSize', 'File size in bytes'],
+  ['width', 'Width in pixels'],
+  ['height', 'Height in pixels'],
+  ['durationSeconds', 'Duration in seconds'],
+] as const;
+
+type VersionNumber = (typeof VERSION_NUMBERS)[number][0];
+
+/** Optional file versions proposed with a video. Each needs exactly one OSHash. */
+function VersionsSection({
+  item,
+  onChange,
+  errors,
+  sections,
+  Heading,
+}: {
+  item: ProposalItem;
+  onChange: (item: ProposalItem) => void;
+  errors: Readonly<Record<string, string>>;
+  sections: boolean;
+  Heading: 'h2' | 'h3';
+}) {
+  const versions = item.versions ?? [];
+  const setVersions = (next: ProposedVersionInput[]) => {
+    const updated: ProposalItem = { ...item };
+    if (next.length > 0) updated.versions = next;
+    else delete updated.versions;
+    onChange(updated);
+  };
+  const update = (index: number, patch: Partial<ProposedVersionInput>) =>
+    setVersions(
+      versions.map((version, position) => {
+        if (position !== index) return version;
+        const next: ProposedVersionInput = { ...version, ...patch };
+        for (const key of Object.keys(patch) as (keyof ProposedVersionInput)[]) {
+          if (next[key] === undefined || next[key] === '') delete next[key];
+        }
+        return next;
+      }),
+    );
+  const content = (
+    <>
+      <p className="text-secondary editor-tip">
+        Optional. Add a version for each file you have. The file stays on your device; only its
+        OSHash is sent.
+      </p>
+      {versions.map((version, index) => {
+        const hashId = fieldId(item.ref, `versions-${index}-oshash`);
+        const hashError =
+          errors[`versions[${index}].oshash`] ??
+          (version.oshash && !isOshash(version.oshash)
+            ? 'An OSHash has exactly 16 characters from 0–9 and a–f.'
+            : undefined);
+        return (
+          <fieldset key={index} className="version-row">
+            <legend>File version {index + 1}</legend>
+            <TextField
+              id={hashId}
+              label="OSHash"
+              value={version.oshash}
+              onChange={(event) => update(index, { oshash: normalizeOshash(event.target.value) })}
+              error={hashError}
+              className="version-hash"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <TextField
+              id={fieldId(item.ref, `versions-${index}-label`)}
+              label="Label"
+              optional
+              value={version.label ?? ''}
+              onChange={(event) => update(index, { label: event.target.value })}
+              error={errors[`versions[${index}].label`]}
+            />
+            <div className="version-numbers">
+              {VERSION_NUMBERS.map(([key, label]) => (
+                <TextField
+                  key={key}
+                  id={fieldId(item.ref, `versions-${index}-${key}`)}
+                  label={label}
+                  optional
+                  inputMode="numeric"
+                  value={version[key as VersionNumber]?.toString() ?? ''}
+                  error={errors[`versions[${index}].${key}`]}
+                  onChange={(event) => {
+                    const raw = event.target.value.trim();
+                    if (raw !== '' && !Number.isFinite(Number(raw))) return;
+                    update(index, { [key]: raw === '' ? undefined : Number(raw) });
+                  }}
+                />
+              ))}
+            </div>
+            <div>
+              <Button
+                size="small"
+                variant="quiet"
+                icon={<Trash2 />}
+                onClick={() => setVersions(versions.filter((_, position) => position !== index))}
+              >
+                Remove file version {index + 1}
+              </Button>
+            </div>
+          </fieldset>
+        );
+      })}
+      <div>
+        <Button
+          size="small"
+          variant="secondary"
+          icon={<Plus />}
+          onClick={() => setVersions([...versions, { oshash: '' }])}
+        >
+          Add a file version
+        </Button>
+      </div>
+    </>
+  );
+  if (!sections) return <div className="record-form-group">{content}</div>;
+  const group = 'versions';
+  return (
+    <section
+      id={sectionId(item.ref, group)}
+      className="editor-section"
+      aria-labelledby={`${sectionId(item.ref, group)}-h`}
+      tabIndex={-1}
+    >
+      <Heading id={`${sectionId(item.ref, group)}-h`}>File versions</Heading>
+      {content}
+    </section>
+  );
+}

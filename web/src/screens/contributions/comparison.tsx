@@ -1,14 +1,18 @@
 import type { ReactNode } from 'react';
 import type { ComparedRecord } from '../../api';
-import { Comparison, type ComparisonRecord } from '../../components';
+import { Badge, Comparison, type ComparisonRecord } from '../../components';
 import { fieldLabel } from '../../lib/records';
-import { formatFieldValue, toComparisonRecords } from './comparisonData';
+import { technicalDetails } from '../../lib/records';
+import { toComparisonRecords } from './comparisonData';
+import { describeItem, describeValue, type NameLookup } from './values';
 
 interface ProposalComparisonProps {
   records: readonly ComparedRecord[];
   link?: (record: ComparedRecord) => ReactNode;
   renderExtra?: (record: ComparisonRecord) => ReactNode;
   headingLevel?: 2 | 3;
+  /** Names of linked records, so links read as names instead of IDs. */
+  nameOf?: NameLookup;
 }
 
 /** The comparison of a proposal, as the preview, the submission page, and review show it. */
@@ -17,14 +21,47 @@ export function ProposalComparison({
   link,
   renderExtra,
   headingLevel,
+  nameOf = () => null,
 }: ProposalComparisonProps) {
   return (
     <Comparison
-      records={toComparisonRecords(records, link)}
+      records={toComparisonRecords(records, link, (record) =>
+        record.versions && record.versions.length > 0 ? <ProposedVersions record={record} /> : null,
+      )}
       fieldLabel={fieldLabel}
-      formatValue={formatFieldValue}
+      formatValue={(field, value) => describeValue(field, value, nameOf)}
+      formatItem={(field, key, value) =>
+        field === 'alternativeNames' || field === 'alternativeTitles'
+          ? describeValue(field, value, nameOf)
+          : describeItem(field, key, nameOf)
+      }
       renderExtra={renderExtra}
       headingLevel={headingLevel}
     />
+  );
+}
+
+/** The file versions a proposal adds to a video and what publication does with each. */
+function ProposedVersions({ record }: { record: ComparedRecord }) {
+  return (
+    <div className="proposed-versions">
+      <h4>File versions</h4>
+      <ul>
+        {record.versions?.map((version) => (
+          <li key={version.oshash}>
+            <code className="hash">{version.oshash}</code>
+            {version.label && <span>{version.label}</span>}
+            {technicalDetails(version).length > 0 && (
+              <span className="text-meta">{technicalDetails(version).join(' · ')}</span>
+            )}
+            {version.status === 'already_live' ? (
+              <Badge>Already published on this video</Badge>
+            ) : (
+              <Badge tone="success">New version</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

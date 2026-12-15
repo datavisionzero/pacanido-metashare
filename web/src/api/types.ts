@@ -250,6 +250,16 @@ export interface AddVersionResult {
 
 export type ProposalAction = 'create' | 'edit';
 
+/** A file version proposed with a video. The OSHash travels only in request and response bodies. */
+export interface ProposedVersionInput {
+  oshash: string;
+  label?: string;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+}
+
 export interface ProposalItem {
   /** The record ID for an edit, or a temporary reference such as "new-1" for a new record. */
   ref: string;
@@ -257,6 +267,10 @@ export interface ProposalItem {
   action: ProposalAction;
   baseRevision?: number;
   document: RecordDocument;
+  /** New file versions of a video, published together with the proposal. */
+  versions?: ProposedVersionInput[];
+  /** Why a flagged new record is not a duplicate of a published one. */
+  explanation?: string;
 }
 
 export interface DraftRecordSummary {
@@ -278,21 +292,83 @@ export interface DraftList {
   items: DraftSummary[];
 }
 
+export type MergeConflictKind =
+  'both_changed' | 'removed_and_changed' | 'order' | 'selection' | 'base_unavailable';
+
+/**
+ * A conflict the author resolves. `field` is null for the whole record and `item` names the
+ * collection item key or the ordered group. `draft` is the author's value, `current` the latest
+ * published value (or the latest saved draft in a merge of two tabs). Absent means no value.
+ */
+export interface MergeConflict {
+  ref: string;
+  field?: string | null;
+  item?: string | null;
+  kind: MergeConflictKind;
+  base?: unknown;
+  draft?: unknown;
+  current?: unknown;
+  baseKnown?: boolean;
+}
+
+export type ResolutionChoice = 'current' | 'draft' | 'correction';
+
+export interface MergeResolution {
+  ref: string;
+  field: string | null;
+  item: string | null;
+  choice: ResolutionChoice;
+  value?: unknown;
+}
+
+/** An edited record whose published version moved on since the draft started. */
+export interface CatalogChange {
+  ref: string;
+  baseRevision: number;
+  currentRevision: number;
+  merged: RecordDocument;
+  conflicts: MergeConflict[];
+}
+
 export interface Draft {
   id: string;
   version: number;
   items: ProposalItem[];
   updatedAt: string;
   expiresAt: string;
+  /** Present when the draft is read on its own: catalog changes since the draft started. */
+  catalogChanges?: CatalogChange[];
 }
 
-export type ChangeKind = 'added' | 'changed' | 'removed';
+/** Local editor content combined with the latest saved draft. Save it with `version` once clean. */
+export interface DraftMerge {
+  version: number;
+  items: ProposalItem[];
+  conflicts: MergeConflict[];
+}
+
+export type ChangeKind = 'added' | 'changed' | 'removed' | 'moved';
+
+/** One changed item of a collection field, identified by its merge key. */
+export interface ItemChange {
+  key: string;
+  kind: ChangeKind;
+  before?: unknown;
+  after?: unknown;
+}
 
 export interface FieldChange {
   field: string;
   kind: ChangeKind;
   before?: unknown;
   after?: unknown;
+  /** For collection fields: the changed items one by one. */
+  items?: ItemChange[] | null;
+}
+
+export interface ProposedVersionView extends ProposedVersionInput {
+  /** `new`, or `already_live` when the identical match is already published on this video. */
+  status: 'new' | 'already_live';
 }
 
 export interface ComparedRecord {
@@ -302,6 +378,7 @@ export interface ComparedRecord {
   label: 'New' | 'Edit';
   title: string;
   changes: FieldChange[];
+  versions?: ProposedVersionView[] | null;
 }
 
 export interface PreviewMessage {
@@ -313,6 +390,35 @@ export interface PreviewMessage {
 
 export type PreviewOutcome = 'submit_for_review' | 'publish_now';
 
+/**
+ * A potential duplicate. A published match names the record. Another member's pending submission
+ * shows only the kind and the next step; `submissionId` reaches reviewers only.
+ */
+export interface DuplicateMatch {
+  kind: 'published_record' | 'pending_submission';
+  strength: 'exact' | 'normalized' | 'similar';
+  recordId?: string | null;
+  name?: string | null;
+  matchedName?: string | null;
+  nextStep?: 'retry_after_review' | null;
+  submissionId?: string | null;
+}
+
+export interface DuplicateFlag {
+  ref: string;
+  type: RecordType;
+  proposedName: string;
+  explanationRequired: boolean;
+  explanation?: string | null;
+  matches: DuplicateMatch[];
+}
+
+/** A published record a proposal links to, so the comparison can show names instead of IDs. */
+export interface LinkedRecord {
+  type: RecordType;
+  name: string;
+}
+
 export interface Preview {
   /** Absent while the preview has errors. */
   previewToken?: string | null;
@@ -320,14 +426,18 @@ export interface Preview {
   records: ComparedRecord[];
   warnings: PreviewMessage[];
   errors: PreviewMessage[];
+  conflicts?: MergeConflict[] | null;
+  duplicates?: DuplicateFlag[] | null;
+  linkedRecords?: Record<string, LinkedRecord> | null;
 }
 
 /** Direct publication creates no submission; it returns the published record ID per reference. */
 export type SubmitResult =
-  | { outcome: 'submitted'; submissionId: string; recordIds?: null }
+  | { outcome: 'submitted'; submissionId: string; recordIds?: null; revision?: number }
+  | { outcome: 'revised'; submissionId: string; recordIds?: null; revision: number }
   | { outcome: 'published'; recordIds: Record<string, string>; submissionId?: null };
 
-export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
+export type SubmissionStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'closed';
 
 export interface SubmissionRecord extends DraftRecordSummary {
   recordId?: string | null;
@@ -351,14 +461,57 @@ export interface Submission {
   decidedAt?: string | null;
   records: SubmissionRecord[];
   decision?: SubmissionDecision | null;
+  hasPotentialDuplicates?: boolean;
+  closedReason?: string | null;
 }
 
 export interface SubmissionList {
   items: Submission[];
 }
 
+export interface RevisionSummary {
+  revision: number;
+  createdAt: string;
+}
+
 export interface SubmissionDetail extends Submission {
   comparison: ComparedRecord[];
+  /** The proposal items of the current revision. */
+  items?: ProposalItem[];
+  duplicates?: DuplicateFlag[];
+  revisions?: RevisionSummary[];
+}
+
+export type LimitKind =
+  'open_submissions' | 'drafts' | 'records_per_submission' | 'unpublished_images';
+
+export interface LimitUsage {
+  limit: LimitKind;
+  maximum: number;
+  usage: number;
+}
+
+/** The member's limits on unpublished work and the current usage. */
+export interface ContributionLimits {
+  openSubmissions: LimitUsage;
+  drafts: LimitUsage;
+  recordsPerSubmission: LimitUsage;
+  unpublishedImages: LimitUsage;
+}
+
+/** A published record offered while linking, with identifying context. */
+export interface LinkCandidate {
+  id: string;
+  type: RecordType;
+  name: string;
+  /** The alternative name that matched when the primary name did not. */
+  matchedName?: string | null;
+  /** For example "In Drama" for a child category or "Owned by …" for a studio. */
+  context?: string | null;
+}
+
+export interface LinkCandidateList {
+  items: LinkCandidate[];
 }
 
 // ---- Review ----
@@ -369,6 +522,7 @@ export interface ReviewQueueItem {
   submittedAt: string;
   revision: number;
   records: SubmissionRecord[];
+  hasPotentialDuplicates?: boolean;
 }
 
 export interface ReviewQueue {
@@ -387,6 +541,10 @@ export interface ReviewSubmission {
   canDecide: boolean;
   cannotDecideReason?: 'own_submission' | null;
   decision?: SubmissionDecision | null;
+  items?: ProposalItem[];
+  duplicates?: DuplicateFlag[];
+  hasPotentialDuplicates?: boolean;
+  linkedRecords?: Record<string, LinkedRecord> | null;
 }
 
 export interface ApproveResult {

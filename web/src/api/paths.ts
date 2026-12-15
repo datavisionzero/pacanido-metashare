@@ -17,13 +17,23 @@ export const paths = {
   home: `${web}/home`,
   catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
+  recordSearch: `${web}/records/search`,
   recordVersions: (id: string) => `${web}/records/${encodeURIComponent(id)}/versions`,
+  contributionLimits: `${web}/contributions/limits`,
   drafts: `${web}/contributions/drafts`,
   draft: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}`,
   draftPreview: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/preview`,
   draftSubmit: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/submit`,
+  draftMerge: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/merge`,
+  draftResolve: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}/resolve`,
   submissions: `${web}/contributions/submissions`,
   submission: (id: string) => `${web}/contributions/submissions/${encodeURIComponent(id)}`,
+  submissionPreview: (id: string) =>
+    `${web}/contributions/submissions/${encodeURIComponent(id)}/preview`,
+  submissionRevise: (id: string) =>
+    `${web}/contributions/submissions/${encodeURIComponent(id)}/revise`,
+  submissionWithdraw: (id: string) =>
+    `${web}/contributions/submissions/${encodeURIComponent(id)}/withdraw`,
   reviewSubmissions: `${web}/review/submissions`,
   reviewSubmission: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}`,
   reviewApprove: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/approve`,

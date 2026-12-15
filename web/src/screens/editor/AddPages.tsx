@@ -1,16 +1,58 @@
 import { useEffect, useId, useState, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
-import { ArrowRight, Film, Plus, Search } from 'lucide-react';
-import { useVideoList, type ProposalItem } from '../../api';
+import { Link, Navigate, useParams } from 'react-router';
+import {
+  ArrowRight,
+  Building2,
+  Film,
+  FolderTree,
+  Globe,
+  Plus,
+  Search,
+  Shapes,
+  Tag,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  useRecordSearch,
+  useVideoList,
+  type ProposalItem,
+  type RecordType,
+} from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, EmptyState, LoadingState, Notice } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { looksLikeOshash } from '../../lib/oshash';
-import { recordPath } from '../../lib/records';
-import { VideoEditor } from './VideoEditor';
+import { recordPath, typeLabel } from '../../lib/records';
+import { primaryField } from '../../lib/recordSchema';
+import { DraftEditor } from './DraftEditor';
 import './AddPages.css';
 
-/** Add: choose the record type. Only types the editor supports are offered. */
+interface TypeChoice {
+  type: RecordType;
+  icon: LucideIcon;
+  description: string;
+}
+
+const TYPES: readonly TypeChoice[] = [
+  { type: 'video', icon: Film, description: 'A film, episode, or clip. A title is enough.' },
+  { type: 'person', icon: User, description: 'Someone credited on videos, or a studio owner.' },
+  { type: 'studio', icon: Building2, description: 'A production company or label.' },
+  {
+    type: 'category',
+    icon: FolderTree,
+    description: 'A top-level category or a child of one.',
+  },
+  { type: 'genre', icon: Shapes, description: 'A reusable classification without hierarchy.' },
+  { type: 'tag', icon: Tag, description: 'A reusable keyword.' },
+  { type: 'source', icon: Globe, description: 'A named origin with an optional website.' },
+];
+
+function isRecordType(value: string | undefined): value is RecordType {
+  return TYPES.some((choice) => choice.type === value);
+}
+
+/** Add: choose the record type first. */
 export function AddPage() {
   useDocumentTitle('Add');
   return (
@@ -20,43 +62,55 @@ export function AddPage() {
         <p>Choose what to add. You can check whether it already exists first.</p>
       </div>
       <ul className="type-choices">
-        <li>
-          <Link to="/add/video" className="type-choice">
-            <Film aria-hidden="true" />
-            <span>
-              <strong>Video</strong>
-              <span className="text-secondary">A film, episode, or clip. A title is enough.</span>
-            </span>
-            <ArrowRight aria-hidden="true" className="type-choice-arrow" />
-          </Link>
-        </li>
+        {TYPES.map(({ type, icon: Icon, description }) => (
+          <li key={type}>
+            <Link to={`/add/${type}`} className="type-choice">
+              <Icon aria-hidden="true" />
+              <span>
+                <strong>{typeLabel(type)}</strong>
+                <span className="text-secondary">{description}</span>
+              </span>
+              <ArrowRight aria-hidden="true" className="type-choice-arrow" />
+            </Link>
+          </li>
+        ))}
       </ul>
     </div>
   );
 }
 
-// The smallest page size the server accepts.
-const SEARCH_PAGE_SIZE = 25;
+/** Add → a type: search for an existing record first, then create one with the search text. */
+export function AddRecordPage() {
+  const { type } = useParams();
+  if (!isRecordType(type)) return <Navigate to="/add" replace />;
+  return <AddRecord key={type} type={type} />;
+}
 
-/** Add → Video: search for an existing video first, then create one with the search text. */
-export function AddVideoPage() {
-  useDocumentTitle('Add a video');
+function AddRecord({ type }: { type: RecordType }) {
+  const singular = typeLabel(type).toLowerCase();
+  const heading = `Add a ${singular}`;
+  useDocumentTitle(heading);
   const [creating, setCreating] = useState<string | null>(null);
 
   if (creating !== null) {
     const item: ProposalItem = {
       ref: 'new-1',
-      type: 'video',
+      type,
       action: 'create',
-      document: { title: creating },
+      document: { [primaryField(type)]: creating },
     };
     return (
-      <div className="page page-narrow">
+      <div className="page">
         <div className="page-heading">
-          <h1>Add a video</h1>
+          <h1>{heading}</h1>
           <p>Only you can see the draft until you submit it.</p>
         </div>
-        <VideoEditor draft={null} items={[]} item={item} focusField="title" />
+        <DraftEditor
+          draft={null}
+          items={[item]}
+          mainRef="new-1"
+          focus={{ ref: 'new-1', field: primaryField(type) }}
+        />
       </div>
     );
   }
@@ -64,19 +118,25 @@ export function AddVideoPage() {
   return (
     <div className="page page-narrow">
       <div className="page-heading">
-        <h1>Add a video</h1>
-        <p>Check whether the video is already in the catalog.</p>
+        <h1>{heading}</h1>
+        <p>Check whether the {singular} is already in the catalog.</p>
       </div>
-      <ExistingVideoSearch onCreate={setCreating} />
+      <ExistingSearch type={type} onCreate={setCreating} />
     </div>
   );
 }
 
-function ExistingVideoSearch({ onCreate }: { onCreate: (title: string) => void }) {
+// The smallest page size the catalog list accepts.
+const SEARCH_PAGE_SIZE = 25;
+
+function ExistingSearch({ type, onCreate }: { type: RecordType; onCreate: (text: string) => void }) {
   const id = useId();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const hashLike = looksLikeOshash(text);
+  const isVideo = type === 'video';
+  const singular = typeLabel(type).toLowerCase();
+  const label = isVideo ? 'Title' : 'Name';
 
   useEffect(() => {
     const value = text.trim();
@@ -86,18 +146,47 @@ function ExistingVideoSearch({ onCreate }: { onCreate: (title: string) => void }
   }, [text]);
 
   const searching = query !== '';
-  const results = useVideoList({ q: query, page: 1, pageSize: SEARCH_PAGE_SIZE }, searching);
+  const videos = useVideoList(
+    { q: query, page: 1, pageSize: SEARCH_PAGE_SIZE },
+    searching && isVideo,
+  );
+  const named = useRecordSearch(type, isVideo ? '' : query);
+  const results = isVideo ? videos : named;
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (!hashLike) setQuery(text.trim());
   };
 
+  const items = isVideo
+    ? (videos.data?.items ?? []).map((video) => ({
+        id: video.id,
+        name: video.title,
+        meta: [
+          video.studios.map((studio) => studio.name).join(', '),
+          video.publishedOn ? formatCalendarDate(video.publishedOn) : '',
+          formatCount(video.versionCount, 'version'),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      }))
+    : (named.data?.items ?? []).map((candidate) => ({
+        id: candidate.id,
+        name: candidate.name,
+        meta: [
+          candidate.matchedName ? `Also known as ${candidate.matchedName}` : '',
+          candidate.context ?? '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      }));
+  const total = isVideo ? (videos.data?.total ?? 0) : items.length;
+
   return (
     <div className="stack">
-      <form role="search" className="add-search" onSubmit={submit} aria-label="Existing videos">
+      <form role="search" className="add-search" onSubmit={submit} aria-label={`Existing ${singular} records`}>
         <label htmlFor={id} className="field-label">
-          Title
+          {label}
         </label>
         <div className="list-search-field">
           <Search aria-hidden="true" />
@@ -106,64 +195,57 @@ function ExistingVideoSearch({ onCreate }: { onCreate: (title: string) => void }
             type="search"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Search by title"
+            placeholder={`Search by ${label.toLowerCase()}`}
             autoComplete="off"
             autoFocus
           />
         </div>
         {hashLike && (
           <p className="field-hint" role="status">
-            That looks like an OSHash. Search by title here. You can add file versions on the
-            published video.
+            That looks like an OSHash. Search by {label.toLowerCase()} here. You can add file versions
+            on the published video.
           </p>
         )}
       </form>
 
       {searching && (
         <section aria-labelledby="existing-heading" className="stack">
-          <h2 id="existing-heading">Existing videos</h2>
+          <h2 id="existing-heading">Existing {isVideo ? 'videos' : `${singular} records`}</h2>
           {results.isPending ? (
             <LoadingState label="Searching" rows={3} />
           ) : results.isError ? (
             <Notice tone="warning">
-              The catalog could not be searched. You can still create the video, but check for
+              The catalog could not be searched. You can still create the {singular}, but check for
               duplicates first if you can.
             </Notice>
-          ) : results.data.items.length === 0 ? (
+          ) : items.length === 0 ? (
             <EmptyState
               compact
               icon={<Search />}
-              title={`No videos match “${query}”`}
+              title={isVideo ? `No videos match “${query}”` : `No ${singular} matches “${query}”`}
               headingLevel={3}
             />
           ) : (
             <>
               <ul className="existing-list">
-                {results.data.items.map((video) => (
-                  <li key={video.id}>
-                    <Link to={recordPath('video', video.id)} className="record-link">
-                      {video.title}
+                {items.map((entry) => (
+                  <li key={entry.id}>
+                    <Link to={recordPath(type, entry.id)} className="record-link">
+                      {entry.name}
                     </Link>
-                    <span className="text-meta">
-                      {[
-                        video.studios.map((studio) => studio.name).join(', '),
-                        video.publishedOn ? formatCalendarDate(video.publishedOn) : '',
-                        formatCount(video.versionCount, 'version'),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
+                    {entry.meta && <span className="text-meta">{entry.meta}</span>}
                   </li>
                 ))}
               </ul>
-              {results.data.total > results.data.items.length && (
+              {total > items.length && (
                 <p className="text-meta">
-                  Showing {results.data.items.length} of {results.data.total}. Refine the title to
-                  narrow the list.
+                  Showing {items.length} of {total}. Refine the {label.toLowerCase()} to narrow the
+                  list.
                 </p>
               )}
               <p className="text-secondary">
-                Open an existing video to add a file version or suggest an edit there.
+                Open an existing {singular} to suggest an edit there
+                {isVideo ? ' or to add a file version' : ''}.
               </p>
             </>
           )}
@@ -171,12 +253,8 @@ function ExistingVideoSearch({ onCreate }: { onCreate: (title: string) => void }
       )}
 
       <div className="add-create">
-        <Button
-          variant="primary"
-          icon={<Plus />}
-          onClick={() => onCreate(hashLike ? '' : text.trim())}
-        >
-          {searching ? 'None of these, create a new video' : 'Create a new video'}
+        <Button variant="primary" icon={<Plus />} onClick={() => onCreate(hashLike ? '' : text.trim())}>
+          {searching ? `None of these, create a new ${singular}` : `Create a new ${singular}`}
         </Button>
       </div>
     </div>

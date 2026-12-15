@@ -31,7 +31,8 @@
 }
 
 .badge-warning,
-.badge-changed {
+.badge-changed,
+.badge-moved {
   --badge-color: var(--color-warning);
 }
 
