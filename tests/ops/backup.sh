@@ -24,6 +24,33 @@ check_backup_and_restore() { # <admin-username> <admin-password-file>
     "$(share_url /api/web/session)"
   expect_json backup-old-signin ".member.username == \"$username\"" "the Administrator signs in before the backup"
 
+  # A Reader with an API key from before the backup: after the restore the Reader waits for the reopening, and the
+  # restored key stays revoked. The invitation token, the password, and the key live only in owner-only work files.
+  local reader=opsreader reader_jar="$WORK/backup-reader-cookies" reader_password="$WORK/backup-reader-password"
+  local reader_body="$WORK/backup-reader-signin.json" key_header="$WORK/backup-reader-key-header"
+  (umask 077 && head -c 24 /dev/urandom | base64 | tr -d '\n/+=' >"$reader_password")
+  local admin_csrf
+  admin_csrf=$(jq -r .csrfToken "$OUT_DIR/backup-old-signin.out")
+  capture backup-invite share_https -o "$WORK/backup-invite.json" -w '%{http_code}' -b "$old_jar" \
+    -H "X-Metashare-CSRF: $admin_csrf" -H 'Content-Type: application/json' -d '{"role":"reader"}' \
+    "$(share_url /api/web/admin/invitations)"
+  expect_eq "$(out backup-invite)" "201" "the Administrator invites a Reader before the backup"
+  (umask 077 && jq -n --arg t "$(jq -r '.link | split("#")[1]' "$WORK/backup-invite.json")" --arg u "$reader" \
+    --rawfile p "$reader_password" '{invitationToken: $t, username: $u, password: ($p | rtrimstr("\n"))}' \
+    >"$WORK/backup-register.json")
+  capture backup-register share_https -c "$reader_jar" -H 'Content-Type: application/json' \
+    --data-binary "@$WORK/backup-register.json" "$(share_url /api/web/registration)"
+  expect_json backup-register ".member.username == \"$reader\" and .member.role == \"reader\"" \
+    "the Reader registers through the invitation"
+  capture backup-reader-key share_https -o "$WORK/backup-reader-key.json" -w '%{http_code}' -b "$reader_jar" \
+    -H "X-Metashare-CSRF: $(jq -r .csrfToken "$OUT_DIR/backup-register.out")" -H 'Content-Type: application/json' \
+    -d '{"name":"Library"}' "$(share_url /api/web/account/api-keys)"
+  expect_eq "$(out backup-reader-key)" "201" "the Reader creates a personal API key"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(jq -r .secret "$WORK/backup-reader-key.json")" >"$key_header")
+  capture backup-key-before share_https -o /dev/null -w '%{http_code}' -H "@$key_header" "$(share_url /api/v1/capabilities)"
+  expect_eq "$(out backup-key-before)" "200" "the Reader's key reads the Metadata Source API before the backup"
+  signin_body "$reader" "$reader_password" "$reader_body"
+
   # Requests keep arriving while the backup runs.
   local traffic_log="$OUT_DIR/backup-traffic.out"
   (
@@ -112,12 +139,23 @@ check_backup_and_restore() { # <admin-username> <admin-password-file>
   capture review-state share_https -b "$jar" "$(share_url /api/web/admin/restore-review)"
   expect_json review-state '.underReview == true and .lastRestoredAt != null and .backupCreatedAt != null' \
     "the share is under review after the restore"
+  capture reader-under-review share_https -o "$WORK/reader-under-review.json" -w '%{http_code}' \
+    -H 'Content-Type: application/json' --data-binary "@$reader_body" "$(share_url /api/web/session)"
+  expect_eq "$(out reader-under-review)" "403" "the Reader cannot sign in while the share is under review"
+  expect_eq "$(jq -r .code "$WORK/reader-under-review.json")" "share_under_review" "the refusal names the review after the restore"
+  capture key-under-review share_https -o /dev/null -w '%{http_code}' -H "@$key_header" "$(share_url /api/v1/capabilities)"
+  expect_eq "$(out key-under-review)" "401" "the restore revoked the Reader's API key"
   capture reopen share_https -o "$OUT_DIR/reopen.body" -w '%{http_code}' -b "$jar" -H "X-Metashare-CSRF: $csrf" \
     -H 'Content-Type: application/json' -d '{}' "$(share_url /api/web/admin/restore-review/reopen)"
   expect_eq "$(out reopen)" "200" "the Administrator reopens the share for all members"
   capture reopen-again share_https -o /dev/null -w '%{http_code}' -b "$jar" -H "X-Metashare-CSRF: $csrf" \
     -H 'Content-Type: application/json' -d '{}' "$(share_url /api/web/admin/restore-review/reopen)"
   expect_eq "$(out reopen-again)" "409" "a second reopening is refused"
+  capture reader-reopened share_https -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+    --data-binary "@$reader_body" "$(share_url /api/web/session)"
+  expect_eq "$(out reader-reopened)" "200" "the Reader signs in with the restored password after the reopening"
+  capture key-reopened share_https -o /dev/null -w '%{http_code}' -H "@$key_header" "$(share_url /api/v1/capabilities)"
+  expect_eq "$(out key-reopened)" "401" "the revoked key stays revoked after the reopening"
 }
 
 # Gives directories that a container handed to the application user back to the user running the suite, so the work
