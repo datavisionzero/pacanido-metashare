@@ -4,10 +4,19 @@ import {
   isApiError,
   useAddComment,
   useComments,
+  type CommentTarget,
   type SubmissionComment,
   type SubmissionRecord,
 } from '../../api';
-import { Badge, Button, LoadingState, Notice, TextArea, MemberName } from '../../components';
+import {
+  Badge,
+  Button,
+  LoadingState,
+  Notice,
+  Select,
+  TextArea,
+  MemberName,
+} from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { fieldLabel } from '../../lib/records';
 import { threadEntries } from './commentThreadData';
@@ -23,6 +32,11 @@ interface CommentThreadProps {
   /** Whether new comments and replies can be written. Closed work stays readable. */
   canWrite: boolean;
   headingId?: string;
+  /**
+   * The changed fields per record reference. When given, a new comment can name the record and field it is about, so
+   * the comment stays tied to that place in the revision it was written on.
+   */
+  changedFields?: Readonly<Record<string, readonly string[]>>;
 }
 
 const KIND_BADGES: Record<string, { label: string; tone: 'warning' | 'neutral' }> = {
@@ -42,6 +56,7 @@ export function CommentThread({
   records,
   canWrite,
   headingId = 'comments-heading',
+  changedFields,
 }: CommentThreadProps) {
   const comments = useComments(submissionId, asReviewer);
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -148,6 +163,7 @@ export function CommentThread({
           asReviewer={asReviewer}
           label={asReviewer ? 'Comment for the author' : 'Comment for the reviewers'}
           submitLabel="Add comment"
+          targets={changedFields ? { records, changedFields } : undefined}
           hint={
             asReviewer
               ? 'The author sees it. A comment leaves the timer and the decision unchanged.'
@@ -168,7 +184,14 @@ interface CommentFormProps {
   hint?: string;
   onDone?: () => void;
   onCancel?: () => void;
+  /** The records and changed fields a new comment can be about. */
+  targets?: {
+    records: readonly SubmissionRecord[];
+    changedFields: Readonly<Record<string, readonly string[]>>;
+  };
 }
+
+const WHOLE = '';
 
 function CommentForm({
   submissionId,
@@ -179,9 +202,13 @@ function CommentForm({
   hint,
   onDone,
   onCancel,
+  targets,
 }: CommentFormProps) {
   const add = useAddComment(submissionId, asReviewer);
   const [body, setBody] = useState('');
+  const [targetRef, setTargetRef] = useState(WHOLE);
+  const [targetField, setTargetField] = useState(WHOLE);
+  const fields = targetRef ? (targets?.changedFields[targetRef] ?? []) : [];
   const [error, setError] = useState<string | null>(null);
   const id = parentId ? `reply-${parentId}` : `comment-new-${asReviewer ? 'reviewer' : 'author'}`;
 
@@ -193,12 +220,17 @@ function CommentForm({
       document.getElementById(id)?.focus();
       return;
     }
+    const target: CommentTarget | undefined = targetRef
+      ? { ref: targetRef, ...(targetField ? { field: targetField } : {}) }
+      : undefined;
     add.mutate(
-      { body: text, ...(parentId ? { parentId } : {}) },
+      { body: text, ...(parentId ? { parentId } : {}), ...(target ? { target } : {}) },
       {
         onSuccess: () => {
           setBody('');
           setError(null);
+          setTargetRef(WHOLE);
+          setTargetField(WHOLE);
           onDone?.();
         },
         onError: (failure) => {
@@ -220,6 +252,38 @@ function CommentForm({
       className={parentId ? 'comment-form comment-form-reply' : 'comment-form'}
       onSubmit={submit}
     >
+      {targets && targets.records.length > 0 && (
+        <div className="comment-target-fields">
+          <Select
+            id={`${id}-record`}
+            label="About"
+            value={targetRef}
+            options={[
+              { value: WHOLE, label: 'The whole submission' },
+              ...targets.records.map((record) => ({
+                value: record.ref,
+                label: record.title || record.ref,
+              })),
+            ]}
+            onChange={(event) => {
+              setTargetRef(event.target.value);
+              setTargetField(WHOLE);
+            }}
+          />
+          {fields.length > 0 && (
+            <Select
+              id={`${id}-field`}
+              label="Field"
+              value={targetField}
+              options={[
+                { value: WHOLE, label: 'The whole record' },
+                ...fields.map((field) => ({ value: field, label: fieldLabel(field) })),
+              ]}
+              onChange={(event) => setTargetField(event.target.value)}
+            />
+          )}
+        </div>
+      )}
       <TextArea
         id={id}
         label={label}
