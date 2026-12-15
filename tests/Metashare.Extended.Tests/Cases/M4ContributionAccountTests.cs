@@ -110,6 +110,83 @@ public sealed class M4ContributionAccountTests(PostgresFixture postgres, ObjectS
     }
 
     [Fact]
+    [Trait("Case", "M2-17")]
+    [Trait("Case", "M3-16")]
+    [Trait("Case", "M4-10")]
+    public async Task An_api_proposal_draft_or_revision_that_grows_image_usage_past_the_budget_is_refused_and_changes_nothing()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        Assert.True((await admin.VerifyStorageAsync()).Verified);
+        await admin.SetArtworkAsync(true);
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        using var client = new ContributionClient(share, (await carla.CreateApiKeyAsync("Organizer", "read", "contribute", "manage_submissions")).Secret);
+        var videos = new List<string>();
+        foreach (var title in new[] { "Harbor at dawn", "Quarry lights", "Orchard in winter" })
+        {
+            videos.Add((await admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title })))["v"]);
+        }
+
+        // A pending submission and a draft without images, while capacity is plentiful.
+        var pending = (await client.PostAsync("proposals", ApiItems.Proposal(ApiItems.Edit(videos[1], "video", 1, new { description = "Lights over the quarry." }))))
+            .Expect(HttpStatusCode.Created).SubmissionId();
+        var draft = (await client.PostAsync("drafts", ApiItems.Proposal(ApiItems.Edit(videos[2], "video", 1, new { description = "Snow on the orchard." }))))
+            .Expect(HttpStatusCode.Created).Json.Str("id");
+
+        // Three uploads whose 24-hour holds end: they no longer count, but Carla may still use her own uploads, so using
+        // one of them grows the usage again.
+        var late = new List<string>();
+        foreach (var (width, height) in new[] { (1500, 800), (1400, 800), (1300, 700) })
+        {
+            late.Add((await client.UploadAsync(TestImages.Png(width, height))).Expect(HttpStatusCode.Created).Json.Str("id"));
+        }
+        await share.AdvanceAsync(TimeSpan.FromHours(25), carla, admin);
+        await share.RunDueActionsAsync();
+        Assert.Equal(0L, (await client.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json["capacity"]!["unpublishedImageBytes"]!["usage"]!.GetValue<long>());
+
+        // Other unpublished work fills the budget up to one kilobyte (arranged by SQL, as in M3ImageBudgetTests).
+        const long budget = 1L << 30;
+        const string seededUse = "SeededApiBudgetUse0002";
+        await M2Scenario.ExecuteAsync(share.Database, $"""
+            INSERT INTO image_files (sha256, byte_size, width, height, created_at) VALUES ('{new string('c', 64)}', {budget - 1024}, 2560, 1440, now());
+            INSERT INTO image_uses (id, file_sha256, purpose, uploaded_by, created_at) VALUES ('{seededUse}', '{new string('c', 64)}', 'video', '{carla.Id()}', now());
+            INSERT INTO image_references (use_id, holder_kind, member_id, expires_at)
+            VALUES ('{seededUse}', 'upload', '{carla.Id()}', '{share.Clock.GetUtcNow().AddDays(10):O}');
+            """);
+        async Task<(long Submissions, long Revisions, long Drafts, int DraftVersion)> StateAsync() => (
+            await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM submissions"),
+            await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM submission_revisions"),
+            await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM drafts"),
+            (await client.GetAsync($"drafts/{draft}")).Expect(HttpStatusCode.OK).Json["version"]!.GetValue<int>());
+        var before = await StateAsync();
+        var withImage = ApiItems.Edit(videos[0], "video", 1, new { coverImageId = late[0], imageIds = new[] { late[0] } });
+
+        // A direct proposal, a new draft, a draft update, and a revision that each add an image past the budget are refused
+        // with the limit and the usage before the write, and none of them stores anything.
+        Assert.Equal(("unpublished_images", budget, budget - 1024),
+            Details((await client.PostAsync("proposals", ApiItems.Proposal(withImage.DeepClone().AsObject()))).Expect(HttpStatusCode.Conflict, "limit_reached")));
+        Assert.Equal(("unpublished_images", budget, budget - 1024),
+            Details((await client.PostAsync("drafts", ApiItems.Proposal(withImage.DeepClone().AsObject()))).Expect(HttpStatusCode.Conflict, "limit_reached")));
+        Assert.Equal(("unpublished_images", budget, budget - 1024), Details((await client.SendAsync(HttpMethod.Patch, $"drafts/{draft}", new
+        {
+            version = 1,
+            items = new[] { ApiItems.Patch(videos[2], new { coverImageId = late[1], imageIds = new[] { late[1] } }) },
+        })).Expect(HttpStatusCode.Conflict, "limit_reached")));
+        Assert.Equal(("unpublished_images", budget, budget - 1024), Details((await client.PostAsync($"submissions/{pending}/revisions", new
+        {
+            revision = 1,
+            items = new[] { ApiItems.Patch(videos[1], new { coverImageId = late[2], imageIds = new[] { late[2] } }) },
+        })).Expect(HttpStatusCode.Conflict, "limit_reached")));
+        Assert.Equal(before, await StateAsync());
+        Assert.Equal(1, await DatabaseSnapshot.ScalarAsync<int>(share.Database, $"SELECT current_revision FROM submissions WHERE id = '{pending}'"));
+
+        // Deleting the large upload returns the capacity, and the same proposal then passes.
+        (await client.SendAsync(HttpMethod.Delete, $"images/{seededUse}", null)).Expect(HttpStatusCode.NoContent);
+        (await client.PostAsync("proposals", ApiItems.Proposal(withImage))).Expect(HttpStatusCode.Created);
+    }
+
+    [Fact]
     [Trait("Case", "M2-02")]
     [Trait("Case", "M2-05")]
     [Trait("Case", "M4-10")]
