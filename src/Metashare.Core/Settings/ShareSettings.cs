@@ -91,6 +91,13 @@ public static partial class ShareSettings
 
         // Contributions (ShareSettings.Contributions.cs)
         MaxOpenSubmissions,
+
+        // Review policy (ShareSettings.Review.cs)
+        AutomaticApprovalEnabled,
+        AutomaticApprovalHours,
+        AutomaticApprovalWithDuplicates,
+        CorrectionReminderHours,
+        CorrectionCloseHours,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

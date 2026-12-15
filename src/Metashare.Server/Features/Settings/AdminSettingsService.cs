@@ -42,7 +42,8 @@ public sealed class AdminSettingsService(
     IEnumerable<IShareSettingsRule> rules,
     SetupEnvironmentProvider environment,
     EmailDelivery email,
-    AuditLog audit)
+    AuditLog audit,
+    IEnumerable<IShareSettingsChangeHandler> changeHandlers)
 {
     private readonly SettingsGroup[] _groups = [.. groups.OrderBy(g => g.Order).ThenBy(g => g.Id, StringComparer.Ordinal)];
     private readonly IShareSettingsRule[] _rules = [.. rules];
@@ -121,6 +122,14 @@ public sealed class AdminSettingsService(
         check.Errors.ThrowIfAny();
 
         var applied = await store.ApplyAsync(parsed, actor.MemberId, cancellationToken);
+        if (applied.Count > 0)
+        {
+            var changedKeys = applied.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var handler in changeHandlers)
+            {
+                await handler.OnChangedAsync(current, proposed, changedKeys, cancellationToken);
+            }
+        }
         var auditActor = AuditActor.From(actor);
         foreach (var change in applied)
         {

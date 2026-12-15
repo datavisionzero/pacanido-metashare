@@ -20,7 +20,8 @@ public sealed record DraftView(
     IReadOnlyList<JsonObject> Items,
     DateTimeOffset UpdatedAt,
     DateTimeOffset ExpiresAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogChangeView>? CatalogChanges = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogChangeView>? CatalogChanges = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SourceSubmissionId = null);
 
 public sealed record ProposalRecordSummary(string Ref, string Type, string Action, string Title, string? RecordId = null);
 
@@ -39,7 +40,7 @@ public sealed record DraftMergeView(int Version, IReadOnlyList<JsonObject> Items
 /// edited record the draft keeps the base revision and the base values of the fields it changes, so a later
 /// comparison with the published catalog stays safe for the draft's lifetime.
 /// </summary>
-public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator)
+public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator, SubmissionTimers timers)
 {
     private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
 
@@ -70,7 +71,15 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
     /// Creates a draft. With <paramref name="replaceDraftId"/> the author's existing draft is discarded in the same
     /// transaction, the confirmed "discard and start over".
     /// </summary>
-    public async Task<DraftView> CreateAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, CancellationToken cancellationToken)
+    public Task<DraftView> CreateAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, CancellationToken cancellationToken) =>
+        CreateCoreAsync(actor, items, replaceDraftId, null, cancellationToken);
+
+    /// <summary>Creates a draft from the work of an unsuccessful submission; submitting it needs a manual decision.</summary>
+    public Task<DraftView> CreateCopyAsync(Actor actor, IReadOnlyList<ProposalItemInput?> items, Guid sourceSubmissionId, CancellationToken cancellationToken) =>
+        CreateCoreAsync(actor, items, null, sourceSubmissionId, cancellationToken);
+
+    private async Task<DraftView> CreateCoreAsync(
+        Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, Guid? sourceSubmissionId, CancellationToken cancellationToken)
     {
         RequireContributor(actor);
         var proposal = Proposals.Parse(items);
@@ -99,10 +108,12 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             CreatedAt = now,
             UpdatedAt = now,
             ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
+            SourceSubmissionId = sourceSubmissionId,
         };
         db.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
         await ClaimRecordsAsync(actor, draft.Id, proposal, cancellationToken);
+        await timers.ScheduleDraftRetentionAsync(draft.Id, draft.Version, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return ViewOf(draft);
     }
@@ -207,6 +218,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         {
             throw NotFound();
         }
+        await timers.CancelAsync(SubmissionTimers.Subject(id), [SubmissionTimers.DraftReminder, SubmissionTimers.DraftDeletion], cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -277,6 +289,8 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         }
         await db.Set<DraftRecordEntity>().Where(r => r.DraftId == existing.Id).ExecuteDeleteAsync(cancellationToken);
         await ClaimRecordsAsync(actor, existing.Id, proposal, cancellationToken);
+        // A content change resets both the reminder and the deletion date.
+        await timers.ScheduleDraftRetentionAsync(existing.Id, existing.Version + 1, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return ViewOf(new DraftEntity
         {
@@ -288,6 +302,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             CreatedAt = existing.CreatedAt,
             UpdatedAt = now,
             ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
+            SourceSubmissionId = existing.SourceSubmissionId,
         });
     }
 
@@ -343,7 +358,8 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         };
 
     private static DraftView ViewOf(DraftEntity draft) =>
-        new(draft.Id, draft.Version, [.. Proposals.FromJson(draft.Proposal).Select(Proposals.ItemToJson)], draft.UpdatedAt, draft.ExpiresAt);
+        new(draft.Id, draft.Version, [.. Proposals.FromJson(draft.Proposal).Select(Proposals.ItemToJson)], draft.UpdatedAt, draft.ExpiresAt,
+            SourceSubmissionId: draft.SourceSubmissionId);
 
     /// <summary>Checks the size and that every edited record exists with the stated type, and returns the stored JSON.</summary>
     private async Task<string> CheckAsync(IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)

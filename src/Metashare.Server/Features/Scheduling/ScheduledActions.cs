@@ -62,6 +62,12 @@ public enum ScheduledActionOutcome
 
     /// <summary>The handler rechecked the subject and found nothing to do, for example after a resubmission.</summary>
     Obsolete,
+
+    /// <summary>
+    /// The action cannot run yet, for example because its author is restricted. The handler moved
+    /// <see cref="ScheduledActionEntity.DueAt"/> to the next check, and the action stays pending.
+    /// </summary>
+    Postponed,
 }
 
 /// <summary>
