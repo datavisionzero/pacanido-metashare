@@ -35,6 +35,7 @@ import {
 import { LinkPicker, type ProposedOption } from './LinkPicker';
 import { ProfileFieldControl } from './ProfileFields';
 import { fieldId, sectionId } from './fieldIds';
+import { LocalFileHash } from '../identify/LocalFileHash';
 import { RemovedVersions } from './RemovedVersions';
 import { ArtworkSection } from './ArtworkSection';
 import type { NameOf } from './useProposalNames';
@@ -643,6 +644,17 @@ function VersionsSection({
               className="version-hash"
               autoComplete="off"
               spellCheck={false}
+            />
+            <LocalFileHash
+              onResult={({ oshash, details }) =>
+                update(index, {
+                  oshash,
+                  fileSize: details.fileSize,
+                  width: details.width,
+                  height: details.height,
+                  durationSeconds: details.durationSeconds,
+                })
+              }
             />
             <TextField
               id={fieldId(item.ref, `versions-${index}-label`)}

@@ -12,11 +12,4 @@ export interface PlannedRoute {
   minRole: Role;
 }
 
-export const PLANNED_ROUTES: readonly PlannedRoute[] = [
-  {
-    path: 'identify',
-    title: 'Identify a video',
-    purpose: 'Check a local file or a pasted OSHash against the catalog.',
-    minRole: 'reader',
-  },
-];
+export const PLANNED_ROUTES: readonly PlannedRoute[] = [];

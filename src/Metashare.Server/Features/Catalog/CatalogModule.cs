@@ -38,8 +38,10 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
 
         var now = clock.GetUtcNow();
         var contributor = actor.Can(Permission.ManageOwnSubmissions);
+        // Submissions waiting for the author's corrections are listed first on Home, not counted as awaiting review.
         var ownPending = contributor
-            ? await db.Set<SubmissionEntity>().CountAsync(s => s.AuthorId == actor.MemberId && s.Status == SubmissionStatuses.Pending, cancellationToken)
+            ? await db.Set<SubmissionEntity>().CountAsync(s => s.AuthorId == actor.MemberId && s.Status == SubmissionStatuses.Pending
+                && s.Phase != SubmissionPhases.AwaitingCorrections, cancellationToken)
             : 0;
         var ownDrafts = contributor
             ? await db.Set<DraftEntity>().CountAsync(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now, cancellationToken)
@@ -67,6 +69,7 @@ public sealed class CatalogModule : IFeatureModule
         services.AddScoped<HomeService>();
         services.AddScoped<MemberWriteGuard>();
         services.AddScoped<LinkSearchService>();
+        services.AddScoped<IdentifyService>();
         services.AddScoped<IMemberLifecycleHandler, CatalogLifecycleHandler>();
     }
 
@@ -79,6 +82,9 @@ public sealed class CatalogModule : IFeatureModule
             catalog.ListAsync(current.Require(), collection, q, page, pageSize, sort, ct));
         routes.Web.MapGet("/records/search", (string? type, string? q, int? limit, RequestActor current, LinkSearchService search, CancellationToken ct) =>
             search.SearchAsync(current.Require(), type, q, limit, ct));
+        // Identify a video: the OSHash travels only in the body, read with the strict 64 KiB reader of Remote Lookup.
+        routes.Web.MapPost("/identify", async (HttpRequest request, RequestActor current, IdentifyService identify, CancellationToken ct) =>
+            await identify.IdentifyAsync(current.Require(), await SourceApi.SourceApiModule.ReadBodyAsync(request, ct), ct));
         routes.Web.MapGet("/records/{id}", (string id, RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
             catalog.GetAsync(current.Require(), id, ct));
         routes.Web.MapPost("/records/{id}/versions", async (

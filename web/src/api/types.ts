@@ -641,6 +641,8 @@ export interface Submission {
   correctionCloseAt?: string | null;
   /** When an unsuccessful submission is deleted. Absent while it is open or after approval. */
   retainedUntil?: string | null;
+  /** The reviewer's reason while the author's corrections are awaited. Only in the author's list. */
+  changesRequestedReason?: string | null;
 }
 
 /** The latest request for changes: the reviewer's reason and how often changes were requested. */
@@ -883,6 +885,12 @@ export interface ApproveResult {
 export interface RejectResult {
   status: 'rejected';
 }
+
+// ---- Identify a video ----
+
+/** The answer to an identification: the published video and version, or no match. */
+export type IdentifyResult =
+  { outcome: 'match'; videoId: string; versionId: string } | { outcome: 'no_match' };
 
 // ---- Home ----
 

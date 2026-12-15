@@ -56,11 +56,16 @@ export function ContributionsPage() {
   useDocumentTitle('My contributions');
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const tab: TabId = TAB_IDS.includes(requested as TabId) ? (requested as TabId) : 'drafts';
   const drafts = useDrafts();
   const submissions = useSubmissions();
 
   const changes = submissions.data?.items.filter((item) => awaitingCorrections(item)) ?? [];
+  // Requests for corrections come first: without a chosen tab the page opens on them when any exist.
+  const tab: TabId = TAB_IDS.includes(requested as TabId)
+    ? (requested as TabId)
+    : changes.length > 0
+      ? 'changes'
+      : 'drafts';
   const pending =
     submissions.data?.items.filter(
       (item) => item.status === 'pending' && !awaitingCorrections(item),
@@ -83,7 +88,7 @@ export function ContributionsPage() {
         label="My contributions"
         idPrefix="contributions"
         value={tab}
-        onChange={(next) => setParams(next === 'drafts' ? {} : { tab: next }, { replace: true })}
+        onChange={(next) => setParams({ tab: next }, { replace: true })}
         tabs={[
           {
             id: 'changes',
@@ -370,6 +375,11 @@ function SubmissionsPanel({
               <p className="text-meta">
                 <Badge tone={status.tone}>{status.label}</Badge> {activityText(submission)}
               </p>
+              {corrections && submission.changesRequestedReason && (
+                <p className="decision-reason">
+                  <strong>Reason:</strong> {submission.changesRequestedReason}
+                </p>
+              )}
               {submission.status === 'rejected' && submission.decision?.reason && (
                 <p className="decision-reason">
                   <strong>Reason:</strong> {submission.decision.reason}
@@ -394,7 +404,7 @@ function SubmissionsPanel({
                     variant="primary"
                     size="small"
                   >
-                    {corrections ? 'Revise and resubmit' : 'Revise'}
+                    {corrections ? 'Continue editing' : 'Revise'}
                   </ButtonLink>
                 )}
                 <ButtonLink to={submissionPath(submission.id)} variant="secondary" size="small">
