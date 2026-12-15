@@ -90,6 +90,9 @@ public static class MetashareHost
     /// Registers configuration, data access, Data Protection, the clock, and every feature module's services.
     /// The CLI calls this too, so its commands use the same application services as the web app.
     /// </summary>
+    /// <summary>Writes the submission event journal at commit (decision record 0022); stateless, so one instance serves every context.</summary>
+    private static readonly Features.Contributions.SubmissionEventInterceptor SubmissionEventInterceptorInstance = new();
+
     public static IServiceCollection AddMetashareServices(this IServiceCollection services, IConfiguration configuration, IReadOnlyList<IFeatureModule> modules)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -97,7 +100,8 @@ public static class MetashareHost
         services.AddSingleton(sp => new NpgsqlDataSourceBuilder(sp.GetRequiredService<MetashareOptions>().ConnectionString).Build());
         services.AddDbContext<MetashareDbContext>((sp, db) => db
             .UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>())
-            .UseSnakeCaseNamingConvention());
+            .UseSnakeCaseNamingConvention()
+            .AddInterceptors(SubmissionEventInterceptorInstance));
         services.AddSingleton<MigrationRunner>();
         services.AddDataProtection()
             .SetApplicationName("metashare")

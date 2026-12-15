@@ -32,7 +32,8 @@ public sealed class ReviewService(
     SubmissionTimers timers,
     INotifier notifier,
     OpenSubmissionRecheck recheck,
-    MemberReferences members)
+    MemberReferences members,
+    SubmissionEvents events)
 {
     public const string OwnSubmission = "own_submission";
     public const string AwaitingCorrections = "awaiting_corrections";
@@ -146,6 +147,7 @@ public sealed class ReviewService(
         submission.RecordIds = JsonSerializer.Serialize(ids);
         submission.UpdatedAt = now;
         SubmissionCloser.ClearOpenState(submission);
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.Approved, submission.CurrentRevision);
         await db.SaveChangesAsync(cancellationToken);
         await closer.ReleaseAsync(submission.Id, cancellationToken);
         notifier.Notify(submission.AuthorId, NotificationKinds.SubmissionApproved, NotificationSubjects.Submission, SubmissionTimers.Subject(submission.Id),
@@ -200,7 +202,7 @@ public sealed class ReviewService(
         submission.CorrectionRemindAt = deadlines.RemindAt;
         submission.CorrectionCloseAt = deadlines.CloseAt;
         submission.UpdatedAt = now;
-        db.Add(new SubmissionCommentEntity
+        var request = new SubmissionCommentEntity
         {
             Id = Guid.CreateVersion7(now),
             SubmissionId = submission.Id,
@@ -209,7 +211,9 @@ public sealed class ReviewService(
             Kind = CommentKinds.ChangesRequested,
             Body = trimmed,
             CreatedAt = now,
-        });
+        };
+        db.Add(request);
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.ChangesRequested, submission.CurrentRevision, request.Id);
         await db.SaveChangesAsync(cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
         await timers.ScheduleCorrectionsAsync(submission, cancellationToken);
@@ -231,7 +235,12 @@ public sealed class ReviewService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, [Permission.ReviewSubmissions], cancellationToken);
         var submission = await LockForDecisionAsync(actor.MemberId, id, revision, cancellationToken);
+        var newlyRequired = submission.ManualReviewRequirement is null;
         submission.ManualReviewRequirement ??= ReviewReasons.ManualReviewRequired;
+        if (newlyRequired)
+        {
+            events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.ManualReviewRequired, submission.CurrentRevision);
+        }
         if (submission.Phase == SubmissionPhases.AwaitingReview)
         {
             await policy.CancelApprovalAsync(submission, submission.ManualReviewRequirement, cancellationToken);

@@ -65,7 +65,7 @@ public sealed class ImageStore(
         var processed = await processor.ProcessAsync(input, ImageRules.BoundsFor(purpose!), ImageRules.Thumbnail, cancellationToken);
 
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, ContributorPermissions, cancellationToken);
         // Recheck under the member lock: a concurrent switch-off wins.
         await RequireArtworkAsync(cancellationToken);
@@ -88,7 +88,7 @@ public sealed class ImageStore(
     public async Task DiscardAsync(Actor actor, string id, CancellationToken cancellationToken)
     {
         actor.Require(Permission.ContributeChanges);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, ContributorPermissions, cancellationToken);
         var use = await db.Set<ImageUseEntity>().AsNoTracking().SingleOrDefaultAsync(u => u.Id == id && u.UploadedBy == actor.MemberId, cancellationToken);
         if (use is null || !ImagePurposes.IsCatalog(use.Purpose))

@@ -48,7 +48,7 @@ public sealed class VersionService(
     private async Task<AddVersionResult> AddOnceAsync(Actor actor, string videoId, AddVersionRequest input, int minimum, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         var (current, _) = await guard.LockAsync(actor, [Permission.ContributeChanges], cancellationToken);
         var video = await db.Set<RecordEntity>()
             .FromSql($"SELECT * FROM records WHERE id = {videoId} FOR UPDATE")

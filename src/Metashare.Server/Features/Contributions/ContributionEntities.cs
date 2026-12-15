@@ -217,6 +217,9 @@ public sealed class SubmissionRevisionEntity
     public string? ProfileId { get; set; }
 
     public long? ProfileRevision { get; set; }
+
+    /// <summary>The entry point that wrote the revision: <c>web</c> or <c>api</c>; null for revisions written before it was recorded.</summary>
+    public string? Source { get; set; }
 }
 
 /// <summary>A name of a record an open submission creates or renames, for duplicate checks against pending work.</summary>

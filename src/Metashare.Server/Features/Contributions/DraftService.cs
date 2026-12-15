@@ -33,11 +33,18 @@ public sealed record DraftView(
     DateTimeOffset ExpiresAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogChangeView>? CatalogChanges = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SourceSubmissionId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAt = null);
 
 public sealed record ProposalRecordSummary(string Ref, string Type, string Action, string Title, string? RecordId = null);
 
-public sealed record DraftSummary(Guid Id, int Version, DateTimeOffset UpdatedAt, DateTimeOffset ExpiresAt, IReadOnlyList<ProposalRecordSummary> Records);
+public sealed record DraftSummary(
+    Guid Id,
+    int Version,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset ExpiresAt,
+    IReadOnlyList<ProposalRecordSummary> Records,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAt = null);
 
 public sealed record DraftList(IReadOnlyList<DraftSummary> Items);
 
@@ -63,23 +70,27 @@ public sealed class DraftService(
     UnpublishedImageUsage images,
     ContentReports.ContentRestrictions restrictions)
 {
-    private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
+    /// <summary>
+    /// Keeping private drafts is managing one's own unpublished work. A Contributor in the web app has both permissions;
+    /// an API key needs only its manage_submissions permission (decision record 0022).
+    /// </summary>
+    private static readonly Permission[] Permissions = [Permission.ManageOwnSubmissions];
 
     public async Task<DraftList> ListAsync(Actor actor, CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var now = clock.GetUtcNow();
         var drafts = await db.Set<DraftEntity>().AsNoTracking()
             .Where(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now)
             .OrderByDescending(d => d.UpdatedAt)
             .ToListAsync(cancellationToken);
-        return new DraftList([.. drafts.Select(d => new DraftSummary(d.Id, d.Version, d.UpdatedAt, d.ExpiresAt, Summarize(Proposals.FromJson(d.Proposal))))]);
+        return new DraftList([.. drafts.Select(d => new DraftSummary(d.Id, d.Version, d.UpdatedAt, d.ExpiresAt, Summarize(Proposals.FromJson(d.Proposal)), d.CreatedAt))]);
     }
 
     /// <summary>The draft with a comparison against the latest published records. Resuming leaves the expiry unchanged.</summary>
     public async Task<DraftView> GetAsync(Actor actor, Guid id, CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var draft = await LoadOwnAsync(actor, id, cancellationToken);
         var proposal = Proposals.FromJson(draft.Proposal);
         var merges = await evaluator.MergeWithCatalogAsync(proposal, BasesOf(draft), null, cancellationToken);
@@ -111,11 +122,11 @@ public sealed class DraftService(
         Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, Guid? sourceSubmissionId, (string Id, long? Revision)? profileContext,
         CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var proposal = await WithCorrectionBasesAsync(Proposals.Parse(items), null, cancellationToken);
         var json = await CheckAsync(actor, proposal, cancellationToken);
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, Permissions, cancellationToken);
         await RemoveExpiredAsync(actor, now, cancellationToken);
         var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
@@ -154,7 +165,7 @@ public sealed class DraftService(
 
     public async Task<DraftView> UpdateAsync(Actor actor, Guid id, int? version, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         if (version is null)
         {
             throw MetashareException.Validation([new FieldError("version", "required", "Send the draft version this save is based on.")]);
@@ -183,7 +194,7 @@ public sealed class DraftService(
         Actor actor, Guid id, IReadOnlyList<ProposalItemInput?>? baseItems, IReadOnlyList<ProposalItemInput?>? items, IReadOnlyList<MergeResolution>? resolutions,
         CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var draft = await LoadOwnAsync(actor, id, cancellationToken);
         var baseline = baseItems is { Count: > 0 } ? ParsePath("baseItems", baseItems) : [];
         var local = ParsePath("items", items);
@@ -205,7 +216,7 @@ public sealed class DraftService(
     /// </summary>
     public async Task<DraftView> ResolveAsync(Actor actor, Guid id, int? version, IReadOnlyList<MergeResolution>? resolutions, CancellationToken cancellationToken)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var draft = await LoadOwnAsync(actor, id, cancellationToken);
         if (draft.Version != version)
         {
@@ -243,18 +254,22 @@ public sealed class DraftService(
         return await WriteAsync(actor, draft, rebased, json, [.. byRef.Keys], cancellationToken);
     }
 
-    public async Task DeleteAsync(Actor actor, Guid id, CancellationToken cancellationToken)
+    /// <summary>Deletes a draft. With <paramref name="version"/> only that version is deleted; a newer one is a conflict.</summary>
+    public async Task DeleteAsync(Actor actor, Guid id, CancellationToken cancellationToken, int? version = null)
     {
-        RequireContributor(actor);
+        RequireAuthor(actor);
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, Permissions, cancellationToken);
         var deleted = await db.Set<DraftEntity>()
-            .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now)
+            .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now && (version == null || d.Version == version))
             .ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0)
         {
-            throw NotFound();
+            var latest = version is null ? null : await db.Set<DraftEntity>().AsNoTracking()
+                .Where(d => d.Id == id && d.AuthorId == actor.MemberId && d.ExpiresAt > now)
+                .Select(d => (int?)d.Version).FirstOrDefaultAsync(cancellationToken);
+            throw latest is { } current ? Conflict(current) : NotFound();
         }
         await timers.CancelAsync(SubmissionTimers.Subject(id), [SubmissionTimers.DraftReminder, SubmissionTimers.DraftDeletion], cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -278,6 +293,9 @@ public sealed class DraftService(
             p => new DraftBase(p.Value!["revision"]!.GetValue<int>(), p.Value["fields"]?.AsObject().DeepClone().AsObject() ?? []),
             StringComparer.Ordinal);
     }
+
+    /// <summary>Managing one's own drafts and submissions without proposing changes: listing, reading, withdrawing, copying.</summary>
+    public static void RequireAuthor(Actor actor) => actor.Require(Permission.ManageOwnSubmissions);
 
     public static void RequireContributor(Actor actor)
     {
@@ -306,7 +324,7 @@ public sealed class DraftService(
         Actor actor, DraftEntity existing, IReadOnlyList<ProposalItem> proposal, string json, IReadOnlyCollection<string>? rebasedRefs, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, Permissions, cancellationToken);
         await RemoveExpiredAsync(actor, now, cancellationToken);
         var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
@@ -473,7 +491,7 @@ public sealed class DraftService(
 
     private static DraftView ViewOf(DraftEntity draft) =>
         new(draft.Id, draft.Version, [.. Proposals.FromJson(draft.Proposal).Select(Proposals.ItemToJson)], draft.UpdatedAt, draft.ExpiresAt,
-            SourceSubmissionId: draft.SourceSubmissionId, ProfileId: draft.ProfileId);
+            SourceSubmissionId: draft.SourceSubmissionId, ProfileId: draft.ProfileId, CreatedAt: draft.CreatedAt);
 
     /// <summary>Checks the size and that every edited record exists with the stated type, and returns the stored JSON.</summary>
     private async Task<string> CheckAsync(Actor actor, IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)

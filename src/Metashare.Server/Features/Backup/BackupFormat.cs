@@ -131,6 +131,8 @@ public static class BackupTables
 
     public static readonly IReadOnlyDictionary<string, string> Excluded = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
+        ["api_operation_receipts"] = "Contribution API retry receipts that expire after 24 hours and hold only identifiers; a restored share starts without them, so a retry after the restore checks the current state.",
+        ["submission_events"] = "The journal behind Contribution API status checkpoints. A restore invalidates every checkpoint, so clients list their submissions again and need no restored journal.",
         ["schema_migrations"] = "The manifest lists the applied migrations with their checksums; a restore rebuilds the table by applying them.",
         ["sessions"] = "Every restored session must end, so no session verifier leaves the server.",
         ["review_presence"] = "Short-lived markers of who is viewing a review, which count as gone after a few minutes.",

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Metashare.Core.Errors;
 
 /// <summary>The kind of failure, mapped to an HTTP status by the server and to an exit code by the CLI.</summary>
@@ -14,10 +16,20 @@ public enum ErrorKind
 
     /// <summary>The request body exceeds the limit of the operation, such as an image upload over 20 MB.</summary>
     TooLarge,
+
+    /// <summary>A resource that existed is gone for good, such as an expired status checkpoint of the Contribution API.</summary>
+    Gone,
 }
 
-/// <summary>A field-specific validation problem. <paramref name="Field"/> is a dotted path such as <c>administrator.username</c>.</summary>
-public sealed record FieldError(string Field, string Code, string Message);
+/// <summary>
+/// A field-specific validation problem. <paramref name="Field"/> is a dotted path such as <c>administrator.username</c>.
+/// <paramref name="Ref"/> names the proposal item the problem belongs to, where there is one.
+/// </summary>
+public sealed record FieldError(
+    string Field,
+    string Code,
+    string Message,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null);
 
 /// <summary>
 /// An expected failure with a stable snake_case code and an English message that is safe to show a member.

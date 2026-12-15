@@ -72,7 +72,7 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         ValidateDetails(request);
         var consent = request.ShareTechnicalDetails == true;
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, [Permission.ConfirmMatches], cancellationToken);
         // FOR SHARE: a decision that ends the association waits for this confirmation or makes it fail.
         var association = await LockLiveAsync(videoId, versionId, cancellationToken);
@@ -137,7 +137,7 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         }
 
         var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, [Permission.ConfirmMatches], cancellationToken);
         var association = await LockLiveAsync(videoId, versionId, cancellationToken);
         var id = Guid.CreateVersion7(now);

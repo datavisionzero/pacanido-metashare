@@ -116,7 +116,7 @@ public sealed class AutomaticApprovalHandler(
 }
 
 /// <summary>Sends the one reminder of a request for changes with the remaining time, unless closure is already due.</summary>
-public sealed class CorrectionReminderHandler(TimeProvider clock, SubmissionCloser closer, INotifier notifier) : IScheduledActionHandler
+public sealed class CorrectionReminderHandler(TimeProvider clock, SubmissionCloser closer, INotifier notifier, SubmissionEvents events) : IScheduledActionHandler
 {
     public string Kind => SubmissionTimers.CorrectionReminder;
 
@@ -131,6 +131,7 @@ public sealed class CorrectionReminderHandler(TimeProvider clock, SubmissionClos
         }
         notifier.Notify(submission.AuthorId, NotificationKinds.CorrectionReminder, NotificationSubjects.Submission, SubmissionTimers.Subject(submission.Id),
             new { revision = submission.CurrentRevision, closeAt, remainingHours = Math.Max(0, (int)Math.Floor((closeAt - now).TotalHours)) });
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.CorrectionReminder, submission.CurrentRevision);
         await db.SaveChangesAsync(cancellationToken);
         return ScheduledActionOutcome.Done;
     }
@@ -236,7 +237,7 @@ public sealed class SubmissionRetentionReminderHandler(TimeProvider clock, INoti
 /// its image references, and removes notifications that link to it. Never touches a submission awaiting review or
 /// corrections, or an approved one.
 /// </summary>
-public sealed class SubmissionRetentionDeletionHandler(TimeProvider clock, SubmissionCloser closer, UnpublishedImageUsage images) : IScheduledActionHandler
+public sealed class SubmissionRetentionDeletionHandler(TimeProvider clock, SubmissionCloser closer, UnpublishedImageUsage images, SubmissionEvents events) : IScheduledActionHandler
 {
     public string Kind => SubmissionTimers.SubmissionDeletion;
 
@@ -251,6 +252,7 @@ public sealed class SubmissionRetentionDeletionHandler(TimeProvider clock, Submi
             return ScheduledActionOutcome.Obsolete;
         }
         await SubmissionRemoval.DeleteAsync(db, images, submission, cancellationToken);
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.Deleted);
         return ScheduledActionOutcome.Done;
     }
 }

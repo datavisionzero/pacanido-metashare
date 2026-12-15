@@ -32,7 +32,8 @@ public sealed record ReviewIssuesView(IReadOnlyList<ReviewIssue> Issues, IReadOn
 /// the publication and skips submissions another transaction holds; those are rechecked by that transaction, and an
 /// automatic approval always rechecks everything before publishing.
 /// </summary>
-public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, INotifier notifier)
+public sealed class OpenSubmissionRecheck(
+    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, INotifier notifier, SubmissionEvents events)
 {
     public static readonly IReadOnlyList<string> NextSteps = ["revise", "withdraw"];
     public const string NewDuplicate = "new_potential_duplicate";
@@ -202,6 +203,7 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
             return;
         }
         var subject = SubmissionTimers.Subject(submission.Id);
+        events.Record(submission.AuthorId, submission.Id, SubmissionEventKinds.IssuesFound, submission.CurrentRevision);
         notifier.Notify(submission.AuthorId, NotificationKinds.SubmissionConflict, NotificationSubjects.Submission, subject,
             new { revision = submission.CurrentRevision, causes = issues.Select(i => i.Code).Distinct().ToList(), nextSteps = NextSteps });
         if (issues.Any(i => i.Code is NewDuplicate or ProposalEvaluator.ExplanationRequired))
