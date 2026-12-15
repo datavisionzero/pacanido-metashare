@@ -72,7 +72,10 @@ public sealed class HashGuard(MetashareDbContext db)
 
     public static MetashareException ReservedError() =>
         new(ErrorKind.Conflict, Reserved,
-            "This OSHash is reserved for a file version of an archived video. A Moderator or Administrator can move it with a reassignment.");
+            "This OSHash is reserved for a file version of an archived video. Request a reassignment; a Moderator or Administrator decides it.")
+        {
+            Details = new Dictionary<string, object?> { ["nextStep"] = "request_reassignment" },
+        };
 
     public static MetashareException VersionLimitError(string videoId) =>
         new(ErrorKind.Conflict, "version_limit_reached",
@@ -86,9 +89,10 @@ public sealed class HashGuard(MetashareDbContext db)
 /// Ends OSHash associations for every path (a deleted version, Remove Match, Reassign Match, Block Hash, and the cleanup
 /// after misuse) and applies the consequences in the caller's transaction: the version leaves the video, open reports
 /// on the association close as obsolete with a notice to each reporter (a decision resolves its own reports first),
-/// and a published video that lost its last valid version is archived with the cause <c>last_version_lost</c>.
+/// open requests to reassign the ended hashes close as obsolete, and a published video that lost its last valid version
+/// is archived with the cause <c>last_version_lost</c>.
 /// </summary>
-public sealed class AssociationLifecycle(MetashareDbContext db, TimeProvider clock, INotifier notifier, ArchiveService archive, HashGuard guard)
+public sealed class AssociationLifecycle(MetashareDbContext db, TimeProvider clock, INotifier notifier, ArchiveService archive, HashGuard guard, RequestClaims claims)
 {
     public const string ConsequenceChanged = "consequence_changed";
 
@@ -137,6 +141,9 @@ public sealed class AssociationLifecycle(MetashareDbContext db, TimeProvider clo
             }
         }
         await db.SaveChangesAsync(cancellationToken);
+
+        // A request to reassign a reservation that just ended can no longer apply (decision record 0019).
+        await claims.CloseForHashesAsync([.. associations.Select(a => a.Hash)], null, cancellationToken);
     }
 
     /// <summary>

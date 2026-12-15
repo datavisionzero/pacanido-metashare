@@ -11,6 +11,7 @@ namespace Metashare.Server.Features.Catalog;
 /// <summary>
 /// Who published a change and how: direct publication by the author, or approval by a reviewer.
 /// <paramref name="AuthorRole"/> is the author's role at submission, which decides the confidence of new matches.
+/// <paramref name="Reason"/> is the written reason of a direct moderation action, such as a direct reactivation.
 /// </summary>
 public sealed record PublicationAttribution(
     string Kind,
@@ -18,7 +19,8 @@ public sealed record PublicationAttribution(
     Guid? ReviewerId = null,
     Guid? SubmissionId = null,
     int? SubmissionRevision = null,
-    Role AuthorRole = Role.Contributor);
+    Role AuthorRole = Role.Contributor,
+    string? Reason = null);
 
 /// <summary>
 /// The single write path of the published catalog (decision record 0002). Inside the caller's transaction it locks
@@ -37,7 +39,9 @@ public sealed class PublicationService(
     CatalogQueries queries,
     OpenSubmissionRecheck recheck,
     HashModeration.HashGuard hashes,
-    HashModeration.AssociationLifecycle associations)
+    HashModeration.AssociationLifecycle associations,
+    Archive.ArchiveService archive,
+    Archive.RequestPublisher requests)
 {
     /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
     public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
@@ -60,9 +64,17 @@ public sealed class PublicationService(
         {
             throw new InvalidOperationException("Publication must run inside a transaction.");
         }
-        var editIds = items.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).Order(StringComparer.Ordinal).ToArray();
+        if (items is [{ } request] && request.Action.IsStandaloneRequest())
+        {
+            // An approved archival or reassignment request changes no document; it has its own path.
+            return await requests.PublishAsync(request, attribution, verify, cancellationToken);
+        }
+        // Edited and reactivated rows are written; both are locked FOR UPDATE.
+        var editIds = items.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).Order(StringComparer.Ordinal).ToArray();
         // Lock edited rows in a fixed order, so concurrent publications and submissions serialize without deadlocks.
-        await locks.LockRowsAsync(editIds, cancellationToken);
+        // Linked records are locked FOR SHARE in the same order, so none of them can be archived while this
+        // publication links to it.
+        await locks.LockRowsAsync(editIds, await LinkTargetsAsync(items, cancellationToken), cancellationToken);
         var locked = await db.Set<RecordEntity>()
             .Where(r => editIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
@@ -101,6 +113,8 @@ public sealed class PublicationService(
                 record = locked[item.Ref];
                 before = RecordDocuments.Deserialize(item.Type, record.Document);
                 record.Revision += 1;
+                // A reactivation republishes the archived record under its original ID.
+                record.State = RecordStates.Published;
             }
             record.Document = RecordDocuments.Serialize(document);
             record.SortKey = NameNormalizer.Normalize(document.Label);
@@ -143,6 +157,13 @@ public sealed class PublicationService(
         var liveBefore = await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
         await CheckSourceSizesAsync(written.Select(w => (w.Record, w.Document, w.Before, w.Item)).ToList(), ids, cancellationToken);
 
+        // Reactivation ends the current archival; the archive history keeps both events.
+        foreach (var item in evaluation.NormalizedItems.Where(i => i.Action == ProposalAction.Reactivate))
+        {
+            await archive.EndCurrentAsync(item.Ref, Archive.ArchivalEndKinds.Reactivated, attribution.ReviewerId ?? attribution.AuthorId,
+                attribution.Reason, attribution.SubmissionId, cancellationToken);
+        }
+
         // A video without any valid version left is archived in this transaction. The evaluation under the row locks
         // predicted it, and the decision covered it (a Moderator's own direct publication or a manual review).
         await associations.ArchiveLostAsync(liveBefore, LastVersionRemovedReason, attribution.ReviewerId ?? attribution.AuthorId, attribution.SubmissionId, cancellationToken);
@@ -157,6 +178,26 @@ public sealed class PublicationService(
         var publishedHashes = evaluation.Records.SelectMany(r => r.Versions ?? []).Where(v => v.Status == "new").Select(v => v.Oshash).ToList();
         await recheck.AfterPublicationAsync([.. ids.Values], publishedHashes, attribution.SubmissionId, cancellationToken);
         return ids;
+    }
+
+    /// <summary>
+    /// The existing records the proposal links to, from the documents as supplied and, for a reactivation that keeps
+    /// the archived document, from the archived record.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> LinkTargetsAsync(IReadOnlyList<ProposalItem> items, CancellationToken cancellationToken)
+    {
+        var targets = ReferenceRules.Targets(items.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document))).ToHashSet(StringComparer.Ordinal);
+        var unchanged = items.Where(i => i.Action == ProposalAction.Reactivate && i.Document.Count == 0).Select(i => i.Ref).ToArray();
+        if (unchanged.Length > 0)
+        {
+            var archived = await db.Set<RecordEntity>().AsNoTracking().Where(r => unchanged.Contains(r.Id)).ToListAsync(cancellationToken);
+            foreach (var record in archived)
+            {
+                targets.UnionWith(RecordLinks.Of(RecordTypes.Parse(record.Type), System.Text.Json.Nodes.JsonNode.Parse(record.Document)!.AsObject()).Select(l => l.TargetId));
+            }
+        }
+        targets.ExceptWith(items.Where(i => i.Action == ProposalAction.Create).Select(i => i.Ref));
+        return [.. targets];
     }
 
     /// <summary>

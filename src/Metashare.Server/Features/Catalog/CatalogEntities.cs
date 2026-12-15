@@ -10,6 +10,9 @@ public static class RecordStates
 
     /// <summary>Removed from the published catalog, search, and the Metadata Source API; see <c>ArchiveService</c>.</summary>
     public const string Archived = "archived";
+
+    /// <summary>Permanently deleted by archive retention. The row stays so the ID is never reused; nothing else remains.</summary>
+    public const string Deleted = "deleted";
 }
 
 public static class RevisionKinds
@@ -139,6 +142,9 @@ public static class AssociationEndKinds
     public const string Removed = "removed";
     public const string Reassigned = "reassigned";
     public const string Blocked = "blocked";
+
+    /// <summary>Archive retention deleted the archived video and released the reservation.</summary>
+    public const string Released = "released";
 }
 
 public sealed class HashAssociationEntity

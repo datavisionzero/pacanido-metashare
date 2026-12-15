@@ -69,7 +69,8 @@ public sealed record DuplicateMatch(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextStep = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmissionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmissionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RequiresOshash = null);
 
 /// <summary>The potential duplicates of one proposed record, whether an explanation is required, and the explanation.</summary>
 public sealed record DuplicateFlag(
@@ -98,6 +99,11 @@ public static class DuplicateKinds
     public const string Published = "published_record";
     public const string Pending = "pending_submission";
     public const string RetryAfterReview = "retry_after_review";
+
+    /// <summary>An archived record of the same type. The author can request its reactivation or explain the difference.</summary>
+    public const string Archived = "archived_record";
+
+    public const string RequestReactivation = "request_reactivation";
 }
 
 /// <summary>
@@ -142,10 +148,13 @@ public sealed record EvaluatedProposal(
     public IReadOnlyList<string> ArchivedRefs =>
         [.. Records.Where(r => r.Consequence == ProposalConsequences.ArchiveLastVersionLost).Select(r => r.Ref).Order(StringComparer.Ordinal)];
 
-    /// <summary>The kinds of action the proposal performs, for the review policy.</summary>
+    /// <summary>
+    /// The kinds of action the proposal performs, for the review policy: those of its items (catalog edits,
+    /// reactivations, archival and reassignment requests) and the loss of a video's last valid version.
+    /// </summary>
     public IReadOnlyCollection<string> ActionKinds => ArchivedRefs.Count > 0
-        ? [ReviewActionKinds.CatalogEdit, ReviewActionKinds.LossOfLastValidVersion]
-        : [ReviewActionKinds.CatalogEdit];
+        ? [.. ReviewActionKinds.ForItems(NormalizedItems), ReviewActionKinds.LossOfLastValidVersion]
+        : ReviewActionKinds.ForItems(NormalizedItems);
 
     /// <summary>A digest of the outcome, comparison, duplicates, and conflicts. A preview token is valid only while it stays the same.</summary>
     public string ComparisonDigest()
@@ -208,8 +217,12 @@ public sealed record EvaluatedProposal(
 /// them. The final set of records is validated together: fields, references, unique names, file versions, and
 /// potential duplicates, and every problem is reported per record and field.
 /// </summary>
-public sealed class ProposalEvaluator(MetashareDbContext db)
+public sealed class ProposalEvaluator(MetashareDbContext db, TimeProvider clock, Archive.RequestEvaluator requests)
 {
+    public const string NotArchived = "record_not_archived";
+    public const string ArchiveExpired = "archive_expired";
+    public const string OshashRequired = "oshash_required";
+
     public const string RecordLocked = "record_locked";
     public const string BaseRevisionOutdated = "base_revision_outdated";
     public const string MergeConflict = "merge_conflict";
@@ -229,7 +242,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
     public async Task<IReadOnlyList<CatalogMerge>> MergeWithCatalogAsync(
         IReadOnlyList<ProposalItem> items, IReadOnlyDictionary<string, DraftBase>? bases, IReadOnlyList<MergeResolution>? resolutions, CancellationToken cancellationToken)
     {
-        var edits = items.Where(i => i.Action == ProposalAction.Edit).ToList();
+        var edits = items.Where(i => i.Action.LocksRecord()).ToList();
         var ids = edits.Select(i => i.Ref).ToArray();
         var current = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => ids.Contains(r.Id))
@@ -237,7 +250,8 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         var result = new List<CatalogMerge>();
         foreach (var item in edits)
         {
-            if (!current.TryGetValue(item.Ref, out var record) || record.State != RecordStates.Published || record.Type != item.Type.ToWire()
+            var expectedState = item.Action == ProposalAction.Reactivate ? RecordStates.Archived : RecordStates.Published;
+            if (!current.TryGetValue(item.Ref, out var record) || record.State != expectedState || record.Type != item.Type.ToWire()
                 || item.BaseRevision is not { } baseRevision || baseRevision == record.Revision)
             {
                 continue;
@@ -264,8 +278,14 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         IReadOnlyList<ProposalItem> input, string outcome, EvaluationOptions? options, CancellationToken cancellationToken)
     {
         options ??= new EvaluationOptions();
+        if (input.Any(i => i.Action.IsStandaloneRequest()))
+        {
+            // Archival and reassignment requests stand alone and follow their own rules.
+            return await requests.EvaluateAsync(input, outcome, options, cancellationToken);
+        }
         var errors = new List<PreviewIssue>();
         var warnings = new List<PreviewIssue>();
+        input = await FillReactivationsAsync(input, cancellationToken);
 
         // 1. Carry over intervening catalog changes into outdated edits.
         var merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
@@ -299,7 +319,10 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         }).ToList();
 
         // 3. Load the edited records, link targets, and anything a temporary reference could collide with.
-        var editIds = normalized.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToList();
+        // Edits and reactivations name existing records; both lock them.
+        var editIds = normalized.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).ToList();
+        var archival = await requests.ArchivalStatesAsync(normalized.Where(i => i.Action == ProposalAction.Reactivate).Select(i => i.Ref).ToList(), cancellationToken);
+        var now = clock.GetUtcNow();
         var referenced = ReferenceRules.Targets(normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)));
         var lookup = editIds.Concat(referenced).Concat(normalized.Where(i => i.Action == ProposalAction.Create).Select(i => i.Ref))
             .Distinct(StringComparer.Ordinal).ToArray();
@@ -341,6 +364,36 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                     }
                 }
             }
+            if (item.Action == ProposalAction.Reactivate)
+            {
+                if (!known.TryGetValue(item.Ref, out var record) || record.Type != item.Type.ToWire() || record.State != RecordStates.Archived)
+                {
+                    errors.Add(record is not null && record.State == RecordStates.Published && record.Type == item.Type.ToWire()
+                        ? new PreviewIssue(NotArchived, "This record is published. Edit it instead of reactivating it.", item.Ref)
+                        : new PreviewIssue("record_not_found", "This record does not exist in the archive.", item.Ref));
+                }
+                else
+                {
+                    before = RecordDocuments.Deserialize(item.Type, record.Document);
+                    currentDocuments[item.Ref] = before;
+                    if (record.Revision != item.BaseRevision)
+                    {
+                        errors.Add(new PreviewIssue(BaseRevisionOutdated,
+                            "This archived record changed after the proposal started. Compare it with the latest archived record.", item.Ref));
+                    }
+                    var heldBy = locks.TryGetValue(item.Ref, out var owner) ? owner : (Guid?)null;
+                    if (heldBy is not null && heldBy != options.Submission)
+                    {
+                        errors.Add(new PreviewIssue(RecordLocked,
+                            "Another open submission already reactivates this record. Try again after that submission is decided.", item.Ref));
+                    }
+                    else if (heldBy is null && archival.TryGetValue(item.Ref, out var state) && ArchiveRetention.IsExpired(state.RetainUntil, now))
+                    {
+                        // Expiry applies even before cleanup has run; an open request that already holds the record protects it.
+                        errors.Add(new PreviewIssue(ArchiveExpired, "This archived record has passed its retention period and is about to be deleted. It can no longer be reactivated.", item.Ref));
+                    }
+                }
+            }
             var document = validated[item.Ref].Document;
             var changes = RecordComparison.Compare(before, document);
             if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 } && item.RemovedVersions is not { Count: > 0 })
@@ -348,7 +401,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 errors.Add(new PreviewIssue("no_changes", "This edit changes nothing. Change a field or remove the record from the proposal.", item.Ref));
             }
             records.Add(new PreviewRecord(
-                item.Ref, item.Type.ToWire(), item.Action.ToWire(), item.Action == ProposalAction.Create ? "New" : "Edit", document.Label, changes));
+                item.Ref, item.Type.ToWire(), item.Action.ToWire(), item.Action.Label(), document.Label, changes));
         }
 
         // 4. References of the final set, checked together.
@@ -368,6 +421,15 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         records = [.. records.Select(r => versionViews.TryGetValue(r.Ref, out var v)
             ? r with { Versions = v, Consequence = archived.Contains(r.Ref) ? ProposalConsequences.ArchiveLastVersionLost : null }
             : r)];
+        // A video archived after losing its last valid version returns only with a new valid, unblocked OSHash.
+        foreach (var item in normalized.Where(i => i.Action == ProposalAction.Reactivate && archival.TryGetValue(i.Ref, out var state) && state.RequiresOshash))
+        {
+            if (!(versionViews.TryGetValue(item.Ref, out var views) && views.Any(v => v.Status == "new")))
+            {
+                errors.Add(new PreviewIssue(OshashRequired,
+                    "This video was archived after losing its last valid file version. Add a file version with a new valid OSHash to reactivate it.", item.Ref, "versions"));
+            }
+        }
 
         // 7. Potential duplicates against published records and other pending submissions.
         var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
@@ -409,11 +471,18 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         var keys = names.Select(n => n.Key).Distinct().ToArray();
         var taken = await db.Set<RecordNameEntity>().AsNoTracking()
             .Where(n => n.UniqueScope != null && scopes.Contains(n.UniqueScope) && keys.Contains(n.UniqueKey!) && !editIds.Contains(n.RecordId))
-            .Select(n => new { n.UniqueScope, n.UniqueKey })
+            .Join(db.Set<RecordEntity>(), n => n.RecordId, r => r.Id, (n, r) => new { n.UniqueScope, n.UniqueKey, r.State })
             .ToListAsync(cancellationToken);
         foreach (var (item, scope, key) in names)
         {
-            if (taken.Any(t => t.UniqueScope == scope && t.UniqueKey == key))
+            var holder = taken.FirstOrDefault(t => t.UniqueScope == scope && t.UniqueKey == key);
+            if (holder?.State == RecordStates.Archived)
+            {
+                // Archived records keep their names, so they can return under their original ID.
+                errors.Add(new PreviewIssue("name_taken",
+                    "An archived record of this type uses this name. Request its reactivation instead of creating a new record.", item.Ref, item.Type.PrimaryField()));
+            }
+            else if (holder is not null)
             {
                 errors.Add(new PreviewIssue("name_taken", item.Type == RecordType.Category
                     ? "A published category with the same parent already uses this name. Category names are unique among siblings regardless of case."
@@ -470,7 +539,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         var blocked = await db.Set<HashModeration.HashBlockEntity>().AsNoTracking()
             .Where(b => b.Algorithm == OsHash.Algorithm && b.LiftedAt == null && hashes.Contains(b.Hash))
             .Select(b => b.Hash).ToListAsync(cancellationToken);
-        var videoIds = items.Where(i => i.Action == ProposalAction.Edit && (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }))
+        var videoIds = items.Where(i => i.Action.LocksRecord() && (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }))
             .Select(i => i.Ref).ToArray();
         // Published versions of the edited videos with their live hashes. They are the valid versions of each video.
         var published = await db.Set<VideoVersionEntity>().AsNoTracking()
@@ -503,7 +572,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 var status = "new";
                 if (live.TryGetValue(version.Oshash, out var owner) && !(owner.VideoId == item.Ref && removedIds.Contains(owner.VersionId)))
                 {
-                    if (item.Action == ProposalAction.Edit && owner.VideoId == item.Ref)
+                    if (item.Action.LocksRecord() && owner.VideoId == item.Ref)
                     {
                         // First published match wins: the identical association is reused without a new version.
                         status = "already_live";
@@ -543,6 +612,25 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         return (result, archived);
     }
 
+    /// <summary>
+    /// A reactivation with an empty document reactivates the archived record unchanged: the archived document and its
+    /// revision fill it in, so a contributor need not reenter the existing metadata.
+    /// </summary>
+    private async Task<IReadOnlyList<ProposalItem>> FillReactivationsAsync(IReadOnlyList<ProposalItem> items, CancellationToken cancellationToken)
+    {
+        var empty = items.Where(i => i.Action == ProposalAction.Reactivate && i.Document.Count == 0).Select(i => i.Ref).ToArray();
+        if (empty.Length == 0)
+        {
+            return items;
+        }
+        var archived = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => empty.Contains(r.Id) && r.State == RecordStates.Archived)
+            .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
+        return [.. items.Select(i => i.Action == ProposalAction.Reactivate && i.Document.Count == 0 && archived.TryGetValue(i.Ref, out var record) && record.Type == i.Type.ToWire()
+            ? i with { Document = JsonNode.Parse(record.Document)!.AsObject(), BaseRevision = i.BaseRevision ?? record.Revision }
+            : i)];
+    }
+
     /// <summary>The names an item introduces: all names of a new record, and new or renamed names of an edit.</summary>
     public static IReadOnlyList<string> IntroducedNames(ProposalItem item, RecordDocument proposed, RecordDocument? current)
     {
@@ -571,15 +659,18 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         var keys = introduced.SelectMany(p => p.Names).Select(NameNormalizer.MatchKey).Where(k => k.Length > 0).Distinct().ToArray();
 
         // Candidates share a matching key or are trigram-similar; the shared rules in NameMatching decide.
+        // Archived records count too: the author can request reactivation instead of creating a duplicate.
         var published = await db.QueryAsync("""
-            SELECT DISTINCT n.record_id, n.record_type
+            SELECT DISTINCT n.record_id, n.record_type, r.state
             FROM record_names n JOIN records r ON r.id = n.record_id
-            WHERE r.state = 'published' AND n.record_type = ANY(@types)
+            WHERE r.state IN ('published', 'archived') AND n.record_type = ANY(@types)
               AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys))
             LIMIT 500
-            """, r => (Id: r.GetString(0), Type: r.GetString(1)), cancellationToken,
+            """, r => (Id: r.GetString(0), Type: r.GetString(1), State: r.GetString(2)), cancellationToken,
             RawSql.Param("types", types), RawSql.Param("keys", keys));
         var publishedIds = published.Select(p => p.Id).ToArray();
+        var archivedIds = published.Where(p => p.State == RecordStates.Archived).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var archival = await requests.ArchivalStatesAsync(archivedIds, cancellationToken);
         var publishedNames = await db.Set<RecordNameEntity>().AsNoTracking()
             .Where(n => publishedIds.Contains(n.RecordId))
             .ToListAsync(cancellationToken);
@@ -603,7 +694,10 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 if (NameMatching.Best(names, candidate.OrderBy(n => n.Position).Select(n => n.Name)) is { } match)
                 {
                     var primary = candidate.OrderBy(n => n.Position).First().Name;
-                    matches.Add(new DuplicateMatch(DuplicateKinds.Published, Wire(match.Strength), candidate.Key, primary, match.MatchedName));
+                    matches.Add(archivedIds.Contains(candidate.Key)
+                        ? new DuplicateMatch(DuplicateKinds.Archived, Wire(match.Strength), candidate.Key, primary, match.MatchedName, DuplicateKinds.RequestReactivation,
+                            RequiresOshash: item.Type == RecordType.Video ? archival.GetValueOrDefault(candidate.Key)?.RequiresOshash ?? false : null)
+                        : new DuplicateMatch(DuplicateKinds.Published, Wire(match.Strength), candidate.Key, primary, match.MatchedName));
                     proposedName ??= match.Name;
                 }
             }
@@ -617,7 +711,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
             }
             if (matches.Count > 0)
             {
-                flags.Add(new DuplicateFlag(item.Ref, type, proposedName!, matches.Any(m => m.Kind == DuplicateKinds.Published), item.Explanation,
+                flags.Add(new DuplicateFlag(item.Ref, type, proposedName!, matches.Any(m => m.Kind is DuplicateKinds.Published or DuplicateKinds.Archived), item.Explanation,
                     [.. matches.OrderBy(m => m.Kind, StringComparer.Ordinal).ThenBy(m => m.Strength, StringComparer.Ordinal).ThenBy(m => m.RecordId, StringComparer.Ordinal)]));
             }
         }

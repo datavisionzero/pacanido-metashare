@@ -91,6 +91,36 @@ public static class ReviewActionKinds
     };
 
     /// <summary>
+    /// The kinds of action a proposal performs by its items alone, before evaluation: catalog edits for new records,
+    /// edits, and reactivations, plus the always-manual kinds of reactivations, archival requests, and reassignment
+    /// requests. The evaluation adds <see cref="LossOfLastValidVersion"/> when it finds that consequence.
+    /// </summary>
+    public static IReadOnlyCollection<string> ForItems(IEnumerable<ProposalItem> items)
+    {
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            switch (item.Action)
+            {
+                case ProposalAction.Archive:
+                    kinds.Add(Archival);
+                    break;
+                case ProposalAction.Reassign:
+                    kinds.Add(Reassignment);
+                    break;
+                case ProposalAction.Reactivate:
+                    kinds.Add(CatalogEdit);
+                    kinds.Add(Reactivation);
+                    break;
+                default:
+                    kinds.Add(CatalogEdit);
+                    break;
+            }
+        }
+        return kinds.Count == 0 ? [CatalogEdit] : [.. kinds];
+    }
+
+    /// <summary>
     /// Whether an action kind always needs a manual decision. Only catalog edits follow the review settings; an unknown
     /// kind needs a decision too, which is the safe default for kinds added later.
     /// </summary>

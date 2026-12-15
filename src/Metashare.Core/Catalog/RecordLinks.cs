@@ -97,8 +97,11 @@ public static class RecordLinks
 public sealed record KnownRecord(RecordType Type, string State)
 {
     public const string Published = "published";
+    public const string Archived = "archived";
 
     public bool IsPublished => State == Published;
+
+    public bool IsArchived => State == Archived;
 }
 
 /// <summary>A record of a proposal for the reference check: its reference, type, and normalized document.</summary>
@@ -118,6 +121,12 @@ public static class ReferenceRules
     public const string SelfLink = "self_link";
     public const string UnavailableReference = "unavailable_reference";
 
+    /// <summary>
+    /// A link to an archived record that the proposal does not reactivate. The author includes the record for
+    /// reactivation, chooses a replacement, or removes the link; a link alone never reactivates a record.
+    /// </summary>
+    public const string ArchivedReference = "archived_reference";
+
     /// <summary>Every target ID the items link to, for loading <see cref="KnownRecord"/>s in one query.</summary>
     public static IReadOnlyCollection<string> Targets(IEnumerable<ReferencedItem> items) =>
         items.SelectMany(i => RecordLinks.Of(i.Type, i.Document)).Select(l => l.TargetId).ToHashSet(StringComparer.Ordinal);
@@ -125,7 +134,9 @@ public static class ReferenceRules
     /// <summary>All reference problems of the final set, per record and field path.</summary>
     public static IReadOnlyList<(string Ref, DocumentIssue Issue)> Check(IReadOnlyList<ReferencedItem> items, IReadOnlyDictionary<string, KnownRecord> catalog)
     {
-        var created = items.Where(i => i.Action == ProposalAction.Create).ToDictionary(i => i.Ref, i => i.Type, StringComparer.Ordinal);
+        // Records created or reactivated by the same proposal are published together with it.
+        var created = items.Where(i => i.Action is ProposalAction.Create or ProposalAction.Reactivate)
+            .ToDictionary(i => i.Ref, i => i.Type, StringComparer.Ordinal);
         var issues = new List<(string, DocumentIssue)>();
         foreach (var item in items)
         {
@@ -165,13 +176,15 @@ public static class ReferenceRules
         return issues;
     }
 
-    /// <summary>Whether a known catalog record can be linked. M3 adds archived records with a reactivation hint.</summary>
-    public static string? CheckTarget(KnownRecord record) => record.IsPublished ? null : UnavailableReference;
+    /// <summary>Whether a known catalog record can be linked: published records only. Archived records get a reactivation hint.</summary>
+    public static string? CheckTarget(KnownRecord record) =>
+        record.IsPublished ? null : record.IsArchived ? ArchivedReference : UnavailableReference;
 
     private static string Message(string code, RecordType expected) => code switch
     {
         UnknownReference => $"This {Noun(expected)} does not exist. Choose a published {Noun(expected)} or add it to this proposal.",
         WrongType => $"Choose a {Noun(expected)} here.",
+        ArchivedReference => $"This {Noun(expected)} is archived. Include it in this proposal for reactivation, choose another {Noun(expected)}, or remove the link.",
         _ => $"This {Noun(expected)} is not published and cannot be linked.",
     };
 
