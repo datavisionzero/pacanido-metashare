@@ -7,6 +7,10 @@ Local runs on 2026-12-15 at commit `fe372a8`:
 - `scripts/extended-tests.sh integration` passed 170 of 170 tests, none skipped.
 - The race classes passed three more times in a row.
 
+Local runs on 2026-12-15 on branch `t3/m3-version-corrections-archival` (version corrections, archival preview, archived reference targets, image IDs in lists, profile pictures in member references):
+- `scripts/check.sh` passed: Core 324, Server 117, and web 212 tests.
+- `scripts/extended-tests.sh integration` passed 273 of 273 tests, none skipped.
+
 | Case | Commit | Evidence | Local | Nightly | Remaining work |
 |---|---|---|---|---|---|
 | M3-05 | fe372a8 | **Fast:** `HashRulesTests` (13 tests: leading zeros and malformed values, formatting, the reference computation and the 131,072-byte minimum, optional details and `file_too_small`, `VersionLimit` at 100/101 with removals and an oversized merge, `removedVersions` parsing and merge schema).<br>**Extended:** `M3VersionLimitTests.The_hundred_and_first_version_is_refused_while_confirming_and_replacing_stay_possible`.<br>**Proven:** malformed and uppercase hashes are refused over HTTP. Leading zeros are kept. 131,071 bytes is refused. The 101st standalone version gets 409 `version_limit_reached` and stores nothing. Repeating a known hash and confirming still work at 100. A proposal over the limit is blocked at preview. A removal in the same proposal makes room. | Passed 2026-12-15 | Pending | None for this strand. The web editor's local hash computation belongs to the web strand. |
