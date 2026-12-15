@@ -213,4 +213,114 @@ public sealed class M3ManualArchivalTests(PostgresFixture postgres)
         Assert.Equal("request_obsolete", Assert.Single(await world.Cleo.NoticesAsync("submission_closed", request))["data"]!["reason"]!.GetValue<string>());
         Assert.Equal(0L, await ArchiveScenario.CountAsync(share, "SELECT count(*) FROM request_claims"));
     }
+    [Fact]
+    [Trait("Case", "M3-09")]
+    public async Task Archival_closes_edits_in_every_phase_releases_all_their_locks_cancels_their_timers_and_hides_reserved_hashes_from_batch_lookups()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.EnableAutomaticApprovalAsync(hours: 24);
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Copper mine" }),
+            M2Scenario.Create("b", "video", new { title = "Lowland river" }),
+            M2Scenario.Create("c", "video", new { title = "Upland lake" }),
+            M2Scenario.Create("d", "video", new { title = "Coastal road" }));
+        var (reserved, other) = (HashScenario.Hash(940), HashScenario.Hash(941));
+        await world.Carla.AddVersionAsync(ids["a"], reserved);
+        await world.Carla.AddVersionAsync(ids["d"], other);
+
+        // Cleo's edit awaits corrections and locks a and b; Carla's edit awaits review with its automatic approval and locks c only.
+        var corrections = await world.Cleo.SubmitForReviewAsync(
+            M2Scenario.Edit(ids["a"], "video", 1, new { title = "Copper mine (1950)" }),
+            M2Scenario.Edit(ids["b"], "video", 1, new { title = "Lowland river (1950)" }));
+        await world.Admin.RequestChangesAsync(corrections, 1);
+        var timed = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["c"], "video", 1, new { title = "Upland lake (1950)" }));
+        Assert.Equal(new[] { ids["a"], ids["b"] }.Order(StringComparer.Ordinal), (await M2Scenario.LockedRecordsAsync(share, corrections)).Order(StringComparer.Ordinal));
+        Assert.Contains(await ReviewScenario.ActionsAsync(share, corrections), a => a.EndsWith(":pending", StringComparison.Ordinal));
+
+        await world.Admin.ArchiveAsync(ids["a"], "Duplicate record.");
+
+        // The edit that touched the archived record closes in its corrections phase; its locks and timers end with it.
+        Assert.StartsWith("closed/", await ReviewScenario.SubmissionStateAsync(share, corrections), StringComparison.Ordinal);
+        Assert.Empty(await M2Scenario.LockedRecordsAsync(share, corrections));
+        // Only the retention of the unsuccessful submission stays scheduled; the correction reminder and closure are cancelled.
+        Assert.Equal(["retention.submission_delete:pending", "retention.submission_reminder:pending"],
+            (await ReviewScenario.ActionsAsync(share, corrections)).Where(a => a.EndsWith(":pending", StringComparison.Ordinal)));
+        Assert.Contains(await ReviewScenario.ActionsAsync(share, corrections), a => a.StartsWith("submission.correction", StringComparison.Ordinal));
+        Assert.Equal("archival", Assert.Single(await world.Cleo.NoticesAsync("submission_closed", corrections))["data"]!["reason"]!.GetValue<string>());
+        // The unrelated edit keeps its lock and its timer; video b is editable again.
+        Assert.Equal([ids["c"]], await M2Scenario.LockedRecordsAsync(share, timed));
+        Assert.Contains("submission.automatic_approval:pending", await ReviewScenario.ActionsAsync(share, timed));
+        await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["b"], "video", 1, new { title = "Lowland river (restored)" }));
+
+        // A batch lookup reports the reserved hash as missing while the other one matches.
+        var batch = await SourceApi.LookupBatchAsync(api, (1, reserved), (2, other));
+        Assert.Equal(["missing", "match"], batch.Results.OrderBy(r => r.Id).Select(r => r.Status));
+
+        // Reactivation brings the hash back and never reopens the closed submission.
+        await world.Admin.ReactivateAsync(ids["a"]);
+        Assert.Equal(["match", "match"], (await SourceApi.LookupBatchAsync(api, (1, reserved), (2, other))).Results.OrderBy(r => r.Id).Select(r => r.Status));
+        Assert.StartsWith("closed/", await ReviewScenario.SubmissionStateAsync(share, corrections), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-09")]
+    public async Task The_approval_of_an_archival_request_rechecks_incoming_links_and_completes_the_request_as_approved()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var studio = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("s", "studio", new { name = "Gull Island Films" })))["s"];
+        var request = await world.Carla.RequestArchivalAsync(studio);
+
+        // A video that links the studio is published after the request.
+        var video = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Gull island", studioIds = new[] { studio } })))["v"];
+        using (var refused = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{request}/approve", new { revision = 1 }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+            Assert.Contains("record_referenced", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, studio));
+        Assert.Equal("pending", (await world.Carla.OwnAsync(request))["status"]!.GetValue<string>());
+
+        // Once the link is gone, the approval archives the studio and the request completes as approved.
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(video, "video", 1, new { title = "Gull island", studioIds = Array.Empty<string>() }));
+        await world.Admin.ApproveAsync(request, 1);
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, studio));
+        Assert.Equal("approved", (await world.Carla.OwnAsync(request))["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    [Trait("Case", "M3-09")]
+    public async Task A_rejected_reassignment_keeps_the_reservation_and_one_whose_target_leaves_publication_closes_as_obsolete()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Granary" }),
+            M2Scenario.Create("b", "video", new { title = "Windmill" }),
+            M2Scenario.Create("c", "video", new { title = "Watermill" }));
+        var hash = HashScenario.Hash(950);
+        var versionId = await world.Carla.AddVersionAsync(ids["a"], hash);
+        await world.Cleo.ConfirmAsync(ids["a"], versionId);
+        var association = await HashScenario.LiveAssociationAsync(share, hash);
+        await world.Admin.ArchiveAsync(ids["a"]);
+
+        // A rejected request leaves the reservation and its confirmation as they were.
+        var rejected = await world.Cleo.RequestReassignmentAsync(hash, ids["b"]);
+        await world.Admin.RejectAsync(rejected, 1);
+        Assert.Equal(association, await HashScenario.LiveAssociationAsync(share, hash));
+        Assert.Equal(ids["a"], await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT video_id FROM hash_associations WHERE id = {association}"));
+        Assert.Equal(1L, await HashScenario.CountedConfirmationsAsync(share, association));
+        Assert.False(await HashScenario.ResolvesAsync(api, hash));
+
+        // A request whose target is archived meanwhile can no longer apply: it closes and its author learns why.
+        var obsolete = await world.Carla.RequestReassignmentAsync(hash, ids["c"]);
+        await world.Admin.ArchiveAsync(ids["c"], "Duplicate record.");
+        Assert.Equal("closed", (await world.Carla.OwnAsync(obsolete))["status"]!.GetValue<string>());
+        Assert.Equal("request_obsolete", Assert.Single(await world.Carla.NoticesAsync("submission_closed", obsolete))["data"]!["reason"]!.GetValue<string>());
+        Assert.Equal(association, await HashScenario.LiveAssociationAsync(share, hash));
+        Assert.Equal(1L, await HashScenario.CountedConfirmationsAsync(share, association));
+    }
 }
