@@ -45,7 +45,8 @@ public sealed class PublicationService(
     ProfileStore profiles,
     Archive.ArchiveService archive,
     Archive.RequestPublisher requests,
-    History.HistoryTimers history)
+    History.HistoryTimers history,
+    IRecordIdSource recordIds)
 {
     /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
     public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
@@ -94,7 +95,7 @@ public sealed class PublicationService(
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var item in evaluation.NormalizedItems)
         {
-            ids[item.Ref] = item.Action == ProposalAction.Create ? Secrets.NewId(RecordIdLength) : item.Ref;
+            ids[item.Ref] = item.Action == ProposalAction.Create ? recordIds.NewRecordId(item.Ref) : item.Ref;
         }
 
         var written = new List<(RecordEntity Record, RecordDocument Document, RecordDocument? Before, ProposalItem Item)>();

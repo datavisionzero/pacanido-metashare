@@ -72,6 +72,7 @@ public sealed class CatalogModule : IFeatureModule
     {
         services.AddScoped<CatalogQueries>();
         services.AddScoped<CatalogReadService>();
+        services.AddSingleton<IRecordIdSource, RandomRecordIds>();
         services.AddScoped<PublicationService>();
         services.AddScoped<VersionService>();
         services.AddScoped<HomeService>();

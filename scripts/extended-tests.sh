@@ -8,6 +8,7 @@
 #   scripts/extended-tests.sh integration -- --filter "Case=M1-07"
 #   scripts/extended-tests.sh e2e -- --grep M1-02  browser flows with Playwright (Chromium)
 #   scripts/extended-tests.sh ops                  release image, Compose deployment, and installation checks
+#   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
 # The reference-provider suite never runs by default. It reads the test zone's connection from
@@ -22,9 +23,9 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration e2e ops)
+AVAILABLE_SUITES=(integration e2e ops conformance)
 OPT_IN_SUITES=(reference-provider)
-PLANNED_SUITES=(conformance load)
+PLANNED_SUITES=(load)
 
 usage() {
   echo "Usage: $0 [suite ...] [-- extra arguments]" >&2
@@ -33,9 +34,9 @@ usage() {
   echo "Planned suites (not available yet): ${PLANNED_SUITES[*]}" >&2
 }
 
-# The reference provider check needs credentials and runs only in its own suite, so the integration suite always
-# excludes it, also when the caller passes a filter of their own.
-reference_exclusion="Suite!=reference-provider"
+# The reference provider check needs credentials and the conformance test needs the pinned pacanido files; each runs
+# only in its own suite, so the integration suite always excludes both, also when the caller passes a filter.
+reference_exclusion="Suite!=reference-provider&Suite!=conformance"
 
 suite_integration() {
   local args=() filter="" next_is_filter=false
@@ -95,6 +96,23 @@ suite_reference-provider() {
   fi
 }
 # --- end of reference-provider suite ---
+
+# --- conformance suite: the unmodified pinned pacanido conformance suite (decision record 0023) ---
+# Fetches the pinned files into .cache/pacanido/<commit>/ (checksums verified), starts a test share with the Signal
+# fixture, and runs tests/metadata-source-contract.py --url against it in a python container on the host network.
+# METASHARE_TEST_CONFORMANCE_PORT chooses the loopback port of the share (default: a free port).
+suite_conformance() {
+  local refs
+  refs="$(scripts/fetch-pacanido-refs.sh)"
+  METASHARE_TEST_PACANIDO_REFS="$PWD/$refs" dotnet test tests/Metashare.Extended.Tests \
+    --configuration "$configuration" \
+    --results-directory "$results/conformance" \
+    --logger "trx;LogFileName=conformance.trx" \
+    --logger "console;verbosity=normal" \
+    --filter "Suite=conformance" \
+    "$@"
+}
+# --- end of conformance suite ---
 
 # --- e2e suite: browser flows against a disposable stack. See tests/e2e/run.sh. ---
 suite_e2e() {
