@@ -154,6 +154,9 @@ public static class ApiErrors
                     ? summaries.Where(s => s.Action != "create").Select(s => s.Ref).ToList()
                     : [];
                 break;
+            case "records_locked" when details is not null && details.Remove("recordIds", out var locked):
+                details["lockedRecordIds"] = locked;
+                break;
             default:
                 break;
         }

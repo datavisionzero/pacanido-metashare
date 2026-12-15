@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Metashare.Core.Access;
 using Metashare.Core.ApiKeys;
@@ -120,7 +121,7 @@ public sealed class ContributionApiModule : IFeatureModule
                 var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), ApiRequestContext.Of(http), ct);
                 var result = await service.SubmitProposalAsync(current.Require(), inputs, ct, Resolutions(body.Resolutions), body.PreviewToken);
                 return await SubmitWriteAsync(views, result, StatusCodes.Status201Created, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(receipt));
+            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
         }).WithMetadata(ContributionOperation.All("submitProposal", Contribute, write: true));
 
         // Drafts.
@@ -173,19 +174,21 @@ public sealed class ContributionApiModule : IFeatureModule
             var (body, _) = await ApiJson.ReadAsync<DraftPreviewBody>(http);
             var actor = current.Require();
             var version = Required(body.Version, "version");
+            await RequireDraftVersionAsync(drafts, actor, draftId, version, http.RequestAborted);
             var view = await service.PreviewDraftAsync(actor, draftId, version, http.RequestAborted, Resolutions(body.Resolutions));
             var stored = await drafts.LoadOwnAsync(actor, draftId, http.RequestAborted);
             return ApiJson.Result(await views.PreviewAsync(view, Proposals.FromJson(stored.Proposal), http.RequestAborted));
         }).WithMetadata(ContributionOperation.All("previewDraft", Contribute | Manage));
-        api.MapPost("/drafts/{draftId:guid}/submit", async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, ContributionApiViews views, OperationReceipts receipts) =>
+        api.MapPost("/drafts/{draftId:guid}/submit", async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views, OperationReceipts receipts) =>
         {
             var (body, digest) = await ApiJson.ReadAsync<SubmitDraftBody>(http);
             var version = Required(body.Version, "version");
             return await receipts.RunAsync(http, digest, async ct =>
             {
+                await RequireDraftVersionAsync(drafts, current.Require(), draftId, version, ct);
                 var result = await service.SubmitDraftAsync(current.Require(), draftId, version, body.PreviewToken, requirePreview: false, ct, Resolutions(body.Resolutions));
                 return await SubmitWriteAsync(views, result, StatusCodes.Status201Created, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(receipt));
+            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
         }).WithMetadata(ContributionOperation.All("submitDraft", Contribute | Manage, write: true));
 
         // Own submissions.
@@ -225,7 +228,7 @@ public sealed class ContributionApiModule : IFeatureModule
                 }
                 var result = await service.ReviseAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], token, requirePreview: false, ct, resolutions);
                 return await SubmitWriteAsync(views, result, StatusCodes.Status200OK, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(receipt));
+            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
         }).WithMetadata(ContributionOperation.All("reviseSubmission", Contribute | Manage, write: true));
         api.MapPost("/submissions/{submissionId:guid}/withdraw", async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ContributionApiViews views, OperationReceipts receipts) =>
         {
@@ -406,6 +409,9 @@ public sealed class ContributionApiModule : IFeatureModule
         return new ApiWrite(status, receipt, receipt.DeepClone());
     }
 
+    /// <summary>The stored outcome in the member order of the original response (the database keeps JSON members sorted).</summary>
+    private static ApiSubmitResult? SubmitReplay(JsonObject receipt) => receipt.Deserialize<ApiSubmitResult>(ApiJson.Options);
+
     private static JsonObject ImageReceipt(UploadedImageView image) => new()
     {
         ["id"] = image.Id,
@@ -516,6 +522,16 @@ public sealed class ContributionApiModule : IFeatureModule
             : throw MetashareException.Validation([new FieldError(field, "required", $"Send {field}, a number from 1.")]);
 
     private static Guid ReceiptGuid(JsonObject receipt, string key) => Guid.Parse(receipt[key]!.GetValue<string>());
+
+    /// <summary>An outdated draft version is always refused, with the current version to reload.</summary>
+    private static async Task RequireDraftVersionAsync(DraftService drafts, Actor actor, Guid draftId, int version, CancellationToken cancellationToken)
+    {
+        var stored = await drafts.LoadOwnAsync(actor, draftId, cancellationToken);
+        if (stored.Version != version)
+        {
+            throw DraftConflict(stored.Version);
+        }
+    }
 
     private static MetashareException DraftConflict(int current) =>
         new(ErrorKind.Conflict, "draft_conflict", "This draft changed in the meantime. Read the draft and send the same change again.")
