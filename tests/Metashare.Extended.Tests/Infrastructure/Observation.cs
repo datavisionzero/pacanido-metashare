@@ -16,12 +16,15 @@ namespace Metashare.Extended.Tests.Infrastructure;
 /// </summary>
 public sealed class LogCapture : ILoggerProvider, ISupportExternalScope
 {
-    private readonly ConcurrentQueue<string> _entries = new();
+    private readonly ConcurrentQueue<CapturedLogEntry> _entries = new();
     private IExternalScopeProvider? _scopes;
 
     public int Count => _entries.Count;
 
-    public string Text => string.Join('\n', _entries);
+    /// <summary>Every entry with its level, category, rendered message, structured values, scopes, and exception.</summary>
+    public IReadOnlyList<CapturedLogEntry> Entries => [.. _entries];
+
+    public string Text => string.Join('\n', _entries.Select(e => e.Text));
 
     public void Install(IServiceCollection services)
     {
@@ -49,11 +52,16 @@ public sealed class LogCapture : ILoggerProvider, ISupportExternalScope
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             var entry = new StringBuilder().Append(logLevel).Append(' ').Append(category).Append(' ').Append(formatter(state, exception));
+            string? template = null;
             if (state is IEnumerable<KeyValuePair<string, object?>> values)
             {
                 foreach (var (key, value) in values)
                 {
                     entry.Append(" |").Append(key).Append('=').Append(Describe(value));
+                    if (key == "{OriginalFormat}" && value is string format)
+                    {
+                        template = format;
+                    }
                 }
             }
             owner._scopes?.ForEachScope((scope, builder) => builder.Append(" |scope=").Append(Describe(scope)), entry);
@@ -61,7 +69,7 @@ public sealed class LogCapture : ILoggerProvider, ISupportExternalScope
             {
                 entry.Append(" |exception=").Append(exception);
             }
-            owner._entries.Enqueue(entry.ToString());
+            owner._entries.Enqueue(new CapturedLogEntry(logLevel, category, eventId, template, entry.ToString()));
         }
 
         private static string Describe(object? value) => value switch
@@ -74,6 +82,12 @@ public sealed class LogCapture : ILoggerProvider, ISupportExternalScope
         };
     }
 }
+
+/// <summary>
+/// One captured log entry. <see cref="Template"/> is the message template when the entry was written with one, which
+/// names the log statement without any of its values. <see cref="Text"/> holds everything the entry carried.
+/// </summary>
+public sealed record CapturedLogEntry(LogLevel Level, string Category, EventId EventId, string? Template, string Text);
 
 /// <summary>Records the instrument names and tags of every metric measurement in the process while it is alive.</summary>
 public sealed class MetricCapture : IDisposable
