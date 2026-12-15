@@ -12,9 +12,10 @@ namespace Metashare.Extended.Tests.Cases;
 /// <summary>
 /// M3-15, enforcement everywhere: one hidden field value, two hidden record titles (one of them archived afterwards),
 /// one hidden image use, and one hidden profile picture are absent from every read endpoint of the web API and the
-/// Metadata Source API for members without review rights, also for the member who uploaded the image. The test
+/// Metadata Source API, and the Contribution API for members without review rights, also for the member who uploaded
+/// the image. The test
 /// enumerates the routes of the running server, so a new read endpoint must be added to the parameter table below
-/// and is then scanned like the others; a Contribution API endpoint must be added before it ships.
+/// and is then scanned like the others, including every read route of the Contribution API with a key.
 /// </summary>
 public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, ObjectStorageFixture storage)
 {
@@ -132,13 +133,21 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/admin/profile-reports/{subjectKey}"] = [$"/api/web/admin/profile-reports/{Uri.EscapeDataString(profileSubject)}"],
             ["/api/web/admin/profile-decisions"] = ["/api/web/admin/profile-decisions?username=carla"],
             ["/api/v1/artwork/{id}"] = [$"v1/artwork/{cover.Id}", $"v1/artwork/{still.Id}", $"v1/artwork/{shared.Id}", $"v1/artwork/{pictureId}"],
+            ["/api/contributions/v1/records"] = [.. new[] { "studio", "video", "person" }.SelectMany(t => new[] { "Mooncrest", "Harbor", "Quillwort", "Pictures", "Thistlebane" }
+                .Select(q => $"/api/contributions/v1/records?type={t}&q={q}"))],
+            ["/api/contributions/v1/records/{recordId}"] = [$"/api/contributions/v1/records/{harbor}", $"/api/contributions/v1/records/{studio}", $"/api/contributions/v1/records/{pier}", $"/api/contributions/v1/records/{person}"],
+            ["/api/contributions/v1/archived-records/{recordId}"] = [$"/api/contributions/v1/archived-records/{person}", $"/api/contributions/v1/archived-records/{harbor}"],
+            ["/api/contributions/v1/drafts/{draftId}"] = [$"/api/contributions/v1/drafts/{draft.Id}", $"/api/contributions/v1/drafts/{claiming.Id}"],
+            ["/api/contributions/v1/submissions/{submissionId}"] = [$"/api/contributions/v1/submissions/{submission}"],
+            ["/api/contributions/v1/submissions/{submissionId}/comments"] = [$"/api/contributions/v1/submissions/{submission}/comments"],
+            ["/api/contributions/v1/images/{imageId}"] = [$"/api/contributions/v1/images/{cover.Id}", $"/api/contributions/v1/images/{still.Id}", $"/api/contributions/v1/images/{shared.Id}", $"/api/contributions/v1/images/{pictureId}"],
+            ["/api/contributions/v1/images/{imageId}/thumbnail"] = [$"/api/contributions/v1/images/{cover.Id}/thumbnail", $"/api/contributions/v1/images/{still.Id}/thumbnail"],
+            ["/api/contributions/v1/match-reports/{reportId}"] = [$"/api/contributions/v1/match-reports/{Guid.Empty}"],
         };
         var gets = routes.Where(r => r.Methods.Contains("GET")).Select(r => r.Pattern).Distinct().Order(StringComparer.Ordinal).ToList();
         var unclassified = gets.Where(p => p.Contains('{', StringComparison.Ordinal) && !parameters.ContainsKey(p)).ToList();
         Assert.True(unclassified.Count == 0, "Add parameter values for these read endpoints to the sweep: " + string.Join(", ", unclassified));
         Assert.Empty(parameters.Keys.Except(gets));
-        // The Contribution API (M4) has no endpoints yet; when it gains read endpoints, scan them here with a key.
-        Assert.DoesNotContain(routes, r => r.Pattern.StartsWith("/api/contributions/", StringComparison.Ordinal));
         var sourceRoutes = routes.Where(r => r.Pattern.StartsWith("/api/v1/", StringComparison.Ordinal)).Select(r => r.Pattern).Order(StringComparer.Ordinal);
         Assert.Equal(["/api/v1/artwork/{id}", "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/lookup", "/api/v1/lookup/batch", "/api/v1/search"], sourceRoutes);
 
@@ -198,6 +207,71 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             await MemberClient.Expect(response, HttpStatusCode.OK);
             var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.All(secrets, s => Assert.False(text.Contains(s, StringComparison.OrdinalIgnoreCase), $"POST {path} returned hidden content."));
+        }
+
+        // The Contribution API: every read route with a key of each scanning member that holds all four permissions,
+        // and the previews, which read like the web app's.
+        var contributionUrls = gets.Where(p => p.StartsWith("/api/contributions/v1/", StringComparison.Ordinal))
+            .SelectMany(p => parameters.TryGetValue(p, out var urls) ? urls : [p]).ToList();
+        foreach (var member in new[] { cleo, carla })
+        {
+            using var contributions = share.NewApiClient((await member.CreateApiKeyAsync("Sweep", "read", "confirm", "contribute", "manage_submissions")).Secret);
+            var ok = new HashSet<string>(StringComparer.Ordinal);
+            using (var list = await contributions.GetAsync("/api/contributions/v1/submissions", TestContext.Current.CancellationToken))
+            {
+                var checkpoint = (await list.Content.ReadFromJsonAsync<JsonObject>(TestContext.Current.CancellationToken))!["checkpoint"]!.GetValue<string>();
+                contributionUrls.Add($"/api/contributions/v1/submission-changes?checkpoint={checkpoint}");
+            }
+            foreach (var url in contributionUrls)
+            {
+                using var response = await contributions.GetAsync(url, TestContext.Current.CancellationToken);
+                var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                foreach (var secret in secrets)
+                {
+                    Assert.False(body.Contains(secret, StringComparison.OrdinalIgnoreCase), $"GET {url} with {member.Username}'s key returned hidden content ({Array.IndexOf(secrets, secret)}): {body}");
+                }
+                if (response.IsSuccessStatusCode)
+                {
+                    ok.Add(url);
+                }
+            }
+            foreach (var reached in new[]
+            {
+                "/api/contributions/v1/capabilities", $"/api/contributions/v1/records/{harbor}", $"/api/contributions/v1/records/{pier}",
+                "/api/contributions/v1/records?type=video&q=Harbor", "/api/contributions/v1/drafts",
+                "/api/contributions/v1/submissions",
+            })
+            {
+                Assert.True(ok.Contains(reached), $"GET {reached} failed for {member.Username}.");
+            }
+            Assert.DoesNotContain($"/api/contributions/v1/records/{studio}", ok);
+            // The archived person's name is hidden, so the archived record is withheld like a published one.
+            Assert.DoesNotContain($"/api/contributions/v1/archived-records/{person}", ok);
+            Assert.DoesNotContain($"/api/contributions/v1/images/{cover.Id}", ok);
+            Assert.DoesNotContain($"/api/contributions/v1/images/{cover.Id}/thumbnail", ok);
+            if (member == cleo)
+            {
+                Assert.Contains($"/api/contributions/v1/submissions/{submission}", ok);
+                Assert.Contains($"/api/contributions/v1/submissions/{submission}/comments", ok);
+                Assert.Contains($"/api/contributions/v1/drafts/{claiming.Id}", ok);
+            }
+            if (member == cleo)
+            {
+                foreach (var (path, body) in new (string, object)[]
+                {
+                    ("/api/contributions/v1/proposals/preview", new { items = new object[] { new { @ref = harbor, type = "video", action = "edit", baseRevision = 1, changes = new { recordedOn = "2021-01-02" } } } }),
+                    ($"/api/contributions/v1/drafts/{draft.Id}/preview", new { version = draft.Version }),
+                    ($"/api/contributions/v1/drafts/{claiming.Id}/preview", new { version = claiming.Version }),
+                    ($"/api/contributions/v1/submissions/{submission}/preview", new { revision = 1, items = new object[] { new { @ref = harbor, changes = new { recordedOn = "2021-01-03" } } } }),
+                })
+                {
+                    using var response = await contributions.PostAsJsonAsync(path, body, TestContext.Current.CancellationToken);
+                    var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                    Assert.True(response.StatusCode == HttpStatusCode.OK, $"POST {path} returned {(int)response.StatusCode}: {text}");
+                    Assert.All(secrets, s => Assert.False(text.Contains(s, StringComparison.OrdinalIgnoreCase), $"POST {path} returned hidden content: {text}"));
+                }
+            }
+            contributionUrls.RemoveAt(contributionUrls.Count - 1);
         }
 
         // The Metadata Source API: discovery, every collection, search, and lookup of the video's file.
