@@ -241,7 +241,10 @@ describe('browse', () => {
     });
     renderApp('/');
     const header = await screen.findByRole('banner');
-    await userEvent.type(within(header).getByRole('searchbox'), 'harbor{Enter}');
+    await userEvent.type(
+      within(header).getByRole('combobox', { name: 'Search the catalog' }),
+      'harbor{Enter}',
+    );
     await waitFor(() => expect(testLocation().pathname).toBe('/browse/videos'));
     expect(testLocation().search).toBe('?q=harbor');
     await waitFor(() =>

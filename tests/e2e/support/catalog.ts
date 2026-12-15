@@ -90,7 +90,7 @@ export async function browseVideoId(
 export async function headerSearch(page: Page, text: string): Promise<void> {
   const search = page
     .getByRole("banner")
-    .getByRole("searchbox", { name: "Search the catalog" });
+    .getByRole("combobox", { name: "Search the catalog" });
   await search.fill(text);
   await search.press("Enter");
   await expect(page).toHaveURL(/\/browse\/videos\?q=/);
