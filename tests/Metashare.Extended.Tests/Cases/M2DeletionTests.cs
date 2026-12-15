@@ -471,6 +471,10 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["notifications.member_id"] = Treatment.Removed,
         ["notifications.subject_id"] = Treatment.Removed,
         ["scheduled_actions.subject_id"] = Treatment.Tombstone,
+        ["profiles.published_by"] = Treatment.Tombstone,
+        ["profile_revisions.published_by"] = Treatment.Tombstone,
+        ["profile_drafts.created_by"] = Treatment.Tombstone,
+        ["profile_drafts.updated_by"] = Treatment.Tombstone,
     };
 
     /// <summary>uuid columns that never hold a member ID.</summary>
@@ -483,6 +487,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "account_codes.id",
         "invitations.id",
         "notifications.id",
+        "record_external_ids.submission_id",
         "record_locks.submission_id",
         "record_revisions.submission_id",
         "review_presence.submission_id",

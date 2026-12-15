@@ -12,8 +12,11 @@ namespace Metashare.Extended.Tests.Cases;
 /// </summary>
 public sealed class M2SettingsTests(PostgresFixture postgres)
 {
-    /// <summary>Settings the share manages itself: the active profile (profile editor) and the SMTP test fingerprint.</summary>
-    private static readonly string[] Internal = [ShareSettings.ActiveProfileId.Key, ShareSettings.SmtpTestedFingerprint.Key];
+    /// <summary>
+    /// Settings with their own endpoints or managed by the share: the active profile (profile editor), the catalog
+    /// requirements (validated against the profile), and the SMTP test fingerprint.
+    /// </summary>
+    private static readonly string[] Internal = [ShareSettings.ActiveProfileId.Key, ShareSettings.CatalogRequirements.Key, ShareSettings.SmtpTestedFingerprint.Key];
 
     [Fact]
     [Trait("Case", "M2-12")]
