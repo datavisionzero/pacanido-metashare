@@ -17,6 +17,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  MemberName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { recordPath, reviewPath, typeLabel } from '../../lib/records';
@@ -132,8 +133,8 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
               ? 'Awaiting corrections'
               : status.label}
           </Badge>{' '}
-          Submitted by <strong>{data.author.username}</strong> on {formatDateTime(data.submittedAt)}{' '}
-          · Revision {data.revision}
+          Submitted by <MemberName member={data.author} strong /> on{' '}
+          {formatDateTime(data.submittedAt)} · Revision {data.revision}
         </p>
       </div>
 

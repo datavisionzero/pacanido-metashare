@@ -2,7 +2,9 @@ import { Link } from 'react-router';
 import { Layers } from 'lucide-react';
 import { useRecords, type NamedSummary, type VideoSummary } from '../../api';
 import { imagePaths } from '../../api';
-import { RecordCard, RecordGrid, Table, type Column } from '../../components';
+import { ListThumbnail, RecordCard, RecordGrid, Table, type Column } from '../../components';
+import { useShare } from '../../app/useSession';
+import { listImageOf } from '../../lib/artwork';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { documentTitle, recordPath, type CollectionInfo } from '../../lib/records';
 
@@ -37,26 +39,30 @@ export function VideoTable({
   from: string;
   caption?: string;
 }) {
+  const artwork = useShare().artworkEnabled;
   const columns: Column<VideoSummary>[] = [
     {
       key: 'title',
       header: 'Title',
       rowHeader: true,
       render: (video) => (
-        <>
-          <Link
-            to={recordPath('video', video.id)}
-            state={{ from } satisfies ReturnState}
-            className="record-link"
-          >
-            {video.title}
-          </Link>
-          {video.studios.length > 0 && (
-            <span className="cell-phone-only text-meta">
-              {video.studios.map((studio) => studio.name).join(', ')}
-            </span>
-          )}
-        </>
+        <span className={artwork ? 'list-title-with-image' : undefined}>
+          {artwork && <ListThumbnail id={video.coverImageId} />}
+          <span className="list-title-text">
+            <Link
+              to={recordPath('video', video.id)}
+              state={{ from } satisfies ReturnState}
+              className="record-link"
+            >
+              {video.title}
+            </Link>
+            {video.studios.length > 0 && (
+              <span className="cell-phone-only text-meta">
+                {video.studios.map((studio) => studio.name).join(', ')}
+              </span>
+            )}
+          </span>
+        </span>
       ),
     },
     {
@@ -125,20 +131,32 @@ export function NamedTable({
   items: readonly NamedSummary[];
   from: string;
 }) {
+  const artwork = useShare().artworkEnabled;
   const columns: Column<NamedSummary>[] = [
     {
       key: 'name',
       header: 'Name',
       rowHeader: true,
-      render: (item) => (
-        <Link
-          to={recordPath(collection.type, item.id)}
-          state={{ from } satisfies ReturnState}
-          className="record-link"
-        >
-          {item.name}
-        </Link>
-      ),
+      render: (item) => {
+        const image = artwork ? listImageOf(collection.type, item) : null;
+        const link = (
+          <Link
+            to={recordPath(collection.type, item.id)}
+            state={{ from } satisfies ReturnState}
+            className="record-link"
+          >
+            {item.name}
+          </Link>
+        );
+        return image ? (
+          <span className="list-title-with-image">
+            <ListThumbnail id={image.id} ratio={image.ratio} width={image.ratio < 1 ? 36 : 44} />
+            <span className="list-title-text">{link}</span>
+          </span>
+        ) : (
+          link
+        );
+      },
     },
   ];
   const parentOf = useCategoryParents(collection.type === 'category' ? items : []);

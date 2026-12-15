@@ -268,6 +268,18 @@ kbd {
   display: none;
 }
 
+/* A list row whose title carries a small fixed-size image, such as a video cover in a table. */
+.list-title-with-image {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.list-title-text {
+  display: block;
+  min-width: 0;
+}
+
 @media (max-width: 690px) {
   .cell-phone-only {
     display: block;

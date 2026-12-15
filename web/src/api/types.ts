@@ -202,8 +202,14 @@ export interface VideoSummary {
   coverImageId?: string | null;
 }
 
-/** People, studios, and the classification types share this summary. */
-export type NamedSummary = RecordLink;
+/**
+ * People, studios, and the classification types share this summary. A person carries its portrait and a studio its
+ * logo while artwork is on.
+ */
+export interface NamedSummary extends RecordLink {
+  portraitImageId?: string | null;
+  logoImageId?: string | null;
+}
 
 /**
  * Catalog sort orders. `name` sorts by title or name A–Z, `recent` by publication with the newest
@@ -261,6 +267,8 @@ export type AttributionKind = 'direct' | 'manual' | 'automatic';
 
 export interface MemberRef {
   username: string;
+  /** The member's current profile picture while profile pictures are on; absent otherwise. */
+  pictureImageId?: string | null;
 }
 
 export interface RecordView {
@@ -691,6 +699,10 @@ export interface LinkCandidate {
   matchedName?: string | null;
   /** For example "In Drama" for a child category or "Owned by …" for a studio. */
   context?: string | null;
+  /** The record's list image while artwork is on: a video's cover, a person's portrait, or a studio's logo. */
+  coverImageId?: string | null;
+  portraitImageId?: string | null;
+  logoImageId?: string | null;
 }
 
 export interface LinkCandidateList {

@@ -1,7 +1,9 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { useRecordSearch, type LinkCandidate, type RecordType } from '../../api';
-import { Badge, Spinner } from '../../components';
+import { useShare } from '../../app/useSession';
+import { Badge, ListThumbnail, Spinner } from '../../components';
+import { listImageOf } from '../../lib/artwork';
 import { typeLabel } from '../../lib/records';
 
 export interface ProposedOption {
@@ -51,6 +53,7 @@ export function LinkPicker({
     return () => clearTimeout(timer);
   }, [text]);
 
+  const artwork = useShare().artworkEnabled;
   const search = useRecordSearch(type, query);
   const typing = text.trim() !== '';
   const lowered = text.trim().toLowerCase();
@@ -136,21 +139,35 @@ export function LinkPicker({
                   </button>
                 </li>
               ))}
-              {published.map((candidate) => (
-                <li key={candidate.id}>
-                  <button
-                    type="button"
-                    className="link-option"
-                    onClick={() => choose(candidate.id, candidate.name)}
-                  >
-                    <span className="link-option-name">{candidate.name}</span>
-                    {candidate.matchedName && (
-                      <span className="text-meta">Also known as {candidate.matchedName}</span>
-                    )}
-                    {candidate.context && <span className="text-meta">{candidate.context}</span>}
-                  </button>
-                </li>
-              ))}
+              {published.map((candidate) => {
+                const image = artwork ? listImageOf(candidate.type, candidate) : null;
+                return (
+                  <li key={candidate.id}>
+                    <button
+                      type="button"
+                      className={image ? 'link-option link-option-with-image' : 'link-option'}
+                      onClick={() => choose(candidate.id, candidate.name)}
+                    >
+                      {image && (
+                        <ListThumbnail
+                          id={image.id}
+                          ratio={image.ratio}
+                          width={image.ratio < 1 ? 30 : 48}
+                        />
+                      )}
+                      <span className="link-option-text">
+                        <span className="link-option-name">{candidate.name}</span>
+                        {candidate.matchedName && (
+                          <span className="text-meta">Also known as {candidate.matchedName}</span>
+                        )}
+                        {candidate.context && (
+                          <span className="text-meta">{candidate.context}</span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {settled && total === 0 && !search.isError && (

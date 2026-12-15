@@ -190,6 +190,23 @@
   font-weight: 600;
 }
 
+.link-option-text {
+  display: contents;
+}
+
+.link-option-with-image {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.link-option-with-image .link-option-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
 .link-propose {
   display: inline-flex;
   align-items: center;

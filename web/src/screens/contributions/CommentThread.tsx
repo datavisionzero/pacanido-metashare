@@ -7,7 +7,7 @@ import {
   type SubmissionComment,
   type SubmissionRecord,
 } from '../../api';
-import { Badge, Button, LoadingState, Notice, TextArea } from '../../components';
+import { Badge, Button, LoadingState, Notice, TextArea, MemberName } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { fieldLabel } from '../../lib/records';
 import { threadEntries } from './commentThreadData';
@@ -61,7 +61,11 @@ export function CommentThread({
         aria-label={`Comment by ${authorName(comment)}`}
       >
         <header className="comment-meta">
-          <strong>{authorName(comment)}</strong>
+          {!asReviewer && comment.byContributor ? (
+            <strong>{authorName(comment)}</strong>
+          ) : (
+            <MemberName member={comment.author} strong />
+          )}
           {asReviewer && comment.byContributor && <span className="text-meta">Contributor</span>}
           {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
           <span className="text-meta">

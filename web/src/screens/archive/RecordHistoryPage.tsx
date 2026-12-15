@@ -14,6 +14,7 @@ import {
   type RecordType,
   type RestorationObstacle,
   type RestorationPreview,
+  type RevisionVersionChanges,
   type SubmitResult,
 } from '../../api';
 import { hasRole } from '../../app/roles';
@@ -31,7 +32,8 @@ import {
   ServiceFailureState,
   useToast,
 } from '../../components';
-import { formatDateTime } from '../../lib/format';
+import { formatCount, formatDateTime } from '../../lib/format';
+import { CORRECTION_FIELD_LABELS, versionFieldText } from '../../lib/versionCorrections';
 import {
   collectionInfo,
   documentTitle,
@@ -150,6 +152,13 @@ function History({ data }: { data: HistoryView }) {
             <RevisionRow
               key={entry.revision}
               entry={entry}
+              versionName={(versionId) => {
+                const versions = record.data?.versions ?? [];
+                const index = versions.findIndex((version) => version.id === versionId);
+                return index === -1
+                  ? null
+                  : versions[index]?.label?.trim() || `Version ${index + 1}`;
+              }}
               actions={
                 reviewer && entry.detailed && !entry.current ? (
                   <>
@@ -258,7 +267,60 @@ function History({ data }: { data: HistoryView }) {
   );
 }
 
-function RevisionRow({ entry, actions }: { entry: HistoryEntry; actions: ReactNode }) {
+/** A changed version value as text, for the history's version changes. */
+function changeText(field: string, value: unknown): string {
+  if (value === null || value === undefined) return 'none';
+  if (field === 'resolution' && typeof value === 'object') {
+    const { width, height } = value as { width?: number; height?: number };
+    return versionFieldText('resolution', { width, height }) || 'none';
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    return versionFieldText(field, { [field]: value }) || 'none';
+  }
+  return 'none';
+}
+
+/** What a revision did to a video's file versions, for Moderators and Administrators. */
+function VersionChanges({
+  changes,
+  versionName,
+}: {
+  changes: RevisionVersionChanges;
+  versionName: (versionId: string) => string | null;
+}) {
+  const name = (id: string) => versionName(id) ?? `Version ${id}`;
+  const added = changes.added ?? [];
+  const removed = changes.removed ?? [];
+  const corrected = changes.corrected ?? [];
+  if (added.length + removed.length + corrected.length === 0) return null;
+  return (
+    <ul className="history-version-changes text-meta" aria-label="File version changes">
+      {added.length > 0 && <li>Added {formatCount(added.length, 'file version')}</li>}
+      {removed.length > 0 && <li>Removed {formatCount(removed.length, 'file version')}</li>}
+      {corrected.map((entry) => (
+        <li key={entry.versionId}>
+          Corrected {name(entry.versionId)}:{' '}
+          {Object.entries(entry.changes)
+            .map(
+              ([field, change]) =>
+                `${CORRECTION_FIELD_LABELS[field] ?? field} ${changeText(field, change.from)} → ${changeText(field, change.to)}`,
+            )
+            .join('; ')}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RevisionRow({
+  entry,
+  actions,
+  versionName,
+}: {
+  entry: HistoryEntry;
+  actions: ReactNode;
+  versionName: (versionId: string) => string | null;
+}) {
   const kind = entry.kind ? (KIND_LABELS[entry.kind] ?? entry.kind) : null;
   const who = [
     entry.author ? `by ${entry.author.username}` : null,
@@ -282,6 +344,9 @@ function RevisionRow({ entry, actions }: { entry: HistoryEntry; actions: ReactNo
         <span className="text-meta">
           {[kind, who, formatDateTime(entry.publishedAt)].filter(Boolean).join(' · ')}
         </span>
+        {entry.versionChanges && (
+          <VersionChanges changes={entry.versionChanges} versionName={versionName} />
+        )}
       </span>
       {actions && <span className="archive-actions">{actions}</span>}
     </li>

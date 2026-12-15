@@ -13,6 +13,7 @@ import {
   ServiceFailureState,
   Table,
   type Column,
+  MemberAvatar,
 } from '../../../components';
 import { formatDate } from '../../../lib/format';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../../../lib/paging';
@@ -72,7 +73,8 @@ export function MembersPage() {
       header: 'Member',
       rowHeader: true,
       render: (member) => (
-        <Link to={`/admin/members/${member.id}`} className="member-link">
+        <Link to={`/admin/members/${member.id}`} className="member-link member-link-picture">
+          <MemberAvatar member={member} />
           <span className="member-name">{member.displayName?.trim() || member.username}</span>
           {member.displayName?.trim() && (
             <span className="text-meta member-username">{member.username}</span>

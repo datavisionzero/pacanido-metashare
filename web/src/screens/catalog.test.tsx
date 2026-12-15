@@ -246,9 +246,9 @@ describe('record page', () => {
     expect(screen.getByRole('button', { name: 'Copy OSHash' })).toBeInTheDocument();
     expect(screen.getByText('1080p')).toBeInTheDocument();
     expect(screen.getByText(/1920×1080/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Proposed by ava and published after review on .*\. Revision 3\./),
-    ).toBeInTheDocument();
+    expect(document.querySelector('.record-attribution')).toHaveTextContent(
+      /^Proposed by ava and published after review on .*\. Revision 3\.$/,
+    );
     expect(screen.getByText('More details')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Record ID' })).toHaveValue('v-1');
     expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
