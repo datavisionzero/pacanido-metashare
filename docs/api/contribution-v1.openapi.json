@@ -9278,7 +9278,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Permission"
-            }
+            },
+            "description": "All of these key permissions are needed. Empty means any one key permission suffices."
           },
           "missingPermissions": {
             "type": "array",
