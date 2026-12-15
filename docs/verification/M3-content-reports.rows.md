@@ -10,7 +10,7 @@ Races use real concurrent requests. All records, names, and images are synthetic
 
 Local runs on 2026-12-15 on branch `t3/content-reports-restrictions`:
 - `scripts/check.sh` passed: Core 326, Server 117, and web 181 tests.
-- `scripts/extended-tests.sh integration` passed RESULT_PLACEHOLDER.
+- `scripts/extended-tests.sh integration` passed 255 of 255 tests, none skipped, including the 8 tests of this strand.
 
 | Case | Evidence | Local | Nightly | Remaining work |
 |---|---|---|---|---|
