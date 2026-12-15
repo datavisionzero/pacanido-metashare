@@ -16,6 +16,9 @@ export const paths = {
   apiKey: (id: string) => `${web}/account/api-keys/${encodeURIComponent(id)}`,
   logo: `${web}/share/logo`,
   home: `${web}/home`,
+  // Statistics: community totals for every member, the dashboard for Administrators.
+  communityStatistics: `${web}/statistics/community`,
+  adminDashboard: `${web}/admin/dashboard`,
   catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
   recordSearch: `${web}/records/search`,

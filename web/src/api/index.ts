@@ -26,3 +26,5 @@ export * from './images';
 export * from './imageHooks';
 export * from './contentReports';
 export type * from './contentReportTypes';
+export * from './statistics';
+export type * from './statisticsTypes';

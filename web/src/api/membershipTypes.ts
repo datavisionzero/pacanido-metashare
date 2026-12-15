@@ -266,6 +266,8 @@ export interface AuditFilter {
   action?: string;
   outcome?: string;
   actor?: string;
+  /** Entries about this account, by username. */
+  account?: string;
   subjectType?: string;
   subjectId?: string;
   from?: string;

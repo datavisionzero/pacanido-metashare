@@ -11,6 +11,7 @@ import {
 import { ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
 import { formatCount } from '../../lib/format';
 import { VideoTable } from '../browse/CatalogViews';
+import { CommunityStatistics } from './CommunityStatistics';
 import './HomePage.css';
 
 const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
@@ -23,18 +24,6 @@ const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
   'tags',
   'sources',
 ];
-
-const TOTAL_LABELS: Record<keyof HomeTotals, [string, string]> = {
-  videos: ['video', 'videos'],
-  versions: ['file version', 'file versions'],
-  people: ['person', 'people'],
-  studios: ['studio', 'studios'],
-  categories: ['category', 'categories'],
-  genres: ['genre', 'genres'],
-  tags: ['tag', 'tags'],
-  sources: ['source', 'sources'],
-  members: ['member', 'members'],
-};
 
 /** The community dashboard: personal tasks first, then recent videos and compact totals. */
 export function HomePage() {
@@ -126,7 +115,6 @@ function PersonalTasks({ tasks, role }: { tasks: HomeSummary['tasks']; role: Rol
 }
 
 function CatalogOverview({ summary }: { summary: HomeSummary }) {
-  const totals = [...CATALOG_TOTALS, 'members' as const].filter((key) => summary.totals[key] > 0);
   return (
     <>
       {summary.recentlyAdded.length > 0 && (
@@ -138,21 +126,7 @@ function CatalogOverview({ summary }: { summary: HomeSummary }) {
           <VideoTable videos={summary.recentlyAdded} from="/" caption="Recently added videos" />
         </section>
       )}
-      <section className="section" aria-labelledby="totals-heading">
-        <h2 id="totals-heading">In this share</h2>
-        <dl className="home-totals">
-          {totals.map((key) => {
-            const [singular, plural] = TOTAL_LABELS[key];
-            const value = summary.totals[key];
-            return (
-              <div key={key}>
-                <dt>{value === 1 ? singular : plural}</dt>
-                <dd>{value.toLocaleString('en')}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      </section>
+      <CommunityStatistics />
     </>
   );
 }

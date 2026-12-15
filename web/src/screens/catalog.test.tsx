@@ -391,6 +391,21 @@ describe('home', () => {
           tasks: { pendingReview: 3, ownPending: 1, ownDrafts: 2 },
         }),
       ),
+      'GET /api/web/statistics/community': json(200, {
+        published: true,
+        totals: {
+          videos: 12,
+          versions: 30,
+          hashes: 30,
+          people: 4,
+          studios: 1,
+          categories: 0,
+          genres: 0,
+          tags: 0,
+          sources: 0,
+          members: 6,
+        },
+      }),
     });
     renderApp('/');
 
@@ -410,8 +425,11 @@ describe('home', () => {
       'href',
       '/videos/v-1',
     );
-    expect(screen.getByText('studio')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
+    const totals = await screen.findByRole('region', { name: 'In this share' });
+    expect(within(totals).getByText('studio')).toBeInTheDocument();
+    expect(within(totals).getByText('12')).toBeInTheDocument();
+    expect(within(totals).getByText('OSHashes')).toBeInTheDocument();
+    expect(within(totals).queryByText('categories')).not.toBeInTheDocument();
     expect(screen.queryByText(/Welcome to/)).not.toBeInTheDocument();
   });
 });

@@ -28,7 +28,7 @@ import './AuditLogPage.css';
 
 const PAGE_SIZE = 50;
 
-const FILTER_KEYS = ['category', 'outcome', 'action', 'actor', 'from', 'to'] as const;
+const FILTER_KEYS = ['category', 'outcome', 'action', 'actor', 'account', 'from', 'to'] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
 type Filters = Record<FilterKey, string>;
 
@@ -49,6 +49,7 @@ function toQuery(filters: Filters, cursor: string | undefined): AuditFilter {
     outcome: filters.outcome || undefined,
     action: filters.action || undefined,
     actor: filters.actor.trim() || undefined,
+    account: filters.account.trim() || undefined,
     from: startOfDay(filters.from),
     to: startOfDay(filters.to, 1),
     cursor,
@@ -188,6 +189,15 @@ export function AuditLogPage() {
           placeholder="Username"
           value={form.actor}
           onChange={(event) => setForm({ ...form, actor: event.target.value })}
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <TextField
+          id="audit-account"
+          label="Affected account"
+          placeholder="Username"
+          value={form.account}
+          onChange={(event) => setForm({ ...form, account: event.target.value })}
           autoCapitalize="none"
           spellCheck={false}
         />

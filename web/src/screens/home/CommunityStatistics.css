@@ -1,0 +1,45 @@
+.community-statistics h2 {
+  margin-bottom: var(--space-3);
+}
+
+.community-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-8);
+  margin: 0;
+}
+
+.community-totals div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.community-totals dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-meta);
+}
+
+.community-totals dd {
+  margin: 0;
+  font-size: var(--font-size-section);
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+
+.community-totals a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.community-totals a:hover dd,
+.community-totals a:hover {
+  color: var(--color-accent);
+}
+
+@media (max-width: 690px) {
+  .community-totals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+  }
+}

@@ -23,9 +23,9 @@ public sealed class AuditModule : IFeatureModule
     {
         routes.Web.MapGet("/admin/audit", (
             string? category, string? action, string? outcome, string? actor, string? subjectType, string? subjectId,
-            DateTimeOffset? from, DateTimeOffset? to, string? cursor, int? limit,
+            DateTimeOffset? from, DateTimeOffset? to, string? cursor, int? limit, string? account,
             RequestActor current, AuditQueries audit, CancellationToken ct) =>
-            audit.ListAsync(current.Require(), new AuditFilter(category, action, outcome, actor, subjectType, subjectId, from, to, cursor, limit), ct));
+            audit.ListAsync(current.Require(), new AuditFilter(category, action, outcome, actor, subjectType, subjectId, from, to, cursor, limit, account), ct));
     }
 }
 
