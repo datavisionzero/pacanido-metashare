@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { Layers } from 'lucide-react';
 import { useRecords, type NamedSummary, type VideoSummary } from '../../api';
+import { imagePaths } from '../../api';
 import { RecordCard, RecordGrid, Table, type Column } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { documentTitle, recordPath, type CollectionInfo } from '../../lib/records';
@@ -98,7 +99,7 @@ export function VideoGrid({ videos, from }: { videos: readonly VideoSummary[]; f
           to={recordPath('video', video.id)}
           state={{ from } satisfies ReturnState}
           title={video.title}
-          imageUrl={null}
+          imageUrl={video.coverImageId ? imagePaths.thumbnail(video.coverImageId) : null}
           meta={[
             video.studios.map((studio) => studio.name).join(', '),
             video.publishedOn ? formatCalendarDate(video.publishedOn) : null,
