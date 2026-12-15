@@ -172,4 +172,28 @@ public sealed class M3ImageUseTests(PostgresFixture postgres, ObjectStorageFixtu
         var person = await carla.CreateDraftAsync(new { @ref = "new-1", type = "person", action = "create", document = new JsonObject { ["name"] = "Ada Example", ["portraitImageId"] = portrait.Id } });
         Assert.Empty((await carla.PreviewAsync(person)).Errors);
     }
+    [Fact]
+    [Trait("Case", "M3-15")]
+    public async Task Different_uploads_with_the_same_optimized_result_share_one_file()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+
+        // The second upload carries an EXIF block the first lacks: different input bytes, the same pixels.
+        var plain = TestImages.Jpeg(1200, 800);
+        var withMetadata = TestImages.WithExif(plain, 1);
+        Assert.NotEqual(plain.Length, withMetadata.Length);
+        var first = await carla.UploadAsync(plain);
+        var second = await carla.UploadAsync(withMetadata);
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM image_files"));
+        Assert.Equal(2L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM image_uses"));
+        Assert.Equal(2, (await images.StoredKeysAsync()).Count);
+        var (_, a, _) = await carla.FetchImageAsync(first.Id);
+        var (_, b, _) = await carla.FetchImageAsync(second.Id);
+        Assert.Equal(a, b);
+    }
 }

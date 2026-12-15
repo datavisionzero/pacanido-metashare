@@ -171,4 +171,24 @@ public sealed class M3ImageProcessingTests(PostgresFixture postgres, ObjectStora
         }
         Assert.Equal(-1, webp.AsSpan().IndexOf(Encoding.ASCII.GetBytes(TestImages.CameraMake)));
     }
+    [Fact]
+    [Trait("Case", "M3-14")]
+    public async Task Animated_uploads_are_delivered_as_their_first_frame_in_static_webp()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var admin = await images.Share.CompleteSetupAsync();
+        var gif = TestImages.AnimatedGif(320, 180, new(0, 0, 320, 180, 1), new(0, 0, 320, 180, 2));
+        var webp = TestImages.AnimatedWebp(320, 180, (0, 0, 320, 180, new SkiaSharp.SKColor(220, 20, 20)), (0, 0, 320, 180, new SkiaSharp.SKColor(20, 20, 220)));
+        foreach (var (input, contentType) in new[] { (gif, "image/gif"), (webp, "image/webp") })
+        {
+            using var response = await admin.SendImageAsync(HttpMethod.Post, "/api/web/images?purpose=video", input, contentType);
+            var uploaded = await MemberClient.Read<UploadedImageDto>(response);
+            var (status, body, _) = await admin.FetchImageAsync(uploaded.Id);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal((320, 180), TestImages.SizeOf(body));
+            Assert.True(TestImages.IsRed(TestImages.PixelAt(body, 160, 90)));
+            Assert.DoesNotContain("ANIM", TestImages.WebpChunks(body));
+            Assert.DoesNotContain("ANMF", TestImages.WebpChunks(body));
+        }
+    }
 }

@@ -117,6 +117,14 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
         Assert.Equal([shown.Id], restored["imageIds"]!.AsArray().Select(i => i!.GetValue<string>()));
         Assert.Equal("artwork_disabled", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT manual_review_requirement FROM submissions WHERE id = '{imageChange}'"));
         Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM submissions WHERE id = '{imageChange}' AND auto_approve_at IS NOT NULL"));
+        // The unpublished image of the pending change is still private to its author and reviewers.
+        Assert.Equal(HttpStatusCode.NotFound, await rhea.ImageStatusAsync(pending.Id));
+        Assert.Equal(HttpStatusCode.OK, await carla.ImageStatusAsync(pending.Id));
+        Assert.Equal(HttpStatusCode.OK, await admin.ImageStatusAsync(pending.Id));
+        // Its former approval time passes without publication; the change waits for a person.
+        share.Clock.Advance(TimeSpan.FromHours(25));
+        await share.RunDueActionsAsync();
+        Assert.StartsWith("pending/", await ReviewScenario.SubmissionStateAsync(share, imageChange), StringComparison.Ordinal);
     }
 
     [Fact]
