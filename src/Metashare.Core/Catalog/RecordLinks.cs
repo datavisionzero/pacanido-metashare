@@ -89,6 +89,36 @@ public static class RecordLinks
         return copy;
     }
 
+    /// <summary>
+    /// A copy of the document without repeated links: the first occurrence of each target in a link list, and of each
+    /// person and role among the credits, stays. Rewriting a merged record's ID to its survivor can create such repeats.
+    /// </summary>
+    public static JsonObject Deduplicate(RecordType type, JsonObject document)
+    {
+        var copy = document.DeepClone().AsObject();
+        foreach (var spec in RecordFields.For(type).Where(f => f.Kind is FieldKind.ReferenceList or FieldKind.Credits))
+        {
+            if (copy[spec.Name] is not JsonArray list)
+            {
+                continue;
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var kept = new JsonArray();
+            foreach (var node in list)
+            {
+                var key = spec.Kind == FieldKind.Credits
+                    ? (node is JsonObject credit ? $"{Text(credit["role"])}:{Text(credit["personId"])}" : null)
+                    : Text(node);
+                if (key is null || seen.Add(key))
+                {
+                    kept.Add(node?.DeepClone());
+                }
+            }
+            copy[spec.Name] = kept;
+        }
+        return copy;
+    }
+
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
 }

@@ -106,6 +106,7 @@ public static class BackupTables
         "record_external_ids",
         "record_links",
         "record_locks",
+        "record_merges",
         "record_names",
         "record_revisions",
         "records",

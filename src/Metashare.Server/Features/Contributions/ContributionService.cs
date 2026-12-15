@@ -409,8 +409,38 @@ public sealed class ContributionService(
         };
     }
 
+    /// <summary>
+    /// Previews proposal items that a feature built rather than a member typed, such as the restoration of a revision,
+    /// with the same route and evaluation as any other proposal. Returns the preview without a token and the comparison
+    /// digest when nothing blocks the proposal, for the caller to bind into its own token.
+    /// </summary>
+    public async Task<(PreviewView View, string? Digest)> PreviewItemsAsync(Actor actor, IReadOnlyList<ProposalItem> items, CancellationToken cancellationToken)
+    {
+        DraftService.RequireContributor(actor);
+        var snapshot = await settings.GetAsync(cancellationToken);
+        var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
+        var evaluation = await evaluator.EvaluateAsync(items, OutcomeOf(route), null, cancellationToken);
+        (route, evaluation) = FinalRoute(route, evaluation, actor.Role, snapshot, reusesWork: false);
+        var view = await WithRouteAsync(ViewOf(evaluation, null), route, actor.MemberId, cancellationToken);
+        return (view, evaluation.Errors.Count == 0 ? evaluation.ComparisonDigest() : null);
+    }
+
+    /// <summary>
+    /// Submits proposal items that a feature built, through exactly the path of a member's submission: the locked member
+    /// row and settings decide between direct publication and review, and locks, validation, limits, and the digest of
+    /// the confirmed preview are checked in the transaction. <paramref name="check"/> runs right after the member row is
+    /// locked, with the locked actor, for checks the feature must repeat inside the transaction.
+    /// </summary>
+    public Task<SubmitResult> SubmitItemsAsync(
+        Actor actor, IReadOnlyList<ProposalItem> items, string? expectedDigest, Func<Actor, CancellationToken, Task>? check, CancellationToken cancellationToken)
+    {
+        DraftService.RequireContributor(actor);
+        return SubmitAsync(actor, items, null, expectedDigest, cancellationToken, check);
+    }
+
     private async Task<SubmitResult> SubmitAsync(
-        Actor actor, IReadOnlyList<ProposalItem> items, DraftEntity? draft, string? expectedDigest, CancellationToken cancellationToken)
+        Actor actor, IReadOnlyList<ProposalItem> items, DraftEntity? draft, string? expectedDigest, CancellationToken cancellationToken,
+        Func<Actor, CancellationToken, Task>? check = null)
     {
         var now = clock.GetUtcNow();
         var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft), ProfileContext: draft?.ProfileId);
@@ -419,6 +449,10 @@ public sealed class ContributionService(
         // The outcome comes from the locked member row and settings read inside the transaction, so a demotion or a
         // change of the direct publication setting either applies to this submission or waits for it.
         var (current, member) = await guard.LockAsync(actor, Permissions, cancellationToken);
+        if (check is not null)
+        {
+            await check(current, cancellationToken);
+        }
         var snapshot = await policy.ReadSettingsAsync(cancellationToken);
         var reuses = draft?.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(current.Role, snapshot, reuses));

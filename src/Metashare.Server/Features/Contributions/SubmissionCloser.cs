@@ -15,6 +15,9 @@ public static class CloseReasons
     public const string CorrectionDeadline = "correction_deadline";
     public const string ReviewerClosure = "reviewer_closure";
     public const string Deletion = "account_deletion";
+
+    /// <summary>The record the submission targets was merged into another record and retired.</summary>
+    public const string RecordMerged = "record_merged";
 }
 
 /// <summary>

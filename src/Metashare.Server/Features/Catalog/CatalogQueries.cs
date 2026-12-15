@@ -44,14 +44,18 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         const string matches = """
             FROM records r JOIN record_names n ON n.record_id = r.id
             WHERE r.type = @type AND r.state = 'published'
-              AND (r.id = @raw OR (@key <> '' AND n.name_key LIKE @contains ESCAPE '\'))
+              AND (r.id = @raw OR r.id = @resolved OR (@key <> '' AND n.name_key LIKE @contains ESCAPE '\'))
               AND (@from::date IS NULL OR r.published_on >= @from::date)
               AND (@to::date IS NULL OR r.published_on <= @to::date)
             """;
+        // An exact search for a retired ID finds the record it was merged into: one result, under the survivor's ID.
+        var resolved = raw.Length == 0 ? null : await db.Set<Merges.RecordMergeEntity>().AsNoTracking()
+            .Where(m => m.RetiredId == raw).Select(m => m.CurrentId).SingleOrDefaultAsync(cancellationToken);
         NpgsqlParameter[] Parameters() =>
         [
             Param("type", type.ToWire()),
             Param("raw", raw),
+            Param("resolved", NpgsqlDbType.Text, resolved),
             Param("key", key),
             Param("contains", $"%{escaped}%"),
             Param("prefix", $"{escaped}%"),
@@ -75,7 +79,7 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
         };
         var ids = await db.QueryAsync($"""
             SELECT r.id, min(CASE
-                WHEN r.id = @raw THEN 0
+                WHEN r.id = @raw OR r.id = @resolved THEN 0
                 WHEN n.name_key = @key THEN 1
                 WHEN n.name_key LIKE @prefix ESCAPE '\' THEN 2
                 WHEN ' ' || n.name_key LIKE @word ESCAPE '\' THEN 3

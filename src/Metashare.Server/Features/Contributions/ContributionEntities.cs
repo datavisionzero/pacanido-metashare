@@ -131,6 +131,9 @@ public sealed class SubmissionEntity
 
     /// <summary>The unsuccessful submission whose work this submission reuses.</summary>
     public Guid? ReusesSubmissionId { get; set; }
+
+    /// <summary>When an approved submission's detailed comparison, proposal content, and feedback were removed, 30 days after the decision.</summary>
+    public DateTimeOffset? DetailsExpiredAt { get; set; }
 }
 
 public static class SubmissionPhases
