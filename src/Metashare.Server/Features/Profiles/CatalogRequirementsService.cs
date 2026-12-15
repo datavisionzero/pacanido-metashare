@@ -21,15 +21,24 @@ public sealed record CatalogRequirementsView(JsonObject Requirements, IReadOnlyL
 
 public sealed record CatalogRequirementsRequest(JsonObject? Requirements);
 
+/// <summary>An open proposal the new requirements would send to manual review: its submission and the record it fails for.</summary>
+public sealed record AffectedProposal(Guid SubmissionId, string Title);
+
+/// <summary>How many open proposals the change sends to manual review, with up to <see cref="ProfileDependencies.SampleSize"/> of them.</summary>
+public sealed record AffectedProposals(int Count, IReadOnlyList<AffectedProposal> Items);
+
 /// <summary>
 /// What a requirements change would affect: published records that do not meet the new requirements stay editable,
-/// but edits cannot clear a required field they already have.
+/// but edits cannot clear a required field they already have; open proposals that newly fail a requirement (a new
+/// record without it, or an edit that clears it) are flagged for manual review when the change is saved (decision
+/// record 0015, proposed decision 3).
 /// </summary>
 public sealed record RequirementsPreviewView(
     JsonObject Current,
     JsonObject Next,
     IReadOnlyList<FieldError> Errors,
-    IReadOnlyDictionary<string, DependentSet> IncompletePublished);
+    IReadOnlyDictionary<string, DependentSet> IncompletePublished,
+    AffectedProposals OpenProposals);
 
 /// <summary>
 /// The administrator minimum requirements per record type (vision: share requirements). They belong to the share,
@@ -69,7 +78,59 @@ public sealed class CatalogRequirementsService(
                 }
             }
         }
-        return new RequirementsPreviewView(rules.Requirements.ToJson(), parsed?.ToJson() ?? request.Requirements ?? [], errors, incomplete);
+        var affected = parsed is null ? new AffectedProposals(0, []) : await AffectedOpenProposalsAsync(rules.Requirements, parsed, cancellationToken);
+        return new RequirementsPreviewView(rules.Requirements.ToJson(), parsed?.ToJson() ?? request.Requirements ?? [], errors, incomplete, affected);
+    }
+
+    /// <summary>
+    /// The open submissions whose current revision fails a requirement under <paramref name="next"/> that it passes
+    /// now, with the same rules the evaluator applies: a new record must meet every requirement, and an edit or a
+    /// reactivation must not clear a required value the record has.
+    /// </summary>
+    private async Task<AffectedProposals> AffectedOpenProposalsAsync(CatalogRequirements current, CatalogRequirements next, CancellationToken cancellationToken)
+    {
+        if (RecordTypes.All.All(t => next.For(t).Except(current.For(t), StringComparer.Ordinal).Any() is false))
+        {
+            return new AffectedProposals(0, []);
+        }
+        var open = await db.QueryAsync("""
+            SELECT s.id, v.proposal::text
+            FROM submissions s
+            JOIN submission_revisions v ON v.submission_id = s.id AND v.revision = s.current_revision
+            WHERE s.status = 'pending'
+            ORDER BY s.submitted_at, s.id
+            """, r => (Id: r.GetGuid(0), Proposal: r.GetString(1)), cancellationToken);
+        var proposals = open.Select(o => (o.Id, Items: Proposals.FromJson(o.Proposal))).ToList();
+        var existing = proposals.SelectMany(p => p.Items).Where(i => i.Action.LocksRecord()).Select(i => i.Ref).Distinct(StringComparer.Ordinal).ToArray();
+        var documents = await db.QueryAsync("SELECT id, document::text FROM records WHERE id = ANY(@ids)",
+            r => (Id: r.GetString(0), Document: r.GetString(1)), cancellationToken, RawSql.Param("ids", existing));
+        var currentDocuments = documents.ToDictionary(d => d.Id, d => JsonNode.Parse(d.Document)!.AsObject(), StringComparer.Ordinal);
+
+        IEnumerable<(string Ref, string Field)> Failures(CatalogRequirements requirements, ProposalItem item)
+        {
+            if (item.Action == ProposalAction.Create)
+            {
+                return requirements.Missing(item.Type, item.Document).Select(m => (item.Ref, m.Field));
+            }
+            if (item.Action.LocksRecord() && currentDocuments.TryGetValue(item.Ref, out var document))
+            {
+                // An empty reactivation document stands for the archived document unchanged.
+                var proposed = item.Action == ProposalAction.Reactivate && item.Document.Count == 0 ? document : item.Document;
+                return requirements.CheckEdit(item.Type, document, proposed).Errors.Select(m => (item.Ref, m.Field));
+            }
+            return [];
+        }
+
+        var affected = new List<AffectedProposal>();
+        foreach (var (id, items) in proposals)
+        {
+            var failing = items.FirstOrDefault(i => Failures(next, i).Except(Failures(current, i)).Any());
+            if (failing is not null)
+            {
+                affected.Add(new AffectedProposal(id, failing.Label));
+            }
+        }
+        return new AffectedProposals(affected.Count, [.. affected.Take(ProfileDependencies.SampleSize)]);
     }
 
     public async Task<CatalogRequirementsView> UpdateAsync(Actor actor, CatalogRequirementsRequest request, CancellationToken cancellationToken)

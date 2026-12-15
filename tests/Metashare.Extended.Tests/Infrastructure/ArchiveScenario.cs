@@ -28,6 +28,13 @@ public static class ArchiveScenario
     public static Task<JsonObject> TransferReservedAsync(this MemberClient moderator, long associationId, string targetVideoId, string reason = "The file is the other video.") =>
         moderator.PostAsync<JsonObject>($"/api/web/moderation/associations/{associationId}/transfer", new { reason, targetVideoId });
 
+    public static Task<HttpResponseMessage> TryCorrectArchivedAsync(this MemberClient moderator, string recordId, int revision, JsonObject fields, string? reason = "The archived value was wrong.") =>
+        moderator.SendAsync(HttpMethod.Post, $"/api/web/moderation/records/{recordId}/archived-correction", new { reason, revision, fields });
+
+    /// <summary>Corrects or removes profile values of an archived record directly (archived corrections).</summary>
+    public static Task<JsonObject> CorrectArchivedAsync(this MemberClient moderator, string recordId, int revision, JsonObject fields, string reason = "The archived value was wrong.") =>
+        moderator.PostAsync<JsonObject>($"/api/web/moderation/records/{recordId}/archived-correction", new { reason, revision, fields });
+
     public static Task<HttpResponseMessage> TryRequestArchivalAsync(this MemberClient member, string recordId, string? reason = "This record duplicates another one.") =>
         member.SendAsync(HttpMethod.Post, $"/api/web/records/{recordId}/archival-requests", new { reason });
 

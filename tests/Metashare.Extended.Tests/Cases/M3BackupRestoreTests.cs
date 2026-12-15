@@ -50,12 +50,38 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var carla = await share.AddMemberAsync(admin, "contributor", "carla");
         var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
 
+        // Every merged M3 strand leaves real rows: profile revisions and a draft, external IDs, confirmations, reports,
+        // blocks, archivals, an archival request's claim, and a merge.
+        await admin.PublishProfileAsync(ProfileScenario.FilmDefinition(), name: "Film archive");
+        await admin.StartProfileDraftAsync();
         var ids = await admin.PublishDirectlyAsync(
-            M2Scenario.Create("v", "video", new { title = "Lighthouse keeper" }),
-            M2Scenario.Create("p", "person", new { name = "Ada Keeper" }));
+            M2Scenario.Create("v", "video", new { title = "Lighthouse keeper", externalId1 = "tt0700001", tagIds = new[] { "t2" } }),
+            M2Scenario.Create("p", "person", new { name = "Ada Keeper", externalId1 = "nm0700001" }),
+            M2Scenario.Create("gone", "person", new { name = "Wren Archer" }),
+            M2Scenario.Create("asked", "person", new { name = "Yara Quill" }),
+            M2Scenario.Create("t1", "tag", new { name = "Harbors" }),
+            M2Scenario.Create("t2", "tag", new { name = "Ports" }));
         var (versionStatus, _, _) = await admin.AddVersionAsync(ids["v"], new { oshash = PacanidoFixture.KnownOsHash, label = "1080p" });
         Assert.Equal(HttpStatusCode.Created, versionStatus);
-        var pending = await carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 1, new { title = "Lighthouse keepers" }));
+        var knownVersion = (await rhea.VisibleVersionsAsync(ids["v"]))!.Single().Id;
+        await maya.ConfirmAsync(ids["v"], knownVersion);
+        var reported = await carla.AddVersionAsync(ids["v"], HashScenario.Hash(701));
+        await maya.ReportAsync(ids["v"], reported, "This file is a different film.");
+        var collided = await carla.AddVersionAsync(ids["v"], HashScenario.Hash(702));
+        await maya.ReportAsync(ids["v"], collided, "Known collision.");
+        await admin.DecideAsync(await HashScenario.LiveAssociationAsync(share, HashScenario.Hash(702)),
+            new { decision = "block", reason = "Known collision of two films.", expectArchival = false });
+        await maya.ArchiveAsync(ids["gone"], "Placeholder entry.");
+        await carla.RequestArchivalAsync(ids["asked"]);
+        var merge = await maya.PostAsync<JsonObject>("/api/web/review/merges/preview", new { survivorId = ids["t1"], retiredId = ids["t2"] });
+        await M2Scenario.ReadCreatedAsync<JsonObject>(await maya.SendAsync(HttpMethod.Post, "/api/web/review/merges", new
+        {
+            survivorId = ids["t1"],
+            retiredId = ids["t2"],
+            reason = "Same tag twice.",
+            previewToken = merge["previewToken"]!.GetValue<string>(),
+        }));
+        var pending = await carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 2, new { title = "Lighthouse keepers", externalId1 = "tt0700001", tagIds = new[] { ids["t1"] } }));
         var correction = await carla.SubmitForReviewAsync(M2Scenario.Create("n", "video", new { title = "Harbour lights" }));
         await maya.RequestChangesAsync(correction, 1, "Add the release year.");
 
@@ -145,6 +171,9 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal(sessionsInBackup, restored["sessionsEnded"]!.GetValue<long>());
         Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
+        string[] strandTables = ["profile_revisions", "profile_drafts", "record_external_ids", "hash_confirmations", "hash_reports", "hash_blocks",
+            "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions"];
+        Assert.All(strandTables, t => Assert.False(before[t].StartsWith("0:", StringComparison.Ordinal), $"{t} has no rows to compare"));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM sessions"));
 
         // The fresh environment starts on the restored database with its own server and no key material of its own.
@@ -178,6 +207,8 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal("administrator", session.Member.Role);
         var review = await admin.GetAsync<JsonObject>("/api/web/admin/restore-review");
         Assert.True(review["underReview"]!.GetValue<bool>());
+        // The banner learns from the review state whether keys were kept, without reading the audit log.
+        Assert.Equal(0, review["apiKeysKept"]!.GetValue<long>());
         Assert.Equal(BackupScenario.ReadManifest(path).CreatedAt, review["backupCreatedAt"]!.GetValue<DateTimeOffset>());
 
         // SMTP settings are intact and the encrypted password still decrypts.
@@ -239,7 +270,9 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
 
         var admin = fresh.NewMember();
         await admin.SignInWithTwoFactorAsync("founder", new TestAuthenticator(world.AdminFactor.Secret, world.AdminFactor.BackupCodes, fresh));
-        await admin.PostAsync<JsonObject>("/api/web/admin/restore-review/reopen", new { });
+        Assert.Equal(2, (await admin.GetAsync<JsonObject>("/api/web/admin/restore-review"))["apiKeysKept"]!.GetValue<long>());
+        var reopened = await admin.PostAsync<JsonObject>("/api/web/admin/restore-review/reopen", new { });
+        Assert.Equal((false, 2L), (reopened["underReview"]!.GetValue<bool>(), reopened["apiKeysKept"]!.GetValue<long>()));
         Assert.Equal(HttpStatusCode.OK, await fresh.KeyStatusAsync(world.RheaKey));
         Assert.Equal(IntegrationScenario.AllOk, await fresh.SourceApiAsync(world.RheaKey));
     }

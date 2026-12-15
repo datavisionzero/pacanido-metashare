@@ -145,8 +145,8 @@ public sealed class M3MergeTests(PostgresFixture postgres)
         Assert.Null((await world.Reader.GetAsync<JsonObject>($"/api/web/records/{a}/history"))["merges"]![0]!["reason"]);
         Assert.Equal(a, (await moderator.GetAsync<JsonObject>($"/api/web/records/{b}/history"))["mergedInto"]!.GetValue<string>());
         await world.Reader.FailAsync(HttpMethod.Get, $"/api/web/records/{b}/history", null, HttpStatusCode.NotFound);
-        var entry = Assert.Single((await world.Admin.AuditAsync("record.merged")).Items);
-        Assert.Equal(("mona", a, b), (entry.Actor!.Username, entry.Subject!.Id, entry.Details!["retiredId"]!.GetValue<string>()));
+        var entry = Assert.Single((await world.Admin.AuditAsync("moderation.duplicates_merged")).Items);
+        Assert.Equal(("mona", a, b), (entry.Actor!.Username, entry.Subject!.Id, entry.Details!["result"]!["retiredId"]!.GetValue<string>()));
         Assert.Contains("Same film", entry.Details!["reason"]!.GetValue<string>(), StringComparison.Ordinal);
         var list = await moderator.GetAsync<JsonObject>($"{Merges}?recordId={b}");
         Assert.Equal(result["mergeId"]!.GetValue<string>(), list["items"]![0]!["id"]!.GetValue<string>());
@@ -163,19 +163,21 @@ public sealed class M3MergeTests(PostgresFixture postgres)
     {
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
-        var ids = await world.Admin.PublishDirectlyAsync(
+        var people = await world.Admin.PublishDirectlyAsync(
             M2Scenario.Create("p1", "person", new { name = "Mara Quinn", alternativeNames = new[] { "M. Quinn" } }),
-            M2Scenario.Create("p2", "person", new { name = "Mara Quin" }),
-            M2Scenario.Create("v1", "video", new { title = "Quiet harbor", credits = new[] { new { personId = "p2", role = "Actor" } } }),
-            M2Scenario.Create("v2", "video", new { title = "Loud harbor", credits = new[] { new { personId = "p1", role = "Actor" }, new { personId = "p2", role = "Actor" } } }),
-            M2Scenario.Create("st", "studio", new { name = "Quinn Pictures", ownerPersonId = "p2" }));
-        var (p1, p2) = (ids["p1"], ids["p2"]);
+            M2Scenario.Create("p2", "person", new { name = "Mara Quin" }));
+        var (p1, p2) = (people["p1"], people["p2"]);
 
-        // A pending contribution links the retired person; a request on the retired person itself holds no record lock.
-        // (Archival requests are a later strand; the request is simulated by an edit whose lock row is removed.)
+        // A real archival request on the duplicate holds no record lock, so the person stays editable and linkable.
+        var request = await world.Carla.RequestArchivalAsync(p2, "Please archive this duplicate.");
+        Assert.Equal(1L, await CountAsync(share, $"SELECT count(*) FROM request_claims WHERE submission_id = '{request}' AND record_id = '{p2}'"));
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("v1", "video", new { title = "Quiet harbor", credits = new[] { new { personId = p2, role = "Actor" } } }),
+            M2Scenario.Create("v2", "video", new { title = "Loud harbor", credits = new[] { new { personId = p1, role = "Actor" }, new { personId = p2, role = "Actor" } } }),
+            M2Scenario.Create("st", "studio", new { name = "Quinn Pictures", ownerPersonId = p2 }));
+
+        // A pending contribution links the retired person.
         var linking = await world.Cleo.SubmitForReviewAsync(M2Scenario.Create("new", "video", new { title = "Harbor at night", credits = new[] { new { personId = p2, role = "Director" } } }));
-        var request = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(p2, "person", 1, new { name = "Mara Quin", description = "Please archive this duplicate." }));
-        await M2Scenario.ExecuteAsync(share.Database, $"DELETE FROM record_locks WHERE submission_id = '{request}'");
 
         var staleDraft = await world.Cleo.CreateDraftAsync(M2Scenario.Edit(p2, "person", 1, new { name = "Mara Q." }));
 
@@ -198,6 +200,10 @@ public sealed class M3MergeTests(PostgresFixture postgres)
         Assert.Equal("closed|record_merged", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT status || '|' || closed_reason FROM submissions WHERE id = '{request}'"));
         Assert.Single(await world.Carla.NoticesAsync("submission_closed", request));
         Assert.Equal("published", await HashScenario.RecordStateAsync(share, p1));
+        Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM request_claims"));
+        Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM record_archivals"));
+        // The survivor has no open archival request; a new request for it is an ordinary, separate decision.
+        Assert.False((await world.Carla.GetAsync<JsonObject>($"/api/web/records/{p1}/archival-request"))["open"]!.GetValue<bool>());
 
         // The pending contribution resolves to the survivor at review and publishes the link to it.
         await world.Admin.ApproveAsync(linking, 1);
@@ -334,7 +340,7 @@ public sealed class M3MergeTests(PostgresFixture postgres)
         Assert.Equal(ids["a"], result["survivorId"]!.GetValue<string>());
         Assert.Equal(submissions, await CountAsync(share, "SELECT count(*) FROM submissions"));
         Assert.Equal("retired", await HashScenario.RecordStateAsync(share, ids["b"]));
-        var entry = Assert.Single((await admin.AuditAsync("record.merged")).Items);
+        var entry = Assert.Single((await admin.AuditAsync("moderation.duplicates_merged")).Items);
         Assert.Equal(("founder", "Two spellings of one tag."), (entry.Actor!.Username, entry.Details!["reason"]!.GetValue<string>()));
     }
 }

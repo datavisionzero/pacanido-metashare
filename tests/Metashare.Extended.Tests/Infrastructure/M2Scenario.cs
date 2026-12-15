@@ -106,7 +106,8 @@ public static class M2Scenario
     /// </summary>
     public static async Task AssertIndexMatchesDocumentsAsync(TestShare share)
     {
-        var documents = await RowsAsync(share.Database, "SELECT id, type, document::text FROM records WHERE state = 'published' ORDER BY id");
+        // Archived records keep their names and links, so they can return under their original ID; both are checked.
+        var documents = await RowsAsync(share.Database, "SELECT id, type, document::text FROM records WHERE state IN ('published', 'archived') ORDER BY id");
         var names = (await RowsAsync(share.Database, "SELECT record_id, position::text, name FROM record_names ORDER BY record_id, position"))
             .GroupBy(r => r[0]).ToDictionary(g => g.Key, g => g.Select(r => $"{r[1]}:{r[2]}").ToList());
         var links = (await RowsAsync(share.Database, "SELECT record_id, kind, target_id, position::text FROM record_links ORDER BY record_id, kind, target_id"))

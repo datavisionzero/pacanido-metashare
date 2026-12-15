@@ -63,7 +63,8 @@ public sealed class RestoreReviewCheck(RestoreReviewState state) : IMemberAccess
 }
 
 /// <summary>The review state as the Administrators' web app shows it.</summary>
-public sealed record RestoreReviewView(bool UnderReview, DateTimeOffset? Since, DateTimeOffset? LastRestoredAt, DateTimeOffset? BackupCreatedAt);
+/// <remarks><see cref="ApiKeysKept"/> is the number of API keys the most recent restore kept (0 when it revoked them), null without a restore.</remarks>
+public sealed record RestoreReviewView(bool UnderReview, DateTimeOffset? Since, DateTimeOffset? LastRestoredAt, DateTimeOffset? BackupCreatedAt, long? ApiKeysKept);
 
 /// <summary>Reports the review state and lets an Administrator reopen the share for all members.</summary>
 public sealed class RestoreReviewService(MetashareDbContext db, TimeProvider clock, AuditLog audit, RestoreReviewState state)
@@ -72,7 +73,7 @@ public sealed class RestoreReviewService(MetashareDbContext db, TimeProvider clo
     {
         Authorize(actor);
         var row = await db.Set<SetupStateEntity>().AsNoTracking().SingleOrDefaultAsync(s => s.Id == 1, cancellationToken);
-        return new RestoreReviewView(row?.RestoreReviewSince is not null, row?.RestoreReviewSince, row?.LastRestoredAt, row?.RestoredBackupCreatedAt);
+        return new RestoreReviewView(row?.RestoreReviewSince is not null, row?.RestoreReviewSince, row?.LastRestoredAt, row?.RestoredBackupCreatedAt, row?.RestoredApiKeysKept);
     }
 
     /// <summary>

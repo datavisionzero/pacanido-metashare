@@ -9,7 +9,6 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
-using Metashare.Server.Features.Audit;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
 using Metashare.Server.Features.History;
@@ -123,7 +122,7 @@ public sealed class MergeService(
     HashModeration.HashGuard hashes,
     SubmissionCloser closer,
     HistoryTimers timers,
-    AuditLog audit,
+    Archive.DirectModeration moderation,
     INotifier notifier,
     IEnumerable<IRecordMergeHandler> handlers,
     IDataProtectionProvider dataProtection)
@@ -132,17 +131,53 @@ public sealed class MergeService(
     public const string ChoicesRequired = "merge_choices_required";
     public const string TypeMismatch = "type_mismatch";
     public const string VersionLimit = "version_limit_reached";
-    public const string AuditAction = AuditActions.RecordMerged;
+    /// <summary>The audit action of a merge: it is a direct moderation action.</summary>
+    public const string AuditAction = Archive.ModerationActions.MergeDuplicates;
 
     private static readonly Permission[] Permissions = [Permission.ModerateCatalog];
 
     private IDataProtector Protector => dataProtection.CreateProtector("Metashare.MergeToken.v1");
 
-    public async Task<MergePreview> PreviewAsync(Actor actor, MergeRequest request, CancellationToken cancellationToken) =>
-        (await RunAsync(actor, request, commit: false, cancellationToken)).Preview;
+    /// <summary>
+    /// The preview runs every step of the merge in one transaction under the same locks and rolls it back, so it shows
+    /// exactly what the confirmation would do. It writes no audit entry.
+    /// </summary>
+    public async Task<MergePreview> PreviewAsync(Actor actor, MergeRequest request, CancellationToken cancellationToken)
+    {
+        Archive.DirectModeration.RequireModerator(actor);
+        var (survivorId, retiredId) = Validate(request);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var (current, member) = await guard.LockAsync(actor, Permissions, cancellationToken);
+        var run = await RunLockedAsync(current, member.Role, survivorId, retiredId, request, null, commit: false, cancellationToken);
+        await transaction.RollbackAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        return run.Preview;
+    }
 
-    public async Task<MergeResult> MergeAsync(Actor actor, MergeRequest request, CancellationToken cancellationToken) =>
-        (await RunAsync(actor, request, commit: true, cancellationToken)).Result!;
+    /// <summary>
+    /// Confirms a merge as a direct moderation action (<see cref="Archive.ModerationActions.MergeDuplicates"/>): the
+    /// shared mechanism checks the permission and the written reason, locks the acting member, runs the merge in its
+    /// transaction, and writes the audit entry with the reason, whatever the setting for direct publication says.
+    /// </summary>
+    public Task<MergeResult> MergeAsync(Actor actor, MergeRequest request, CancellationToken cancellationToken)
+    {
+        Archive.DirectModeration.RequireModerator(actor);
+        var (survivorId, retiredId) = Validate(request);
+        return moderation.RunAsync(actor, AuditAction, request.Reason, "record", survivorId, async context =>
+        {
+            var result = (await RunLockedAsync(context.Actor, context.Role, survivorId, retiredId, request, context.Reason, commit: true, cancellationToken)).Result!;
+            return new Archive.ModerationOutcome<MergeResult>(result, new
+            {
+                mergeId = result.MergeId,
+                survivorId,
+                retiredId,
+                survivorRevision = result.SurvivorRevision,
+                repointed = result.RepointedRecordIds.Count,
+                movedVersions = result.MovedVersions,
+                closedSubmissions = result.ClosedSubmissionIds.Count,
+            });
+        }, cancellationToken);
+    }
 
     public async Task<MergeList> ListAsync(Actor actor, string? recordId, CancellationToken cancellationToken)
     {
@@ -166,15 +201,15 @@ public sealed class MergeService(
 
     private sealed record Run(MergePreview Preview, MergeResult? Result);
 
-    private async Task<Run> RunAsync(Actor actor, MergeRequest request, bool commit, CancellationToken cancellationToken)
+    /// <summary>
+    /// The merge inside the caller's transaction, after the acting member's row is locked. With <paramref name="commit"/>
+    /// false it only computes the preview; the caller rolls back.
+    /// </summary>
+    private async Task<Run> RunLockedAsync(
+        Actor current, Role role, string survivorId, string retiredId, MergeRequest request, string? reason, bool commit, CancellationToken cancellationToken)
     {
-        actor.Require(Permission.ModerateCatalog);
-        var (survivorId, retiredId, reason) = Validate(request, commit);
         var choices = (request.Choices ?? new MergeChoicesInput()).ToChoices();
         var now = clock.GetUtcNow();
-
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var (current, _) = await guard.LockAsync(actor, Permissions, cancellationToken);
 
         // Lock order: member row, open submissions that target the retired record, record rows in ID order.
         var targeting = await TargetingSubmissionsAsync(retiredId, cancellationToken);
@@ -283,12 +318,10 @@ public sealed class MergeService(
             versionView,
             new MergeIncomingView(incoming.Count, [.. incoming.Take(50)]),
             targeting.Count,
-            plan.IsResolved && errors.Count == 0 ? Protector.Protect(Payload(survivorId, retiredId, actor.MemberId, digest)) : null);
+            plan.IsResolved && errors.Count == 0 ? Protector.Protect(Payload(survivorId, retiredId, current.MemberId, digest)) : null);
 
         if (!commit)
         {
-            await transaction.RollbackAsync(cancellationToken);
-            db.ChangeTracker.Clear();
             return new Run(preview, null);
         }
 
@@ -307,7 +340,7 @@ public sealed class MergeService(
             };
         }
         evaluation?.ThrowIfInvalid();
-        var expected = ReadToken(request.PreviewToken, Payload(survivorId, retiredId, actor.MemberId, ""));
+        var expected = ReadToken(request.PreviewToken, Payload(survivorId, retiredId, current.MemberId, ""));
         if (expected is null || expected != digest)
         {
             throw OutdatedError("One of the records changed since the preview. Compare them again and confirm the merge.");
@@ -318,7 +351,7 @@ public sealed class MergeService(
         var revisionOf = new Dictionary<string, int>(StringComparer.Ordinal) { [survivorId] = survivor.Revision };
         if (items.Count > 0)
         {
-            await publication.PublishAsync(items, ProposalOutcomes.PublishNow, new PublicationAttribution(RevisionKinds.Merge, current.MemberId, AuthorRole: current.Role),
+            await publication.PublishAsync(items, ProposalOutcomes.PublishNow, new PublicationAttribution(RevisionKinds.Merge, current.MemberId, AuthorRole: role),
                 null, cancellationToken, new EvaluationOptions(MergeRewrite: true));
             db.ChangeTracker.Clear();
             var published = items.Select(i => i.Ref).ToArray();
@@ -389,17 +422,6 @@ public sealed class MergeService(
         {
             await handler.OnMergedAsync(context, cancellationToken);
         }
-        audit.Administration(AuditAction, AuditActor.From(current), "record", survivorId, details: new
-        {
-            mergeId = merge.Id,
-            type = type.ToWire(),
-            survivorId,
-            retiredId,
-            reason,
-            repointed = incoming.Count,
-            movedVersions = moved.Count,
-            closedSubmissions = closed.Count,
-        });
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -408,11 +430,11 @@ public sealed class MergeService(
         {
             throw OutdatedError("This record was merged in the meantime.");
         }
-        await transaction.CommitAsync(cancellationToken);
         return new Run(preview, new MergeResult(merge.Id, survivorId, retiredId, merge.SurvivorRevision, incoming, moved.Count, closed));
     }
 
-    private static (string Survivor, string Retired, string? Reason) Validate(MergeRequest request, bool commit)
+    /// <summary>Validates the two IDs. The written reason of a confirmation is checked by <see cref="Archive.DirectModeration"/>.</summary>
+    private static (string Survivor, string Retired) Validate(MergeRequest request)
     {
         var errors = new FieldErrors();
         var survivor = request.SurvivorId?.Trim();
@@ -429,20 +451,8 @@ public sealed class MergeService(
         {
             errors.Add("retiredId", "same_record", "Choose two different records.");
         }
-        var reason = request.Reason?.Trim();
-        if (commit)
-        {
-            if (string.IsNullOrEmpty(reason))
-            {
-                errors.Add("reason", "required", "Explain why these records are duplicates.");
-            }
-            else if (Core.Accounts.AccountRules.CountCharacters(reason) > CatalogLimits.ReasonMaxLength)
-            {
-                errors.Add("reason", "length", $"Use at most {CatalogLimits.ReasonMaxLength:N0} characters for the reason.");
-            }
-        }
         errors.ThrowIfAny();
-        return (survivor!, retired!, reason);
+        return (survivor!, retired!);
     }
 
     private static void RequirePublished(RecordEntity? record, string id)
@@ -539,7 +549,6 @@ public sealed class MergeService(
             return;
         }
         var records = await db.Set<RecordEntity>().Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken);
-        await db.Set<RecordLinkEntity>().Where(l => ids.Contains(l.RecordId)).ExecuteDeleteAsync(cancellationToken);
         var expiring = new List<(string, int)>();
         foreach (var record in records)
         {
@@ -558,9 +567,14 @@ public sealed class MergeService(
                 AuthorId = actorId,
                 PublishedAt = now,
             });
-            db.AddRange(IndexRows.Links(record.Id, document));
         }
         await db.SaveChangesAsync(cancellationToken);
+        foreach (var record in records)
+        {
+            // Only the changed links are written: an archived record may keep a link to a record that archive retention
+            // deleted since, and rewriting that unchanged row would be refused as a link to a record that is gone.
+            await IndexRows.SyncLinksAsync(db, record.Id, RecordDocuments.Deserialize(RecordTypes.Parse(record.Type), record.Document), cancellationToken);
+        }
         await timers.ScheduleRevisionExpiryAsync(expiring, cancellationToken);
     }
 

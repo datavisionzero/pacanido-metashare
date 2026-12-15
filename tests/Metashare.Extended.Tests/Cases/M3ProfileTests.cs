@@ -236,12 +236,21 @@ public sealed class M3ProfileTests(PostgresFixture postgres)
         var impact = await BlockedAsync();
         Assert.Equal((1, ada), (impact["publishedRecords"]!["count"]!.GetValue<int>(), impact["publishedRecords"]!["ids"]![0]!.GetValue<string>()));
 
-        // An archived record blocks too (state set directly: the archival workflow is another M3 strand).
-        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE records SET state = 'archived' WHERE id = '{ada}'");
+        // An archived record blocks too. Archived corrections resolve the dependency explicitly: the obsolete external ID
+        // is removed from the archived record without republishing it, and its claim is released.
+        await admin.ArchiveAsync(ada, "Duplicate entry pending review.");
         impact = await BlockedAsync();
-        Assert.Equal((0, 1), (impact["publishedRecords"]!["count"]!.GetValue<int>(), impact["archivedRecords"]!["count"]!.GetValue<int>()));
-        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE records SET state = 'published' WHERE id = '{ada}'");
-        await admin.PublishDirectlyAsync(M2Scenario.Edit(ada, "person", 1, new { name = "Ada" }));
+        Assert.Equal((0, 1, ada), (impact["publishedRecords"]!["count"]!.GetValue<int>(), impact["archivedRecords"]!["count"]!.GetValue<int>(),
+            impact["archivedRecords"]!["ids"]![0]!.GetValue<string>()));
+        await admin.CorrectArchivedAsync(ada, 1, new JsonObject { ["externalId1"] = null }, "The IMDb mapping is retired with the switch.");
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ada));
+        Assert.Equal(0, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}'"));
+
+        // An open reactivation request that would bring a profile value back blocks.
+        var reactivation = await world.Carla.SubmitForReviewAsync(ArchiveScenario.Reactivate(ada, "person", 2, new { name = "Ada", externalId1 = "nm1" }));
+        impact = await BlockedAsync();
+        Assert.Equal((0, 0, 1), (impact["publishedRecords"]!["count"]!.GetValue<int>(), impact["archivedRecords"]!["count"]!.GetValue<int>(), impact["openProposals"]!["count"]!.GetValue<int>()));
+        await world.Carla.WithdrawAsync(reactivation);
 
         // An open proposal blocks.
         var carlas = await world.Carla.SubmitForReviewAsync(Person("new-1", new { name = "Mary", externalId1 = "nm2" }));

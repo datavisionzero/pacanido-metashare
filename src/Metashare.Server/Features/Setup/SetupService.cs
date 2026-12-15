@@ -40,6 +40,9 @@ public sealed class SetupStateEntity
     public DateTimeOffset? LastRestoredAt { get; set; }
 
     public DateTimeOffset? RestoredBackupCreatedAt { get; set; }
+
+    /// <summary>How many active API keys the most recent restore kept: 0 when it revoked them, null without a restore.</summary>
+    public long? RestoredApiKeysKept { get; set; }
 }
 
 internal sealed class SetupStateEntityConfiguration : IEntityTypeConfiguration<SetupStateEntity>

@@ -15,10 +15,13 @@ public static class ModerationActions
     public const string RemoveVersion = "moderation.version_removed";
     public const string TransferReservedHash = "moderation.reserved_hash_transferred";
 
-    /// <summary>Reserved for the external ID strand: correcting an archived record's external ID.</summary>
+    /// <summary>An archived correction that gives an archived record a corrected external ID (and may remove other profile values).</summary>
     public const string CorrectArchivedExternalId = "moderation.archived_external_id_corrected";
 
-    /// <summary>Reserved for the merge strand: merging two published duplicates.</summary>
+    /// <summary>An archived correction that only removes obsolete profile values, including external IDs.</summary>
+    public const string RemoveArchivedProfileValues = "moderation.archived_profile_values_removed";
+
+    /// <summary>Merging two published duplicates (decision record 0020).</summary>
     public const string MergeDuplicates = "moderation.duplicates_merged";
 }
 
@@ -37,8 +40,8 @@ public sealed record ModerationOutcome<T>(T Result, object? Details = null);
 /// writes the audit entry with the reason in the same transaction, so the entry exists exactly when the action
 /// committed. The action itself stores the reason in the record's history (archival, association end) and notifies
 /// whoever it affects through <see cref="Notifications.INotifier"/>. Archive, reactivate, remove a version, and transfer
-/// a reserved OSHash use it here; correcting an archived record's external ID and merging duplicates plug in with
-/// their own <see cref="ModerationActions"/> name.
+/// a reserved OSHash use it here, and so do archived corrections (<see cref="ArchivedCorrectionService"/>) and merges of
+/// published duplicates (<see cref="Merges.MergeService"/>), each with its own <see cref="ModerationActions"/> name.
 /// </summary>
 public sealed class DirectModeration(MetashareDbContext db, MemberWriteGuard guard, AuditLog audit, TimeProvider clock)
 {

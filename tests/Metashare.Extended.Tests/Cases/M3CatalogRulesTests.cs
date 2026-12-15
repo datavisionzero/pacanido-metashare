@@ -10,8 +10,8 @@ namespace Metashare.Extended.Tests.Cases;
 
 /// <summary>
 /// External ID claims and share requirements through the real web API (M3-02). Claims are held in PostgreSQL by open
-/// proposals and by published and archived records. Archival has no workflow yet (M3 archival strand), so retention
-/// is shown by setting <c>records.state</c> directly.
+/// proposals and by published and archived records; archival and reactivation run through the real moderation
+/// endpoints, and permanent deletion through the archive retention worker.
 /// </summary>
 public sealed class M3CatalogRulesTests(PostgresFixture postgres)
 {
@@ -41,6 +41,8 @@ public sealed class M3CatalogRulesTests(PostgresFixture postgres)
         Assert.Equal(("external_id_pending", "new-1", "externalId1"), (issue.Code, issue.Ref, issue.Field));
         Assert.DoesNotContain("carla", issue.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(carlas.ToString(), issue.Message, StringComparison.OrdinalIgnoreCase);
+        // The holder is only a neutral marker: no submission, member, record, or title.
+        Assert.Equal("""{"kind":"pending_proposal"}""", issue.Holder!.ToJsonString());
         Assert.Null(pending.PreviewToken);
 
         // Another case, other leading zeros, another system, and another record type are all different IDs.
@@ -57,13 +59,21 @@ public sealed class M3CatalogRulesTests(PostgresFixture postgres)
         var taken = Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors);
         Assert.Equal("external_id_taken", taken.Code);
         Assert.Contains(ada, taken.Message, StringComparison.Ordinal);
+        // A published holder is named with its type and display name.
+        Assert.Equal(("record", ada, "person", "published", "Ada Lovelace"), (taken.Holder!["kind"]!.GetValue<string>(), taken.Holder["recordId"]!.GetValue<string>(),
+            taken.Holder["type"]!.GetValue<string>(), taken.Holder["state"]!.GetValue<string>(), taken.Holder["name"]!.GetValue<string>()));
 
-        // An archived record keeps its claim (state set directly: the archival workflow is another M3 strand).
-        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE records SET state = 'archived' WHERE id = '{ada}'");
+        // A real archival keeps the claim, and so does the reactivation that brings the record back.
+        await world.Admin.ArchiveAsync(ada, "Archived while its sources are checked.");
         var archived = Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors);
         Assert.Equal("external_id_taken", archived.Code);
         Assert.Contains("archived", archived.Message, StringComparison.Ordinal);
+        // An archived holder is named by ID and type only.
+        Assert.Equal($$"""{"kind":"record","recordId":"{{ada}}","type":"person","state":"archived"}""", archived.Holder!.ToJsonString());
         Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}'"));
+        await world.Admin.ReactivateAsync(ada, "The sources confirm the record.");
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}' AND external_id = 'nm0001'"));
+        Assert.Equal("external_id_taken", Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors).Code);
 
         // Withdrawal and rejection release every claim of the submission.
         await world.Cleo.WithdrawAsync(cleos);
@@ -205,11 +215,32 @@ public sealed class M3CatalogRulesTests(PostgresFixture postgres)
             new { values = new JsonObject { [ShareSettings.CatalogRequirements.Key] = new JsonObject() } }, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("unknown_setting", Assert.Single(generic.Fields!).Code);
 
-        // The preview counts published videos that do not meet the new requirement.
+        // Open proposals: a new video without a studio and an edit that clears a studio would fail the new requirement;
+        // a new video with a studio and an edit of a video that never had one would not.
+        var noStudio = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("n1", "video", new { title = "Open reel" }));
+        var clearing = await world.Cleo.SubmitForReviewAsync(M2Scenario.Edit(ids["new-2"], "video", 1, new { title = "With studio", description = "Studio dropped." }));
+        var withStudio = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("n2", "video", new { title = "Closed reel", studioIds = new[] { ids["new-s"] } }));
+        var untouched = await world.Cleo.SubmitForReviewAsync(M2Scenario.Edit(ids["new-1"], "video", 1, new { title = "Without studio", description = "Still none." }));
+
+        // The preview counts published videos that do not meet the new requirement and the open proposals it sends to manual review.
         var preview = await world.Admin.PostJsonAsync($"{ProfileScenario.RequirementsPath}/preview", new { requirements = new { video = new[] { "studioIds" } } });
         Assert.Equal(1, preview["incompletePublished"]!["video"]!["count"]!.GetValue<int>());
         Assert.Equal(ids["new-1"], preview["incompletePublished"]!["video"]!["ids"]![0]!.GetValue<string>());
+        var affected = preview["openProposals"]!;
+        Assert.Equal(2, affected["count"]!.GetValue<int>());
+        Assert.Equal(new[] { (noStudio.ToString(), "Open reel"), (clearing.ToString(), "With studio") }.Order(),
+            affected["items"]!.AsArray().Select(i => (i!["submissionId"]!.GetValue<string>(), i["title"]!.GetValue<string>())).Order());
+        Assert.Equal(0, (await world.Admin.PostJsonAsync($"{ProfileScenario.RequirementsPath}/preview", new { requirements = new { } }))["openProposals"]!["count"]!.GetValue<int>());
         await world.Admin.SetRequirementsAsync(new JsonObject { ["video"] = new JsonArray("studioIds") });
+        // Saving flags exactly the proposals the preview named.
+        foreach (var (submission, flagged) in new[] { (noStudio, true), (clearing, true), (withStudio, false), (untouched, false) })
+        {
+            Assert.Equal(flagged, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM submissions WHERE id = '{submission}' AND manual_review_requirement = 'conflict_found'") == 1);
+        }
+        foreach (var submission in new[] { noStudio, clearing, withStudio, untouched })
+        {
+            await (submission == noStudio || submission == withStudio ? world.Carla : world.Cleo).WithdrawAsync(submission);
+        }
         Assert.Equal(1, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM audit_log WHERE action = 'setting.changed' AND subject_id = 'catalog.requirements'"));
 
         // A new video needs a studio.
