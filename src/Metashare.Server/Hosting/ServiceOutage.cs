@@ -42,7 +42,7 @@ public static class ServiceOutage
     }
 
     public static MetashareException ToException() =>
-        new(ErrorKind.Unavailable, "service_unavailable", "The share is temporarily unavailable. Try again shortly.")
+        new(ErrorKind.Unavailable, "temporarily_unavailable", "The share is temporarily unavailable. Try again shortly.")
         {
             RetryAfterSeconds = RetryAfterSeconds,
         };
