@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, e2e, ops, conformance, client, reference-provider]
+        suite: [integration, e2e, ops, upgrade, conformance, client, reference-provider]
     steps:
       - name: Check out
         uses: actions/checkout@v7

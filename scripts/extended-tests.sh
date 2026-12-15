@@ -8,6 +8,8 @@
 #   scripts/extended-tests.sh integration -- --filter "Case=M1-07"
 #   scripts/extended-tests.sh e2e -- --grep M1-02  browser flows with Playwright (Chromium)
 #   scripts/extended-tests.sh ops                  release image, Compose deployment, and installation checks
+#   scripts/extended-tests.sh upgrade              updates from an earlier commit, failed migrations, rollback, and
+#                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
 #   scripts/extended-tests.sh client               the real pinned pacanido client against a test share (M4-11 to M4-13)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
@@ -24,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration e2e ops conformance client)
+AVAILABLE_SUITES=(integration e2e ops upgrade conformance client)
 OPT_IN_SUITES=(reference-provider)
 PLANNED_SUITES=(load)
 
@@ -159,11 +161,21 @@ suite_e2e() {
 # --- end of e2e suite ---
 
 # ---- ops suite: release image, Compose deployment, installation over HTTPS (tests/ops) ----------------------------
-# Extra arguments select scenarios: image, cli, caddy, proxy. Example: scripts/extended-tests.sh ops -- caddy
+# Extra arguments select scenarios: image, cli, caddy, proxy, guide. Example: scripts/extended-tests.sh ops -- guide
 suite_ops() {
   RESULTS_DIR="$results/ops" tests/ops/run.sh "$@"
 }
 # ---- end of ops suite ----------------------------------------------------------------------------------------------
+
+# ---- upgrade suite: updates and recovery with the Compose deployment (tests/ops, decision record 0030) -------------
+# Builds the release image of the checkout and of an earlier commit (OPS_UPGRADE_FROM, default the M4 milestone commit,
+# fetched from origin when a shallow checkout lacks it), then runs the scenarios upgrade and pgmajor. Extra arguments
+# select scenarios. Example: scripts/extended-tests.sh upgrade -- pgmajor
+suite_upgrade() {
+  if [[ $# -eq 0 ]]; then set -- upgrade pgmajor; fi
+  RESULTS_DIR="$results/upgrade" tests/ops/run.sh "$@"
+}
+# ---- end of upgrade suite ------------------------------------------------------------------------------------------
 
 suites=()
 extra=()
