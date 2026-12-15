@@ -1,7 +1,7 @@
 import { ChevronDown, CircleUser, KeyRound, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { useSignOut, type Member } from '../../api';
-import { Menu, useToast } from '../../components';
+import { useProfilePicture, useSignOut, type Member } from '../../api';
+import { ArtworkImage, Menu, useToast } from '../../components';
 import { ACCOUNT_PATH, API_ACCESS_PATH } from '../navigation';
 import { roleLabel } from '../roles';
 import { memberName } from '../useSession';
@@ -19,6 +19,8 @@ export function AccountMenu({ member }: { member: Member }) {
   const navigate = useNavigate();
   const toast = useToast();
   const name = memberName(member);
+  const picture = useProfilePicture();
+  const pictureId = picture.data?.imageId ?? null;
 
   return (
     <Menu
@@ -27,7 +29,11 @@ export function AccountMenu({ member }: { member: Member }) {
       trigger={
         <>
           <span className="avatar" aria-hidden="true">
-            {initials(name)}
+            {pictureId ? (
+              <ArtworkImage key={pictureId} id={pictureId} variant="full" ratio={1} fit="cover" />
+            ) : (
+              initials(name)
+            )}
           </span>
           <ChevronDown aria-hidden="true" className="account-chevron" />
         </>

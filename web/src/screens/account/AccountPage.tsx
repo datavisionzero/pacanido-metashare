@@ -15,6 +15,7 @@ import {
   useToast,
 } from '../../components';
 import { EmailChangeForm } from './EmailChangeForm';
+import { ProfilePictureSection } from './ProfilePictureSection';
 import { DeletionSection } from './security/DeletionSection';
 import { SecuritySections } from './security/SecuritySections';
 import { fieldMessage, securityErrorMessage } from './security/securityMessages';
@@ -45,6 +46,7 @@ export function AccountPage() {
       ) : (
         <>
           <ProfileSection account={account.data} />
+          <ProfilePictureSection />
           <EmailSection account={account.data} />
           <SecuritySections />
           <section className="section" aria-labelledby="account-api-heading">
