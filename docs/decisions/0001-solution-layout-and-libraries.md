@@ -44,6 +44,8 @@ Every other path serves the built web app with a fallback to `index.html`.
 
 **Libraries.** EF Core 10 with Npgsql and snake_case naming for mapping and queries, raw SQL where locking or search needs it. xUnit and Testcontainers for .NET tests. React 19, React Router, TanStack Query, lucide-react icons, and plain CSS with design tokens. Vitest, ESLint, Prettier, and Playwright for the web app. Central package management with lock files for NuGet and `package-lock.json` for npm. Nullable reference types, analyzers, and warnings as errors are on for all projects.
 
+Added with M2: `react-markdown` with `remark-gfm` renders community documents and the landing text from Markdown without raw HTML, and `qrcode-generator` draws the two-factor enrollment code in the browser so the secret never leaves the page.
+
 Alternatives considered: a single project (rejected because pure rules need fast tests without a database), ASP.NET Core Identity stores (rejected in record 0004), a component library (rejected because the [UI study](../../design/concept/README.md) needs few custom components).
 
 ## Consequences
