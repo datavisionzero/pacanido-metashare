@@ -13,6 +13,7 @@ import type {
   AddVersionRequest,
   AddVersionResult,
   ApiKeyList,
+  ApiUsage,
   ApproveResult,
   CatalogCollection,
   CatalogPage,
@@ -88,6 +89,7 @@ export const api = {
     apiRequest<CreatedApiKey>('POST', paths.apiKeys, { body }),
 
   revokeApiKey: (id: string) => apiRequest<undefined>('DELETE', paths.apiKey(id)),
+  getApiUsage: (signal?: AbortSignal) => apiRequest<ApiUsage>('GET', paths.apiUsage, { signal }),
 
   getHome: (signal?: AbortSignal) => apiRequest<HomeSummary>('GET', paths.home, { signal }),
 

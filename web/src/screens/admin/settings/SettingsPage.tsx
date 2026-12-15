@@ -67,6 +67,8 @@ const GROUP_INTROS: Record<string, string> = {
   security:
     'Who must use two-factor authentication, and how long members can cancel an account deletion. After a stricter policy, members it newly covers must set up two-factor authentication at their next request before they can continue.',
   audit: 'How long the audit log keeps each entry.',
+  api_access:
+    'Requests per member and day (UTC), shared by all of a member’s keys and both APIs. 0 turns API access off for the role, and its keys get HTTP 403. A change applies to the next request against today’s count. Web sessions never count and stay usable.',
   member_profiles: 'What members can show about themselves.',
 };
 

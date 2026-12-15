@@ -1,0 +1,264 @@
+{
+  "title": "A read-only connection",
+  "description": "What a pacanido library or another read-only client does with a key that has only Read. Every path is relative to the share's API base URL, here https://share.example/api/. Every request with a valid key counts once against the member's daily allowance.",
+  "exchanges": [
+    {
+      "name": "Check the key and the share without sending library data",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9999",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "apiVersion": "1",
+          "name": "Example share",
+          "authentication": "bearer",
+          "capabilities": [
+            "hashLookup",
+            "batchLookup",
+            "catalog",
+            "search",
+            "artwork"
+          ],
+          "profiles": [
+            "*"
+          ],
+          "hashAlgorithms": [
+            "oshash"
+          ],
+          "maxBatchSize": 100,
+          "collections": [
+            "categories",
+            "genres",
+            "people",
+            "sources",
+            "studios",
+            "tags",
+            "videos"
+          ],
+          "filters": {
+            "videos": [
+              "publishedOn"
+            ]
+          }
+        }
+      },
+      "note": "profiles is [\"*\"] while the built-in Standard profile is active: the share sends only standard fields, which every library profile can import. artwork appears only while the administrator has artwork switched on."
+    },
+    {
+      "name": "The same request on a share with a custom profile",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9998",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "apiVersion": "1",
+          "name": "Example share",
+          "authentication": "bearer",
+          "capabilities": [
+            "hashLookup",
+            "batchLookup",
+            "catalog",
+            "search"
+          ],
+          "profiles": [
+            "org.example.archive"
+          ],
+          "hashAlgorithms": [
+            "oshash"
+          ],
+          "maxBatchSize": 100,
+          "collections": [
+            "categories",
+            "genres",
+            "people",
+            "sources",
+            "studios",
+            "tags",
+            "videos"
+          ],
+          "filters": {
+            "videos": [
+              "publishedOn"
+            ]
+          },
+          "profileRevisions": {
+            "org.example.archive": 3
+          }
+        }
+      },
+      "note": "Only a library on profile org.example.archive at revision 3 or later can connect. A fresh pacanido installation can install revision 3 directly. Artwork is switched off on this share, so artwork is not advertised."
+    },
+    {
+      "name": "Look up one file",
+      "operationId": "lookupFile",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "hashes": {
+            "oshash": "00000000000000a1"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9997",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "confidence": "exact",
+          "document": {
+            "schemaVersion": "1",
+            "video": {
+              "id": "exvideo000000001",
+              "title": "Harbor Lights",
+              "publishedOn": "2026-03-14",
+              "sourceId": "exsource00000001"
+            },
+            "people": [
+              {
+                "id": "experson00000001",
+                "name": "Rowan Example"
+              }
+            ],
+            "credits": [
+              {
+                "videoId": "exvideo000000001",
+                "personId": "experson00000001",
+                "role": "Actor",
+                "sortOrder": 0
+              }
+            ],
+            "studios": [
+              {
+                "id": "exstudio00000001",
+                "name": "Northwind Pictures",
+                "ownerPersonId": "experson00000001"
+              }
+            ],
+            "sources": [
+              {
+                "id": "exsource00000001",
+                "name": "Example Broadcast"
+              }
+            ],
+            "associatedIds": [
+              "exstudio00000001"
+            ],
+            "versions": [
+              {
+                "hashes": {
+                  "oshash": "00000000000000a1"
+                },
+                "versionLabel": "1080p"
+              }
+            ]
+          }
+        }
+      },
+      "note": "The match carries the complete document with each linked record once, the studio owner included, and only the matching version without its version ID."
+    },
+    {
+      "name": "A file the share does not know",
+      "operationId": "lookupFile",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "hashes": {
+            "oshash": "00000000000000b2"
+          }
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9996",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "no_match",
+          "message": "No published file version matches this file."
+        }
+      },
+      "note": "Unknown, blocked, and reserved hashes all answer 404 and cannot be told apart. The share keeps no record of the unknown hash."
+    },
+    {
+      "name": "A key without Read",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_CONFIRM_ONLY_KEY"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9995",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "insufficient_scope",
+          "message": "This API key needs the read permission for this operation."
+        }
+      },
+      "note": "Every Metadata Source API operation needs Read, discovery and artwork included."
+    },
+    {
+      "name": "No key",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {}
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "WWW-Authenticate": "Bearer"
+        },
+        "body": {
+          "code": "authentication_required",
+          "message": "Send a personal API key in the Authorization header as a bearer token."
+        }
+      },
+      "note": "A request without a valid key does not count against any allowance."
+    }
+  ]
+}

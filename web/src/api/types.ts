@@ -160,6 +160,15 @@ export interface CreateApiKeyRequest {
   expiresAt?: string;
 }
 
+/** Today's personal API allowance (vision: daily API request limit). A limit of 0 means the role has no API access. */
+export interface ApiUsage {
+  limit: number;
+  used: number;
+  remaining: number;
+  /** The next midnight UTC, when the count starts again. */
+  resetsAt: string;
+}
+
 export interface CreatedApiKey {
   key: ApiKey;
   /** Returned only once, in the creation response. */

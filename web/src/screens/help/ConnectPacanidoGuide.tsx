@@ -1,0 +1,118 @@
+import { Link } from 'react-router';
+import { ArrowLeft } from 'lucide-react';
+import { useApiKeys } from '../../api';
+import { API_ACCESS_PATH } from '../../app/navigation';
+import { useDocumentTitle } from '../../app/useSession';
+import { CopyField } from '../../components';
+import { ConnectionProfile } from '../account/ConnectionProfile';
+import { INTEGRATION_GUIDE } from '../account/apiDocs';
+import './Help.css';
+
+/** Help → Connect pacanido: the walkthrough the vision places in Help, linked from API access. */
+export function ConnectPacanidoGuide() {
+  useDocumentTitle('Connect pacanido');
+  const keys = useApiKeys();
+
+  return (
+    <div className="page page-narrow help-guide">
+      <Link to="/help" className="quiet-link help-back">
+        <ArrowLeft aria-hidden="true" /> Help &amp; community rules
+      </Link>
+      <div className="page-heading">
+        <h1>Connect pacanido</h1>
+        <p>
+          Use this share as a metadata source for a pacanido library. pacanido sends only the OSHash
+          of each file. File names, paths, and videos stay on your computer.
+        </p>
+      </div>
+
+      <section className="section" aria-labelledby="guide-key-heading">
+        <h2 id="guide-key-heading">1. Create a key with Read</h2>
+        <p>
+          On <Link to={API_ACCESS_PATH}>API access</Link>, create a key named after the library and
+          select only <strong>Read</strong>. Copy its secret: it is shown once.
+        </p>
+      </section>
+
+      <section className="section" aria-labelledby="guide-source-heading">
+        <h2 id="guide-source-heading">2. Add the share in pacanido</h2>
+        {keys.data && <CopyField label="Server URL" value={keys.data.apiBaseUrl} />}
+        <ol className="steps">
+          <li>
+            Open <strong>Metadata sources → Add source → Connect an API source</strong>.
+          </li>
+          <li>Paste the server URL above and the key’s secret.</li>
+          <li>
+            Select the libraries and choose <strong>Remote lookup</strong>. Leave automatic import
+            off until you have checked the first suggestions.
+          </li>
+        </ol>
+      </section>
+
+      <section className="section" aria-labelledby="guide-profile-heading">
+        <h2 id="guide-profile-heading">3. Check the profile</h2>
+        <p className="text-secondary">
+          A profile defines a library’s custom fields. With the <strong>Standard</strong> profile
+          the share sends only standard fields, which every library can import. With a{' '}
+          <strong>custom</strong> profile pacanido checks the profile ID and revision before it
+          connects: install the same profile file first. A newer revision from the share installs
+          directly, also on a fresh installation.
+        </p>
+        <ConnectionProfile />
+      </section>
+
+      <section className="section" aria-labelledby="guide-recheck-heading">
+        <h2 id="guide-recheck-heading">4. Recheck weekly</h2>
+        <p className="text-secondary">
+          pacanido asks about each file once, then again only when you ask or at the recheck
+          interval. A video often appears here before anyone adds its file version. With a weekly
+          recheck your library finds such a match within a week.
+        </p>
+      </section>
+
+      <section className="section" aria-labelledby="guide-trouble-heading">
+        <h2 id="guide-trouble-heading">If the connection fails</h2>
+        <table className="table">
+          <caption className="visually-hidden">What pacanido’s error means</caption>
+          <thead>
+            <tr>
+              <th scope="col">pacanido reports</th>
+              <th scope="col">What to do</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">401</th>
+              <td>The key is mistyped, expired, or revoked. Create a new key.</td>
+            </tr>
+            <tr>
+              <th scope="row">403</th>
+              <td>
+                The key lacks Read, your account is restricted, or API access is off for your role.
+                Check <Link to={API_ACCESS_PATH}>API access</Link>.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">429</th>
+              <td>
+                Today’s requests are used up. They reset at midnight UTC. If pacanido stopped the
+                connection, resume it after the reset.
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">503</th>
+              <td>The share is briefly unavailable. pacanido tries again later.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="text-meta">
+          Building your own client? Read the{' '}
+          <a href={INTEGRATION_GUIDE.href} target="_blank" rel="noreferrer">
+            integration guide
+          </a>
+          .
+        </p>
+      </section>
+    </div>
+  );
+}

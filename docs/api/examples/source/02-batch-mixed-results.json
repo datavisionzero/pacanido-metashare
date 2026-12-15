@@ -1,0 +1,383 @@
+{
+  "title": "A batch with mixed results",
+  "description": "One batch request answers each item by its request-local ID, in any order. The whole batch costs one request against the daily allowance, whatever the number of items.",
+  "exchanges": [
+    {
+      "name": "Look up five files in one request",
+      "operationId": "lookupFiles",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000a1"
+              }
+            },
+            {
+              "id": 1,
+              "hashes": {
+                "oshash": "00000000000000b2"
+              }
+            },
+            {
+              "id": 2,
+              "hashes": {
+                "oshash": "00000000000000a1"
+              }
+            },
+            {
+              "id": 3,
+              "hashes": {
+                "oshash": "00000000000000c3"
+              }
+            },
+            {
+              "id": 4,
+              "hashes": {
+                "oshash": "00000000000000d4"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "results": [
+            {
+              "id": 1,
+              "status": "missing"
+            },
+            {
+              "id": 0,
+              "status": "match",
+              "match": {
+                "confidence": "exact",
+                "document": {
+                  "schemaVersion": "1",
+                  "video": {
+                    "id": "exvideo000000001",
+                    "title": "Harbor Lights",
+                    "publishedOn": "2026-03-14",
+                    "sourceId": "exsource00000001"
+                  },
+                  "people": [
+                    {
+                      "id": "experson00000001",
+                      "name": "Rowan Example"
+                    }
+                  ],
+                  "credits": [
+                    {
+                      "videoId": "exvideo000000001",
+                      "personId": "experson00000001",
+                      "role": "Actor",
+                      "sortOrder": 0
+                    }
+                  ],
+                  "studios": [
+                    {
+                      "id": "exstudio00000001",
+                      "name": "Northwind Pictures",
+                      "ownerPersonId": "experson00000001"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "id": "exsource00000001",
+                      "name": "Example Broadcast"
+                    }
+                  ],
+                  "associatedIds": [
+                    "exstudio00000001"
+                  ],
+                  "versions": [
+                    {
+                      "hashes": {
+                        "oshash": "00000000000000a1"
+                      },
+                      "versionLabel": "1080p"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": 2,
+              "status": "match",
+              "match": {
+                "confidence": "exact",
+                "document": {
+                  "schemaVersion": "1",
+                  "video": {
+                    "id": "exvideo000000001",
+                    "title": "Harbor Lights",
+                    "publishedOn": "2026-03-14",
+                    "sourceId": "exsource00000001"
+                  },
+                  "people": [
+                    {
+                      "id": "experson00000001",
+                      "name": "Rowan Example"
+                    }
+                  ],
+                  "credits": [
+                    {
+                      "videoId": "exvideo000000001",
+                      "personId": "experson00000001",
+                      "role": "Actor",
+                      "sortOrder": 0
+                    }
+                  ],
+                  "studios": [
+                    {
+                      "id": "exstudio00000001",
+                      "name": "Northwind Pictures",
+                      "ownerPersonId": "experson00000001"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "id": "exsource00000001",
+                      "name": "Example Broadcast"
+                    }
+                  ],
+                  "associatedIds": [
+                    "exstudio00000001"
+                  ],
+                  "versions": [
+                    {
+                      "hashes": {
+                        "oshash": "00000000000000a1"
+                      },
+                      "versionLabel": "1080p"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": 4,
+              "status": "missing"
+            },
+            {
+              "id": 3,
+              "status": "retry"
+            }
+          ]
+        }
+      },
+      "note": "Items 0 and 2 repeat a hash under different IDs and get the same match. Item 1 is unknown and item 4 is blocked: both are missing. Item 3 matched a large document that did not fit the 8 MiB response, so it is deferred as retry. A failure is never reported as missing."
+    },
+    {
+      "name": "Send only the deferred item again",
+      "operationId": "lookupFiles",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 3,
+              "hashes": {
+                "oshash": "00000000000000c3"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9989",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "results": [
+            {
+              "id": 3,
+              "status": "match",
+              "match": {
+                "confidence": "exact",
+                "document": {
+                  "schemaVersion": "1",
+                  "video": {
+                    "id": "exvideo000000003",
+                    "title": "Lantern Season",
+                    "publishedOn": "2025-11-02"
+                  },
+                  "versions": [
+                    {
+                      "hashes": {
+                        "oshash": "00000000000000c3"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "note": "Retry only items marked retry. Completed items, misses included, stay as they are."
+    },
+    {
+      "name": "An item with a malformed hash",
+      "operationId": "lookupFiles",
+      "requestConformsToContract": false,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000a1"
+              }
+            },
+            {
+              "id": 1,
+              "hashes": {
+                "oshash": "not-a-hash"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9988",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "results": [
+            {
+              "id": 0,
+              "status": "match",
+              "match": {
+                "confidence": "exact",
+                "document": {
+                  "schemaVersion": "1",
+                  "video": {
+                    "id": "exvideo000000001",
+                    "title": "Harbor Lights",
+                    "publishedOn": "2026-03-14",
+                    "sourceId": "exsource00000001"
+                  },
+                  "people": [
+                    {
+                      "id": "experson00000001",
+                      "name": "Rowan Example"
+                    }
+                  ],
+                  "credits": [
+                    {
+                      "videoId": "exvideo000000001",
+                      "personId": "experson00000001",
+                      "role": "Actor",
+                      "sortOrder": 0
+                    }
+                  ],
+                  "studios": [
+                    {
+                      "id": "exstudio00000001",
+                      "name": "Northwind Pictures",
+                      "ownerPersonId": "experson00000001"
+                    }
+                  ],
+                  "sources": [
+                    {
+                      "id": "exsource00000001",
+                      "name": "Example Broadcast"
+                    }
+                  ],
+                  "associatedIds": [
+                    "exstudio00000001"
+                  ],
+                  "versions": [
+                    {
+                      "hashes": {
+                        "oshash": "00000000000000a1"
+                      },
+                      "versionLabel": "1080p"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "id": 1,
+              "status": "error"
+            }
+          ]
+        }
+      },
+      "note": "An invalid item is a permanent error for that item only. Fix the item instead of retrying it. This request deliberately breaks the contract's item pattern."
+    },
+    {
+      "name": "Duplicate item IDs",
+      "operationId": "lookupFiles",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000a1"
+              }
+            },
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000b2"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9987",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "invalid_request",
+          "message": "Each item id may appear only once in a batch."
+        }
+      },
+      "note": "Duplicate IDs, an ID outside 0 to 99, more than 100 items, or a body over 64 KiB reject the whole batch."
+    }
+  ]
+}

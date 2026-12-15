@@ -8,6 +8,7 @@
 !src/
 !tests/Metashare.TestHost/
 !web/
+!docs/api/
 
 **/bin/
 **/obj/

@@ -1,0 +1,104 @@
+{
+  "title": "The daily allowance",
+  "description": "All keys of a member share one daily allowance across both APIs. Each response carries the X-RateLimit headers, so a client can pause until the reset without spending a request to check. X-RateLimit-Reset is the next midnight UTC in Unix seconds, here 2026-12-16T00:00:00Z.",
+  "exchanges": [
+    {
+      "name": "The last request of the day",
+      "operationId": "lookupFiles",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000b2"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "results": [
+            {
+              "id": 0,
+              "status": "missing"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Used up",
+      "operationId": "lookupFiles",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/lookup/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "items": [
+            {
+              "id": 0,
+              "hashes": {
+                "oshash": "00000000000000b2"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 429,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "1797379200",
+          "Retry-After": "3600"
+        },
+        "body": {
+          "code": "daily_limit_reached",
+          "message": "The daily API allowance of 10,000 requests is used up. It resets at midnight UTC. The web app stays available."
+        }
+      },
+      "note": "Retry-After counts the seconds until midnight UTC; here the request was sent at 23:00 UTC. Refused requests do not count. Discovery and artwork answer the same way. pacanido honours a Retry-After of up to 24 hours, but stops a connection after five consecutive fully failed lookup requests."
+    },
+    {
+      "name": "A role whose limit is 0",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "X-RateLimit-Limit": "0",
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "api_access_disabled",
+          "message": "API access is switched off for your role on this share. The web app stays available."
+        }
+      },
+      "note": "An administrator set the role's daily limit to 0. This is not temporary, so do not retry until the member reports that access is back."
+    }
+  ]
+}

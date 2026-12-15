@@ -39,7 +39,7 @@ public static partial class ShareSettings
 
         private static ShareSetting<int> Limit(Role role, string members) => new(
             "api.daily_limit." + role.ToWire(), DefaultDailyApiRequests,
-            $"API requests each of the {members} can make per day (UTC), shared by all their keys and both APIs. Zero disables API access for the role.",
+            $"Requests each of the {members} can make per day. 0 turns their API access off.",
             v => v is >= 0 and <= MaxDailyApiRequests ? null : $"Choose 0 to {MaxDailyApiRequests:N0} requests per day.");
     }
 }

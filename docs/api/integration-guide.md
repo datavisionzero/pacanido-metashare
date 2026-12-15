@@ -1,0 +1,113 @@
+# Integration guide
+
+A Metashare share offers two bearer APIs under one base URL. This guide covers what both have in common: keys, permissions, the daily allowance, errors, examples, and versions. The API guides and contracts cover the details.
+
+| API | Path | Contract | Purpose |
+|---|---|---|---|
+| Metadata Source API | `v1/` | pacanido Metadata Source **1.0.0-draft.8**, [guide](metadata-source.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json) | Read-only lookups, browsing, search, and artwork for pacanido libraries |
+| Contribution API | `contributions/v1/` | **1.0.0-draft.1**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Submitting and following catalog work from an external editor |
+
+Every share serves this documentation for its installed version at `https://<share>/api-docs/`, for example `https://<share>/api-docs/integration-guide.md`. The files are the same as `docs/api/` in the Metashare repository at the release tag.
+
+## Connect
+
+- **Base URL.** `https://<share>/api/`. Clients append the paths above directly. API requests never redirect and never need a browser session or cookie.
+- **Key.** Members create personal keys on the **API access** page in the account menu of the web app. A key looks like `mshr_<key id>_<secret>`, and the secret is shown once. Send it on every request, discovery included: `Authorization: Bearer <key>`. Never put a key in a URL.
+- **One key per application.** Members can then revoke one application without interrupting the others. To rotate a key, they create a replacement, switch the application, check its **Last used** time on the API access page, and revoke the old key.
+- **Check before working.** `GET v1/capabilities` and `GET contributions/v1/capabilities` confirm access, the active profile, and the effective rights without sending library data or creating a draft.
+
+## Key permissions
+
+Members choose the permissions of each key. Only **Read** is selected by default.
+
+| Permission | Allows | Lowest role |
+|---|---|---|
+| Read | Every Metadata Source API operation: discovery, single and batch lookup, browsing, search, and approved artwork | Reader |
+| Confirm | Confirming OSHash matches with optional consented technical details, reporting incorrect matches, reading one's own reports | Reader |
+| Contribute | Previewing and submitting new records and edits, adding OSHashes and file versions, uploading images, requesting reassignment, archival, or reactivation | Contributor |
+| Manage submissions | Drafts, following one's own submissions, feedback and replies, withdrawal | Contributor |
+
+Revising a submission and submitting a draft need **Contribute and Manage submissions**. Contribution API discovery and record reads accept any one permission, so every key can learn its own rights. The [Contribution API guide](contribution-v1.md#authentication-and-key-permissions) lists the permissions of each operation, and its contract states them per operation as `x-metashare-permissions`.
+
+| Application | Recommended permissions |
+|---|---|
+| pacanido library (Metadata Source connection) | Read |
+| Confirming or reporting matches | Read, Confirm |
+| Editor that submits and follows proposals | Read, Contribute, Manage submissions |
+
+On every request the share intersects the key's permissions with the owner's **current** role and account restrictions. A demotion applies to the next request. A promotion never adds permissions to an existing key. An expired or revoked key answers 401 at once. Reviewing other members' submissions, resolving reports, merging records, and administering the share stay in the web app: no personal key reaches them, not even an Administrator's.
+
+## Daily allowance
+
+Each member has one request counter per UTC day, shared by all their keys and both APIs. The administrator sets the limit per role, 10,000 by default. Every request with a valid key counts once, whatever its result: discovery, lookups that miss, artwork, retries, and errors. A batch of up to 100 hashes counts once. For example, looking up 1,000 files in ten full batches and loading 200 images costs 210 requests. Requests without a valid key, and requests the allowance refuses, do not count. The web app never counts.
+
+Every counted response carries these headers, and so do 429 and 403 `api_access_disabled`:
+
+| Header | Value |
+|---|---|
+| `X-RateLimit-Limit` | The daily limit of the member's current role |
+| `X-RateLimit-Remaining` | Requests left today |
+| `X-RateLimit-Reset` | The next reset, midnight UTC, in Unix seconds |
+| `Retry-After` | On 429 only: seconds until midnight UTC |
+
+- **Used up.** HTTP 429 `daily_limit_reached` until midnight UTC. Pause background work until `X-RateLimit-Reset`; checking earlier only returns 429.
+- **Off for the role.** A role limit of 0 answers HTTP 403 `api_access_disabled` on every request. It is not temporary.
+- **Changes.** A changed limit applies to the next request against the day's count. Changing roles or replacing a key keeps the count.
+
+## Errors
+
+Both APIs answer JSON error bodies with a stable `code` and an English `message`. Source API errors never repeat the submitted hashes. Contribution API errors add field and record references.
+
+| Status | Meaning | Retry |
+|---|---|---|
+| 400 | Malformed request, unsupported field, invalid cursor or date | No, fix the request |
+| 401 | Missing, invalid, expired, or revoked key | No, use a valid key |
+| 403 | The key or role lacks the permission, the account is restricted, or API access is off for the role | No |
+| 404 | No match, unknown record, or no deliverable image | No |
+| 409 | Contribution API: lock, stale revision, or reused operation ID | After refreshing |
+| 413 | Contribution API: upload too large | No |
+| 422 | Contribution API: validation failures, all reported together | After correcting |
+| 429 | Daily allowance used up | After `Retry-After` |
+| 503 | Temporarily unavailable | After `Retry-After` |
+
+A temporary failure is never reported as a miss. The API guides list every code.
+
+## Examples
+
+Each example file holds one or more exchanges, each with the operation ID of its contract, the request, the response, and a note. They use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never match the real key format, fictional names, record IDs that start with `ex`, and synthetic OSHashes that identify no real file. A unit test validates the bodies against the contracts.
+
+| Example | File |
+|---|---|
+| Read-only connection: discovery under the Standard and a custom profile, a match, a miss, missing permission, no key | [examples/source/01-read-only-connection.json](examples/source/01-read-only-connection.json) |
+| Batch with mixed results: match, missing, retry, error, invalid batch | [examples/source/02-batch-mixed-results.json](examples/source/02-batch-mixed-results.json) |
+| Video without a hash: browsing, exact ID search, date filters | [examples/source/03-video-without-hash.json](examples/source/03-video-without-hash.json) |
+| Video without a hash: publishing and editing it | [examples/contribution/08-video-without-hash.json](examples/contribution/08-video-without-hash.json) |
+| Multi-record contribution and a correction: a video with a new studio and person, corrected in the web app and revised by the client | [examples/contribution/01-m4-08-workflow.json](examples/contribution/01-m4-08-workflow.json) |
+| Recovery after a lost response: retries with the same operation ID, after key rotation, and with different content | [examples/contribution/02-idempotent-retry.json](examples/contribution/02-idempotent-retry.json) |
+| Daily allowance: last request, used up, off for the role | [examples/source/04-daily-allowance.json](examples/source/04-daily-allowance.json) |
+
+The [contribution examples](contribution-v1.md) also cover revision conflicts, validation errors, account restrictions, and file versions and matches.
+
+## Privacy
+
+Clients send only what the member chose to share: OSHashes for lookups, and the records, fields, images, and optional hashes of a contribution. Never send file names, paths, video bytes, library IDs, playback data, or private ratings. The share uses an unknown lookup hash only to answer the current request. It keeps no log, cache, or statistic of it.
+
+## Versions and deprecation
+
+- API versions evolve independently of Metashare releases. The path carries the major version (`v1/`, `contributions/v1/`), and discovery reports the contract version.
+- Compatible additions are optional fields, operations, capabilities, and error codes. Clients ignore what they do not know.
+- An incompatible change needs a new major path, such as `contributions/v2/`, beside the old one. The only exception is the Contribution API while it is a draft: incompatible changes between drafts are allowed and are announced in its [release notes](contribution-v1.md#release-notes) and in the Metashare release notes. It becomes **1.0.0** once pacanido or the pacanido Editor has completed a contribution against a share.
+- The Metadata Source API follows pacanido's contract. A new pinned contract version is announced in the Metashare release notes.
+- Deprecations are announced in this guide and in the release notes before removal. Each announcement names what replaces the deprecated part and the release that removes it.
+
+| Deprecated | Replacement | Removed in |
+|---|---|---|
+| None | | |
+
+## Client limitations
+
+These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tracks them.
+
+- **Rechecks.** pacanido asks about each file once and again only on request or at its recheck interval. Choose a weekly recheck, so a file version added later is found within a week.
+- **Large batches.** When matched documents are large, a batch can mark items `retry`. pacanido makes three attempts per item and then reports a failure. Run the lookup again for those files; they are never marked unknown.
+- **Used-up allowance.** pacanido stops a connection after five consecutive fully failed lookup requests. After a 429, resume the connection in pacanido once the allowance resets.

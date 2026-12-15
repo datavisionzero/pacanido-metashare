@@ -1,0 +1,170 @@
+{
+  "title": "A video without a file version",
+  "description": "A video can be published before anyone has a file. Browsing and search return it with an empty versions array. Hash lookup cannot find it until a member adds its first version, and the video keeps its ID then. Contributing such a video is in examples/contribution/08-video-without-hash.json.",
+  "exchanges": [
+    {
+      "name": "Browse videos released in spring 2026",
+      "operationId": "listRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/catalog",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "videos",
+          "limit": 2,
+          "filters": {
+            "publishedFrom": "2026-03-01",
+            "publishedTo": "2026-05-31"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9980",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "items": [
+            {
+              "schemaVersion": "1",
+              "video": {
+                "id": "exvideo000000001",
+                "title": "Harbor Lights",
+                "publishedOn": "2026-03-14",
+                "sourceId": "exsource00000001"
+              },
+              "people": [
+                {
+                  "id": "experson00000001",
+                  "name": "Rowan Example"
+                }
+              ],
+              "credits": [
+                {
+                  "videoId": "exvideo000000001",
+                  "personId": "experson00000001",
+                  "role": "Actor",
+                  "sortOrder": 0
+                }
+              ],
+              "studios": [
+                {
+                  "id": "exstudio00000001",
+                  "name": "Northwind Pictures",
+                  "ownerPersonId": "experson00000001"
+                }
+              ],
+              "sources": [
+                {
+                  "id": "exsource00000001",
+                  "name": "Example Broadcast"
+                }
+              ],
+              "associatedIds": [
+                "exstudio00000001"
+              ],
+              "versions": [
+                {
+                  "hashes": {
+                    "oshash": "00000000000000a1"
+                  },
+                  "versionLabel": "1080p",
+                  "id": "exversion0000001"
+                }
+              ]
+            },
+            {
+              "schemaVersion": "1",
+              "video": {
+                "id": "exvideo000000002",
+                "title": "Tide Tables",
+                "publishedOn": "2026-04-02",
+                "description": "Announced. No file version is known yet."
+              },
+              "versions": []
+            }
+          ],
+          "nextCursor": "EXAMPLE_CURSOR_1"
+        }
+      },
+      "note": "Videos are ordered by release date, then title and ID; undated videos come last and are excluded while a date filter is set. Catalog items carry every published version with its ID. The cursor belongs to this collection and filter."
+    },
+    {
+      "name": "Find it by its exact ID",
+      "operationId": "searchRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/search",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "videos",
+          "query": "exvideo000000002",
+          "limit": 10
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9979",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "items": [
+            {
+              "schemaVersion": "1",
+              "video": {
+                "id": "exvideo000000002",
+                "title": "Tide Tables",
+                "publishedOn": "2026-04-02",
+                "description": "Announced. No file version is known yet."
+              },
+              "versions": []
+            }
+          ]
+        }
+      },
+      "note": "The last page has no nextCursor."
+    },
+    {
+      "name": "A reversed date range",
+      "operationId": "listRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/catalog",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "videos",
+          "limit": 10,
+          "filters": {
+            "publishedFrom": "2026-05-31",
+            "publishedTo": "2026-03-01"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9978",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "invalid_request",
+          "message": "publishedFrom must not be after publishedTo."
+        }
+      }
+    }
+  ]
+}

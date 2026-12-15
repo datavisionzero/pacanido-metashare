@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Net.Http.Headers;
 
@@ -18,9 +19,14 @@ public static class WebAppHosting
             app.Logger.LogInformation("No web app found in {WebRoot}; serving the APIs only", root);
             return;
         }
+        // The API guides under /api-docs/ are Markdown. Browsers show text/plain inline, while text/markdown is often
+        // downloaded instead (decision record 0024).
+        var contentTypes = new FileExtensionContentTypeProvider();
+        contentTypes.Mappings[".md"] = "text/plain; charset=utf-8";
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(root),
+            ContentTypeProvider = contentTypes,
             OnPrepareResponse = ctx =>
             {
                 // Vite fingerprints everything under assets/, so those files never change.
