@@ -502,6 +502,22 @@ public sealed class ProposalEvaluator(
         {
             errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
         }
+        // A record withheld after a content report cannot gain new links; links the record already had stay hidden.
+        if (!restricted.IsEmpty)
+        {
+            foreach (var item in normalized)
+            {
+                var existing = item.Action.LocksRecord() && known.TryGetValue(item.Ref, out var current)
+                    ? RecordLinks.Of(item.Type, JsonNode.Parse(current.Document)!.AsObject()).Select(l => l.TargetId).ToHashSet(StringComparer.Ordinal)
+                    : [];
+                foreach (var link in RecordLinks.Of(item.Type, item.Document).Where(l => restricted.IsWithheld(l.TargetId) && !existing.Contains(l.TargetId)))
+                {
+                    var noun = link.TargetType.ToWire();
+                    errors.Add(new PreviewIssue(ReferenceRules.UnknownReference,
+                        $"This {noun} does not exist. Choose a published {noun} or add it to this proposal.", item.Ref, link.Path));
+                }
+            }
+        }
         var referencedItems = normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)).ToList();
         var involved = CategoryHierarchy.Involved(referencedItems).ToArray();
         if (involved.Length > 0)
@@ -560,6 +576,9 @@ public sealed class ProposalEvaluator(
                 : "An archived record looks like this one. Request its reactivation instead, or explain why this record is distinct.", flag.Ref, "explanation"));
         }
 
+        // Comparisons never show links to withheld records or hidden image uses either.
+        var redactor = await ContentReports.Redactor.LoadAsync(db, restricted, [], records, cancellationToken);
+        records = [.. records.Select(redactor.Record)];
         return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
     }
 

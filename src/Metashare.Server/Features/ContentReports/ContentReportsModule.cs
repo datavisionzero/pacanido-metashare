@@ -15,6 +15,7 @@ public sealed class ContentReportsModule : IFeatureModule
     {
         services.AddScoped<ContentRestrictions>();
         services.AddScoped<PublishedContent>();
+        services.AddScoped<ContributionRedaction>();
         services.AddScoped<ContentReportService>();
         services.AddScoped<ContentReviewService>();
         services.AddScoped<History.IRevisionRestorationCheck, ContentRestorationCheck>();

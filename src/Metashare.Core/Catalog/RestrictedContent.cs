@@ -260,27 +260,46 @@ public static class RestrictedContent
     }
 
     /// <summary>
-    /// A comparison without hidden content: hidden values and items leave the before and after sides, and a change
-    /// that only concerned hidden content disappears.
+    /// A comparison without hidden content: hidden values and items, links to withheld records, and hidden image uses
+    /// leave the before and after sides, and a change that only concerned hidden content disappears.
     /// </summary>
-    public static IReadOnlyList<FieldChange> Redact(RecordType type, IReadOnlyList<FieldChange> changes, RecordRestrictions? restrictions)
+    public static IReadOnlyList<FieldChange> Redact(
+        RecordType type, IReadOnlyList<FieldChange> changes, RecordRestrictions? restrictions,
+        Func<string, bool>? isWithheld = null, Func<string, bool>? isHiddenImage = null)
     {
-        if (restrictions is null || restrictions.IsEmpty)
+        if ((restrictions is null || restrictions.IsEmpty) && isWithheld is null && isHiddenImage is null)
         {
             return changes;
         }
         var result = new List<FieldChange>();
         foreach (var change in changes)
         {
-            if (RecordFields.Find(type, change.Field) is not { } field || restrictions.DigestsFor(field).Count == 0)
+            if (RecordFields.Find(type, change.Field) is not { } field)
             {
                 result.Add(change);
                 continue;
             }
-            var hidden = restrictions.DigestsFor(field);
-            var before = Strip(field, change.Before, hidden);
-            var after = Strip(field, change.After, hidden);
-            var items = change.Items?.Where(i => !((i.Before is not null && hidden.Contains(Digest(i.Before))) || (i.After is not null && hidden.Contains(Digest(i.After))))).ToList();
+            var hidden = restrictions is null || !IsRestrictable(field) ? new HashSet<string>(StringComparer.Ordinal) : restrictions.DigestsFor(field);
+            bool Hides(JsonNode? value)
+            {
+                if (Empty(value))
+                {
+                    return false;
+                }
+                if (field.IsImage)
+                {
+                    return isHiddenImage is not null && value is JsonValue image && image.TryGetValue<string>(out var id) && isHiddenImage(id);
+                }
+                return (isWithheld is not null && LinksWithheld(field, value, isWithheld)) || (hidden.Count > 0 && hidden.Contains(Digest(value)));
+            }
+            var before = Strip(field, change.Before, Hides);
+            var after = Strip(field, change.After, Hides);
+            var items = change.Items?.Where(i => !Hides(i.Before) && !Hides(i.After)).ToList();
+            if (JsonNode.DeepEquals(before, change.Before) && JsonNode.DeepEquals(after, change.After) && (change.Items?.Count ?? 0) == (items?.Count ?? 0))
+            {
+                result.Add(change);
+                continue;
+            }
             if (Empty(before) && Empty(after) && items is not { Count: > 0 })
             {
                 continue;
@@ -309,18 +328,21 @@ public static class RestrictedContent
         return conflict with { Base = Side(conflict.Base), Draft = Side(conflict.Draft), Current = Side(conflict.Current) };
     }
 
-    private static JsonNode? Strip(FieldSpec field, JsonNode? value, IReadOnlySet<string> hidden)
+    private static JsonNode? Strip(FieldSpec field, JsonNode? value, IReadOnlySet<string> hidden) =>
+        Strip(field, value, v => hidden.Contains(Digest(v)));
+
+    private static JsonNode? Strip(FieldSpec field, JsonNode? value, Func<JsonNode?, bool> hides)
     {
         if (Empty(value))
         {
             return null;
         }
-        if (field.IsCollection && value is JsonArray array)
+        if (value is JsonArray array && (field.IsCollection || field.Kind == FieldKind.ImageList))
         {
-            var kept = new JsonArray([.. array.Where(i => Empty(i) || !hidden.Contains(Digest(i))).Select(i => i?.DeepClone())]);
+            var kept = new JsonArray([.. array.Where(i => Empty(i) || !hides(i)).Select(i => i?.DeepClone())]);
             return kept.Count == 0 ? null : kept;
         }
-        return hidden.Contains(Digest(value)) ? null : value!.DeepClone();
+        return hides(value) ? null : value!.DeepClone();
     }
 
     private static bool LinksWithheld(FieldSpec field, JsonNode? value, Func<string, bool> isWithheld) => field.Kind switch

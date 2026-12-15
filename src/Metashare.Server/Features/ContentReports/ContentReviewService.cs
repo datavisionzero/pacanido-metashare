@@ -137,28 +137,29 @@ public sealed class ContentReviewService(
     public const int MaxReasonLength = 2000;
     public const string NoOpenReports = "no_open_reports";
 
-    private const long LockNamespace = 2101;
+    private const int LockNamespace = 2101;
 
     public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken)
     {
         RequireArea(actor, profiles);
         var kinds = profiles ? new[] { ContentSubjectKinds.Profile } : [ContentSubjectKinds.Record, ContentSubjectKinds.Field, ContentSubjectKinds.Image];
-        var groups = await db.Set<ContentReportEntity>().AsNoTracking()
+        // Open reports are few; PostgreSQL has no max(uuid), so the subjects are grouped here.
+        var open = await db.Set<ContentReportEntity>().AsNoTracking()
             .Where(r => r.Status == ContentReportStatuses.Open && kinds.Contains(r.SubjectKind))
-            .GroupBy(r => new { r.SubjectKey, r.SubjectKind })
-            .Select(g => new
-            {
-                g.Key.SubjectKey,
-                g.Key.SubjectKind,
-                RecordId = g.Max(r => r.RecordId),
-                Field = g.Max(r => r.Field),
-                ImageId = g.Max(r => r.ImageUseId),
-                MemberId = g.Max(r => r.MemberId),
-                Count = g.Count(),
-                First = g.Min(r => r.CreatedAt),
-                Last = g.Max(r => r.UpdatedAt),
-            })
+            .Select(r => new { r.SubjectKey, r.SubjectKind, r.RecordId, r.Field, r.ImageUseId, r.MemberId, r.CreatedAt, r.UpdatedAt })
             .ToListAsync(cancellationToken);
+        var groups = open.GroupBy(r => (r.SubjectKey, r.SubjectKind)).Select(g => new
+        {
+            g.Key.SubjectKey,
+            g.Key.SubjectKind,
+            g.First().RecordId,
+            g.First().Field,
+            ImageId = g.First().ImageUseId,
+            g.First().MemberId,
+            Count = g.Count(),
+            First = g.Min(r => r.CreatedAt),
+            Last = g.Max(r => r.UpdatedAt),
+        }).ToList();
         var recordIds = groups.Where(g => g.RecordId != null).Select(g => g.RecordId!).Distinct().ToArray();
         var records = await db.Set<RecordEntity>().AsNoTracking().Where(r => recordIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
@@ -418,10 +419,12 @@ public sealed class ContentReviewService(
                         {
                             throw MetashareException.Validation([new FieldError("fields", "invalid_field", $"{name} is not a field of this record that can be hidden.")]);
                         }
-                        // The current value and the value the reporters saw: a publication that changed the field in between
-                        // cannot keep the reported content visible.
-                        var digests = RestrictedContent.DigestsOf(spec, current[spec.Name])
-                            .Concat(reported.SelectMany(d => RestrictedContent.DigestsOf(spec, d[spec.Name])))
+                        // The values the reporters saw, read from the reported revisions: a publication that changed the
+                        // field in between neither keeps the reported content visible nor gets its new value hidden. When
+                        // no reported revision keeps its detail, the current value is what the reviewer decides on.
+                        var digests = (reported.Count > 0
+                                ? reported.SelectMany(d => RestrictedContent.DigestsOf(spec, d[spec.Name]))
+                                : RestrictedContent.DigestsOf(spec, current[spec.Name]))
                             .Distinct(StringComparer.Ordinal).ToArray();
                         if (digests.Length == 0)
                         {

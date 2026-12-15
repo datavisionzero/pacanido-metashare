@@ -77,8 +77,10 @@ public sealed class DraftService(
         // The merged document comes from the published record, so it leaves out hidden content like every member read.
         var snapshot = await restrictions.CurrentAsync(cancellationToken);
         var types = proposal.ToDictionary(i => i.Ref, i => i.Type, StringComparer.Ordinal);
+        var redactor = await ContentReports.Redactor.LoadAsync(db, snapshot, proposal, [], cancellationToken);
         return ViewOf(draft) with
         {
+            Items = [.. proposal.Select(redactor.Item).Select(Proposals.ItemToJson)],
             CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, snapshot.Filter(m.Ref, types[m.Ref], m.Merged), m.Conflicts))],
         };
     }
