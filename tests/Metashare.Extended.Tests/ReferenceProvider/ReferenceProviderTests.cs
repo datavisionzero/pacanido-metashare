@@ -92,9 +92,13 @@ public sealed class ReferenceProviderTests
             {
                 listed.Add(item.Key);
             }
-            // Counts only: the listing may hold keys the check did not create, and those are never printed.
-            Assert.True(listed.Order().SequenceEqual(created.Order()),
-                $"list: {listed.Count} keys listed, {created.Count} created, {created.Count(c => !listed.Contains(c))} created keys missing.");
+            // Counts and XML element names only: the listing may hold keys the check did not create, and no key,
+            // value, or address is ever printed.
+            if (!listed.Order().SequenceEqual(created.Order()))
+            {
+                Assert.Fail($"list: {listed.Count} keys listed, {created.Count} created, {created.Count(c => !listed.Contains(c))} created keys missing; "
+                    + await storage.DescribeListingAsync(prefix, CancellationToken.None));
+            }
 
             step = "anonymous_read";
             var anonymous = await storage.AnonymousReadStatusAsync(prefix + "a.txt", CancellationToken.None);
