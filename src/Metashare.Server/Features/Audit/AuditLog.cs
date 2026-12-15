@@ -39,6 +39,7 @@ public static class AuditActions
     public const string InvitationRevoked = "invitation.revoked";
     public const string DocumentPublished = "document.published";
     public const string DocumentSettingsChanged = "document.settings_changed";
+    public const string ProfilePublished = "profile.published";
 
     // Account security (security events, with the client address).
     public const string SecondFactorFailed = "session.second_factor_failed";

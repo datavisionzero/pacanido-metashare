@@ -4,6 +4,7 @@ using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Contributions;
+using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Catalog;
@@ -29,7 +30,8 @@ public sealed record PublicationAttribution(
 /// defense.
 /// </summary>
 public sealed class PublicationService(
-    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, RecordLockService locks, CatalogQueries queries, OpenSubmissionRecheck recheck)
+    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, RecordLockService locks, CatalogQueries queries, OpenSubmissionRecheck recheck,
+    ExternalIdClaimService claims, ProfileStore profiles)
 {
     public const int RecordIdLength = 16;
 
@@ -128,6 +130,15 @@ public sealed class PublicationService(
             throw new MetashareException(ErrorKind.Conflict, "name_taken",
                 "A published record of this type already uses one of these names. Names are unique regardless of case.");
         }
+
+        // External IDs: the submission's claims pass to the published records in the same transaction. The primary key of
+        // record_external_ids decides a race with another publication or submission.
+        if (attribution.SubmissionId is { } claimant)
+        {
+            await claims.ReleaseSubmissionAsync(claimant, cancellationToken);
+        }
+        var profile = await profiles.GetActiveAsync(cancellationToken);
+        await claims.WriteRecordsAsync(editIds, [.. written.Select(w => (w.Record.Id, w.Document))], profile.Definition, cancellationToken);
 
         await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
         await CheckSourceSizesAsync(written.Select(w => (w.Record, w.Document, w.Before, w.Item)).ToList(), ids, cancellationToken);

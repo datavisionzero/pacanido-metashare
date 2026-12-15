@@ -7,6 +7,7 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -21,7 +22,8 @@ public sealed record DraftView(
     DateTimeOffset UpdatedAt,
     DateTimeOffset ExpiresAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<CatalogChangeView>? CatalogChanges = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SourceSubmissionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SourceSubmissionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileId = null);
 
 public sealed record ProposalRecordSummary(string Ref, string Type, string Action, string Title, string? RecordId = null);
 
@@ -40,7 +42,7 @@ public sealed record DraftMergeView(int Version, IReadOnlyList<JsonObject> Items
 /// edited record the draft keeps the base revision and the base values of the fields it changes, so a later
 /// comparison with the published catalog stays safe for the draft's lifetime.
 /// </summary>
-public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator, SubmissionTimers timers)
+public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator, SubmissionTimers timers, ProfileStore profiles)
 {
     private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
 
@@ -72,14 +74,17 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
     /// transaction, the confirmed "discard and start over".
     /// </summary>
     public Task<DraftView> CreateAsync(Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, CancellationToken cancellationToken) =>
-        CreateCoreAsync(actor, items, replaceDraftId, null, cancellationToken);
+        CreateCoreAsync(actor, items, replaceDraftId, null, null, cancellationToken);
 
     /// <summary>Creates a draft from the work of an unsuccessful submission; submitting it needs a manual decision.</summary>
-    public Task<DraftView> CreateCopyAsync(Actor actor, IReadOnlyList<ProposalItemInput?> items, Guid sourceSubmissionId, CancellationToken cancellationToken) =>
-        CreateCoreAsync(actor, items, null, sourceSubmissionId, cancellationToken);
+    /// The copy keeps the profile context of the submission revision, so values from another profile need correction.
+    public Task<DraftView> CreateCopyAsync(
+        Actor actor, IReadOnlyList<ProposalItemInput?> items, Guid sourceSubmissionId, (string Id, long? Revision)? profileContext, CancellationToken cancellationToken) =>
+        CreateCoreAsync(actor, items, null, sourceSubmissionId, profileContext, cancellationToken);
 
     private async Task<DraftView> CreateCoreAsync(
-        Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, Guid? sourceSubmissionId, CancellationToken cancellationToken)
+        Actor actor, IReadOnlyList<ProposalItemInput?>? items, Guid? replaceDraftId, Guid? sourceSubmissionId, (string Id, long? Revision)? profileContext,
+        CancellationToken cancellationToken)
     {
         RequireContributor(actor);
         var proposal = Proposals.Parse(items);
@@ -110,6 +115,8 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
             SourceSubmissionId = sourceSubmissionId,
         };
+        var active = await profiles.GetActiveAsync(cancellationToken);
+        (draft.ProfileId, draft.ProfileRevision) = profileContext is { } context ? (context.Id, context.Revision) : (active.Id, active.PublisherRevision);
         db.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
         await ClaimRecordsAsync(actor, draft.Id, proposal, cancellationToken);
@@ -272,12 +279,15 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         await guard.LockAsync(actor, Permissions, cancellationToken);
         await RemoveExpiredAsync(actor, now, cancellationToken);
         var bases = await TrackBasesAsync(proposal, existing, rebasedRefs, cancellationToken);
+        var (profileId, profileRevision) = await ProfileContextAfterSaveAsync(existing, proposal, cancellationToken);
         var updated = await db.Set<DraftEntity>()
             .Where(d => d.Id == existing.Id && d.AuthorId == actor.MemberId && d.Version == existing.Version && d.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(d => d.Version, d => d.Version + 1)
                 .SetProperty(d => d.Proposal, json)
                 .SetProperty(d => d.Bases, bases)
+                .SetProperty(d => d.ProfileId, profileId)
+                .SetProperty(d => d.ProfileRevision, profileRevision)
                 .SetProperty(d => d.UpdatedAt, now)
                 .SetProperty(d => d.ExpiresAt, now.AddDays(CatalogLimits.DraftRetentionDays)), cancellationToken);
         if (updated == 0)
@@ -303,7 +313,27 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             UpdatedAt = now,
             ExpiresAt = now.AddDays(CatalogLimits.DraftRetentionDays),
             SourceSubmissionId = existing.SourceSubmissionId,
+            ProfileId = profileId,
+            ProfileRevision = profileRevision,
         });
+    }
+
+    /// <summary>
+    /// The profile context after a save. A draft written under another profile ID keeps that context while it still
+    /// holds any of the profile-dependent values it had, so those stay flagged for explicit correction. Once the author
+    /// has removed or replaced them all, the draft moves to the active profile.
+    /// </summary>
+    private async Task<(string? Id, long? Revision)> ProfileContextAfterSaveAsync(DraftEntity existing, IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)
+    {
+        var active = await profiles.GetActiveAsync(cancellationToken);
+        if (existing.ProfileId is null || existing.ProfileId == active.Id)
+        {
+            return (active.Id, active.PublisherRevision);
+        }
+        static IEnumerable<string> Values(IEnumerable<ProposalItem> items) => items.SelectMany(i => RecordFields.ProfileDependent(i.Type)
+            .Where(f => i.Document[f.Name] is not null).Select(f => $"{i.Ref}\u001f{f.Name}\u001f{i.Document[f.Name]!.ToJsonString()}"));
+        var old = Values(Proposals.FromJson(existing.Proposal)).ToHashSet(StringComparer.Ordinal);
+        return Values(proposal).Any(old.Contains) ? (existing.ProfileId, existing.ProfileRevision) : (active.Id, active.PublisherRevision);
     }
 
     /// <summary>
@@ -359,7 +389,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
 
     private static DraftView ViewOf(DraftEntity draft) =>
         new(draft.Id, draft.Version, [.. Proposals.FromJson(draft.Proposal).Select(Proposals.ItemToJson)], draft.UpdatedAt, draft.ExpiresAt,
-            SourceSubmissionId: draft.SourceSubmissionId);
+            SourceSubmissionId: draft.SourceSubmissionId, ProfileId: draft.ProfileId);
 
     /// <summary>Checks the size and that every edited record exists with the stated type, and returns the stored JSON.</summary>
     private async Task<string> CheckAsync(IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)

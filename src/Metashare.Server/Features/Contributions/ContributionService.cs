@@ -8,6 +8,7 @@ using Metashare.Core.Members;
 using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Profiles;
 using Metashare.Server.Features.Settings;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -116,7 +117,8 @@ public sealed class ContributionService(
     UnpublishedImageUsage images,
     IDataProtectionProvider dataProtection,
     ReviewPolicyService policy,
-    SubmissionTimers timers)
+    SubmissionTimers timers,
+    ExternalIdClaimService claims)
 {
     public const string NoEligibleReviewer = "no_eligible_reviewer";
 
@@ -138,7 +140,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
-        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft)), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), ProfileContext: draft.ProfileId), cancellationToken);
         if (route.Kind != ReviewRouteKind.PublishDirectly)
         {
             route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses, evaluation.HasPotentialDuplicates));
@@ -260,6 +262,7 @@ public sealed class ContributionService(
         await db.SaveChangesAsync(cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
+        await claims.ClaimForSubmissionAsync(submission.Id, evaluation, cancellationToken);
         await locks.SetAsync(submission.Id, editIds, cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates));
         await policy.ApplyAcceptedRouteAsync(submission, route, cancellationToken);
@@ -371,7 +374,11 @@ public sealed class ContributionService(
         var items = views.Proposal(submission).Select(i => new ProposalItemInput(
             i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
             i.Versions?.DeepClone().AsArray(), i.Explanation)).ToList();
-        return await drafts.CreateCopyAsync(actor, items, submission.Id, cancellationToken);
+        var context = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
+            .Where(r => r.SubmissionId == submission.Id && r.Revision == submission.CurrentRevision)
+            .Select(r => new { r.ProfileId, r.ProfileRevision }).SingleAsync(cancellationToken);
+        return await drafts.CreateCopyAsync(actor, items, submission.Id,
+            context.ProfileId is { } profileId ? (profileId, context.ProfileRevision) : null, cancellationToken);
     }
 
     private static string OutcomeOf(ReviewRoute route) =>
@@ -396,7 +403,7 @@ public sealed class ContributionService(
         Actor actor, IReadOnlyList<ProposalItem> items, DraftEntity? draft, string? expectedDigest, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft));
+        var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft), ProfileContext: draft?.ProfileId);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // The outcome comes from the locked member row and settings read inside the transaction, so a demotion or a
@@ -471,6 +478,8 @@ public sealed class ContributionService(
         db.Add(RevisionOf(submission.Id, 1, evaluation, now));
         await db.SaveChangesAsync(cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
+        // External IDs are claimed together with the locks: all or none, decided by the primary key under concurrency.
+        await claims.ClaimForSubmissionAsync(submission.Id, evaluation, cancellationToken);
 
         // All locks are acquired together or not at all. The record rows are locked above, so a competing submission
         // waits and then sees these locks; the primary key on record_locks is the last line of defense.
@@ -491,6 +500,8 @@ public sealed class ContributionService(
         Comparison = JsonSerializer.Serialize(evaluation.Records, EvaluatedProposal.JsonOptions),
         Duplicates = JsonSerializer.Serialize(evaluation.Duplicates, EvaluatedProposal.JsonOptions),
         CreatedAt = now,
+        ProfileId = evaluation.ProfileId,
+        ProfileRevision = evaluation.ProfileRevision,
     };
 
     private static string[] EditIds(IReadOnlyList<ProposalItem> items) =>

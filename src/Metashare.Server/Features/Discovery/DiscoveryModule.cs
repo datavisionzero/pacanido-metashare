@@ -3,6 +3,7 @@ using Metashare.Core.ApiKeys;
 using Metashare.Core.Profiles;
 using Metashare.Core.Settings;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Profiles;
 using Metashare.Server.Features.Settings;
 using Metashare.Server.Hosting;
 
@@ -18,7 +19,8 @@ public sealed record CapabilitiesDocument(
     IReadOnlyList<string> HashAlgorithms,
     int? MaxBatchSize,
     IReadOnlyList<string>? Collections,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? Filters);
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? Filters,
+    IReadOnlyDictionary<string, long>? ProfileRevisions = null);
 
 /// <summary>Collects what the working source capabilities contribute to discovery.</summary>
 public sealed class CapabilitiesBuilder
@@ -46,7 +48,7 @@ public interface ISourceCapability
 }
 
 /// <summary>Builds discovery from the share settings and the registered capabilities. Requires the Read permission.</summary>
-public sealed class DiscoveryService(ShareSettingsStore settings, IEnumerable<ISourceCapability> capabilities)
+public sealed class DiscoveryService(ShareSettingsStore settings, ProfileStore profiles, IEnumerable<ISourceCapability> capabilities)
 {
     public const string FallbackName = "Metashare";
 
@@ -59,7 +61,8 @@ public sealed class DiscoveryService(ShareSettingsStore settings, IEnumerable<IS
         {
             capability.Describe(builder, snapshot);
         }
-        var profileId = snapshot.Get(ShareSettings.ActiveProfileId);
+        var profile = await profiles.GetActiveAsync(cancellationToken);
+        var profileId = profile.Id;
         return new CapabilitiesDocument(
             ApiVersion: "1",
             Name: snapshot.Get(ShareSettings.ShareName) ?? FallbackName,
@@ -72,6 +75,10 @@ public sealed class DiscoveryService(ShareSettingsStore settings, IEnumerable<IS
             Collections: builder.Collections.Count > 0 ? [.. builder.Collections] : null,
             Filters: builder.Filters.Count > 0
                 ? builder.Filters.ToDictionary(f => f.Key, f => (IReadOnlyList<string>)f.Value, StringComparer.Ordinal)
+                : null,
+            // A custom profile requires its current publisher revision: documents may use codes or slots it added.
+            ProfileRevisions: profile.PublisherRevision is { } revision
+                ? new Dictionary<string, long>(StringComparer.Ordinal) { [profileId] = revision }
                 : null);
     }
 }

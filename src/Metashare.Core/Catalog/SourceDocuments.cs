@@ -25,15 +25,73 @@ public static class SourceDocuments
     public static JsonObject Video(string id, VideoDocument document)
     {
         var video = new JsonObject { ["id"] = id, ["title"] = document.Title };
-        Add(video, "description", document.Description);
-        Add(video, "recordedOn", document.RecordedOn);
-        Add(video, "publishedOn", document.PublishedOn);
-        Add(video, "sourceUrl", document.SourceUrl);
+        AddSidecarFields(video, document);
         return video;
     }
 
+    /// <summary>
+    /// Copies the sidecar scalar fields of a document after the ID and primary label: standard fields such as
+    /// <c>handle</c> and <c>websiteUrl</c>, coded fields, and the profile slots it holds. Empty values are omitted.
+    /// </summary>
+    private static void AddSidecarFields(JsonObject target, RecordDocument document)
+    {
+        var json = document.ToJson();
+        foreach (var field in RecordFields.For(document.Type).Where(f => f.Sidecar && f.Kind != FieldKind.Name))
+        {
+            if (json[field.Name] is { } value && !(value is JsonValue v && v.TryGetValue<string>(out var text) && text.Length == 0))
+            {
+                target[field.Name] = value.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds the profile envelope to a document that uses custom fields, codes, or external IDs: <c>profileId</c> and,
+    /// for a custom profile, the publisher revision the document needs. Standard documents stay without it.
+    /// </summary>
+    public static JsonObject WithProfile(JsonObject document, string? profileId, long? publisherRevision)
+    {
+        if (profileId is null || !UsesProfileData(document))
+        {
+            return document;
+        }
+        var result = new JsonObject { ["schemaVersion"] = document["schemaVersion"]?.DeepClone(), ["profileId"] = profileId };
+        if (publisherRevision is { } revision)
+        {
+            result["profileRevision"] = revision;
+        }
+        foreach (var (key, value) in document)
+        {
+            if (key != "schemaVersion")
+            {
+                result[key] = value?.DeepClone();
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Whether a sidecar document holds values whose meaning depends on the profile, as pacanido decides it.</summary>
+    public static bool UsesProfileData(JsonObject document)
+    {
+        static bool Dependent(JsonNode? item) => item is JsonObject o && o.Any(p => p.Value is not null
+            && ((p.Key.StartsWith("custom", StringComparison.Ordinal) && !p.Key.StartsWith("customSocialUrl", StringComparison.Ordinal))
+                || p.Key.StartsWith("externalId", StringComparison.Ordinal) || p.Key is "genderId" or "countryId" or "orientationId"));
+        if (Dependent(document["video"]))
+        {
+            return true;
+        }
+        foreach (var kind in new[] { "people", "studios", "sources", "genres", "tags", "categories" })
+        {
+            if ((document[kind] as JsonArray ?? []).Any(Dependent))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>A live catalog or search item for a video, with all published versions and their stable IDs.</summary>
-    public static JsonObject CatalogVideo(string id, VideoDocument document, IEnumerable<PublishedVersion> versions)
+    public static JsonObject CatalogVideo(string id, VideoDocument document, IEnumerable<PublishedVersion> versions, string? profileId = null, long? profileRevision = null)
     {
         var items = new JsonArray();
         foreach (var version in versions)
@@ -42,23 +100,26 @@ public static class SourceDocuments
             Add(entry, "versionLabel", version.Label);
             items.Add(entry);
         }
-        return new JsonObject { ["schemaVersion"] = "1", ["video"] = Video(id, document), ["versions"] = items };
+        return WithProfile(new JsonObject { ["schemaVersion"] = "1", ["video"] = Video(id, document), ["versions"] = items }, profileId, profileRevision);
     }
 
     /// <summary>A lookup match: the shared video metadata and only the matching version, without its version ID.</summary>
-    public static JsonObject Match(string id, VideoDocument document, PublishedVersion version, MatchConfidence confidence)
+    public static JsonObject Match(string id, VideoDocument document, PublishedVersion version, MatchConfidence confidence, string? profileId = null, long? profileRevision = null)
     {
         var entry = new JsonObject { ["hashes"] = Hashes(version.OsHash) };
         Add(entry, "versionLabel", version.Label);
         return new JsonObject
         {
             ["confidence"] = confidence.ToWire(),
-            ["document"] = new JsonObject
-            {
-                ["schemaVersion"] = "1",
-                ["video"] = Video(id, document),
-                ["versions"] = new JsonArray(entry),
-            },
+            ["document"] = WithProfile(
+                new JsonObject
+                {
+                    ["schemaVersion"] = "1",
+                    ["video"] = Video(id, document),
+                    ["versions"] = new JsonArray(entry),
+                },
+                profileId,
+                profileRevision),
         };
     }
 
@@ -66,7 +127,7 @@ public static class SourceDocuments
     public static JsonObject Named(string id, NamedRecordDocument document)
     {
         var record = new JsonObject { ["id"] = id, ["name"] = document.Name };
-        Add(record, "description", document.Description);
+        AddSidecarFields(record, document);
         return record;
     }
 

@@ -31,6 +31,11 @@ public sealed class DraftEntity
 
     /// <summary>The unsuccessful submission this draft was copied from. Submitting it needs a manual decision.</summary>
     public Guid? SourceSubmissionId { get; set; }
+
+    /// <summary>The profile the draft's profile-dependent values were written under. Null means the active profile.</summary>
+    public string? ProfileId { get; set; }
+
+    public long? ProfileRevision { get; set; }
 }
 
 public sealed class DraftRecordEntity
@@ -204,6 +209,11 @@ public sealed class SubmissionRevisionEntity
     public string Duplicates { get; set; } = "[]";
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>The profile the revision was validated against.</summary>
+    public string? ProfileId { get; set; }
+
+    public long? ProfileRevision { get; set; }
 }
 
 /// <summary>A name of a record an open submission creates or renames, for duplicate checks against pending work.</summary>

@@ -28,7 +28,8 @@ public static partial class ShareSettings
 
     public static readonly ShareSetting<string?> ShareName = new(
         "share.name", null, "The share's name, shown to members and in discovery.",
-        v => v is null || (v.Trim().Length > 0 && v.EnumerateRunes().Count() <= ShareNameMaxLength)
+        // Unset only before setup. Once named, a share cannot lose its name: an empty value is refused.
+        v => v is not null && v.Trim().Length > 0 && v.EnumerateRunes().Count() <= ShareNameMaxLength
             ? null
             : $"Use 1 to {ShareNameMaxLength} characters for the share name.");
 
@@ -91,6 +92,9 @@ public static partial class ShareSettings
 
         // Contributions (ShareSettings.Contributions.cs)
         MaxOpenSubmissions,
+
+        // Catalog rules owned by the share (ShareSettings.Catalog.cs)
+        CatalogRequirements,
 
         // Account security: 2FA policy and deletion grace period (ShareSettings.Security.cs).
         TwoFactorPolicy,

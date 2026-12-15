@@ -2,8 +2,18 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Metashare.Core.Accounts;
+using Metashare.Core.Profiles;
 
 namespace Metashare.Core.Catalog;
+
+/// <summary>
+/// What a document is validated against: the active profile, and for an edit the published document, so a deprecated
+/// code that the record already holds may stay during unrelated edits.
+/// </summary>
+public sealed record ValidationContext(ProfileDefinition Profile, JsonObject? Current = null)
+{
+    public static ValidationContext Standard { get; } = new(ProfileDefinition.Standard);
+}
 
 /// <summary>A validation finding on one field of a record document, or on the whole record when the field is null.</summary>
 public sealed record DocumentIssue(string Code, string Message, string? Field = null);
@@ -23,8 +33,9 @@ public sealed record ValidatedDocument(RecordDocument Document, IReadOnlyList<Do
 /// </summary>
 public static class RecordValidator
 {
-    public static ValidatedDocument Validate(RecordType type, JsonObject? raw)
+    public static ValidatedDocument Validate(RecordType type, JsonObject? raw, ValidationContext? context = null)
     {
+        context ??= ValidationContext.Standard;
         var errors = new List<DocumentIssue>();
         var warnings = new List<DocumentIssue>();
         var normalized = new JsonObject();
@@ -42,12 +53,22 @@ public static class RecordValidator
             {
                 continue;
             }
+            if (!context.Profile.IsEnabled(type, spec))
+            {
+                errors.Add(new DocumentIssue("field_not_enabled", "The active profile does not offer this field.", name));
+                continue;
+            }
+            var codes = spec.Kind is FieldKind.Code or FieldKind.Integer ? context.Profile.CodeTable(type, spec.Name) : null;
             var result = spec.Kind switch
             {
                 FieldKind.NameList => NameList(spec, value, errors),
                 FieldKind.ReferenceList => ReferenceList(spec, value, errors),
                 FieldKind.Credits => Credits(spec, value, errors),
                 FieldKind.Reference => Reference(spec, value, errors),
+                FieldKind.Boolean => Boolean(spec, value, errors),
+                FieldKind.ExternalId => ExternalId(spec, value, errors),
+                _ when codes is not null => Code(spec, value, codes, context.Current?[spec.Name], errors, warnings),
+                FieldKind.Integer => Integer(spec, value, errors),
                 _ => Scalar(spec, value, errors),
             };
             if (result is not null)
@@ -80,6 +101,28 @@ public static class RecordValidator
                 {
                     errors.Add(new DocumentIssue("duplicate_name", "This alternative appears twice. Alternatives are compared regardless of case.", $"{alternatives.Name}[{i}]"));
                 }
+            }
+        }
+
+        // One record per external system and ID, even across slots: two slots of one record cannot hold the same claim.
+        var systems = new HashSet<(string, string)>();
+        foreach (var spec in RecordFields.For(type).Where(f => f.Kind == FieldKind.ExternalId))
+        {
+            if (normalized[spec.Name] is JsonValue id && context.Profile.ExternalSystem(type, spec.Name) is { } system
+                && !systems.Add((system, id.GetValue<string>())))
+            {
+                errors.Add(new DocumentIssue("duplicate_external_id", $"This record already has this {system} ID in another slot.", spec.Name));
+            }
+        }
+
+        if (type == RecordType.Video)
+        {
+            // pacanido 0.1.0-rc.29 reviews at most 300 direct credits and associations per video. Never omit links silently.
+            var links = new[] { "credits", "studioIds", "categoryIds", "genreIds", "tagIds" }.Sum(f => normalized[f] is JsonArray a ? a.Count : 0);
+            if (links > CatalogLimits.MaxVideoAssociations)
+            {
+                errors.Add(new DocumentIssue("too_many_links",
+                    $"A video can have at most {CatalogLimits.MaxVideoAssociations} credits, studios, categories, genres, and tags together. This one has {links}."));
             }
         }
 
@@ -257,6 +300,95 @@ public static class RecordValidator
         ]);
     }
 
+    private static JsonNode? Boolean(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose yes or no for {Describe(spec)}, or leave it unknown.", spec.Name));
+            return null;
+        }
+        return JsonValue.Create(value.GetValue<bool>());
+    }
+
+    private static JsonNode? Integer(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (!TryInt32(value, out var number, out var outOfRange))
+        {
+            errors.Add(new DocumentIssue(outOfRange ? "out_of_range" : "invalid_type", outOfRange
+                ? $"Use a whole number from {int.MinValue} to {int.MaxValue} for {Describe(spec)}."
+                : $"Enter a whole number for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        return JsonValue.Create(number);
+    }
+
+    /// <summary>
+    /// A coded selection. New assignments need an active code; a deprecated code the published record already holds
+    /// may stay and produces a warning that shows its original meaning.
+    /// </summary>
+    private static JsonNode? Code(
+        FieldSpec spec, JsonNode value, IReadOnlyDictionary<int, ProfileCode> codes, JsonNode? current, List<DocumentIssue> errors, List<DocumentIssue> warnings)
+    {
+        if (!TryInt32(value, out var number, out _))
+        {
+            errors.Add(new DocumentIssue("invalid_type", $"Choose a code for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        if (!codes.TryGetValue(number, out var code))
+        {
+            errors.Add(new DocumentIssue("invalid_code", $"Choose a code of the profile for {Describe(spec)}.", spec.Name));
+            return null;
+        }
+        if (code.Deprecated)
+        {
+            var kept = current is JsonValue stored && TryInt32(stored, out var held, out _) && held == number;
+            if (!kept)
+            {
+                errors.Add(new DocumentIssue("deprecated_code", $"The code {code.Meaning} is deprecated. Choose an active code.", spec.Name));
+                return null;
+            }
+            warnings.Add(new DocumentIssue("deprecated_code", $"The code {code.Meaning} is deprecated. You can keep it, replace it, or clear it.", spec.Name));
+        }
+        return JsonValue.Create(number);
+    }
+
+    /// <summary>An external ID: exact and case-sensitive, never trimmed, never blank, at most 36 characters.</summary>
+    private static JsonNode? ExternalId(FieldSpec spec, JsonNode value, List<DocumentIssue> errors)
+    {
+        if (value.GetValueKind() != JsonValueKind.String)
+        {
+            errors.Add(new DocumentIssue("invalid_type", "Enter the external ID as text.", spec.Name));
+            return null;
+        }
+        var text = value.GetValue<string>();
+        if (text.Trim().Length == 0)
+        {
+            errors.Add(new DocumentIssue("blank_external_id", "Enter the external ID, or remove it. A blank ID is not allowed.", spec.Name));
+            return null;
+        }
+        if (AccountRules.CountCharacters(text) > spec.MaxLength)
+        {
+            errors.Add(new DocumentIssue("length", $"Use at most {spec.MaxLength} characters for an external ID.", spec.Name));
+        }
+        return text;
+    }
+
+    private static bool TryInt32(JsonNode value, out int number, out bool outOfRange)
+    {
+        number = 0;
+        outOfRange = false;
+        if (value is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
+        }
+        if (v.TryGetValue<int>(out number))
+        {
+            return true;
+        }
+        outOfRange = v.TryGetValue<long>(out _) || (v.TryGetValue<decimal>(out var d) && decimal.Truncate(d) == d && (d > int.MaxValue || d < int.MinValue));
+        return false;
+    }
+
     /// <summary>Parses a date in the strict <c>YYYY-MM-DD</c> format and checks that it exists.</summary>
     public static bool TryParseDate(string? value, out DateOnly date) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
@@ -331,6 +463,13 @@ public static class RecordValidator
         "tagIds" => "the tags",
         "ownerPersonId" => "the owner",
         "parentId" => "the parent category",
+        "handle" => "the handle",
+        "birthDate" => "the birth date",
+        "websiteUrl" => "the website",
+        "genderId" => "the gender",
+        "countryId" => "the country",
+        "orientationId" => "the orientation",
+        _ when spec.Name.StartsWith("customSocialUrl", StringComparison.Ordinal) => "the social link",
         _ => $"the field {spec.Name}",
     };
 
