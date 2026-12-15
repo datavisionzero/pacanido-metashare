@@ -348,6 +348,12 @@ function SubjectMaterial({
                 {material.profileRestricted && <RestrictedMarker />}
               </span>
             </Fact>
+            <Fact term="Bio">
+              <span className="restricted-field content-text">
+                {material.bio?.trim() || <span className="text-muted">None</span>}
+                {material.profileRestricted && material.bio && <RestrictedMarker />}
+              </span>
+            </Fact>
             <Fact term="Profile picture">
               {material.pictureId ? (
                 <span className="subject-image" style={{ display: 'block', maxWidth: 200 }}>
