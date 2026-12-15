@@ -38,6 +38,31 @@ public sealed class LookupFailedException : Exception
 }
 
 /// <summary>
+/// An outage inside a lookup, carrying only the sanitized trace. The error handler answers 503 with a retry hint.
+/// </summary>
+public sealed class OutageException : Exception
+{
+    public OutageException()
+    {
+    }
+
+    public OutageException(string message)
+        : base(message)
+    {
+    }
+
+    public OutageException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    internal OutageException(LookupFailedException sanitized)
+        : base("A backing service failed during a lookup.", sanitized)
+    {
+    }
+}
+
+/// <summary>
 /// The privacy boundary of Remote Lookup. A submitted hash must never reach a log or an error trace, and an exception
 /// message is the one place where a value could slip in unnoticed, for example a dictionary key in a
 /// <see cref="KeyNotFoundException"/>. Every exception that escapes a lookup is therefore replaced by a
@@ -54,7 +79,8 @@ public static class LookupBoundary
         }
         catch (Exception ex) when (ex is not (MetashareException or OperationCanceledException))
         {
-            throw Sanitize(ex);
+            // An outage of the database or storage is temporary for the client: 503 with a retry hint, never a miss.
+            throw Hosting.ServiceOutage.IsOutage(ex) ? new OutageException(Sanitize(ex)) : Sanitize(ex);
         }
     }
 

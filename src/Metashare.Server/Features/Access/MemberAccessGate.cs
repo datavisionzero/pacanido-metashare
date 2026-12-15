@@ -17,7 +17,10 @@ public sealed record MemberAccessContext(MemberEntity Member, AccessChannel Chan
 public sealed record AccessDenial(
     ErrorKind Kind, string Code, string Message, bool EndSession = false, bool LimitedSession = false, bool Exclusive = false)
 {
-    public MetashareException ToException() => new(Kind, Code, Message);
+    /// <summary>Seconds until the refusal ends, sent as <c>Retry-After</c>, for example until the daily API allowance resets.</summary>
+    public int? RetryAfterSeconds { get; init; }
+
+    public MetashareException ToException() => new(Kind, Code, Message) { RetryAfterSeconds = RetryAfterSeconds };
 }
 
 /// <summary>
