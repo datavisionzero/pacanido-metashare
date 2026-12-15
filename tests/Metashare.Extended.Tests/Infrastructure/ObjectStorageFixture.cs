@@ -109,4 +109,30 @@ public sealed class ObjectStorageFixture : IAsyncLifetime
             await Task.Delay(500);
         }
     }
+
+    /// <summary>
+    /// Makes a bucket readable without credentials through a bucket policy, or private again by deleting the policy,
+    /// the way an operator might misconfigure a provider. Uses the basic S3 policy operation of the container.
+    /// </summary>
+    public async Task SetPublicReadAsync(TestBucket bucket, bool publicRead)
+    {
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(publicRead ? HttpMethod.Put : HttpMethod.Delete, new Uri(Endpoint, $"{bucket.Name}?policy="));
+        var body = publicRead
+            ? System.Text.Encoding.UTF8.GetBytes($$"""
+                {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::{{bucket.Name}}/*"]}]}
+                """)
+            : [];
+        if (publicRead)
+        {
+            request.Content = new ByteArrayContent(body);
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
+        SigV4.Sign(request, Region, _accessKey, _secretKey, Convert.ToHexStringLower(SHA256.HashData(body)), DateTimeOffset.UtcNow);
+        using var response = await http.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"Changing the bucket policy failed with {(int)response.StatusCode}.");
+        }
+    }
 }
