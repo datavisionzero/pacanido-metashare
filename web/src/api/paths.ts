@@ -12,6 +12,7 @@ export const paths = {
   adminInvitationRevoke: (id: string) =>
     `${web}/admin/invitations/${encodeURIComponent(id)}/revoke`,
   apiKeys: `${web}/account/api-keys`,
+  apiUsage: `${web}/account/api-usage`,
   apiKey: (id: string) => `${web}/account/api-keys/${encodeURIComponent(id)}`,
   logo: `${web}/share/logo`,
   home: `${web}/home`,

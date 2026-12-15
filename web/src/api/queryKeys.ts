@@ -3,6 +3,7 @@ export const queryKeys = {
   invitations: ['admin', 'invitations'] as const,
   invitationInspection: (token: string) => ['invitation-inspection', token] as const,
   apiKeys: ['account', 'api-keys'] as const,
+  apiUsage: ['account', 'api-usage'] as const,
   home: ['home'] as const,
   catalog: ['catalog'] as const,
   catalogList: (collection: string, query: object) => ['catalog', collection, query] as const,

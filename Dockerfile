@@ -23,6 +23,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# The build publishes the API contracts, guides, and examples at /api-docs/ (decision record 0024).
+COPY docs/api/ /src/docs/api/
 RUN npm run build
 
 # ---------------------------------------------------------------------------------------------------------------------

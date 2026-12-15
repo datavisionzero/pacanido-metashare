@@ -179,6 +179,18 @@ export function useApiKeys() {
   });
 }
 
+/**
+ * Today's API usage. Reading it costs no API request. It refreshes every minute while the page is open, because API
+ * clients spend the allowance in the background.
+ */
+export function useApiUsage() {
+  return useQuery({
+    queryKey: queryKeys.apiUsage,
+    queryFn: ({ signal }) => api.getApiUsage(signal),
+    refetchInterval: 60_000,
+  });
+}
+
 export function useCreateApiKey() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { KeyRound, Plus } from 'lucide-react';
+import { Link } from 'react-router';
+import { ExternalLink, KeyRound, Plus } from 'lucide-react';
 import { isApiError, useApiKeys, useRevokeApiKey, type ApiKey, type ApiKeyStatus } from '../../api';
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
@@ -16,9 +17,21 @@ import {
   type Column,
 } from '../../components';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { API_DOCS, SOURCE_ENDPOINTS, discoveryExample } from './apiDocs';
+import { ApiUsagePanel } from './ApiUsagePanel';
+import { ConnectionProfile } from './ConnectionProfile';
 import { CreateApiKeyDialog } from './CreateApiKeyDialog';
-import { permissionLabel } from './permissions';
+import {
+  KEY_BOUNDARY,
+  RECOMMENDATIONS,
+  allowedFor,
+  permissionLabel,
+  permissionList,
+} from './permissions';
 import './ApiAccessPage.css';
+
+/** The walkthrough in Help. */
+const CONNECT_GUIDE_PATH = '/help/connect-pacanido';
 
 const STATUS: Record<ApiKeyStatus, { label: string; tone: BadgeTone }> = {
   active: { label: 'Active', tone: 'success' },
@@ -34,6 +47,7 @@ export function ApiAccessPage() {
   const revoke = useRevokeApiKey();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
+  const [replacing, setReplacing] = useState<ApiKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
 
   const columns: Column<ApiKey>[] = [
@@ -72,17 +86,27 @@ export function ApiAccessPage() {
       align: 'end',
       render: (key) =>
         key.status === 'active' && (
-          <Button
-            variant="quiet"
-            size="small"
-            onClick={() => {
-              revoke.reset();
-              setRevoking(key);
-            }}
-            aria-label={`Revoke ${key.name}`}
-          >
-            Revoke
-          </Button>
+          <span className="api-key-actions">
+            <Button
+              variant="quiet"
+              size="small"
+              onClick={() => setReplacing(key)}
+              aria-label={`Replace ${key.name}`}
+            >
+              Replace
+            </Button>
+            <Button
+              variant="quiet"
+              size="small"
+              onClick={() => {
+                revoke.reset();
+                setRevoking(key);
+              }}
+              aria-label={`Revoke ${key.name}`}
+            >
+              Revoke
+            </Button>
+          </span>
         ),
     },
   ];
@@ -98,22 +122,30 @@ export function ApiAccessPage() {
     });
   };
 
+  const apiBaseUrl = keys.data?.apiBaseUrl;
+
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow api-access-page">
       <div className="page-heading">
         <h1>API access</h1>
         <p>Connect pacanido and other applications with a personal API key.</p>
       </div>
 
+      <ApiUsagePanel />
+
       <section className="section" aria-labelledby="connect-heading">
-        <h2 id="connect-heading">Connect pacanido</h2>
-        {keys.data && (
+        <div className="section-heading">
+          <h2 id="connect-heading">Connect pacanido</h2>
+          <Link to={CONNECT_GUIDE_PATH}>Step-by-step guide</Link>
+        </div>
+        {apiBaseUrl && (
           <CopyField
             label="API base URL"
-            value={keys.data.apiBaseUrl}
+            value={apiBaseUrl}
             hint="Applications append their paths to this address."
           />
         )}
+        <ConnectionProfile />
         <ol className="steps">
           <li>
             In pacanido, open <strong>Metadata sources → Add source → Connect an API source</strong>
@@ -124,17 +156,24 @@ export function ApiAccessPage() {
             Create a key below and paste its secret. A library connection needs only{' '}
             <strong>Read</strong>.
           </li>
+          <li>
+            Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
+            whose version is added later are found within a week.
+          </li>
         </ol>
-        <p className="text-secondary api-access-tip">
-          Create a separate key for each application. You can then revoke one without interrupting
-          the others.
-        </p>
       </section>
 
       <section className="section" aria-labelledby="keys-heading">
         <div className="section-heading">
           <h2 id="keys-heading">Personal API keys</h2>
-          <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>
+          <Button
+            variant="primary"
+            icon={<Plus />}
+            onClick={() => {
+              setReplacing(null);
+              setCreating(true);
+            }}
+          >
             Create key
           </Button>
         </div>
@@ -159,9 +198,99 @@ export function ApiAccessPage() {
             rowKey={(key) => key.id}
           />
         )}
+        <p className="text-meta">
+          Create a separate key for each application, so you can revoke one without interrupting the
+          others. To rotate a key, use <strong>Replace</strong>, switch the application to the new
+          secret, and revoke the old key once the new one shows a <strong>Last used</strong> time.
+          If your role changes, a key loses permissions the new role lacks and never gains new ones.{' '}
+          {KEY_BOUNDARY}
+        </p>
       </section>
 
-      <CreateApiKeyDialog open={creating} role={member.role} onClose={() => setCreating(false)} />
+      <section className="section" aria-labelledby="recommended-heading">
+        <h2 id="recommended-heading">Permissions each application needs</h2>
+        <table className="table api-access-table">
+          <caption className="visually-hidden">Recommended key permissions</caption>
+          <thead>
+            <tr>
+              <th scope="col">Application</th>
+              <th scope="col">Permissions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {RECOMMENDATIONS.map((recommendation) => (
+              <tr key={recommendation.application}>
+                <th scope="row">{recommendation.application}</th>
+                <td>
+                  {permissionList(recommendation.permissions)}
+                  {!allowedFor(member.role, recommendation.permissions) && (
+                    <span className="text-meta"> · needs the Contributor role</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="section" aria-labelledby="docs-heading">
+        <h2 id="docs-heading">Endpoints and documentation</h2>
+        <details className="api-endpoints">
+          <summary>Metadata Source API endpoints</summary>
+          <table className="table api-access-table">
+            <caption className="visually-hidden">Metadata Source API endpoints</caption>
+            <thead>
+              <tr>
+                <th scope="col">Operation</th>
+                <th scope="col">Request</th>
+                <th scope="col">Permission</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SOURCE_ENDPOINTS.map((endpoint) => (
+                <tr key={endpoint.path}>
+                  <th scope="row">{endpoint.operation}</th>
+                  <td>
+                    <code>
+                      {endpoint.method} {endpoint.path}
+                    </code>
+                  </td>
+                  <td>{permissionLabel(endpoint.permission)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-meta">
+            The Contribution API uses <code>contributions/v1/</code> under the same base URL. Each
+            operation lists the permission it needs in its contract. Check a key without sending
+            library data:
+          </p>
+          {apiBaseUrl && <pre className="api-example">{discoveryExample(apiBaseUrl)}</pre>}
+        </details>
+        <ul className="api-docs">
+          {API_DOCS.map((doc) => (
+            <li key={doc.href}>
+              <a href={doc.href} target="_blank" rel="noreferrer">
+                {doc.label}
+                <ExternalLink aria-hidden="true" />
+              </a>
+              <span className="text-meta">{doc.description}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <CreateApiKeyDialog
+        // A new instance per key to replace, so the form starts from that key.
+        key={replacing?.id ?? 'new'}
+        open={creating || replacing !== null}
+        role={member.role}
+        replacing={replacing}
+        onClose={() => {
+          setCreating(false);
+          setReplacing(null);
+        }}
+      />
 
       <ConfirmDialog
         open={revoking !== null}

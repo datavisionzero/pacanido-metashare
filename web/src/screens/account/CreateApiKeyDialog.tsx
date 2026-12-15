@@ -2,13 +2,14 @@ import { useState, type SubmitEvent } from 'react';
 import {
   isApiError,
   useCreateApiKey,
+  type ApiKey,
   type ApiKeyPermission,
   type CreateApiKeyRequest,
   type Role,
 } from '../../api';
 import { Button, Checkbox, CopyField, Dialog, Fieldset, Notice, TextField } from '../../components';
-import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
-import { permissionsFor } from './permissions';
+import { characterCount, splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
+import { KEY_BOUNDARY, PERMISSIONS, permissionsFor, selectionNote } from './permissions';
 
 const FIELD_IDS = {
   name: 'api-key-name',
@@ -29,17 +30,40 @@ function endOfDay(date: string): string {
   return new Date(`${date}T23:59:59`).toISOString();
 }
 
+const NAME_MAX = 100;
+
+/** The suggested name of a replacement, within the 100-character limit. */
+function replacementName(name: string): string {
+  const suffix = ' (new)';
+  const chars = Array.from(name);
+  return characterCount(name) + suffix.length <= NAME_MAX
+    ? name + suffix
+    : chars.slice(0, NAME_MAX - suffix.length).join('') + suffix;
+}
+
 interface CreateApiKeyDialogProps {
   open: boolean;
   role: Role;
+  /** An active key to replace: the form starts with its name and the permissions the role still allows. */
+  replacing?: ApiKey | null;
   onClose: () => void;
 }
 
-/** Creates a named key, then shows its secret exactly once. */
-export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogProps) {
+/** Creates a named key, then shows its secret exactly once. Mount it with a new key for each replacement. */
+export function CreateApiKeyDialog({
+  open,
+  role,
+  replacing = null,
+  onClose,
+}: CreateApiKeyDialogProps) {
   const create = useCreateApiKey();
-  const [name, setName] = useState('');
-  const [permissions, setPermissions] = useState<ApiKeyPermission[]>(['read']);
+  const offered = permissionsFor(role);
+  const initialPermissions = (): ApiKeyPermission[] =>
+    replacing
+      ? replacing.permissions.filter((id) => offered.some((permission) => permission.id === id))
+      : ['read'];
+  const [name, setName] = useState(() => (replacing ? replacementName(replacing.name) : ''));
+  const [permissions, setPermissions] = useState<ApiKeyPermission[]>(initialPermissions);
   const [expiry, setExpiry] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -47,8 +71,8 @@ export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogPr
   const close = () => {
     // Forget the secret and the form when the dialog closes.
     create.reset();
-    setName('');
-    setPermissions(['read']);
+    setName(replacing ? replacementName(replacing.name) : '');
+    setPermissions(initialPermissions());
     setExpiry('');
     setErrors({});
     setFormError(null);
@@ -103,10 +127,16 @@ export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogPr
         }
       >
         <Notice tone="warning" title="This secret is shown only once">
-          Copy it now and paste it into pacanido. If you lose it, create a new key and revoke this
-          one.
+          Copy it now and paste it into your application. If you lose it, create a new key and
+          revoke this one.
         </Notice>
         <CopyField label={`Secret for ${create.data.key.name}`} value={create.data.secret} secret />
+        {replacing && (
+          <p className="text-secondary">
+            Paste the new secret where <strong>{replacing.name}</strong> is used. Once the new key
+            shows a <strong>Last used</strong> time, revoke <strong>{replacing.name}</strong>.
+          </p>
+        )}
       </Dialog>
     );
   }
@@ -115,11 +145,17 @@ export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogPr
     <Dialog
       open={open}
       onClose={close}
-      title="Create an API key"
+      title={replacing ? `Replace ${replacing.name}` : 'Create an API key'}
       dismissible={!create.isPending}
       size="medium"
     >
       <form className="stack" noValidate onSubmit={submit}>
+        {replacing && (
+          <p className="text-secondary">
+            The new key works alongside <strong>{replacing.name}</strong> until you revoke it, so
+            the application keeps working while you switch.
+          </p>
+        )}
         <TextField
           id={FIELD_IDS.name}
           label="Name"
@@ -138,10 +174,10 @@ export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogPr
         <Fieldset
           id={FIELD_IDS.permissions}
           legend="Permissions"
-          hint="A pacanido library needs only Read."
+          hint="A pacanido library needs only Read. Choose only what the application needs."
           error={errors.permissions}
         >
-          {permissionsFor(role).map((permission) => (
+          {offered.map((permission) => (
             <Checkbox
               key={permission.id}
               label={permission.label}
@@ -151,6 +187,15 @@ export function CreateApiKeyDialog({ open, role, onClose }: CreateApiKeyDialogPr
             />
           ))}
         </Fieldset>
+        {selectionNote(permissions) && (
+          <p className="text-meta api-key-note" role="status">
+            {selectionNote(permissions)}
+          </p>
+        )}
+        {offered.length < PERMISSIONS.length && (
+          <p className="text-meta">Contribute and Manage submissions need the Contributor role.</p>
+        )}
+        <p className="text-meta">{KEY_BOUNDARY}</p>
         <TextField
           id={FIELD_IDS.expiresAt}
           label="Expires on"

@@ -41,6 +41,32 @@ export const ARCHIVE_RETENTION_HELP =
 
 export const SHARE_NAME_MAX = 100;
 
+/** The bounds of a role's daily API limit (decision record 0023). */
+export const DAILY_API_LIMIT_MAX = 10_000_000;
+
+/** Roles in the order of the settings, with the plural the labels and confirmations use. */
+const API_LIMIT_ROLES = [
+  ['reader', 'Readers'],
+  ['contributor', 'Contributors'],
+  ['trusted_contributor', 'Trusted Contributors'],
+  ['moderator', 'Moderators'],
+  ['administrator', 'Administrators'],
+] as const;
+
+function apiLimitKey(role: string): string {
+  return `api.daily_limit.${role}`;
+}
+
+const API_LIMITS: Record<string, FieldSpec> = Object.fromEntries(
+  API_LIMIT_ROLES.map(([role, plural]) => [
+    apiLimitKey(role),
+    {
+      label: `Daily limit for ${plural}`,
+      control: { kind: 'number', min: 0, max: DAILY_API_LIMIT_MAX },
+    } satisfies FieldSpec,
+  ]),
+);
+
 const KNOWN: Record<string, FieldSpec> = {
   'share.name': {
     label: 'Share name',
@@ -256,6 +282,7 @@ const KNOWN: Record<string, FieldSpec> = {
     label: 'Keep audit entries for (days)',
     control: { kind: 'number', min: 1, max: 3650 },
   },
+  ...API_LIMITS,
 };
 
 /** Who a 2FA policy covers, for the confirmation of a change. Optional covers nobody. */
@@ -430,6 +457,25 @@ export function consequencesOf(
     result.push(
       'Trusted Contributors, Moderators, and Administrators need another reviewer’s approval for their own catalog edits. Their pending automatic approvals are cancelled.',
     );
+  }
+  for (const [role, plural] of API_LIMIT_ROLES) {
+    const key = apiLimitKey(role);
+    const next = changes[key];
+    const previous = current[key];
+    if (!changed(key) || typeof next !== 'number') continue;
+    if (next === 0) {
+      result.push(
+        `${plural} lose API access at once: requests with their keys get HTTP 403 until the limit is raised. The web app stays available.`,
+      );
+    } else if (previous === 0) {
+      result.push(
+        `${plural} regain API access with ${next.toLocaleString('en')} requests per day.`,
+      );
+    } else if (typeof previous === 'number' && next < previous) {
+      result.push(
+        `${plural} who already made ${next.toLocaleString('en')} or more requests today get HTTP 429 until midnight UTC. The web app stays available.`,
+      );
+    }
   }
   const retention = changes['audit.retention_days'];
   const before = current['audit.retention_days'];
