@@ -152,8 +152,28 @@ A temporary failure is never reported as a miss.
 3. Select the libraries and choose **Remote lookup**. Leave automatic import off until you have checked the suggestions.
 4. Set the recheck interval to **weekly**.
 
-**Why a weekly recheck.** With Remote Lookup, pacanido asks about each file once. It asks again only when you request it or at the recheck interval you set. A video often appears in a share before anyone adds its file version. When a member later adds that first version, your library finds the match at its next recheck. A weekly recheck keeps this delay to at most a week. Without a recheck, the file stays unmatched until you ask again.
+**Why a weekly recheck.** pacanido's recheck asks again about files that have no match yet. A video often appears in a share before anyone adds its file version. When a member later adds that first version, your library finds the match at its next recheck. A weekly recheck keeps this delay to at most a week. Without a recheck, the file stays unmatched until you ask again.
 
-**Large batches.** When many matched videos have large documents, a batch can return some items as `retry`. pacanido retries them up to three times and then reports them as failed. Run the lookup again for those files; they are never marked as unknown.
+**Large batches.** When many matched videos have large documents, a batch can return some items as `retry`. pacanido retries them up to three times and then reports them as failed. Run **Recheck** on the source until every file is applied; failed files are never marked as unknown.
 
-**Daily allowance.** A full library scan uses one request per batch of up to 100 files. A library with 10,000 files needs about 100 requests. Ask the share's administrator if you need a higher allowance.
+**Daily allowance.** A full library scan uses one request per batch of up to 100 files. A library with 10,000 files needs about 100 requests. Ask the share's administrator if you need a higher allowance. Once the allowance is used up, pacanido waits until the `Retry-After` time and then continues. If the administrator raises your limit sooner, refresh the source in pacanido.
+
+### What pacanido does and does not do today
+
+Observed with pacanido 0.1.0-rc.29 against a share by the client test suite. These are client behaviours, not share settings. [Decision record 0023](../decisions/0023-metadata-source-completion-and-quotas.md#client-dependencies) tracks them.
+
+pacanido does:
+
+- import custom-profile records once the same profile is installed, also a newer revision on a fresh installation;
+- connect a library on another profile to a Standard share and import the standard fields;
+- keep a `probable` match as a suggestion, and leave a video unchanged when its file is unknown;
+- wait out a used-up allowance without marking files failed or unknown.
+
+pacanido does not:
+
+- **Refresh videos it already imported.** Recheck skips them. To get corrections, look the video up again in pacanido.
+- **Protect local edits unless the video is locked.** Lock a video you edited locally before you look it up again; otherwise the lookup overwrites your edits. A locked video gets no notice of corrections.
+- **Keep a video whose file moved to another video on the share.** A new lookup replaces the local video's title and credits with the other video's.
+- **Recognize merged people.** The merged person's old local record stays.
+- **Show a studio with an owner or a category with a parent in the editor's live search.** That search fails with 502. Lookups import them with their owner and parent.
+- **Finish large batches on its own.** See *Large batches* above.

@@ -64,10 +64,37 @@ export function ConnectPacanidoGuide() {
       <section className="section" aria-labelledby="guide-recheck-heading">
         <h2 id="guide-recheck-heading">4. Recheck weekly</h2>
         <p className="text-secondary">
-          pacanido asks about each file once, then again only when you ask or at the recheck
-          interval. A video often appears here before anyone adds its file version. With a weekly
-          recheck your library finds such a match within a week.
+          pacanido’s recheck asks again about files that have no match yet. A video often appears
+          here before anyone adds its file version. With a weekly recheck your library finds such a
+          match within a week.
         </p>
+      </section>
+
+      <section className="section" aria-labelledby="guide-limits-heading">
+        <h2 id="guide-limits-heading">What pacanido does not do yet</h2>
+        <ul className="steps">
+          <li>
+            It does not refresh videos it already imported. To get corrections, look the video up
+            again in pacanido.
+          </li>
+          <li>
+            <strong>Lock a video you edited locally before you look it up again.</strong> Without
+            the lock, the new lookup overwrites your edits.
+          </li>
+          <li>
+            If the share moved a file to another video, a new lookup replaces your local video with
+            that video.
+          </li>
+          <li>It does not recognize merged people. The old person stays in your library.</li>
+          <li>
+            Its live search fails for a studio with an owner or a category with a parent. Lookups
+            import them correctly.
+          </li>
+          <li>
+            Large lookups can stop after three attempts. Run Recheck until every file is applied.
+            Failed files are never marked unknown.
+          </li>
+        </ul>
       </section>
 
       <section className="section" aria-labelledby="guide-trouble-heading">
@@ -95,8 +122,8 @@ export function ConnectPacanidoGuide() {
             <tr>
               <th scope="row">429</th>
               <td>
-                Today’s requests are used up. They reset at midnight UTC. If pacanido stopped the
-                connection, resume it after the reset.
+                Today’s requests are used up. They reset at midnight UTC, and pacanido waits until
+                then. If your limit was raised sooner, refresh the source in pacanido.
               </td>
             </tr>
             <tr>

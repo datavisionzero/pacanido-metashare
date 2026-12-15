@@ -351,6 +351,9 @@ describe('Connect pacanido guide', () => {
     expect(screen.getByText(/A newer revision from the share installs directly/)).toBeVisible();
     expect(await screen.findByText(/library on any profile can connect/)).toBeVisible();
     expect(screen.getByRole('row', { name: /429/ })).toHaveTextContent('midnight UTC');
+    expect(
+      screen.getByText(/Lock a video you edited locally before you look it up again/),
+    ).toBeVisible();
     expect(screen.getByRole('link', { name: 'integration guide' })).toHaveAttribute(
       'href',
       '/api-docs/integration-guide.md',
