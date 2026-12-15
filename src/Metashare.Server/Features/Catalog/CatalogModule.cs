@@ -1,5 +1,4 @@
 using Metashare.Core.Access;
-using Metashare.Core.Catalog;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
@@ -17,7 +16,7 @@ public sealed record HomeTasks(int? PendingReview, int OwnPending, int OwnDrafts
 public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, HomeTasks Tasks);
 
 /// <summary>The community home: catalog totals, recently added videos, and the member's open tasks.</summary>
-public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions)
+public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions, Statistics.CommunityStatisticsService statistics)
 {
     public const int RecentCount = 8;
 
@@ -26,18 +25,8 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
         actor.Require(Permission.BrowseCatalog);
         // Withheld records stay out of totals and activity lists like unpublished ones.
         var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
-        var counts = await db.Set<RecordEntity>().AsNoTracking()
-            .Where(r => r.State == RecordStates.Published && !withheld.Contains(r.Id))
-            .GroupBy(r => r.Type)
-            .Select(g => new { Type = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Type, g => g.Count, cancellationToken);
-        int Count(RecordType type) => counts.GetValueOrDefault(type.ToWire());
-        // Hashes of archived videos stay reserved but are no longer part of the published catalog.
-        var versions = await db.Set<HashAssociationEntity>()
-            .Where(a => a.State == AssociationStates.Live)
-            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published && !withheld.Contains(r.Id)), a => a.VideoId, r => r.Id, (a, _) => a)
-            .CountAsync(cancellationToken);
-        var members = await db.Set<MemberEntity>().CountAsync(m => m.Status == MemberStatus.Active, cancellationToken);
+        // The community totals have one definition (decision record 0027).
+        var totals = await statistics.TotalsAsync(cancellationToken);
 
         var recent = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => r.Type == "video" && r.State == RecordStates.Published && !withheld.Contains(r.Id))
@@ -58,8 +47,8 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
         int? pendingReview = actor.Can(Permission.ReviewSubmissions) ? await reviews.CountDecidableAsync(actor, cancellationToken) : null;
 
         return new HomeView(
-            new HomeTotals(Count(RecordType.Video), versions, Count(RecordType.Person), Count(RecordType.Studio), Count(RecordType.Category),
-                Count(RecordType.Genre), Count(RecordType.Tag), Count(RecordType.Source), members),
+            new HomeTotals(totals.Videos, totals.Versions, totals.People, totals.Studios, totals.Categories,
+                totals.Genres, totals.Tags, totals.Sources, totals.Members),
             [.. recent.Select(r => CatalogReadService.VideoSummaryOf(r, recentVersions[r.Id].Count()) with { CoverImageId = covers.GetValueOrDefault(r.Id) })],
             new HomeTasks(pendingReview, ownPending, ownDrafts));
     }
