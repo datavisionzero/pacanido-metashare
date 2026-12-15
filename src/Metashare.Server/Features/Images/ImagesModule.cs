@@ -1,5 +1,6 @@
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
+using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
 using Metashare.Server.Features.Members;
@@ -40,28 +41,27 @@ public sealed class ImagesModule : IFeatureModule
 {
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
-        var options = ObjectStorageOptions.Load(configuration);
-        services.AddSingleton(new ObjectStorageConfiguration(options));
+        // Read lazily from the final configuration, like the other options; the startup task resolves it, so an
+        // incomplete or invalid storage configuration stops startup with a message that names settings, never values.
+        services.AddSingleton(sp => new ObjectStorageConfiguration(ObjectStorageOptions.Load(sp.GetRequiredService<IConfiguration>())));
         services.AddSingleton<ObjectStorageHealth>();
         services.AddSingleton<ObjectStorageVerification>();
         services.AddSingleton<ImageProcessor>();
-        if (options is not null)
-        {
-            // A plain client without IHttpClientFactory's logging handlers, which would log request URLs. Redirects
-            // are never followed, so a misconfigured endpoint cannot bounce signed requests elsewhere.
-            services.AddSingleton<IObjectStorage>(sp => new S3ObjectStorage(
-                options,
-                new HttpClient(new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false,
-                    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-                    ConnectTimeout = TimeSpan.FromSeconds(10),
-                })
-                {
-                    Timeout = TimeSpan.FromSeconds(60),
-                },
-                sp.GetRequiredService<ObjectStorageHealth>()));
-        }
+        // A plain client without IHttpClientFactory's logging handlers, which would log request URLs. Redirects are
+        // never followed, so a misconfigured endpoint cannot bounce signed requests elsewhere. Callers check
+        // ObjectStorageConfiguration.IsConfigured before resolving it.
+        services.AddSingleton<IObjectStorage>(sp => new S3ObjectStorage(
+            sp.GetRequiredService<ObjectStorageConfiguration>().Options ?? throw ObjectStorageService.NotConfigured(),
+            new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+            })
+            {
+                Timeout = TimeSpan.FromSeconds(60),
+            },
+            sp.GetRequiredService<ObjectStorageHealth>()));
 
         services.AddScoped<ObjectStorageService>();
         services.AddScoped<ImageStore>();
@@ -73,6 +73,7 @@ public sealed class ImagesModule : IFeatureModule
         services.AddScoped<ProfilePictureService>();
         services.AddScoped<ShareLogoService>();
         services.AddScoped<ImageModerationService>();
+        services.AddSingleton(new SettingsGroup("member_profiles", "Member profiles", 60, [ShareSettings.ProfilePicturesEnabled]));
         services.AddScoped<IShareSettingsChangeHandler, ArtworkSettingsChangeHandler>();
         services.AddScoped<IMemberLifecycleHandler, ProfilePictureLifecycleHandler>();
         services.AddScoped<IScheduledActionHandler, ImageCleanupHandler>();

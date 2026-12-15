@@ -21,12 +21,14 @@ public sealed class ObjectStorageHealth(TimeProvider clock)
     private DateTimeOffset? _lastSuccess;
     private DateTimeOffset? _lastFailure;
     private string? _lastError;
+    private bool _failing;
 
     public void Succeeded()
     {
         lock (_lock)
         {
             _lastSuccess = clock.GetUtcNow();
+            _failing = false;
         }
     }
 
@@ -36,6 +38,7 @@ public sealed class ObjectStorageHealth(TimeProvider clock)
         {
             _lastFailure = clock.GetUtcNow();
             _lastError = code;
+            _failing = true;
         }
     }
 
@@ -52,8 +55,10 @@ public sealed class ObjectStorageHealth(TimeProvider clock)
     {
         get
         {
-            var (success, failure, _) = Snapshot();
-            return failure is { } f && (success is not { } s || f >= s);
+            lock (_lock)
+            {
+                return _failing;
+            }
         }
     }
 }
