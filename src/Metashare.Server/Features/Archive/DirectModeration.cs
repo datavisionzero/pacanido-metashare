@@ -10,19 +10,19 @@ namespace Metashare.Server.Features.Archive;
 /// <summary>Stable audit action names of direct moderation actions.</summary>
 public static class ModerationActions
 {
-    public const string ArchiveRecord = "moderation.record_archived";
-    public const string ReactivateRecord = "moderation.record_reactivated";
-    public const string RemoveVersion = "moderation.version_removed";
-    public const string TransferReservedHash = "moderation.reserved_hash_transferred";
+    public const string ArchiveRecord = Audit.AuditActions.RecordArchived;
+    public const string ReactivateRecord = Audit.AuditActions.RecordReactivated;
+    public const string RemoveVersion = Audit.AuditActions.VersionRemoved;
+    public const string TransferReservedHash = Audit.AuditActions.ReservedHashTransferred;
 
     /// <summary>An archived correction that gives an archived record a corrected external ID (and may remove other profile values).</summary>
-    public const string CorrectArchivedExternalId = "moderation.archived_external_id_corrected";
+    public const string CorrectArchivedExternalId = Audit.AuditActions.ArchivedExternalIdCorrected;
 
     /// <summary>An archived correction that only removes obsolete profile values, including external IDs.</summary>
-    public const string RemoveArchivedProfileValues = "moderation.archived_profile_values_removed";
+    public const string RemoveArchivedProfileValues = Audit.AuditActions.ArchivedProfileValuesRemoved;
 
     /// <summary>Merging two published duplicates (decision record 0020).</summary>
-    public const string MergeDuplicates = "moderation.duplicates_merged";
+    public const string MergeDuplicates = Audit.AuditActions.DuplicatesMerged;
 }
 
 /// <summary>What a direct moderation action runs with: the actor with the locked current role, the written reason, and the time.</summary>

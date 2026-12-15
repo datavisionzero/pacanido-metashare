@@ -628,9 +628,9 @@ public sealed class ContentReviewService(
 /// <summary>Audit actions of content moderation.</summary>
 public static class ContentAuditActions
 {
-    public const string Dismissed = "content.reports_dismissed";
-    public const string Hidden = "content.hidden";
-    public const string Reversed = "content.restriction_reversed";
+    public const string Dismissed = Audit.AuditActions.ContentReportsDismissed;
+    public const string Hidden = Audit.AuditActions.ContentHidden;
+    public const string Reversed = Audit.AuditActions.ContentRestrictionReversed;
 }
 
 /// <summary>Profile restrictions: the hidden display name of a member, for member-facing views and the display name check.</summary>
