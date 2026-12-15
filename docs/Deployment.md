@@ -351,7 +351,7 @@ docker compose run --rm --no-deps -T app backup verify /data/backups/metashare-b
 docker compose exec -T app metashare backup create --output-file - | age -r age1... > metashare-$(date +%F).zip.age
 ```
 
-`backup verify FILE` needs no database and does not touch the share. It checks the file structure, every part's checksum and row count, and whether this version can restore it, and lists the migrations a restore would apply. `--sha256 HASH` also compares the whole file with the checksum `backup create` reported, which proves a copy is complete. Run it after every copy to off-site storage. To verify on another machine, run the image directly: `docker run --rm -v "$PWD:/b:ro" ghcr.io/datavisionzero/pacanido-metashare:<version> backup verify /b/<file> --json`.
+`backup verify FILE` needs no database and does not touch the share. It checks the seal at the end of the file, a SHA-256 over every byte before it, so any change to the file is detected; then the file structure, every part's checksum and row count, and whether this version can restore it, and lists the migrations a restore would apply. `--sha256 HASH` also compares the whole file with the checksum `backup create` reported, which proves a copy is complete. Run it after every copy to off-site storage. To verify on another machine, run the image directly: `docker run --rm -v "$PWD:/b:ro" ghcr.io/datavisionzero/pacanido-metashare:<version> backup verify /b/<file> --json`.
 
 ### Restore
 
