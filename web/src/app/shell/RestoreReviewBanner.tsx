@@ -1,20 +1,14 @@
 import { useState } from 'react';
-import {
-  isApiError,
-  useReopenAfterRestore,
-  useRestoreKeptApiKeys,
-  useRestoreReview,
-} from '../../api';
+import { isApiError, useReopenAfterRestore, useRestoreReview } from '../../api';
 import { Button, ConfirmDialog, Notice, useToast } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { useSignedInMember } from '../useSession';
 
-/** What happened to restored API keys, as far as the administration log tells. */
-function keysSentence(kept: boolean | null | undefined): string {
-  if (kept === true)
-    return 'The operator kept the restored API keys for a server move; Administrators’ keys work now and members’ keys work again after reopening.';
-  if (kept === false)
-    return 'All restored API keys were revoked permanently; members create new keys.';
+/** What happened to restored API keys: the number the restore kept, 0 when it revoked them. */
+function keysSentence(kept: number | null | undefined): string {
+  if (typeof kept === 'number' && kept > 0)
+    return `The operator kept the restored API keys for a server move (${kept.toLocaleString('en-US')} active); Administrators’ keys work now and members’ keys work again after reopening.`;
+  if (kept === 0) return 'All restored API keys were revoked permanently; members create new keys.';
   return 'Restored API keys were revoked permanently unless the operator chose to keep them for a server move.';
 }
 
@@ -27,7 +21,6 @@ export function RestoreReviewBanner() {
   const isAdministrator = member.role === 'administrator';
   const review = useRestoreReview(isAdministrator);
   const underReview = review.data?.underReview === true;
-  const kept = useRestoreKeptApiKeys(isAdministrator && underReview);
   const reopen = useReopenAfterRestore();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
@@ -72,8 +65,8 @@ export function RestoreReviewBanner() {
           {restored ? `Restored ${formatDateTime(restored)}` : 'Restored'}
           {backup ? ` from a backup taken ${formatDateTime(backup)}` : ''}. Only Administrators can
           sign in until the share is reopened. Every restored session has ended.{' '}
-          {keysSentence(kept.data)} Automatic approval of members’ submissions is paused until the
-          share is reopened.
+          {keysSentence(review.data?.apiKeysKept)} Automatic approval of members’ submissions is
+          paused until the share is reopened.
         </p>
         <p>
           Check members and API keys that the backup brought back, for example accounts deleted or

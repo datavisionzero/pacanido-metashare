@@ -7,6 +7,7 @@ import {
   useRecord,
   useRecords,
   type FileVersion,
+  type MemberRef,
   type RecordType,
   type RecordView,
 } from '../../api';
@@ -21,6 +22,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  MemberName,
 } from '../../components';
 import { formatCalendarDate, formatDateTime } from '../../lib/format';
 import { documentTitle, recordPath, typeLabel } from '../../lib/records';
@@ -364,6 +366,7 @@ function VideoRecord({ record }: { record: RecordView }) {
         {versions.length > 0 ? (
           <VersionList
             versions={versions}
+            threshold={record.confirmationThreshold}
             actions={{
               onConfirm: setConfirming,
               onReport: setReporting,
@@ -522,20 +525,46 @@ function MoreDetails({
 function Attribution({ record }: { record: RecordView }) {
   const { publishedAt, kind, author, reviewer } = record.attribution;
   const when = formatDateTime(publishedAt);
-  let line: string;
+  const name = (member: MemberRef) => <MemberName member={member} />;
+  let line: ReactNode;
   if (kind === 'direct') {
-    line = author ? `Published directly by ${author.username} on ${when}` : `Published on ${when}`;
+    line = author ? (
+      <>
+        Published directly by {name(author)} on {when}
+      </>
+    ) : (
+      `Published on ${when}`
+    );
   } else if (kind === 'manual') {
-    const proposed = author ? `Proposed by ${author.username}` : 'Published after review';
-    line = reviewer
-      ? `${proposed}${author ? ', approved' : ','} by ${reviewer.username} on ${when}`
-      : author
-        ? `${proposed} and published after review on ${when}`
-        : `${proposed} on ${when}`;
+    if (author && reviewer) {
+      line = (
+        <>
+          Proposed by {name(author)}, approved by {name(reviewer)} on {when}
+        </>
+      );
+    } else if (reviewer) {
+      line = (
+        <>
+          Published after review, by {name(reviewer)} on {when}
+        </>
+      );
+    } else if (author) {
+      line = (
+        <>
+          Proposed by {name(author)} and published after review on {when}
+        </>
+      );
+    } else {
+      line = `Published after review on ${when}`;
+    }
   } else {
-    line = author
-      ? `Proposed by ${author.username} and published automatically on ${when}`
-      : `Published automatically on ${when}`;
+    line = author ? (
+      <>
+        Proposed by {name(author)} and published automatically on {when}
+      </>
+    ) : (
+      `Published automatically on ${when}`
+    );
   }
   return (
     <p className="record-attribution">

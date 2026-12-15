@@ -15,10 +15,11 @@ import {
   manage,
   publishRecord,
 } from "../../support/archive";
+import { filmDefinition, publishProfile } from "../../support/profile";
 
 // On a share with one Administrator and no Moderator, with direct publication off: the Administrator's own catalog
 // edit waits for another reviewer, while archival, reactivation, removal of a video's last version, transfer of a
-// reserved hash, and a merge take effect at once. Each shows its reason in the archive or the merge list and in the
+// reserved hash, a correction of an archived external ID, and a merge take effect at once. Each shows its reason in the archive or the merge list and in the
 // audit log.
 
 const share = useFreshShare();
@@ -64,6 +65,16 @@ test("M3-18 a sole Administrator's direct actions take effect and record their r
   });
   await archiveDirectly(admin, archivedVideo, "Wrong upload.");
   const target = await publishVideo(admin, "Tidewater Cut");
+  await publishProfile(admin, filmDefinition());
+  const correctedId = await publishRecord(admin, "person", {
+    name: "Nora Vale",
+    externalId1: "nm0700",
+  });
+  const holderId = await publishRecord(admin, "person", {
+    name: "Otto Brand",
+    externalId1: "nm0800",
+  });
+  await archiveDirectly(admin, correctedId, "Duplicate entry.");
 
   await share.setSetting("contributions.direct_publication", "false");
 
@@ -140,6 +151,40 @@ test("M3-18 a sole Administrator's direct actions take effect and record their r
   expect(moved).toHaveLength(1);
   expect(moved[0]!.confirmations).toBe(0);
 
+  // Correct the external ID of an archived person. An ID held by a published record is refused beside the field.
+  await page.goto(`/review/archive/${correctedId}`);
+  await page.getByRole("button", { name: "Correct profile values…" }).click();
+  const correction = page.getByRole("dialog", {
+    name: "Correct profile values of “Nora Vale”",
+  });
+  const imdb = correction.getByRole("textbox", { name: /^IMDb/ });
+  await expect(imdb).toHaveValue("nm0700");
+  await imdb.fill("nm0800");
+  await correction.getByRole("button", { name: "Save correction" }).click();
+  await expect(
+    correction.getByText("Explain why the archived record is corrected."),
+  ).toBeVisible();
+  await correction
+    .getByRole("textbox", { name: "Reason" })
+    .fill("The ID was mistyped.");
+  await correction.getByRole("button", { name: "Save correction" }).click();
+  await expect(imdb).toHaveAttribute("aria-invalid", "true");
+  await expect(imdb).toBeFocused();
+  await expect(correction).toContainText(`Held by person ${holderId}`);
+  await expect(
+    correction.getByRole("link", { name: "Otto Brand" }),
+  ).toHaveAttribute("href", `/people/${holderId}`);
+  await expect(correction.getByRole("textbox", { name: "Reason" })).toHaveValue(
+    "The ID was mistyped.",
+  );
+  await imdb.fill("nm0701");
+  await correction.getByRole("button", { name: "Save correction" }).click();
+  await expect(
+    page.getByText("The archived record was corrected. It stays archived."),
+  ).toBeVisible();
+  await expect(correction).toHaveCount(0);
+  expect(await recordStatus(reader, correctedId)).toBe(404);
+
   // Merge two duplicate studios.
   await page.goto(`/studios/${duplicateA}`);
   await manage(page, "Merge with a duplicate…");
@@ -172,6 +217,7 @@ test("M3-18 a sole Administrator's direct actions take effect and record their r
     ["moderation.record_reactivated", "Archived by mistake."],
     ["moderation.version_removed", "Corrupt file."],
     ["moderation.reserved_hash_transferred", "The file is the restored cut."],
+    ["moderation.archived_external_id_corrected", "The ID was mistyped."],
     ["moderation.duplicates_merged", "Same studio."],
   ] as const) {
     const row = await auditRow(page, action);

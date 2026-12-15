@@ -171,3 +171,18 @@ export function formatImageBytes(bytes: number): string {
   const digits = unit === 0 || value >= 100 ? 0 : 1;
   return `${value.toLocaleString('en-US', { maximumFractionDigits: digits })} ${BINARY_UNITS[unit] ?? ''}`;
 }
+
+/** The image a list or link picker shows for a record, with the shape of its box; null for types without artwork. */
+export function listImageOf(
+  type: RecordType,
+  item: {
+    coverImageId?: string | null;
+    portraitImageId?: string | null;
+    logoImageId?: string | null;
+  },
+): { id: string | null; ratio: number } | null {
+  if (type === 'video') return { id: item.coverImageId ?? null, ratio: VIDEO_RATIO };
+  if (type === 'person') return { id: item.portraitImageId ?? null, ratio: PORTRAIT_RATIO };
+  if (type === 'studio') return { id: item.logoImageId ?? null, ratio: LOGO_RATIO };
+  return null;
+}

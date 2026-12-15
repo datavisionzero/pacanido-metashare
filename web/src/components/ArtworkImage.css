@@ -39,3 +39,20 @@
   max-width: 40px;
   height: auto;
 }
+
+.list-thumbnail {
+  display: block;
+  flex: none;
+}
+
+.list-thumbnail .artwork {
+  border-radius: 6px;
+}
+
+.list-thumbnail-round .artwork {
+  border-radius: 50%;
+}
+
+.list-thumbnail-empty .artwork-placeholder svg {
+  width: 40%;
+}

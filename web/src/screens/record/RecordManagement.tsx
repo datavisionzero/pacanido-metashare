@@ -4,17 +4,35 @@ import { Archive, Combine, Ellipsis, History } from 'lucide-react';
 import {
   isApiError,
   referencingRecords,
+  useArchivalPreview,
   useArchivalRequest,
   useArchiveRecord,
   useRecords,
   useRequestArchival,
   useWithdrawSubmission,
+  type ArchivalPreview,
   type RecordView,
 } from '../../api';
 import { hasRole } from '../../app/roles';
 import { useSignedInMember } from '../../app/useSession';
-import { Button, ButtonLink, Dialog, Menu, Notice, TextArea, useToast } from '../../components';
-import { documentTitle, recordPath, submissionPath, typeLabel } from '../../lib/records';
+import {
+  Button,
+  ButtonLink,
+  Dialog,
+  LoadingState,
+  Menu,
+  Notice,
+  TextArea,
+  useToast,
+} from '../../components';
+import { formatCount, formatDate, formatDateTime } from '../../lib/format';
+import {
+  documentTitle,
+  recordPath,
+  reviewPath,
+  submissionPath,
+  typeLabel,
+} from '../../lib/records';
 import { archivePath, historyPath, mergePath, reasonProblem } from '../archive/archiveLabels';
 
 // Management on a record page (decision record 0019 and 0020): History for every member, Archive and Merge for
@@ -152,11 +170,29 @@ function ArchivalRequestState({ record, moderator }: { record: RecordView; moder
 }
 
 /** The published records that still link to the record, by name. */
-function Blockers({ ids }: { ids: readonly string[] }) {
-  const { records } = useRecords(ids);
+function Blockers({
+  ids,
+  known = [],
+}: {
+  ids: readonly string[];
+  known?: ArchivalPreview['blockingRecords'];
+}) {
+  const named = new Map((known ?? []).map((entry) => [entry.recordId, entry]));
+  const { records } = useRecords(ids.filter((id) => !named.has(id)));
   return (
     <ul className="dialog-list">
       {ids.map((id) => {
+        const entry = named.get(id);
+        if (entry) {
+          return (
+            <li key={id}>
+              <Link to={recordPath(entry.type, id)} target="_blank" rel="noopener">
+                {entry.name}
+              </Link>{' '}
+              <span className="text-meta">{typeLabel(entry.type)}</span>
+            </li>
+          );
+        }
         const linked = records.get(id);
         return (
           <li key={id}>
@@ -189,6 +225,7 @@ export function ArchiveDialog({
 }) {
   const archive = useArchiveRecord(record.id);
   const request = useArchivalRequest(record.id, open);
+  const preview = useArchivalPreview(record.id, open);
   const toast = useToast();
   const navigate = useNavigate();
   const [reason, setReason] = useState('');
@@ -232,6 +269,7 @@ export function ArchiveDialog({
         if (isApiError(failure) && failure.code === 'record_referenced') {
           setBlockers(referencingRecords(failure));
           setProblem(failure.message);
+          void preview.refetch();
           return;
         }
         const field = isApiError(failure)
@@ -257,30 +295,42 @@ export function ArchiveDialog({
       }
     >
       <form className="stack" noValidate onSubmit={submit}>
-        <ul className="consequence-list">
-          {record.type === 'video' && (
-            <li>
-              Its OSHashes stay reserved for their file versions with their confirmations. Lookups
-              no longer find them.
-            </li>
-          )}
-          {record.lock !== null && (
-            <li>
-              <strong>An open submission edits this {singular}.</strong> Archiving closes the whole
-              submission, publishes none of it, and tells its author.
-            </li>
-          )}
-          {request.data?.open && <li>The open archival request for it closes as well.</li>}
-          {record.type !== 'video' && (
-            <li>
-              Published records must not link to it. Links from archived records do not count.
-            </li>
-          )}
-        </ul>
-        {blockers.length > 0 && (
-          <Notice tone="danger" title={`Published records still link to this ${singular}`}>
-            <p>Change or archive them first. Your reason is kept.</p>
-            <Blockers ids={blockers} />
+        <ArchivalConsequences
+          record={record}
+          preview={preview.data}
+          loading={preview.isPending}
+          failed={preview.isError}
+          requestOpen={request.data?.open ?? false}
+        />
+        {(blockers.length > 0 || preview.data?.blocked) && (
+          <Notice
+            tone="danger"
+            title={
+              preview.data && blockers.length === 0
+                ? `Published records still link to this ${singular} (${preview.data.blockingLinkCount.toLocaleString('en-US')})`
+                : `Published records still link to this ${singular}`
+            }
+          >
+            <p>Change or archive them first. {blockers.length > 0 && 'Your reason is kept.'}</p>
+            <Blockers
+              ids={
+                blockers.length > 0
+                  ? blockers
+                  : (preview.data?.blockingRecords ?? []).map((entry) => entry.recordId)
+              }
+              known={preview.data?.blockingRecords}
+            />
+            {blockers.length === 0 &&
+              preview.data &&
+              preview.data.blockingLinkCount > (preview.data.blockingRecords?.length ?? 0) && (
+                <p className="text-meta">
+                  and{' '}
+                  {formatCount(
+                    preview.data.blockingLinkCount - (preview.data.blockingRecords?.length ?? 0),
+                    'more record',
+                  )}
+                </p>
+              )}
           </Notice>
         )}
         <TextArea
@@ -310,6 +360,108 @@ export function ArchiveDialog({
   );
 }
 
+const CLOSING_KIND: Record<string, string> = {
+  edit: 'Edit',
+  archival_request: 'Archival request',
+  reassignment_request: 'Request to move a reserved OSHash here',
+};
+
+/**
+ * What archiving does now, from the archival preview: the open submissions it closes, a video's reserved OSHashes, and
+ * the retention deadline. Until the preview arrives, or when it fails, the record's own lock state stands in.
+ */
+function ArchivalConsequences({
+  record,
+  preview,
+  loading,
+  failed,
+  requestOpen,
+}: {
+  record: RecordView;
+  preview: ArchivalPreview | undefined;
+  loading: boolean;
+  failed: boolean;
+  requestOpen: boolean;
+}) {
+  const singular = singularOf(record);
+  const closing = preview?.closingSubmissions ?? [];
+  const edits = preview ? closing.some((entry) => entry.kind === 'edit') : record.lock !== null;
+  const reserved = preview?.reservedHashes ?? [];
+  return (
+    <div className="stack archival-preview">
+      <ul className="consequence-list">
+        {record.type === 'video' && (
+          <li>
+            Its OSHashes stay reserved for their file versions with their confirmations. Lookups no
+            longer find them.
+            {reserved.length > 0 && (
+              <ul className="dialog-list archival-reserved" aria-label="Reserved OSHashes">
+                {reserved.map((hash, index) => (
+                  <li key={hash.versionId}>
+                    <span>{hash.label?.trim() || `Version ${index + 1}`}</span>{' '}
+                    <code className="hash">{hash.oshash}</code>{' '}
+                    <span className="text-meta">
+                      {formatCount(hash.confirmations, 'confirmation')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {preview && reserved.length === 0 && (
+              <span className="text-secondary"> This video has no valid OSHash to reserve.</span>
+            )}
+          </li>
+        )}
+        {edits && (
+          <li>
+            <strong>An open submission edits this {singular}.</strong> Archiving closes the whole
+            submission, publishes none of it, and tells its author.
+          </li>
+        )}
+        {!preview && requestOpen && <li>The open archival request for it closes as well.</li>}
+        {closing.length > 0 && (
+          <li>
+            Archiving closes{' '}
+            {formatCount(preview?.closingSubmissionCount ?? closing.length, 'open submission')}:
+            <ul className="dialog-list archival-closing" aria-label="Submissions archival closes">
+              {closing.map((entry) => (
+                <li key={entry.submissionId}>
+                  <Link to={reviewPath(entry.submissionId)} target="_blank" rel="noopener">
+                    {CLOSING_KIND[entry.kind] ?? 'Submission'}
+                  </Link>{' '}
+                  <span className="text-meta">
+                    by {entry.author?.username ?? 'a member'}, {formatDateTime(entry.submittedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
+        {record.type !== 'video' && (
+          <li>
+            Published records must not link to it. Links from archived records do not count.
+            {preview && !preview.blocked && ' No published record links to it now.'}
+          </li>
+        )}
+        {preview && (
+          <li>
+            {preview.retainUntil
+              ? `The archive keeps it until ${formatDate(preview.retainUntil)} (${formatCount(preview.retentionDays ?? 0, 'day')}); it is deleted after that unless it is reactivated.`
+              : 'The archive keeps it indefinitely.'}
+          </li>
+        )}
+      </ul>
+      {loading && <LoadingState label="Checking what archival affects" rows={1} />}
+      {failed && (
+        <p className="text-meta">
+          What archival affects could not be loaded. The server checks everything again when you
+          archive.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Request archival with a required explanation. One request per record; the page says when one is open. */
 function RequestArchivalDialog({
   record,
@@ -321,6 +473,7 @@ function RequestArchivalDialog({
   onClose: () => void;
 }) {
   const status = useArchivalRequest(record.id, open);
+  const preview = useArchivalPreview(record.id, open && !(status.data?.open ?? false));
   const request = useRequestArchival(record.id);
   const toast = useToast();
   const [reason, setReason] = useState('');
@@ -401,6 +554,18 @@ function RequestArchivalDialog({
         </div>
       ) : (
         <form className="stack" noValidate onSubmit={submit}>
+          {preview.data?.blocked && (
+            <Notice
+              tone="warning"
+              title={`${formatCount(preview.data.blockingLinkCount, 'published record')} ${preview.data.blockingLinkCount === 1 ? 'links' : 'link'} to this ${singular}`}
+            >
+              It cannot be archived while they do. A reviewer would have to change or archive them
+              first, so explain that in your request.
+            </Notice>
+          )}
+          {preview.data && !preview.data.blocked && record.type !== 'video' && (
+            <p className="text-secondary">No published record links to this {singular} now.</p>
+          )}
           <TextArea
             id="archival-request-reason"
             label="Why should it be archived?"

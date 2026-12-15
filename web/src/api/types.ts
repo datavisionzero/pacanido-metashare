@@ -202,8 +202,14 @@ export interface VideoSummary {
   coverImageId?: string | null;
 }
 
-/** People, studios, and the classification types share this summary. */
-export type NamedSummary = RecordLink;
+/**
+ * People, studios, and the classification types share this summary. A person carries its portrait and a studio its
+ * logo while artwork is on.
+ */
+export interface NamedSummary extends RecordLink {
+  portraitImageId?: string | null;
+  logoImageId?: string | null;
+}
 
 /**
  * Catalog sort orders. `name` sorts by title or name A–Z, `recent` by publication with the newest
@@ -240,6 +246,10 @@ export interface FileVersion {
   confirmations: number;
   confidence: Confidence;
   addedAt: string;
+  /** The signed-in member supplied this match, so they cannot confirm it. */
+  suppliedByYou?: boolean;
+  /** The signed-in member already confirmed this match. */
+  confirmedByYou?: boolean;
 }
 
 /** The editable fields of a video record document. Other fields are kept as they are. */
@@ -257,6 +267,8 @@ export type AttributionKind = 'direct' | 'manual' | 'automatic';
 
 export interface MemberRef {
   username: string;
+  /** The member's current profile picture while profile pictures are on; absent otherwise. */
+  pictureImageId?: string | null;
 }
 
 export interface RecordView {
@@ -275,6 +287,8 @@ export interface RecordView {
   };
   /** The requested ID when it was retired by a merge and resolved to this surviving record. */
   resolvedFrom?: string | null;
+  /** For a video: the share's minimum confirmations for an exact match (0 makes every match exact). */
+  confirmationThreshold?: number | null;
 }
 
 export interface AddVersionRequest {
@@ -312,6 +326,20 @@ export interface ProposedVersionInput {
   durationSeconds?: number;
 }
 
+/**
+ * A correction of one published file version: the changed fields with their new values (null clears a value; width and
+ * height travel together). `previous` holds the values the author started from; the server fills it.
+ */
+export interface VersionCorrectionInput {
+  versionId: string;
+  label?: string | null;
+  fileSize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationSeconds?: number | null;
+  previous?: Record<string, unknown>;
+}
+
 export interface ProposalItem {
   /** The record ID for an edit, or a temporary reference such as "new-1" for a new record. */
   ref: string;
@@ -323,6 +351,8 @@ export interface ProposalItem {
   versions?: ProposedVersionInput[];
   /** IDs of published versions an edit of a video deletes. */
   removedVersions?: string[];
+  /** Corrections of the label or technical details of published versions of an edited video. */
+  versionCorrections?: VersionCorrectionInput[];
   /** Why a flagged new record is not a duplicate of a published one. */
   explanation?: string;
 }
@@ -382,6 +412,8 @@ export interface CatalogChange {
   currentRevision: number;
   merged: RecordDocument;
   conflicts: MergeConflict[];
+  /** The item's version corrections merged with the published versions. */
+  versionCorrections?: VersionCorrectionInput[] | null;
 }
 
 export interface Draft {
@@ -422,12 +454,25 @@ export interface FieldChange {
 
 export interface ProposedVersionView extends ProposedVersionInput {
   /**
-   * `new`, `already_live` when the identical match is already published on this video, or `remove` for a published
-   * version the edit deletes.
+   * `new`, `already_live` when the identical match is already published on this video, `remove` for a published
+   * version the edit deletes, or `correct` for a published version whose label or technical details the edit corrects.
+   * For `correct` the values are the proposed ones.
    */
-  status: 'new' | 'already_live' | 'remove';
-  /** The published version a `remove` entry deletes. */
+  status: 'new' | 'already_live' | 'remove' | 'correct';
+  /** The published version a `remove` or `correct` entry concerns. */
   versionId?: string | null;
+  /** For `correct`: the published values. */
+  published?: VersionDetailsView | null;
+  /** For `correct`: `label`, `fileSize`, `resolution`, or `durationSeconds`. */
+  changedFields?: string[] | null;
+}
+
+export interface VersionDetailsView {
+  label?: string | null;
+  fileSize?: number | null;
+  width?: number | null;
+  height?: number | null;
+  durationSeconds?: number | null;
 }
 
 /** What a proposal does beyond its field changes: the edit removes the video's last valid version. */
@@ -450,6 +495,35 @@ export interface PreviewMessage {
   message: string;
   ref?: string | null;
   field?: string | null;
+  /** Who holds an external ID a claim issue refuses. */
+  holder?: ClaimHolder | null;
+  /** The archived record an `archived_reference` links to. */
+  target?: ArchivedReferenceTarget | null;
+}
+
+/**
+ * The holder of a taken external ID. A record gives its ID, type, and state, and its name only while it is published;
+ * another member's open submission gives only `kind: pending_proposal`.
+ */
+export interface ClaimHolder {
+  kind: 'record' | 'pending_proposal' | 'unavailable_record';
+  recordId?: string | null;
+  type?: RecordType | null;
+  state?: string | null;
+  name?: string | null;
+}
+
+/**
+ * The archived record behind an `archived_reference`, and whether a reactivation can be requested for it now. When it
+ * cannot, `reactivationUnavailable` says why: `reactivation_open` or `archive_expired`.
+ */
+export interface ArchivedReferenceTarget {
+  recordId: string;
+  type: RecordType;
+  name: string;
+  reactivationAvailable: boolean;
+  reactivationUnavailable?: string | null;
+  requiresOshash?: boolean | null;
 }
 
 export type PreviewOutcome = 'submit_for_review' | 'publish_now';
@@ -570,6 +644,8 @@ export interface ReviewIssue {
   ref?: string | null;
   field?: string | null;
   recordIds?: string[] | null;
+  /** The archived record an `archived_reference` links to. */
+  target?: ArchivedReferenceTarget | null;
 }
 
 export interface ReviewIssues {
@@ -623,6 +699,10 @@ export interface LinkCandidate {
   matchedName?: string | null;
   /** For example "In Drama" for a child category or "Owned by …" for a studio. */
   context?: string | null;
+  /** The record's list image while artwork is on: a video's cover, a person's portrait, or a studio's logo. */
+  coverImageId?: string | null;
+  portraitImageId?: string | null;
+  logoImageId?: string | null;
 }
 
 export interface LinkCandidateList {

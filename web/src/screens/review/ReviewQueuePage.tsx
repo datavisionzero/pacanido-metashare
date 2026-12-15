@@ -26,6 +26,7 @@ import {
   TextField,
   useToast,
   type Column,
+  MemberName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { COLLECTIONS, reviewPath, typeLabel } from '../../lib/records';
@@ -143,7 +144,11 @@ function QueueView({ initial, saved }: { initial: QueueFilters; saved: QueuePref
         </span>
       ),
     },
-    { key: 'author', header: 'Contributor', render: (item) => item.author.username },
+    {
+      key: 'author',
+      header: 'Contributor',
+      render: (item) => <MemberName member={item.author} />,
+    },
     {
       key: 'submitted',
       header: 'Submitted',

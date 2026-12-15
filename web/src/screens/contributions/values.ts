@@ -1,6 +1,7 @@
 import { formatCalendarDate } from '../../lib/format';
 import { RECORD_FIELDS, roleLabel, type FieldKind } from '../../lib/recordSchema';
 import { imageLabel, isImageField } from '../../lib/artwork';
+import { CORRECTION_FIELD_LABELS } from '../../lib/versionCorrections';
 
 /** Resolves a record ID or proposal reference to a readable name, or null when unknown. */
 export type NameLookup = (id: string) => string | null;
@@ -32,6 +33,19 @@ function describeObject(value: Record<string, unknown>, nameOf: NameLookup): str
       .filter((entry) => typeof entry === 'string' && entry)
       .join(' · ');
     return details ? `${value.oshash} · ${details}` : value.oshash;
+  }
+  if (typeof value.versionId === 'string') {
+    // A correction of a published file version: its changed fields.
+    const changes = Object.entries(value)
+      .filter(([key]) => key !== 'versionId' && key !== 'previous')
+      .map(
+        ([key, entry]) =>
+          `${CORRECTION_FIELD_LABELS[key] ?? key}: ${typeof entry === 'string' || typeof entry === 'number' ? entry.toString() : 'removed'}`,
+      );
+    return `${nameFor(value.versionId, nameOf)}: ${changes.join(', ') || 'no changes'}`;
+  }
+  if (typeof value.width === 'number' && typeof value.height === 'number') {
+    return `${value.width.toString()}×${value.height.toString()}`;
   }
   if (typeof value.document === 'object' && value.document !== null) {
     const document = value.document as Record<string, unknown>;
@@ -91,6 +105,14 @@ export function describeItem(
   if (kind === 'referenceList') return nameFor(key, nameOf);
   if (isImageField(field)) return imageLabel(key);
   if (field === 'versions') return `OSHash ${key}`;
+  if (field === 'versionCorrections') {
+    // `{versionId}.{field}` for one corrected value, or `{versionId}` for the whole correction.
+    const dot = key.indexOf('.');
+    const version = nameFor(dot === -1 ? key : key.slice(0, dot), nameOf);
+    if (dot === -1) return version;
+    const name = key.slice(dot + 1);
+    return `${version} · ${CORRECTION_FIELD_LABELS[name] ?? name}`;
+  }
   return key;
 }
 

@@ -21,6 +21,7 @@ import {
   Select,
   ServiceFailureState,
   useToast,
+  MemberName,
 } from '../../../components';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { securityErrorMessage } from '../../account/security/securityMessages';
@@ -101,7 +102,9 @@ function MemberDetails({ member }: { member: MemberDetail }) {
         <dl className="account-facts">
           <div>
             <dt>Username</dt>
-            <dd>{member.username}</dd>
+            <dd>
+              <MemberName member={member} />
+            </dd>
           </div>
           <div>
             <dt>Display name</dt>

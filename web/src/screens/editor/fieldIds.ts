@@ -6,3 +6,8 @@ export function fieldId(ref: string, field: string): string {
 export function sectionId(ref: string, group: string): string {
   return `s-${ref}-${group}`.replace(/[^A-Za-z0-9_-]/g, '-');
 }
+
+/** The id of one input of a correction of a published file version. */
+export function correctionFieldId(ref: string, versionId: string, field: string): string {
+  return fieldId(ref, `correction-${versionId}-${field}`);
+}

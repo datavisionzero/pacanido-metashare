@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Link, useBeforeUnload, useBlocker, useNavigate } from 'react-router';
 import { Eye, Save } from 'lucide-react';
-import type { CatalogChange, MergeResolution, ProposalItem } from '../../api';
+import {
+  useRecords,
+  type CatalogChange,
+  type MergeConflict,
+  type MergeResolution,
+  type ProposalItem,
+} from '../../api';
 import { Button, ConfirmDialog, Notice } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { itemTitle, stableStringify } from '../../lib/proposal';
@@ -80,7 +86,21 @@ export function DraftEditor({ draft, items, mainRef, catalogChanges, focus }: Dr
     const item = session.items.find((entry) => entry.ref === ref);
     return item ? { title: itemTitle(item) || 'Untitled', typeLabel: typeLabel(item.type) } : null;
   };
-  const lookup = (id: string) => nameOf(id)?.name ?? null;
+  // Conflicts about corrections name the published file version by its label.
+  const { records: editedVideos } = useRecords(
+    session.items
+      .filter((item) => item.type === 'video' && item.action === 'edit')
+      .map((item) => item.ref),
+  );
+  const versionName = (id: string): string | null => {
+    for (const record of editedVideos.values()) {
+      const versions = record.versions ?? [];
+      const index = versions.findIndex((version) => version.id === id);
+      if (index !== -1) return versions[index]?.label?.trim() || `Version ${index + 1}`;
+    }
+    return null;
+  };
+  const lookup = (id: string) => nameOf(id)?.name ?? versionName(id);
 
   const preview = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -263,6 +283,11 @@ interface CatalogChangesProps {
   onApply: (resolutions: MergeResolution[]) => void;
 }
 
+/** A correction of a file version that was removed meanwhile: only keeping the published state resolves it. */
+function removedVersionCorrection(conflict: MergeConflict): boolean {
+  return conflict.field === 'versionCorrections' && conflict.kind === 'removed_and_changed';
+}
+
 /**
  * What changed in the published catalog since the draft started: values carried over into the
  * draft automatically, and conflicts the author decides.
@@ -330,6 +355,7 @@ function CatalogChanges({
           nameOf={nameOf}
           labels={CATALOG_LABELS}
           idPrefix="catalog-conflict"
+          currentOnly={removedVersionCorrection}
           pending={pending}
           error={error}
           onApply={onApply}

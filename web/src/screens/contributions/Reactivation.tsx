@@ -3,15 +3,12 @@ import { RotateCcw } from 'lucide-react';
 import {
   archiveApi,
   isApiError,
-  useArchivedForContributor,
   type ArchivedRecordView,
   type ComparedRecord,
   type PreviewMessage,
-  type ProposalItem,
 } from '../../api';
 import { Badge, Button, Notice, TextField } from '../../components';
 import { isRequestAction } from '../../lib/actions';
-import { targetAtPath } from '../../lib/reactivation';
 import { typeLabel } from '../../lib/records';
 
 // Reactivation in the editor and the preview (decision record 0019): archived records found through the duplicate
@@ -32,45 +29,68 @@ export function OneDecisionNotice({ records }: { records: readonly ComparedRecor
   );
 }
 
+const UNAVAILABLE_TEXT: Partial<Record<string, string>> = {
+  reactivation_open:
+    'A reactivation of it is already waiting for review; link it again after that decision.',
+  archive_expired: 'Its time in the archive has ended, so it can no longer be reactivated.',
+};
+
 /**
- * A preview error about a link to an archived record. It names the record and offers to include it for reactivation;
- * choosing another record or removing the link happens in the editor.
+ * A preview error about a link to an archived record, from the target the server names. It offers to request the
+ * record's reactivation only when one can be requested now; choosing another record or removing the link happens in
+ * the editor.
  */
 export function ArchivedReferenceIssue({
   message,
-  items,
   onInclude,
 }: {
-  message: PreviewMessage;
-  items: readonly ProposalItem[];
+  message: Pick<PreviewMessage, 'message' | 'target'>;
   onInclude?: (view: ArchivedRecordView) => void;
 }) {
-  const item = items.find((entry) => entry.ref === message.ref);
-  const target = targetAtPath(item, message.field);
-  const archived = useArchivedForContributor(target);
-  const view = archived.data;
-  if (!view) return <>{message.message}</>;
-  const singular = typeLabel(view.type).toLowerCase();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const target = message.target;
+  if (!target) return <>{message.message}</>;
+  const singular = typeLabel(target.type).toLowerCase();
+  const include = () => {
+    if (!onInclude) return;
+    setError(null);
+    setLoading(true);
+    archiveApi
+      .getArchivedForContributor(target.recordId)
+      .then(onInclude)
+      .catch((failure: unknown) =>
+        setError(
+          isApiError(failure) ? failure.message : 'The archived record could not be loaded.',
+        ),
+      )
+      .finally(() => setLoading(false));
+  };
   return (
     <>
-      The linked {singular} <strong>“{view.title}”</strong> is archived. Include it for
-      reactivation, choose another {singular}, or remove the link.{' '}
-      {view.reactivationOpen ? (
-        <span className="text-secondary">
-          A reactivation of it is already waiting for review; link it again after that decision.
-        </span>
-      ) : (
+      The linked {singular} <strong>“{target.name}”</strong> is archived.{' '}
+      {target.reactivationAvailable
+        ? `Request its reactivation, choose another ${singular}, or remove the link. `
+        : `Choose another ${singular} or remove the link. `}
+      {target.reactivationAvailable ? (
         onInclude && (
           <Button
             size="small"
             variant="secondary"
             icon={<RotateCcw />}
-            onClick={() => onInclude(view)}
+            loading={loading}
+            onClick={include}
           >
-            Include “{view.title}” for reactivation
+            Request reactivation of “{target.name}”
           </Button>
         )
+      ) : (
+        <span className="text-secondary">
+          {UNAVAILABLE_TEXT[target.reactivationUnavailable ?? ''] ??
+            'A reactivation cannot be requested right now.'}
+        </span>
       )}
+      {error && <span className="field-error"> {error}</span>}
     </>
   );
 }

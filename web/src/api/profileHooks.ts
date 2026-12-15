@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { membershipApi } from './membership';
 import { profileApi } from './profile';
 import type {
   CatalogRequirementSet,
@@ -14,7 +13,6 @@ export const profileKeys = {
   draft: ['admin', 'profile', 'draft'] as const,
   requirements: ['admin', 'catalog', 'requirements'] as const,
   restoreReview: ['admin', 'restore-review'] as const,
-  restoreAudit: ['admin', 'restore-review', 'audit'] as const,
 };
 
 /** The active profile: its labels, slots, codes, and the share requirements that forms mark. */
@@ -129,24 +127,6 @@ export function useRestoreReview(enabled: boolean) {
     queryFn: ({ signal }) => profileApi.getRestoreReview(signal),
     enabled,
     staleTime: 60_000,
-  });
-}
-
-/**
- * Whether the restore kept API keys, from the restore's entry in the administration log. The review state itself does
- * not say; null when the entry is not available.
- */
-export function useRestoreKeptApiKeys(enabled: boolean) {
-  return useQuery({
-    queryKey: profileKeys.restoreAudit,
-    queryFn: async ({ signal }) => {
-      const page = await membershipApi.listAudit({ action: 'share.restored', limit: 1 }, signal);
-      const kept = page.items[0]?.details?.apiKeysKept;
-      return typeof kept === 'boolean' ? kept : null;
-    },
-    enabled,
-    staleTime: Infinity,
-    retry: false,
   });
 }
 

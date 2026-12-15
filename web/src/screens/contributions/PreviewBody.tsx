@@ -13,6 +13,7 @@ import { itemTitle } from '../../lib/proposal';
 import { fieldLabel, recordPath, typeLabel } from '../../lib/records';
 import { ProposalComparison } from './comparison';
 import { comparisonNames } from './comparisonData';
+import { ClaimHolderNote } from './ClaimHolder';
 import { ConflictSummary, type RecordName } from './ConflictResolver';
 import { DuplicateReview } from './DuplicateReview';
 import { ArchivedReferenceIssue, OneDecisionNotice } from './Reactivation';
@@ -107,11 +108,7 @@ export function PreviewBody({
       return (
         <>
           {prefix}
-          <ArchivedReferenceIssue
-            message={message}
-            items={items}
-            onInclude={onIncludeForReactivation}
-          />
+          <ArchivedReferenceIssue message={message} onInclude={onIncludeForReactivation} />
         </>
       );
     }
@@ -132,6 +129,12 @@ export function PreviewBody({
       <>
         {prefix}
         {editorLink(message, `${field}${text}`)}
+        {message.holder && (
+          <>
+            {' '}
+            <ClaimHolderNote holder={message.holder} />
+          </>
+        )}
       </>
     );
   };

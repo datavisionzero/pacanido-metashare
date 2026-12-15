@@ -15,31 +15,44 @@ import { REPORT_STATUS } from './hashLabels';
 import { OWN_REPORTS_PATH, ownReportPath } from './hashPaths';
 import './Hashes.css';
 
-/** The titles of the reported videos that are still published. Archived videos have no public page. */
-function useVideoNames(reports: readonly OwnMatchReport[]) {
-  const ids = reports.flatMap((report) =>
-    report.suggestedVideoId ? [report.videoId, report.suggestedVideoId] : [report.videoId],
-  );
-  const { records } = useRecords(ids);
-  return (id: string) => {
-    const record = records.get(id);
-    return record ? documentTitle(record.document) : null;
-  };
+const NO_LONGER_PUBLISHED = 'A video that is no longer published';
+const UNAVAILABLE = 'A video that is not available';
+
+/** The neutral name of a video the report cannot name: one that left the catalog, or one withheld from the member. */
+function unnamedVideo(report: OwnMatchReport): string {
+  return report.noLongerPublished ? NO_LONGER_PUBLISHED : UNAVAILABLE;
 }
 
-function VideoLink({ id, name }: { id: string; name: string | null }) {
-  return name ? (
-    <Link to={recordPath('video', id)}>{name}</Link>
+/** The reported video by the title the report carries. A video that left the catalog or is withheld is not linked. */
+function ReportedVideo({ report }: { report: OwnMatchReport }) {
+  if (report.noLongerPublished || !report.videoTitle) {
+    return <span className="text-secondary">{unnamedVideo(report)}</span>;
+  }
+  return <Link to={recordPath('video', report.videoId)}>{report.videoTitle}</Link>;
+}
+
+/** The video the member suggested instead. Its title is loaded only on the report's own page. */
+function SuggestedVideo({ id }: { id: string }) {
+  const { records } = useRecords([id]);
+  const record = records.get(id);
+  return record ? (
+    <Link to={recordPath('video', id)}>{documentTitle(record.document)}</Link>
   ) : (
-    <span>A video that is no longer published</span>
+    <span className="text-secondary">{NO_LONGER_PUBLISHED}</span>
   );
+}
+
+function reportHeading(report: OwnMatchReport): string {
+  if (report.noLongerPublished || !report.videoTitle) {
+    return `Report on ${unnamedVideo(report).replace(/^A /, 'a ')}`;
+  }
+  return `Report on ${report.videoTitle}${report.versionLabel ? ` (${report.versionLabel})` : ''}`;
 }
 
 /** The member's reports of incorrect matches with their outcomes, newest first. */
 export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const reports = useOwnMatchReports();
   const items = reports.data?.items ?? [];
-  const nameOf = useVideoNames(items);
   const Heading = `h${headingLevel}` as const;
 
   if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
@@ -71,11 +84,10 @@ export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 
           <li key={report.id} className="own-report">
             <div className="own-report-title">
               <Heading className="own-report-heading">
-                <Link to={ownReportPath(report.id)}>
-                  Report on {nameOf(report.videoId) ?? 'a video that is no longer published'}
-                </Link>
+                <Link to={ownReportPath(report.id)}>{reportHeading(report)}</Link>
               </Heading>
               <Badge tone={status.tone}>{status.label}</Badge>
+              {report.noLongerPublished && <Badge tone="neutral">No longer published</Badge>}
             </div>
             <p className="report-explanation">{report.explanation}</p>
             {report.decisionReason && (
@@ -111,7 +123,6 @@ export function OwnMatchReportsPage() {
 export function OwnMatchReportPage() {
   const { reportId = '' } = useParams();
   const report = useOwnMatchReport(reportId);
-  const nameOf = useVideoNames(report.data ? [report.data] : []);
   useDocumentTitle('Match report');
 
   if (report.isPending) return <LoadingState label="Loading the report" />;
@@ -159,9 +170,15 @@ export function OwnMatchReportPage() {
         <div>
           <dt>Video</dt>
           <dd>
-            <VideoLink id={data.videoId} name={nameOf(data.videoId)} />
+            <ReportedVideo report={data} />
           </dd>
         </div>
+        {data.versionLabel && (
+          <div>
+            <dt>Version</dt>
+            <dd>{data.versionLabel}</dd>
+          </div>
+        )}
         <div>
           <dt>OSHash</dt>
           <dd>
@@ -176,7 +193,7 @@ export function OwnMatchReportPage() {
           <div>
             <dt>Your suggestion</dt>
             <dd>
-              <VideoLink id={data.suggestedVideoId} name={nameOf(data.suggestedVideoId)} />
+              <SuggestedVideo id={data.suggestedVideoId} />
             </dd>
           </div>
         )}

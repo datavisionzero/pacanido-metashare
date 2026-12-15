@@ -19,6 +19,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  MemberName,
 } from '../../components';
 import { formatCalendarDate, formatCount, formatDateTime } from '../../lib/format';
 import { recordPath, technicalDetails } from '../../lib/records';
@@ -157,8 +158,8 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
           <div>
             <dt>Supplied by</dt>
             <dd>
-              {data.supplier?.username ?? 'A former member'} ({roleLabel(data.supplierRole)} at the
-              time) on {formatDateTime(data.suppliedAt)}
+              {data.supplier ? <MemberName member={data.supplier} /> : 'A former member'} (
+              {roleLabel(data.supplierRole)} at the time) on {formatDateTime(data.suppliedAt)}
             </dd>
           </div>
           <div>
@@ -201,7 +202,7 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
             {data.reports.map((report) => (
               <li key={report.id} className="report-item">
                 <p className="text-meta">
-                  {report.reporter?.username ?? 'A former member'} ·{' '}
+                  {report.reporter ? <MemberName member={report.reporter} /> : 'A former member'} ·{' '}
                   {formatDateTime(report.updatedAt)}
                   {report.updatedAt !== report.createdAt && ' (updated)'}
                 </p>

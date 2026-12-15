@@ -11,7 +11,7 @@ import {
   versionsOf,
 } from "../../support/hashes";
 import { reviewState } from "../../support/review";
-import { archiveRow, manage } from "../../support/archive";
+import { archiveRow, manage, publishRecord } from "../../support/archive";
 
 // Manual archival with a reason from the record page: another member's open edit closes, the video leaves browse,
 // its OSHash stays reserved in the archive, and reactivation from the archive brings it back with its confirmations.
@@ -65,6 +65,20 @@ test("M3-09 archiving with a reason closes another member's edit, hides the vide
     "Its OSHashes stay reserved for their file versions",
   );
   await expect(dialog).toContainText("An open submission edits this video.");
+  // The archival preview lists the reserved hashes, the submissions archival closes, and the retention.
+  const reserved = dialog.getByRole("list", { name: "Reserved OSHashes" });
+  await expect(reserved).toContainText("1080p");
+  await expect(reserved).toContainText(`${confirmations} confirmation`);
+  await expect(dialog).toContainText("Archiving closes 1 open submission");
+  const closing = dialog.getByRole("list", {
+    name: "Submissions archival closes",
+  });
+  await expect(closing.getByRole("link", { name: "Edit" })).toHaveAttribute(
+    "href",
+    `/review/submissions/${edit.submissionId}`,
+  );
+  await expect(closing).toContainText("by e2e-contributor");
+  await expect(dialog).toContainText(/The archive keeps it (until|indefinitely)/);
   await dialog.getByRole("button", { name: "Archive" }).click();
   await expect(
     dialog.getByText("Explain why the record is archived."),
@@ -133,4 +147,43 @@ test("M3-09 archiving with a reason closes another member's edit, hides the vide
   await expect(
     readerPage.getByRole("link", { name: title, exact: true }),
   ).toBeVisible();
+});
+
+test("M3-09 the archival preview names the blocking links; a Contributor's request shows only their count", async ({
+  browser,
+}) => {
+  const studio = "Pier Works";
+  const studioId = await publishRecord(admin, "studio", { name: studio });
+  const linking = await publishRecord(admin, "video", {
+    title: "Pier Night",
+    studioIds: [studioId],
+  });
+
+  // The Administrator sees what blocks archival before choosing Archive.
+  const page = await share.page(browser, "admin");
+  await page.goto(`/studios/${studioId}`);
+  await manage(page, "Archive…");
+  const dialog = page.getByRole("dialog", { name: `Archive “${studio}”?` });
+  await expect(
+    dialog.getByText("Published records still link to this studio (1)"),
+  ).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Pier Night" })).toHaveAttribute(
+    "href",
+    `/videos/${linking}`,
+  );
+  await expect(dialog).not.toContainText("No published record links to it now.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // A Contributor's request names no record, only how many links block it.
+  const contributorPage = await share.page(browser, "contributor");
+  await contributorPage.goto(`/studios/${studioId}`);
+  await contributorPage.getByRole("button", { name: "Request archival" }).click();
+  const request = contributorPage.getByRole("dialog", {
+    name: `Request archival of “${studio}”`,
+  });
+  await expect(
+    request.getByText("1 published record links to this studio"),
+  ).toBeVisible();
+  await expect(request.getByRole("link", { name: "Pier Night" })).toHaveCount(0);
+  await expect(request).not.toContainText("Pier Night");
 });

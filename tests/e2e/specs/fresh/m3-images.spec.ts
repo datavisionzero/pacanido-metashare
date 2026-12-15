@@ -9,6 +9,7 @@ import {
 } from "../../support/catalog";
 import { rejectSubmission, reviewState } from "../../support/review";
 import { listObjects, png, webpSize } from "../../support/images";
+import { checkLayout } from "../../support/hashes";
 
 // Catalog artwork, the storage connection, and profile pictures in the browser, against a share connected to a
 // private bucket of the suite's storage container. Setup verified the connection, so artwork and profile pictures
@@ -411,5 +412,35 @@ test("Layout: the editor with images at 1360 px and 390 px", async ({ browser })
       contributor.getByRole("region", { name: "Artwork" }).getByText("20 of 20 images"),
     ).toBeVisible();
     expect(await horizontalOverflow(contributor)).toBeLessThanOrEqual(0);
+  }
+});
+
+test("Layout: the video grid and table with covers at 1360 px and 390 px", async ({ browser }) => {
+  expect(publishedId).not.toBe("");
+  for (const viewport of [
+    { width: 1360, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    const reader = await share.page(browser, "reader", { viewport });
+    await reader.goto("/browse/videos");
+    // The grid shows the cover's thumbnail in a fixed box, loaded lazily.
+    const card = reader.getByRole("article").filter({ hasText: PUBLISHED_TITLE });
+    const cover = card.locator("img");
+    await expect(cover).toHaveAttribute("src", /^\/api\/web\/images\/[^/]+\/thumbnail$/);
+    await expect(cover).toHaveAttribute("loading", "lazy");
+    await expect
+      .poll(() => cover.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
+    await checkLayout(reader, "video-grid-covers", viewport.width);
+
+    // The table shows the same cover as a small thumbnail beside the title.
+    await reader.getByRole("button", { name: "Table view" }).click();
+    const row = reader.getByRole("row").filter({ hasText: PUBLISHED_TITLE });
+    const thumbnail = row.locator(".list-thumbnail img");
+    await expect(thumbnail).toHaveAttribute("src", /\/thumbnail$/);
+    const box = await row.locator(".list-thumbnail").boundingBox();
+    expect(box?.width).toBe(64);
+    expect(Math.round(box?.height ?? 0)).toBe(36);
+    await checkLayout(reader, "video-table-covers", viewport.width);
   }
 });

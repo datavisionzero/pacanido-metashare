@@ -86,6 +86,79 @@ export interface ArchiveDetail {
   reservedVersions: ReservedVersion[];
 }
 
+/**
+ * What archiving a published record would do now. Contributors get only whether published links block it and how many;
+ * Moderators and Administrators also get the blocking records (at most 50), the open submissions archival closes, a
+ * video's reserved OSHashes, and the retention deadline (`retentionDays` 0 keeps the record without limit).
+ */
+export interface ArchivalPreview {
+  recordId: string;
+  type: RecordType;
+  title: string;
+  blocked: boolean;
+  blockingLinkCount: number;
+  blockingRecords?: { recordId: string; type: RecordType; name: string }[] | null;
+  closingSubmissionCount?: number | null;
+  closingSubmissions?: ArchivalClosingSubmission[] | null;
+  reservedHashes?: ArchivalReservedHash[] | null;
+  retentionDays?: number | null;
+  retainUntil?: string | null;
+}
+
+/** An open submission archival would close: an edit holding the lock, an archival request, or a reassignment request. */
+export interface ArchivalClosingSubmission {
+  submissionId: string;
+  kind: 'edit' | 'archival_request' | 'reassignment_request';
+  author?: MemberRef | null;
+  submittedAt: string;
+}
+
+/** A valid OSHash of the video that stays reserved for its version after archival. */
+export interface ArchivalReservedHash {
+  versionId: string;
+  oshash: string;
+  label?: string | null;
+  confirmations: number;
+}
+
+/**
+ * One profile-dependent value of an archived record. `correction` is `set_or_remove` for an external ID slot the
+ * profile maps (its `system` names the source) and `remove` for every other profile value.
+ */
+export interface ArchivedCorrectionField {
+  field: string;
+  kind: string;
+  label?: string | null;
+  system?: string | null;
+  value?: unknown;
+  enabled: boolean;
+  correction: 'set_or_remove' | 'remove';
+}
+
+export interface ArchivedCorrectionView {
+  recordId: string;
+  type: RecordType;
+  revision: number;
+  archivedAt: string;
+  cause: ArchiveCause;
+  /** An open submission, such as a reactivation request, holds the record. */
+  locked: boolean;
+  fields: ArchivedCorrectionField[];
+}
+
+/** New external IDs, or null to remove a value, keyed by field. `revision` is the archived revision shown. */
+export interface ArchivedCorrectionRequest {
+  reason: string;
+  revision: number;
+  fields: Record<string, string | null>;
+}
+
+export interface ArchivedCorrectionResult {
+  recordId: string;
+  revision: number;
+  changed: string[];
+}
+
 /** What a Contributor may see of an archived record found through a duplicate check. */
 export interface ArchivedRecordView {
   recordId: string;
@@ -165,6 +238,20 @@ export interface HistoryEntry {
   /** False once only who and when remain. */
   detailed: boolean;
   current: boolean;
+  /** What the revision did to a video's file versions; Moderators and Administrators only, while detailed. */
+  versionChanges?: RevisionVersionChanges | null;
+}
+
+/** One corrected field of a file version, before and after (absent when empty). */
+export interface VersionFieldChange {
+  from?: unknown;
+  to?: unknown;
+}
+
+export interface RevisionVersionChanges {
+  added?: string[] | null;
+  removed?: string[] | null;
+  corrected?: { versionId: string; changes: Record<string, VersionFieldChange> }[] | null;
 }
 
 export interface HistoryMerge {
