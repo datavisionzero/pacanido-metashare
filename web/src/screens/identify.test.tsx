@@ -160,8 +160,8 @@ describe('Identify a video', () => {
     render('reader', json(200, { outcome: 'no_match' }));
     await screen.findByRole('button', { name: 'Choose a video file' });
     const mocked = globalThis.fetch;
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).includes('/identify')
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      input.includes('/identify')
         ? Promise.reject(new TypeError('Failed to fetch'))
         : mocked(input, init),
     );
