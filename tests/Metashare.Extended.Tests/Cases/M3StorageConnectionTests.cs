@@ -415,6 +415,49 @@ public sealed class M3StorageConnectionTests(PostgresFixture postgres, ObjectSto
     }
 
     [Fact]
+    [Trait("Case", "M3-20")]
+    public async Task A_bucket_that_allows_anonymous_reads_fails_the_check_and_keeps_artwork_off_until_it_is_private()
+    {
+        var bucket = await storage.CreateBucketAsync();
+        await storage.SetPublicReadAsync(bucket, true);
+        await using var images = await ImageShare.StartOnBucketAsync(postgres, bucket);
+        var share = images.Share;
+        // Setup's own check finds the public bucket, so artwork and profile pictures stay off.
+        var admin = await share.CompleteSetupAsync();
+        var bootstrap = await admin.RefreshAsync();
+        Assert.False(bootstrap.Share.ArtworkEnabled);
+        Assert.False(bootstrap.Share.ProfilePicturesAvailable);
+        Assert.Equal(("unverified", false), ((await admin.StorageStatusAsync()).State, (await admin.StorageStatusAsync()).Verified));
+
+        var refused = await admin.VerifyStorageAsync();
+        Assert.Equal((false, "anonymous_read", "bucket_public"), (refused.Verified, refused.Step, refused.Error));
+        Assert.Contains("Make it private", refused.Message, StringComparison.Ordinal);
+        Assert.True(await DatabaseSnapshot.ScalarAsync<long>(share.Database,
+            "SELECT count(*) FROM audit_log WHERE action = 'object_storage.verification_failed' AND outcome = 'failure'") >= 1);
+        using (var response = await admin.PatchSettingsAsync(new() { ["artwork.enabled"] = true }))
+        {
+            var error = await MemberClient.ReadError(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Contains(error.Fields!, f => f.Field == "artwork.enabled" && f.Code == "object_storage_required");
+        }
+        // The check leaves no test object behind, even though it failed.
+        Assert.DoesNotContain(await images.StoredKeysAsync(), k => k.StartsWith(ImageKeys.VerificationPrefix, StringComparison.Ordinal));
+
+        // Made private, the bucket passes and artwork can be switched on.
+        await storage.SetPublicReadAsync(bucket, false);
+        Assert.True((await admin.VerifyStorageAsync()).Verified);
+        using (var response = await admin.PatchSettingsAsync(new() { ["artwork.enabled"] = true }))
+        {
+            await MemberClient.Expect(response, HttpStatusCode.OK);
+        }
+
+        // A bucket that becomes public later fails the next check, which withdraws the earlier verification.
+        await storage.SetPublicReadAsync(bucket, true);
+        Assert.Equal("bucket_public", (await admin.VerifyStorageAsync()).Error);
+        var status = await admin.StorageStatusAsync();
+        Assert.Equal(("unverified", false), (status.State, status.Verified));
+    }
+
+    [Fact]
     [Trait("Case", "M3-14")]
     public async Task The_profile_picture_and_share_logo_routes_keep_the_20_mb_input_limit()
     {

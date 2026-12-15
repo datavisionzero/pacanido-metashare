@@ -328,6 +328,61 @@ public sealed class M3ArtworkLifecycleTests(PostgresFixture postgres, ObjectStor
 
     [Fact]
     [Trait("Case", "M3-16")]
+    public async Task A_submission_holds_its_images_until_the_submission_or_its_approval_details_expire()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+
+        // Rejected: the submission alone holds the image once the upload hold ends.
+        var rejectedImage = await carla.UploadAsync(TestImages.Jpeg(900, 600));
+        var rejected = await carla.SubmitForReviewAsync(ImageScenario.VideoWithImages("Rejected harbor", "new-1", [rejectedImage.Id]));
+        await admin.RejectAsync(rejected, 1);
+
+        // Approved: revision 1 used an image that revision 2 replaced, so only the submission's revision 1 holds it.
+        var replaced = await carla.UploadAsync(TestImages.Jpeg(1000, 600));
+        var kept = await carla.UploadAsync(TestImages.Png(1000, 600));
+        var approved = await carla.SubmitForReviewAsync(ImageScenario.VideoWithImages("Approved harbor", "new-1", [replaced.Id]));
+        await carla.ReviseAsync(approved, 1, ImageScenario.VideoWithImages("Approved harbor", "new-1", [kept.Id]));
+        await admin.ApproveAsync(approved, 2);
+        var (rejectedSha, replacedSha, keptSha) = (await FileOfAsync(share, rejectedImage.Id), await FileOfAsync(share, replaced.Id), await FileOfAsync(share, kept.Id));
+        async Task<long> HoldersAsync(string useId, string kind) => await ReviewScenario.CountAsync(share,
+            $"SELECT count(*) FROM image_references WHERE use_id = '{useId}' AND holder_kind = '{kind}'");
+
+        // After the upload holds end, the submissions keep both files and nobody else holds them.
+        await AdvanceAndRunAsync(share, TimeSpan.FromHours(25));
+        Assert.Equal((1L, 1L), (await HoldersAsync(rejectedImage.Id, "submission"), await HoldersAsync(replaced.Id, "submission")));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share,
+            $"SELECT count(*) FROM image_references WHERE use_id IN ('{rejectedImage.Id}', '{replaced.Id}') AND holder_kind <> 'submission'"));
+        Assert.Null(await UnreferencedSinceAsync(share, rejectedSha));
+        Assert.Null(await UnreferencedSinceAsync(share, replacedSha));
+        // The author and reviewers may open them; a Reader may not.
+        await carla.SignInAsync("carla");
+        await admin.SignInAsync(ShareScenario.AdministratorName);
+        await rhea.SignInAsync("rhea");
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.NotFound),
+            (await carla.ImageStatusAsync(rejectedImage.Id), await admin.ImageStatusAsync(replaced.Id), await rhea.ImageStatusAsync(replaced.Id)));
+
+        // Thirty days after the decisions the rejected submission is deleted and the approval's details expire, so
+        // both submission references end; the files are marked and still stored.
+        await AdvanceAndRunAsync(share, TimeSpan.FromDays(29));
+        await AdvanceAndRunAsync(share, TimeSpan.FromHours(1));
+        Assert.Equal((0L, 0L), (await HoldersAsync(rejectedImage.Id, "submission"), await HoldersAsync(replaced.Id, "submission")));
+        Assert.NotNull(await UnreferencedSinceAsync(share, rejectedSha));
+        Assert.NotNull(await UnreferencedSinceAsync(share, replacedSha));
+        Assert.Equal((2, 2), (await StoredCountAsync(images, rejectedSha), await StoredCountAsync(images, replacedSha)));
+
+        // Thirty days later both files leave storage; the published image stays.
+        await AdvanceAndRunAsync(share, TimeSpan.FromDays(31));
+        Assert.Equal((0, 0, 2), (await StoredCountAsync(images, rejectedSha), await StoredCountAsync(images, replacedSha),
+            await StoredCountAsync(images, keptSha)));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM submissions WHERE id = '{rejected}'"));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-16")]
     public async Task Replaced_and_removed_profile_pictures_leave_storage_at_once()
     {
         await using var images = await ImageShare.StartAsync(postgres, storage);

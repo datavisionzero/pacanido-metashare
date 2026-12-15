@@ -374,6 +374,37 @@ export class FreshShare {
   }
 
   /**
+   * Makes a member's unpublished work hold the given number of bytes of optimized images, as one large upload that
+   * exists only in the database: uploading a gigabyte through the browser would only slow the suite down, and the
+   * budget reads sizes from the same table. Pass 0 to remove it again.
+   */
+  async holdUnpublishedImages(member: MemberKey, bytes: number): Promise<void> {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error("bytes must be a whole number.");
+    const sha = "e".repeat(64);
+    const username = MEMBERS[member].username;
+    await psql(
+      this.database,
+      `DELETE FROM image_files WHERE sha256 = '${sha}';` +
+        (bytes === 0
+          ? ""
+          : `INSERT INTO image_files (sha256, byte_size, width, height, created_at) VALUES ('${sha}', ${bytes}, 2560, 1440, now());
+             INSERT INTO image_uses (id, file_sha256, purpose, uploaded_by, created_at)
+               SELECT 'E2eBudgetHold000000001', '${sha}', 'video', id, now() FROM members WHERE username = '${username}';
+             INSERT INTO image_references (use_id, holder_kind, member_id, expires_at)
+               SELECT 'E2eBudgetHold000000001', 'upload', id, now() + interval '10 days' FROM members WHERE username = '${username}';`),
+    );
+  }
+
+  /**
+   * Deletes an image use from the database, the state that only a direct deletion reaches: retained revisions keep
+   * their images referenced, so the web app never removes a use that a revision still shows.
+   */
+  async deleteImageUse(id: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Not an image use ID.");
+    await psql(this.database, `DELETE FROM image_uses WHERE id = '${id}';`);
+  }
+
+  /**
    * Puts the share into the review state that `backup restore` leaves behind and restarts the server on the same port,
    * as the operator does after a restore: only Administrators can sign in until one reopens the share. The
    * review state records the kept keys (one when kept, none when revoked) and the administration log gets the restore
