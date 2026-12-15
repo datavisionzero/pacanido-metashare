@@ -73,7 +73,9 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         }
         // The person is archived after the hide; its name stays hidden in the archive too.
         await mona.ArchiveAsync(person, "Placeholder entry.");
-        // Carla's profile is hidden by an Administrator, which hides her picture.
+        // Carla's profile is hidden by an Administrator, which hides her picture, display name, and bio (M5: decision 0028).
+        await carla.PutAsync<JsonObject>("/api/web/account/display-name", new { displayName = "Vexmoor the Loud" });
+        await carla.PutAsync<JsonObject>("/api/web/account/profile", new { bio = "Bramblewick insults everyone." });
         var profileSubject = (await rae.ReportProfileAsync("carla")).Str("subjectKey");
         await admin.DecideAsync(profileSubject, "hide", "The picture breaks the share rules.");
 
@@ -132,6 +134,10 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/review/content-decisions"] = [$"/api/web/review/content-decisions?recordId={harbor}"],
             ["/api/web/admin/profile-reports/{subjectKey}"] = [$"/api/web/admin/profile-reports/{Uri.EscapeDataString(profileSubject)}"],
             ["/api/web/admin/profile-decisions"] = ["/api/web/admin/profile-decisions?username=carla"],
+            ["/api/web/members/{username}/profile"] = ["/api/web/members/carla/profile", "/api/web/members/cleo/profile"],
+            ["/api/web/announcements/{id}"] = [$"/api/web/announcements/{Guid.Empty}"],
+            ["/api/web/messages/{id}"] = [$"/api/web/messages/{Guid.Empty}"],
+            ["/api/web/admin/messages/{id}"] = [$"/api/web/admin/messages/{Guid.Empty}"],
             ["/api/v1/artwork/{id}"] = [$"v1/artwork/{cover.Id}", $"v1/artwork/{still.Id}", $"v1/artwork/{shared.Id}", $"v1/artwork/{pictureId}"],
             ["/api/contributions/v1/records"] = [.. new[] { "studio", "video", "person" }.SelectMany(t => new[] { "Mooncrest", "Harbor", "Quillwort", "Pictures", "Thistlebane" }
                 .Select(q => $"/api/contributions/v1/records?type={t}&q={q}"))],
@@ -164,11 +170,19 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
                 {
                     Assert.False(body.Contains(secret, StringComparison.OrdinalIgnoreCase), $"GET {url} as {member.Username} returned hidden content ({Array.IndexOf(secrets, secret)}): {body}");
                 }
+                // Carla's own account still shows her the hidden display name and bio so she knows what to change.
+                if (member != carla)
+                {
+                    Assert.False(body.Contains("Vexmoor", StringComparison.OrdinalIgnoreCase) || body.Contains("Bramblewick", StringComparison.OrdinalIgnoreCase),
+                        $"GET {url} as {member.Username} returned Carla's hidden display name or bio: {body}");
+                }
                 if (response.IsSuccessStatusCode)
                 {
                     ok.Add(url);
                 }
             }
+            // The member profile page is reachable and leaves out the hidden parts.
+            Assert.Contains("/api/web/members/carla/profile", ok);
             // The sweep reached the member-facing pages that hold the record, not only error responses.
             foreach (var reached in new[]
             {

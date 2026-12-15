@@ -93,6 +93,7 @@ public sealed class NotificationEmailDispatcher(IServiceScopeFactory scopes, Tim
                     ORDER BY created_at, id
                     LIMIT @limit
                     FOR UPDATE SKIP LOCKED)
+                  AND email_state = 'pending'
                 RETURNING id
                 """, r => r.GetGuid(0), cancellationToken, RawSql.Param("now", now), RawSql.Param("limit", BatchSize));
             if (claimed.Count == 0)
@@ -230,6 +231,7 @@ public sealed class NotificationEmailDispatcher(IServiceScopeFactory scopes, Tim
                 SELECT id FROM notifications
                 WHERE member_id = @member AND email_state = 'digest' AND created_at < @cutoff
                 FOR UPDATE SKIP LOCKED)
+              AND email_state = 'digest'
             RETURNING id
             """, r => r.GetGuid(0), cancellationToken, RawSql.Param("now", now), RawSql.Param("member", memberId), RawSql.Param("cutoff", cutoff));
         var notices = await db.Set<NotificationEntity>().AsNoTracking().Where(n => claimed.Contains(n.Id))
