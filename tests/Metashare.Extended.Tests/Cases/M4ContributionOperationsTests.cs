@@ -164,5 +164,22 @@ public sealed class M4ContributionOperationsTests(PostgresFixture postgres, Obje
         }))).Expect(HttpStatusCode.Created).Json;
         Assert.Equal("submitted", reactivation.Str("outcome"));
         Assert.False((await client.GetAsync($"archived-records/{studio}")).Json["reactivationAvailable"]!.GetValue<bool>());
+
+        // A reviewer's approval in the web app applies both requests: the studio returns under its corrected name, and a
+        // second archival request archives the video.
+        await mona.ApproveAsync(Guid.Parse(reactivation.Str("submissionId")), 1);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, studio));
+        Assert.Equal("Old Harbor Films Ltd.", (await client.GetAsync($"records/{studio}")).Expect(HttpStatusCode.OK).Json["document"]!.Str("name"));
+        var second = (await client.PostAsync("proposals", ApiItems.Proposal(new JsonObject
+        {
+            ["ref"] = spare,
+            ["type"] = "video",
+            ["action"] = "archive",
+            ["explanation"] = "A duplicate of Harbor at dawn.",
+        }))).Expect(HttpStatusCode.Created).SubmissionId();
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, spare));
+        await mona.ApproveAsync(second, 1);
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, spare));
+        (await client.GetAsync($"archived-records/{spare}")).Expect(HttpStatusCode.OK);
     }
 }
