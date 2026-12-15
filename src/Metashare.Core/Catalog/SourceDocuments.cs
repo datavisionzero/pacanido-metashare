@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -128,7 +127,28 @@ public static class SourceDocuments
     {
         var record = new JsonObject { ["id"] = id, ["name"] = document.Name };
         AddSidecarFields(record, document);
+        // A portrait is an opaque artwork ID for v1/artwork. Studio logos have no field in source v1 and stay out.
+        if (document is PersonDocument { PortraitImageId: { Length: > 0 } portrait })
+        {
+            record["portrait"] = portrait;
+        }
         return record;
+    }
+
+    /// <summary>
+    /// A lookup match built from the complete video document: the same video, linked records, and artwork, with only
+    /// the matching version and without its version ID, as the single-file response requires.
+    /// </summary>
+    public static JsonObject MatchOf(JsonObject complete, PublishedVersion version, MatchConfidence confidence)
+    {
+        var entry = new JsonObject { ["hashes"] = Hashes(version.OsHash) };
+        Add(entry, "versionLabel", version.Label);
+        var document = new JsonObject();
+        foreach (var (key, value) in complete)
+        {
+            document[key] = key == "versions" ? new JsonArray(entry) : value?.DeepClone();
+        }
+        return new JsonObject { ["confidence"] = confidence.ToWire(), ["document"] = document };
     }
 
     /// <summary>
@@ -141,7 +161,17 @@ public static class SourceDocuments
     public static JsonObject CompleteVideo(string id, VideoDocument document, IReadOnlyDictionary<string, RecordDocument> linked, IEnumerable<PublishedVersion> versions)
     {
         var video = Video(id, document);
-        Add(video, "sourceId", document.SourceId);
+        if (document.SourceId is { } sourceId && linked.ContainsKey(sourceId))
+        {
+            video["sourceId"] = sourceId;
+        }
+        // Gallery images are opaque artwork IDs for v1/artwork; each image serves as its own preview ID. The caller passes
+        // documents without hidden images, and without any artwork while artwork is off.
+        var gallery = (document.ImageIds ?? []).Where(i => i.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        if (document.CoverImageId is { } cover && gallery.Contains(cover))
+        {
+            video["primaryPreviewImageId"] = cover;
+        }
         var collections = new Dictionary<RecordType, JsonArray>();
         var included = new HashSet<string>(StringComparer.Ordinal);
         void Include(string? recordId)
@@ -153,13 +183,13 @@ public static class SourceDocuments
             var node = Named(recordId, (NamedRecordDocument)record);
             switch (record)
             {
-                case StudioDocument studio:
-                    Add(node, "ownerPersonId", studio.OwnerPersonId);
-                    Include(studio.OwnerPersonId);
+                case StudioDocument studio when studio.OwnerPersonId is { } owner && linked.ContainsKey(owner):
+                    node["ownerPersonId"] = owner;
+                    Include(owner);
                     break;
-                case CategoryDocument category:
-                    Add(node, "parentId", category.ParentId);
-                    Include(category.ParentId);
+                case CategoryDocument category when category.ParentId is { } parent && linked.ContainsKey(parent):
+                    node["parentId"] = parent;
+                    Include(parent);
                     break;
                 default:
                     break;
@@ -175,14 +205,17 @@ public static class SourceDocuments
         foreach (var role in CreditRoles.All)
         {
             var order = 0;
-            foreach (var credit in (document.Credits ?? []).Where(c => c.Role == role))
+            // A link whose record is not available (withheld, archived, or missing) leaves the document with it, so a
+            // library never receives a reference it cannot resolve.
+            foreach (var credit in (document.Credits ?? []).Where(c => c.Role == role && linked.ContainsKey(c.PersonId)))
             {
                 credits.Add(new JsonObject { ["videoId"] = id, ["personId"] = credit.PersonId, ["role"] = role, ["sortOrder"] = order++ });
                 Include(credit.PersonId);
             }
         }
         var associated = new JsonArray();
-        foreach (var target in (document.StudioIds ?? []).Concat(document.CategoryIds ?? []).Concat(document.GenreIds ?? []).Concat(document.TagIds ?? []))
+        foreach (var target in (document.StudioIds ?? []).Concat(document.CategoryIds ?? []).Concat(document.GenreIds ?? []).Concat(document.TagIds ?? [])
+            .Where(linked.ContainsKey))
         {
             associated.Add(target);
             Include(target);
@@ -212,13 +245,63 @@ public static class SourceDocuments
         {
             result["associatedIds"] = associated;
         }
+        if (gallery.Count > 0)
+        {
+            result["previewImages"] = new JsonArray([.. gallery.Select(i => (JsonNode)new JsonObject { ["id"] = i, ["path"] = i })]);
+        }
         result["versions"] = items;
         return result;
     }
 
     public static string Serialize(JsonNode node) => node.ToJsonString(JsonOptions);
 
-    public static int ByteSize(JsonNode node) => Encoding.UTF8.GetByteCount(Serialize(node));
+    /// <summary>
+    /// The UTF-8 size of <see cref="Serialize"/> without building the string, so measuring large documents, such as
+    /// every match of a batch before the response budget is applied, allocates no copy of them.
+    /// </summary>
+    public static int ByteSize(JsonNode node)
+    {
+        using var counter = new ByteCounter();
+        using (var writer = new Utf8JsonWriter(counter, new JsonWriterOptions { Encoder = JsonOptions.Encoder }))
+        {
+            node.WriteTo(writer, JsonOptions);
+        }
+        return checked((int)counter.Length);
+    }
+
+    /// <summary>A write-only stream that only counts the bytes written to it.</summary>
+    private sealed class ByteCounter : Stream
+    {
+        private long _length;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => _length;
+
+        public override long Position
+        {
+            get => _length;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => _length += count;
+
+        public override void Write(ReadOnlySpan<byte> buffer) => _length += buffer.Length;
+    }
 
     private static JsonObject Hashes(string osHash) => new() { [OsHash.Algorithm] = osHash };
 

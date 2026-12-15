@@ -67,7 +67,7 @@ public sealed class M1PrivacyFailureTests(IsolatedPostgres postgres) : IClassFix
         Assert.Equal(HttpStatusCode.OK, (await SourceApi.LookupAsync(api, known)).Status);
 
         // 2. The whole database is unavailable: it refuses connections and its sessions are terminated. Authentication
-        //    fails before the lookup runs, so the error handler logs the unhandled exception with its full trace.
+        //    fails before the lookup runs, so the error handler answers 503 and logs the sanitized exception trace.
         var admin = new NpgsqlConnectionStringBuilder(share.Database.ConnectionString) { Database = "postgres" }.ConnectionString;
         await ExecuteAsync(admin, $"ALTER DATABASE \"{share.Database.Name}\" ALLOW_CONNECTIONS false");
         await ExecuteAsync(admin, $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{share.Database.Name}'");
@@ -81,10 +81,10 @@ public sealed class M1PrivacyFailureTests(IsolatedPostgres postgres) : IClassFix
             };
             foreach (var response in outage)
             {
-                // Never a success or a miss. The status is the generic server error or 503; either way nothing is echoed.
-                Assert.True(response.Status is HttpStatusCode.InternalServerError or HttpStatusCode.ServiceUnavailable, $"Unexpected status {(int)response.Status}.");
-                Assert.True(response.Body.Contains("\"code\":\"internal_error\"", StringComparison.Ordinal)
-                    || response.Body.Contains("\"code\":\"temporarily_unavailable\"", StringComparison.Ordinal), "Unexpected error body.");
+                // Never a success or a miss: 503 with a retry hint (M4-10), and nothing is echoed.
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, response.Status);
+                Assert.Equal("30", response.RetryAfter);
+                Assert.Contains("\"code\":\"temporarily_unavailable\"", response.Body, StringComparison.Ordinal);
                 responses.Add(response.Body);
             }
         }
@@ -95,7 +95,7 @@ public sealed class M1PrivacyFailureTests(IsolatedPostgres postgres) : IClassFix
             // Drop idle connections of the test helpers too; their sessions were terminated.
             NpgsqlConnection.ClearAllPools();
         }
-        Assert.Contains("Unhandled", logs.Text, StringComparison.Ordinal);
+        Assert.Contains("Service unavailable while processing a request", logs.Text, StringComparison.Ordinal);
 
         // 3. An unexpected failure inside the lookup after the query: the stored document of the matched video is
         //    unreadable. The lookup boundary rethrows it without messages, and the error handler logs the trace.

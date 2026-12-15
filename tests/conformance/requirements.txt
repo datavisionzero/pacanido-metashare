@@ -1,0 +1,7 @@
+# Python packages of the pinned pacanido conformance suite (tests/metadata-source-contract.py at the pinned commit).
+# Installed in a disposable python:3.13-slim container by the conformance test; nothing is installed on the host.
+attrs==25.3.0
+jsonschema==4.23.0
+jsonschema-specifications==2024.10.1
+referencing==0.36.2
+rpds-py==0.24.0

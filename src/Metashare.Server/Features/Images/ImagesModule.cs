@@ -14,7 +14,10 @@ namespace Metashare.Server.Features.Images;
 public static class StorageErrors
 {
     public static MetashareException Unavailable() =>
-        new(ErrorKind.Unavailable, "storage_unavailable", "Image storage cannot be reached right now. Records stay available; try the upload again later.");
+        new(ErrorKind.Unavailable, "storage_unavailable", "Image storage cannot be reached right now. Records stay available; try the upload again later.")
+        {
+            RetryAfterSeconds = Hosting.ServiceOutage.RetryAfterSeconds,
+        };
 }
 
 /// <summary>Turns a failed storage operation inside an image endpoint into <see cref="StorageErrors.Unavailable"/>.</summary>

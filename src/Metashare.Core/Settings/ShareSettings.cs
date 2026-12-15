@@ -113,6 +113,9 @@ public static partial class ShareSettings
 
         // Archive retention (ShareSettings.Archive.cs)
         ArchiveRetentionDays,
+
+        // Daily API request limits per role (ShareSettings.Api.cs)
+        .. DailyApiLimits,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

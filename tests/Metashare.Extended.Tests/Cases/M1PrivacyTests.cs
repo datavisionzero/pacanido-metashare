@@ -25,8 +25,9 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         using var api = share.NewApiClient(world.ReaderKey);
         await MemberClient.Read<CapabilitiesDto>(await api.GetAsync("v1/capabilities"));
 
-        var before = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily");
+        var before = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_request_allowance");
         var usageBefore = await UsageAsync(share);
+        var allowanceBefore = await AllowanceAsync(share);
         var unknownSingle = PacanidoFixture.NewUnknownOsHash();
         var unknownBatch = PacanidoFixture.NewUnknownOsHash();
         var unknownMalformed = PacanidoFixture.NewUnknownOsHash();
@@ -101,7 +102,9 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         // checks; item errors count as checks without a match or miss.
         var usageAfter = await UsageAsync(share);
         Assert.Equal((3L + malformed.Length + 2 + 2, 4L + 3, 2L, 2L + 2), Delta(usageBefore, usageAfter));
-        var after = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily");
+        // The daily allowance counts the same authenticated requests in its one row per member and day (M4-03).
+        Assert.Equal(usageAfter.Requests - usageBefore.Requests, await AllowanceAsync(share) - allowanceBefore);
+        var after = await StateInspection.DumpTablesAsync(share.Database, "api_usage_daily", "api_request_allowance");
         Assert.Equal(before.Keys, after.Keys);
         foreach (var table in before.Keys)
         {
@@ -163,6 +166,10 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
             return _declareLength;
         }
     }
+
+    private static async Task<long> AllowanceAsync(TestShare share) =>
+        long.Parse((await DatabaseSnapshot.TakeAsync(share.Database, "SELECT coalesce(sum(requests), 0)::text FROM api_request_allowance")).Single(),
+            System.Globalization.CultureInfo.InvariantCulture);
 
     private static async Task<(long Requests, long Checks, long Matches, long Misses)> UsageAsync(TestShare share)
     {

@@ -18,6 +18,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Metashare.Server/Metashare.Server.csproj" />
+    <!-- The private fixture host: its fixed-ID loader for the conformance fixture. Its modules are never discovered here. -->
+    <ProjectReference Include="../Metashare.TestHost/Metashare.TestHost.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Metashare.Server.Tests/Images/TestImages.cs" Link="Infrastructure/TestImages.cs" />

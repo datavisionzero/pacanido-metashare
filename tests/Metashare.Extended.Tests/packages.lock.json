@@ -674,6 +674,12 @@
           "System.CommandLine": "[2.0.16, )"
         }
       },
+      "metashare-testhost": {
+        "type": "Project",
+        "dependencies": {
+          "metashare": "[0.1.0-dev, )"
+        }
+      },
       "metashare.core": {
         "type": "Project"
       },

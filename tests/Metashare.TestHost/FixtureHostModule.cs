@@ -1,3 +1,4 @@
+using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Scheduling;
 using Metashare.Server.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -39,9 +40,11 @@ public sealed record AdvanceClockRequest(double Seconds);
 
 public sealed record SetClockRequest(DateTimeOffset Now);
 
+public sealed record ArmRecordIdsRequest(Dictionary<string, string>? Ids);
+
 /// <summary>
-/// Test-only endpoints under <c>/test-host/</c>: clock control, running due scheduled actions, and a placeholder for the
-/// fixture loader that the conformance suite will need for records with fixed IDs.
+/// Test-only endpoints under <c>/test-host/</c>: clock control, running due scheduled actions, and the fixture loader
+/// that gives records of the pacanido conformance fixture their fixed IDs (<see cref="FixtureRecordIds"/>).
 /// </summary>
 public sealed class FixtureHostModule : IFeatureModule
 {
@@ -49,6 +52,8 @@ public sealed class FixtureHostModule : IFeatureModule
     {
         services.AddSingleton<ControllableClock>();
         services.Replace(ServiceDescriptor.Singleton<TimeProvider>(sp => sp.GetRequiredService<ControllableClock>()));
+        services.AddSingleton<FixtureRecordIds>();
+        services.Replace(ServiceDescriptor.Singleton<IRecordIdSource>(sp => sp.GetRequiredService<FixtureRecordIds>()));
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -67,8 +72,10 @@ public sealed class FixtureHostModule : IFeatureModule
         });
         testHost.MapPost("/scheduled-actions/run", async (ScheduledActionRunner runner, CancellationToken ct) =>
             new { processed = await runner.RunDueAsync(ct) });
-        testHost.MapPost("/fixtures", () => Results.Json(
-            new { code = "not_available", message = "Fixture loading arrives with the conformance suite." },
-            statusCode: StatusCodes.Status501NotImplemented));
+        // Arms fixed record IDs for the next publication; the records themselves are created through the web API.
+        testHost.MapPost("/fixtures/record-ids", (ArmRecordIdsRequest request, FixtureRecordIds ids) =>
+            ids.Arm(request.Ids ?? []) is { } error
+                ? Results.Json(new { code = "invalid_fixture_ids", message = error }, statusCode: StatusCodes.Status400BadRequest)
+                : Results.NoContent());
     }
 }

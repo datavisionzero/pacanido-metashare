@@ -5,6 +5,7 @@ using Metashare.Core.Errors;
 using Metashare.Core.Settings;
 using Metashare.Server.Features.Access;
 using Metashare.Server.Features.Discovery;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Hosting;
 
 namespace Metashare.Server.Features.SourceApi;
@@ -51,8 +52,11 @@ public sealed class SourceApiModule : IFeatureModule
     {
         services.AddSingleton<ISourceCapability, HashLookupCapability>();
         services.AddSingleton<ISourceCapability, LiveCatalogCapability>();
+        services.AddSingleton<ISourceCapability, ArtworkCapability>();
+        services.AddScoped<SourceArtworkService>();
         services.AddScoped<UsageTally>();
         services.AddSingleton<UsageRecorder>();
+        services.AddScoped<SourceDocumentLoader>();
         services.AddScoped<LookupService>();
         services.AddScoped<SourceCatalogService>();
     }
@@ -68,6 +72,8 @@ public sealed class SourceApiModule : IFeatureModule
             (await lookups.LookupBatchAsync(current.Require(), await ReadBodyAsync(request, ct), ct)).ToResult());
         routes.SourceApi.MapPost("/catalog", async (HttpRequest request, RequestActor current, SourceCatalogService catalog, CancellationToken ct) =>
             (await catalog.QueryAsync(current.Require(), "catalog", await ReadBodyAsync(request, ct), ct)).ToResult());
+        routes.SourceApi.MapGet("/artwork/{id}", async (string id, HttpContext http, RequestActor current, SourceArtworkService artwork, CancellationToken ct) =>
+            new StoredImageResult(await artwork.AuthorizeAsync(current.Require(), id, ct), http.RequestServices.GetRequiredService<IObjectStorage>()));
         routes.SourceApi.MapPost("/search", async (HttpRequest request, RequestActor current, SourceCatalogService catalog, CancellationToken ct) =>
             (await catalog.QueryAsync(current.Require(), "search", await ReadBodyAsync(request, ct), ct)).ToResult());
     }
