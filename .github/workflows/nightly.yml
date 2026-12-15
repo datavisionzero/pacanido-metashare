@@ -1,7 +1,8 @@
 # The single workflow that runs the extended suites (scripts/extended-tests.sh): PostgreSQL integration and acceptance
-# tests, the ops suite (release image build, Compose installation over HTTPS, both proxy modes), and the pinned pacanido
-# conformance suite against a test share with the Signal fixture. Later milestones add browser and load suites to the
-# same matrix.
+# tests, the ops suite (release image build, Compose installation over HTTPS, both proxy modes), the pinned pacanido
+# conformance suite against a test share with the Signal fixture, and the client suite: the real pinned pacanido client,
+# built from its pinned commit, against test shares (M4-11 to M4-13). Later milestones add browser and load suites to
+# the same matrix.
 #
 # Triggers: the nightly schedule, and a manual start (workflow_dispatch) when a maintainer asks for one. Never on
 # pushes, pull requests, merges, or release tags. Nightly results do not gate merges or releases.
@@ -32,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, ops, conformance]
+        suite: [integration, ops, conformance, client]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -40,7 +41,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET (version from global.json)
-        if: matrix.suite == 'integration' || matrix.suite == 'conformance'
+        if: matrix.suite == 'integration' || matrix.suite == 'conformance' || matrix.suite == 'client'
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
