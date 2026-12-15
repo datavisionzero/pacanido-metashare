@@ -1,9 +1,9 @@
 import { Link } from 'react-router';
 import { Layers } from 'lucide-react';
-import type { NamedSummary, VideoSummary } from '../../api';
+import { useRecords, type NamedSummary, type VideoSummary } from '../../api';
 import { RecordCard, RecordGrid, Table, type Column } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
-import { recordPath, type CollectionInfo } from '../../lib/records';
+import { documentTitle, recordPath, type CollectionInfo } from '../../lib/records';
 
 /** Where "Back to results" on the record page returns to. */
 export interface ReturnState {
@@ -140,7 +140,45 @@ export function NamedTable({
       ),
     },
   ];
+  const parentOf = useCategoryParents(collection.type === 'category' ? items : []);
+  if (collection.type === 'category') {
+    columns.push({
+      key: 'parent',
+      header: 'Parent category',
+      render: (item) => {
+        const parent = parentOf(item.id);
+        if (parent === undefined) return null;
+        if (parent === null) return <span className="text-secondary">Top level</span>;
+        return (
+          <Link to={recordPath('category', parent.id)} state={{ from } satisfies ReturnState}>
+            {parent.name}
+          </Link>
+        );
+      },
+    });
+  }
   return (
     <Table caption={collection.label} columns={columns} rows={items} rowKey={(item) => item.id} />
   );
+}
+
+/**
+ * The parent column of the category list. The list returns names only, so the parent comes from
+ * each category's record and the parent's own record for its name.
+ */
+function useCategoryParents(items: readonly NamedSummary[]) {
+  const categories = useRecords(items.map((item) => item.id));
+  const parentIds = items.flatMap((item) => {
+    const parent = categories.records.get(item.id)?.document.parentId;
+    return typeof parent === 'string' && parent ? [parent] : [];
+  });
+  const parents = useRecords(parentIds);
+  return (id: string): { id: string; name: string } | null | undefined => {
+    const record = categories.records.get(id);
+    if (!record) return undefined;
+    const parent = record.document.parentId;
+    if (typeof parent !== 'string' || !parent) return null;
+    const parentRecord = parents.records.get(parent);
+    return { id: parent, name: parentRecord ? documentTitle(parentRecord.document) : '…' };
+  };
 }

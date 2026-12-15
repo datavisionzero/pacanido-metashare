@@ -3,6 +3,7 @@ import { ListChecks } from 'lucide-react';
 import { useReviewQueue, type ReviewQueueItem } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  Badge,
   EmptyState,
   LoadingState,
   ServiceFailureState,
@@ -44,6 +45,7 @@ export function ReviewQueuePage() {
               Open submission
             </Link>
           )}
+          {item.hasPotentialDuplicates && <Badge tone="warning">Potential duplicate</Badge>}
         </span>
       ),
     },

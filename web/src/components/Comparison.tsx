@@ -4,11 +4,20 @@ import './Comparison.css';
 
 // The comparison shared by the preview, the contributor's submission page, and the review page.
 
+export interface ComparisonItemChange {
+  key: string;
+  kind: ChangeKind;
+  before?: unknown;
+  after?: unknown;
+}
+
 export interface ComparisonChange {
   field: string;
   kind: ChangeKind;
   before?: unknown;
   after?: unknown;
+  /** For collections: the changed items one by one. */
+  items?: readonly ComparisonItemChange[] | null;
 }
 
 export interface ComparisonRecord {
@@ -20,12 +29,16 @@ export interface ComparisonRecord {
   changes: readonly ComparisonChange[];
   /** A link to the published record, when there is one. */
   link?: ReactNode;
+  /** Content shown under the record's heading, for example its file versions. */
+  details?: ReactNode;
 }
 
 interface ComparisonProps {
   records: readonly ComparisonRecord[];
   fieldLabel: (field: string) => string;
   formatValue: (field: string, value: unknown) => string;
+  /** Names one item of a collection change, for example a credit. */
+  formatItem?: (field: string, key: string, value: unknown) => string;
   /** Content shown under a record, for example messages that link back to the editor. */
   renderExtra?: (record: ComparisonRecord) => ReactNode;
   headingLevel?: 2 | 3;
@@ -40,6 +53,7 @@ export function Comparison({
   records,
   fieldLabel,
   formatValue,
+  formatItem,
   renderExtra,
   headingLevel = 2,
 }: ComparisonProps) {
@@ -86,18 +100,60 @@ export function Comparison({
                         </td>
                       )}
                       <td className="comparison-after">
-                        <Value text={formatValue(change.field, change.after)} />
+                        {change.items && change.items.length > 0 && !isNew ? (
+                          <ItemChanges
+                            field={change.field}
+                            items={change.items}
+                            formatItem={formatItem}
+                            formatValue={formatValue}
+                          />
+                        ) : (
+                          <Value text={formatValue(change.field, change.after)} />
+                        )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
+            {record.details}
             {renderExtra?.(record)}
           </section>
         );
       })}
     </div>
+  );
+}
+
+/** The added, removed, changed, and moved items of a collection, one per line. */
+function ItemChanges({
+  field,
+  items,
+  formatItem,
+  formatValue,
+}: {
+  field: string;
+  items: readonly ComparisonItemChange[];
+  formatItem?: (field: string, key: string, value: unknown) => string;
+  formatValue: (field: string, value: unknown) => string;
+}) {
+  return (
+    <ul className="comparison-items">
+      {items.map((item) => {
+        const value = item.after ?? item.before;
+        const name = formatItem ? formatItem(field, item.key, value) : formatValue(field, value);
+        return (
+          <li key={`${item.kind}-${item.key}`} className={`comparison-${item.kind}`}>
+            <StatusLabel change={item.kind} />{' '}
+            <span className="comparison-value">
+              {item.kind === 'changed'
+                ? `${formatValue(field, item.before)} → ${formatValue(field, item.after)}`
+                : name}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

@@ -1,7 +1,13 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
-import type { AddVersionRequest, CatalogCollection, CatalogQuery } from './types';
+import type { AddVersionRequest, CatalogCollection, CatalogQuery, RecordView } from './types';
 
 // ---- Home ----
 
@@ -48,6 +54,34 @@ export function useRecord(id: string) {
     queryFn: ({ signal }) => api.getRecord(id, signal),
     // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
     staleTime: 0,
+  });
+}
+
+/**
+ * Several published records at once, for example the studios and people a video links to. Each
+ * record is cached on its own, so record pages and editors share the requests. Missing or
+ * unavailable records are absent from the map.
+ */
+export function useRecords(ids: readonly string[]): {
+  records: ReadonlyMap<string, RecordView>;
+  pending: boolean;
+} {
+  const unique = [...new Set(ids)].sort();
+  return useQueries({
+    queries: unique.map((id) => ({
+      queryKey: queryKeys.record(id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.getRecord(id, signal),
+      staleTime: 30_000,
+      retry: false,
+    })),
+    combine: (results) => {
+      const records = new Map<string, RecordView>();
+      results.forEach((result, index) => {
+        const id = unique[index];
+        if (id && result.data) records.set(id, result.data);
+      });
+      return { records, pending: results.some((result) => result.isPending) };
+    },
   });
 }
 

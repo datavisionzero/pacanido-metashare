@@ -1,0 +1,116 @@
+.duplicates {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.duplicate {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  scroll-margin-top: calc(var(--header-height) + var(--space-4));
+}
+
+.duplicate:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.duplicate-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.duplicate-heading h3 {
+  font-size: var(--font-size-title);
+  overflow-wrap: anywhere;
+}
+
+.duplicate-matches {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.duplicate-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-raised);
+}
+
+.duplicate-match-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.duplicate-explanation p:last-child {
+  white-space: pre-wrap;
+}
+
+.inline-icon {
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+
+.small-link {
+  font-size: var(--font-size-small);
+}
+
+.proposed-versions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.proposed-versions h4 {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.proposed-versions ul {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.proposed-versions li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.linked-records {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.hash {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}

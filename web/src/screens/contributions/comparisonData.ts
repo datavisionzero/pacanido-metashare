@@ -1,42 +1,49 @@
 import type { ReactNode } from 'react';
-import type { ComparedRecord } from '../../api';
+import type { ComparedRecord, LinkedRecord, ProposalItem } from '../../api';
 import type { ComparisonRecord } from '../../components';
-import { formatCalendarDate } from '../../lib/format';
+import { itemTitle } from '../../lib/proposal';
 import { typeLabel } from '../../lib/records';
-
-const DATE_FIELDS = new Set(['publishedOn', 'recordedOn']);
+import { describeValue, type NameLookup } from './values';
 
 /** Formats a document value for the comparison. Unknown shapes still show readable text. */
-export function formatFieldValue(field: string, value: unknown): string {
-  if (value === null || value === undefined || value === '') return '';
-  if (typeof value === 'string') return DATE_FIELDS.has(field) ? formatCalendarDate(value) : value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) {
-    return value
-      .map((entry: unknown) => {
-        if (entry && typeof entry === 'object') {
-          const named = entry as { name?: unknown; title?: unknown };
-          if (typeof named.name === 'string') return named.name;
-          if (typeof named.title === 'string') return named.title;
-        }
-        return formatFieldValue(field, entry);
-      })
-      .filter(Boolean)
-      .join(', ');
-  }
-  return JSON.stringify(value);
+export function formatFieldValue(
+  field: string,
+  value: unknown,
+  nameOf: NameLookup = () => null,
+): string {
+  return describeValue(field, value, nameOf);
+}
+
+/**
+ * Names for a comparison: records of the proposal by their proposed title, published records it
+ * links to by their published name.
+ */
+export function comparisonNames(
+  records: readonly Pick<ComparedRecord, 'ref' | 'title'>[],
+  linked?: Record<string, LinkedRecord> | null,
+  items?: readonly ProposalItem[] | null,
+): NameLookup {
+  return (id) => {
+    const record = records.find((entry) => entry.ref === id);
+    if (record?.title) return record.title;
+    const item = items?.find((entry) => entry.ref === id);
+    if (item && itemTitle(item)) return itemTitle(item);
+    return linked?.[id]?.name ?? null;
+  };
 }
 
 export function toComparisonRecords(
   records: readonly ComparedRecord[],
   link?: (record: ComparedRecord) => ReactNode,
+  details?: (record: ComparedRecord) => ReactNode,
 ): ComparisonRecord[] {
   return records.map((record) => ({
     ref: record.ref,
     label: record.label,
-    title: record.title,
+    title: record.title || 'Untitled',
     typeLabel: typeLabel(record.type),
     changes: record.changes,
     link: link?.(record),
+    details: details?.(record),
   }));
 }

@@ -54,7 +54,7 @@ export interface DocumentDraft {
   updatedAt: string;
 }
 
-export interface RevisionSummary {
+export interface DocumentRevisionSummary {
   revision: number;
   publishedAt: string;
   acknowledgment: AcknowledgmentRestriction;
@@ -81,7 +81,7 @@ export interface AdminDocument {
   draft?: DocumentDraft | null;
   published?: CommunityDocument | null;
   /** Newest first. */
-  revisions: RevisionSummary[];
+  revisions: DocumentRevisionSummary[];
 }
 
 export interface PublishDocumentRequest {

@@ -149,26 +149,31 @@ export function sourceApi(
   };
 }
 
-/**
- * Publishes a video through the web API as a trusted member with direct publication on, or submits it as anyone
- * else. Returns the outcome of the confirmation. Used to arrange data that a spec does not test through the UI.
- */
-export async function proposeVideo(
-  api: APIRequestContext,
-  title: string,
-): Promise<{
-  outcome: "published" | "submitted";
-  recordId?: string;
+export interface ProposalItemInput {
+  ref: string;
+  type: string;
+  action: 'create' | 'edit';
+  baseRevision?: number;
+  document: Record<string, unknown>;
+}
+
+export interface ProposalOutcome {
+  outcome: 'published' | 'submitted';
+  /** The published record ID by proposal reference, after direct publication. */
+  recordIds: Record<string, string>;
   submissionId?: string;
-}> {
-  const created = await api.post("/api/web/contributions/drafts", {
-    data: {
-      items: [
-        { ref: "new-1", type: "video", action: "create", document: { title } },
-      ],
-    },
-  });
-  expect(created.status()).toBe(201);
+}
+
+/**
+ * Saves the items as a draft, previews it, and confirms: a trusted member with direct publication on publishes, anyone
+ * else submits for review. Used to arrange data that a spec does not test through the UI.
+ */
+export async function propose(
+  api: APIRequestContext,
+  items: ProposalItemInput[],
+): Promise<ProposalOutcome> {
+  const created = await api.post('/api/web/contributions/drafts', { data: { items } });
+  expect(created.status(), await created.text()).toBe(201);
   const draft = (await created.json()) as { id: string; version: number };
   const preview = await api.post(
     `/api/web/contributions/drafts/${draft.id}/preview`,
@@ -178,13 +183,10 @@ export async function proposeVideo(
   );
   expect(preview.ok()).toBe(true);
   const { previewToken } = (await preview.json()) as { previewToken: string };
-  const submitted = await api.post(
-    `/api/web/contributions/drafts/${draft.id}/submit`,
-    {
-      data: { version: draft.version, previewToken },
-    },
-  );
-  expect(submitted.status()).toBe(201);
+  const submitted = await api.post(`/api/web/contributions/drafts/${draft.id}/submit`, {
+    data: { version: draft.version, previewToken },
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
   const result = (await submitted.json()) as {
     outcome: "published" | "submitted";
     submissionId?: string;
@@ -192,9 +194,42 @@ export async function proposeVideo(
   };
   return {
     outcome: result.outcome,
-    recordId: result.recordIds?.["new-1"],
+    recordIds: result.recordIds ?? {},
     submissionId: result.submissionId ?? undefined,
   };
+}
+
+/**
+ * Publishes a video through the web API as a trusted member with direct publication on, or submits it as anyone
+ * else. Returns the outcome of the confirmation.
+ */
+export async function proposeVideo(
+  api: APIRequestContext,
+  title: string,
+): Promise<{ outcome: 'published' | 'submitted'; recordId?: string; submissionId?: string }> {
+  const result = await propose(api, [
+    { ref: 'new-1', type: 'video', action: 'create', document: { title } },
+  ]);
+  return {
+    outcome: result.outcome,
+    recordId: result.recordIds['new-1'],
+    submissionId: result.submissionId,
+  };
+}
+
+/** The current revision and document of a published record. */
+export async function publishedRecord(
+  api: APIRequestContext,
+  id: string,
+): Promise<{ revision: number; document: Record<string, unknown> }> {
+  const response = await api.get(`/api/web/records/${id}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as { revision: number; document: Record<string, unknown> };
+}
+
+/** The status line of the open editor. */
+export function saveStatus(page: Page) {
+  return page.locator('.editor-bar').getByRole('status');
 }
 
 /** The horizontal overflow of the page in pixels; zero or less means nothing scrolls sideways. */

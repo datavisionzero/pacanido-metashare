@@ -2,10 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { FilePen, History, Hourglass } from 'lucide-react';
 import {
+  isApiError,
+  useContributionLimits,
   useDiscardDraft,
   useDrafts,
   useSubmissions,
+  useWithdrawSubmission,
   type DraftRecordSummary,
+  type LimitUsage,
   type DraftSummary,
   type Submission,
 } from '../../api';
@@ -24,7 +28,8 @@ import {
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
-import { SUBMISSION_STATUS } from './submissionStatus';
+import { LIMIT_LABELS, usageText } from './limits';
+import { lastActivity, SUBMISSION_STATUS } from './submissionStatus';
 import './Contributions.css';
 
 type TabId = 'drafts' | 'pending' | 'history';
@@ -44,8 +49,7 @@ export function ContributionsPage() {
   const decided =
     submissions.data?.items
       .filter((item) => item.status !== 'pending')
-      .sort((a, b) => (b.decidedAt ?? b.submittedAt).localeCompare(a.decidedAt ?? a.submittedAt)) ??
-    [];
+      .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a))) ?? [];
 
   return (
     <div className="page">
@@ -55,6 +59,7 @@ export function ContributionsPage() {
           Add a record
         </ButtonLink>
       </div>
+      <LimitsSummary />
       <Tabs
         label="My contributions"
         idPrefix="contributions"
@@ -85,7 +90,10 @@ export function ContributionsPage() {
                 </EmptyState>
               ) : (
                 <EmptyState compact icon={<History />} title="No decisions yet" headingLevel={2}>
-                  <p>Approved and rejected submissions appear here with the reviewer’s reason.</p>
+                  <p>
+                    Approved, rejected, and withdrawn submissions appear here with the reviewer’s
+                    reason.
+                  </p>
                 </EmptyState>
               )
             }
@@ -93,6 +101,32 @@ export function ContributionsPage() {
         )}
       </TabPanel>
     </div>
+  );
+}
+
+/** The member's limits on unpublished work with the current usage. */
+function LimitsSummary() {
+  const limits = useContributionLimits();
+  if (!limits.data) return null;
+  const rows: LimitUsage[] = [limits.data.openSubmissions, limits.data.drafts];
+  if (limits.data.unpublishedImages.maximum > 0) rows.push(limits.data.unpublishedImages);
+  return (
+    <section aria-label="Your limits">
+      <ul className="limit-usage">
+        {rows.map((usage) => (
+          <li
+            key={usage.limit}
+            className={usage.usage >= usage.maximum ? 'limit-usage-full' : undefined}
+          >
+            {LIMIT_LABELS[usage.limit]}: {usageText(usage)}
+          </li>
+        ))}
+        <li>
+          {LIMIT_LABELS.records_per_submission}: up to{' '}
+          {limits.data.recordsPerSubmission.maximum.toLocaleString('en-US')}
+        </li>
+      </ul>
+    </section>
   );
 }
 
@@ -169,6 +203,7 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
               <Badge>Draft</Badge> Last saved {formatDateTime(draft.updatedAt)} · Kept until{' '}
               {formatDateTime(draft.expiresAt)}
             </p>
+            <p className="text-meta">Next: finish it, preview the changes, and submit.</p>
             <div className="work-actions">
               <ButtonLink to={draftPath(draft.id)} variant="primary" size="small">
                 Resume
@@ -207,12 +242,35 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
         <p>The whole draft is removed. This cannot be undone. It contains:</p>
         <ul className="dialog-list">
           {discarding?.records.map((record) => (
-            <li key={record.ref}>{record.title}</li>
+            <li key={record.ref}>
+              {record.title || 'Untitled'} ({typeLabel(record.type)})
+            </li>
           ))}
         </ul>
       </ConfirmDialog>
     </>
   );
+}
+
+const NEXT_ACTION: Record<Submission['status'], string> = {
+  pending: 'Next: a reviewer decides it. You can revise or withdraw it until then.',
+  approved: 'Published.',
+  rejected: 'Nothing was published. You can start a new proposal.',
+  withdrawn: 'Nothing was published.',
+  closed: 'Nothing was published.',
+};
+
+function activityText(submission: Submission): string {
+  switch (submission.status) {
+    case 'pending':
+      return `${submission.revision > 1 ? `Revised (revision ${submission.revision})` : 'Submitted'} ${formatDateTime(submission.submittedAt)}`;
+    case 'withdrawn':
+      return `Withdrawn ${formatDateTime(lastActivity(submission))}`;
+    case 'closed':
+      return `Closed ${formatDateTime(lastActivity(submission))}`;
+    default:
+      return `${submission.decision?.reviewer ? `By ${submission.decision.reviewer.username} · ` : ''}Decided ${formatDateTime(lastActivity(submission))}`;
+  }
 }
 
 function SubmissionsPanel({
@@ -224,6 +282,10 @@ function SubmissionsPanel({
   items: readonly Submission[];
   empty: ReactNode;
 }) {
+  const withdraw = useWithdrawSubmission();
+  const toast = useToast();
+  const [withdrawing, setWithdrawing] = useState<Submission | null>(null);
+
   if (query.isPending) return <LoadingState label="Loading submissions" rows={3} />;
   if (query.isError) {
     return (
@@ -237,36 +299,90 @@ function SubmissionsPanel({
   }
   if (items.length === 0) return empty;
   return (
-    <ul className="work-list" aria-label="Submissions">
-      {items.map((submission) => {
-        const status = SUBMISSION_STATUS[submission.status];
-        return (
-          <li key={submission.id} className="work-item">
-            <AffectedRecords records={submission.records} />
-            <p className="text-meta">
-              <Badge tone={status.tone}>{status.label}</Badge>{' '}
-              {submission.status === 'pending'
-                ? `Submitted ${formatDateTime(submission.submittedAt)}`
-                : `${submission.decision?.reviewer ? `By ${submission.decision.reviewer.username} · ` : ''}Decided ${formatDateTime(submission.decidedAt ?? submission.submittedAt)}`}
-            </p>
-            {submission.status === 'rejected' && submission.decision?.reason && (
-              <p className="decision-reason">
-                <strong>Reason:</strong> {submission.decision.reason}
+    <>
+      <ul className="work-list" aria-label="Submissions">
+        {items.map((submission) => {
+          const status = SUBMISSION_STATUS[submission.status];
+          const pending = submission.status === 'pending';
+          return (
+            <li key={submission.id} className="work-item">
+              <AffectedRecords records={submission.records} />
+              <p className="text-meta">
+                <Badge tone={status.tone}>{status.label}</Badge> {activityText(submission)}
               </p>
-            )}
-            {submission.status === 'approved' && submission.decision?.comment && (
-              <p className="decision-reason">
-                <strong>Comment:</strong> {submission.decision.comment}
-              </p>
-            )}
-            <div className="work-actions">
-              <ButtonLink to={submissionPath(submission.id)} variant="secondary" size="small">
-                {submission.status === 'pending' ? 'View status' : 'View details'}
-              </ButtonLink>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+              {submission.status === 'rejected' && submission.decision?.reason && (
+                <p className="decision-reason">
+                  <strong>Reason:</strong> {submission.decision.reason}
+                </p>
+              )}
+              {submission.status === 'approved' && submission.decision?.comment && (
+                <p className="decision-reason">
+                  <strong>Comment:</strong> {submission.decision.comment}
+                </p>
+              )}
+              <p className="text-meta">{NEXT_ACTION[submission.status]}</p>
+              <div className="work-actions">
+                {pending && (
+                  <ButtonLink
+                    to={`${submissionPath(submission.id)}/revise`}
+                    variant="primary"
+                    size="small"
+                  >
+                    Revise
+                  </ButtonLink>
+                )}
+                <ButtonLink to={submissionPath(submission.id)} variant="secondary" size="small">
+                  {pending ? 'View status' : 'View details'}
+                </ButtonLink>
+                {pending && (
+                  <Button
+                    variant="quiet"
+                    size="small"
+                    onClick={() => {
+                      withdraw.reset();
+                      setWithdrawing(submission);
+                    }}
+                  >
+                    Withdraw
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <ConfirmDialog
+        open={withdrawing !== null}
+        title="Withdraw this submission?"
+        confirmLabel="Withdraw"
+        pending={withdraw.isPending}
+        error={
+          withdraw.isError
+            ? isApiError(withdraw.error)
+              ? withdraw.error.message
+              : 'The submission could not be withdrawn. Try again.'
+            : null
+        }
+        onCancel={() => setWithdrawing(null)}
+        onConfirm={() => {
+          if (!withdrawing) return;
+          withdraw.mutate(withdrawing.id, {
+            onSuccess: () => {
+              setWithdrawing(null);
+              toast.show({ message: 'The submission was withdrawn.' });
+            },
+          });
+        }}
+      >
+        <p>It leaves the review queue and nothing is published. It affects:</p>
+        <ul className="dialog-list">
+          {withdrawing?.records.map((record) => (
+            <li key={record.ref}>
+              {record.title || 'Untitled'} ({typeLabel(record.type)})
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+    </>
   );
 }

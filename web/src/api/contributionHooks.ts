@@ -1,7 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
-import type { Draft, ProposalItem } from './types';
+import type { Draft, MergeResolution, ProposalItem, RecordType } from './types';
+
+// ---- Linking and limits ----
+
+/** Published records of a type for a link picker. An empty query asks nothing. */
+export function useRecordSearch(type: RecordType, q: string) {
+  const query = q.trim();
+  return useQuery({
+    queryKey: queryKeys.recordSearch(type, query),
+    queryFn: ({ signal }) => api.searchRecords(type, query, 10, signal),
+    enabled: query.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+/** The member's limits on unpublished work and the current usage. */
+export function useContributionLimits(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.contributionLimits,
+    queryFn: ({ signal }) => api.getContributionLimits(signal),
+    staleTime: 0,
+    enabled,
+  });
+}
 
 // ---- Drafts ----
 
@@ -31,17 +54,20 @@ export function useSaveDraft() {
       draftId,
       version,
       items,
+      replaceDraftId,
     }: {
       draftId: string | null;
       version: number | null;
       items: ProposalItem[];
+      replaceDraftId?: string;
     }) =>
       draftId === null || version === null
-        ? api.createDraft(items)
+        ? api.createDraft(items, replaceDraftId)
         : api.saveDraft(draftId, version, items),
     onSuccess: (draft: Draft) => {
       queryClient.setQueryData(queryKeys.draft(draft.id), draft);
       void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
     },
   });
@@ -56,7 +82,28 @@ export function useDiscardDraft() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
+    },
+  });
+}
+
+/** Applies the latest published records to a draft with the author's resolutions. */
+export function useResolveDraft() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      draftId,
+      version,
+      resolutions,
+    }: {
+      draftId: string;
+      version: number;
+      resolutions: MergeResolution[];
+    }) => api.resolveDraft(draftId, version, resolutions),
+    onSuccess: (draft: Draft) => {
+      queryClient.setQueryData(queryKeys.draft(draft.id), draft);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
     },
   });
 }
@@ -93,6 +140,7 @@ export function useSubmitDraft() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.catalog });
       void queryClient.invalidateQueries({ queryKey: queryKeys.records });
       void queryClient.invalidateQueries({ queryKey: queryKeys.reviewQueue });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
     },
   });
 }
@@ -114,5 +162,41 @@ export function useSubmission(id: string) {
     queryFn: ({ signal }) => api.getSubmission(id, signal),
     // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
     staleTime: 0,
+  });
+}
+
+/** Sends a revised proposal for an open submission after its preview. */
+export function useReviseSubmission(submissionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      revision,
+      items,
+      previewToken,
+    }: {
+      revision: number;
+      items: ProposalItem[];
+      previewToken: string;
+    }) => api.reviseSubmission(submissionId, revision, items, previewToken),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.submissions });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.reviewQueue });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.records });
+    },
+  });
+}
+
+/** Withdraws an open submission. Its locks are released and the catalog stays unchanged. */
+export function useWithdrawSubmission() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (submissionId: string) => api.withdrawSubmission(submissionId),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.submissions });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.reviewQueue });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.records });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home });
+    },
   });
 }

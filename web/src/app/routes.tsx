@@ -13,10 +13,11 @@ import { SettingsPage } from '../screens/admin/settings/SettingsPage';
 import { BrowsePage } from '../screens/browse/BrowsePage';
 import { ContributionsPage } from '../screens/contributions/ContributionsPage';
 import { PreviewPage } from '../screens/contributions/PreviewPage';
+import { RevisionPage } from '../screens/contributions/RevisionPage';
 import { SubmissionPage } from '../screens/contributions/SubmissionPage';
-import { AddPage, AddVideoPage } from '../screens/editor/AddPages';
+import { AddPage, AddRecordPage } from '../screens/editor/AddPages';
 import { PublicDocumentPage } from '../screens/documents/PublicDocumentPage';
-import { DraftEditorPage, EditVideoPage } from '../screens/editor/EditPages';
+import { DraftEditorPage, EditRecordPage } from '../screens/editor/EditPages';
 import { HelpDocumentPage } from '../screens/help/HelpDocumentPage';
 import { HelpPage } from '../screens/help/HelpPage';
 import { PendingAcknowledgmentsPage } from '../screens/help/PendingAcknowledgmentsPage';
@@ -135,18 +136,24 @@ export function SignedInRoutes() {
         <Route path="search" element={<SearchRedirect />} />
         <Route path="browse" element={<Navigate to="/browse/videos" replace />} />
         <Route path="browse/:collection" element={<BrowsePage />} />
-        <Route path="videos/:id/edit" element={editor(<EditVideoPage />)} />
         {COLLECTIONS.map(({ id }) => (
           <Route key={id} path={`${id}/:id`} element={<RecordPage />} />
         ))}
+        {COLLECTIONS.map(({ id }) => (
+          <Route key={`${id}-edit`} path={`${id}/:id/edit`} element={editor(<EditRecordPage />)} />
+        ))}
         <Route path="add" element={editor(<AddPage />)} />
-        <Route path="add/video" element={editor(<AddVideoPage />)} />
+        <Route path="add/:type" element={editor(<AddRecordPage />)} />
         <Route path="contributions" element={contributor(<ContributionsPage />)} />
         <Route path="contributions/drafts/:draftId" element={editor(<DraftEditorPage />)} />
         <Route path="contributions/drafts/:draftId/preview" element={editor(<PreviewPage />)} />
         <Route
           path="contributions/submissions/:submissionId"
           element={contributor(<SubmissionPage />)}
+        />
+        <Route
+          path="contributions/submissions/:submissionId/revise"
+          element={contributor(<RevisionPage />)}
         />
         <Route
           path="review/submissions"

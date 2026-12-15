@@ -1,0 +1,341 @@
+/* The proposal editor: the main record in sections, linked records beside it on wide screens. */
+
+.editor {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.proposal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.proposal-main {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: 760px;
+}
+
+.proposal-records {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-4));
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.proposal-records h2 {
+  font-size: var(--font-size-title);
+}
+
+.proposal-record-list {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.proposal-record {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.proposal-record-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.proposal-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.jump-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.jump-link {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-small);
+  cursor: pointer;
+}
+
+.jump-link:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.record-form,
+.record-form-group {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.editor-section {
+  display: grid;
+  gap: var(--space-4);
+  scroll-margin-top: calc(var(--header-height) + var(--space-4));
+}
+
+.editor-section:focus {
+  outline: none;
+}
+
+.editor-section + .editor-section {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.editor-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.editor-tip {
+  font-size: var(--font-size-small);
+}
+
+/* Link pickers and linked records */
+
+.reference-field,
+.credits-field,
+.name-list,
+.link-picker {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.credits-field {
+  gap: var(--space-4);
+}
+
+.credit-role {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.credit-role-heading {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.link-picker .list-search-field {
+  max-width: 480px;
+}
+
+.link-results {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 480px;
+}
+
+.link-options {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.link-options li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.link-option {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-option:hover,
+.link-option:focus-visible {
+  background: var(--color-hover);
+}
+
+.link-option-name {
+  font-weight: 600;
+}
+
+.link-propose {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: start;
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-small);
+  cursor: pointer;
+}
+
+.link-propose:hover {
+  background: var(--color-accent-tint);
+}
+
+.link-propose svg {
+  width: 16px;
+  height: 16px;
+}
+
+.linked-list {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.linked-chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: var(--control-height-small);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.linked-chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.linked-chip-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.name-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 560px;
+}
+
+.version-row {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.version-row legend {
+  padding: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.version-hash .input {
+  font-family: var(--font-mono);
+}
+
+.version-numbers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.dialog-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Save status and the main actions stay in reach while the form scrolls. */
+.editor-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.editor-status {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.editor-status-failed {
+  color: var(--color-danger);
+}
+
+.editor-status-paused {
+  color: var(--color-warning);
+}
+
+.editor-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 1180px) {
+  .proposal-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proposal-records {
+    position: static;
+    order: -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .version-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 690px) {
+  .editor-dates {
+    grid-template-columns: 1fr;
+  }
+}

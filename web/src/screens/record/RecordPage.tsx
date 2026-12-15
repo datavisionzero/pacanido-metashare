@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { ArrowLeft, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
-import { isApiError, useRecord, type RecordLink, type RecordView } from '../../api';
+import { ArrowLeft, ExternalLink, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
+import { isApiError, useRecord, useRecords, type RecordType, type RecordView } from '../../api';
 import { hasRole } from '../../app/roles';
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
@@ -16,6 +16,14 @@ import {
 } from '../../components';
 import { formatCalendarDate, formatDateTime } from '../../lib/format';
 import { documentTitle, recordPath, typeLabel } from '../../lib/records';
+import {
+  CREDIT_ROLES,
+  creditsValue,
+  fieldsOf,
+  linksOf,
+  listValue,
+  roleLabel,
+} from '../../lib/recordSchema';
 import type { ReturnState } from '../browse/CatalogViews';
 import { AddVersionDialog } from './AddVersionDialog';
 import { VersionList } from './VersionList';
@@ -80,16 +88,110 @@ function text(document: Record<string, unknown>, field: string): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }
 
-/** Linked studios when the record document carries them as { id, name } pairs. */
-function linkedStudios(document: Record<string, unknown>): RecordLink[] {
-  const value = document.studios;
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (item): item is RecordLink =>
-      typeof item === 'object' &&
-      item !== null &&
-      typeof (item as RecordLink).id === 'string' &&
-      typeof (item as RecordLink).name === 'string',
+interface LinkedName {
+  name: string;
+  type: RecordType;
+}
+
+/** The names of every record a published record links to, loaded from their record pages. */
+function useLinkedNames(record: RecordView): (id: string) => LinkedName | null {
+  const links = linksOf(record.type, record.document);
+  const { records } = useRecords(links.map((link) => link.id));
+  return (id) => {
+    const linked = records.get(id);
+    return linked ? { name: documentTitle(linked.document), type: linked.type } : null;
+  };
+}
+
+function RecordLinks({
+  ids,
+  type,
+  nameOf,
+  ordered = false,
+}: {
+  ids: readonly string[];
+  type: RecordType;
+  nameOf: (id: string) => LinkedName | null;
+  ordered?: boolean;
+}) {
+  const List = ordered ? 'ol' : 'ul';
+  return (
+    <List className="record-links">
+      {ids.map((id) => (
+        <li key={id}>
+          <Link to={recordPath(type, id)}>{nameOf(id)?.name ?? 'Loading…'}</Link>
+        </li>
+      ))}
+    </List>
+  );
+}
+
+function NameList({ names }: { names: readonly string[] }) {
+  return (
+    <ul className="record-names">
+      {names.map((name) => (
+        <li key={name}>{name}</li>
+      ))}
+    </ul>
+  );
+}
+
+interface DetailRow {
+  term: string;
+  value: ReactNode;
+}
+
+/** A labelled list of details. Rows without a value are left out by the caller. */
+function DetailSection({ id, title, rows }: { id: string; title: string; rows: DetailRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section className="record-section" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <dl className="detail-list">
+        {rows.map((row) => (
+          <div key={row.term}>
+            <dt>{row.term}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** The Edit action, disabled while an open submission locks the record. */
+function EditAction({ record }: { record: RecordView }) {
+  const singular = typeLabel(record.type).toLowerCase();
+  if (record.lock !== null) {
+    return (
+      <Button
+        icon={<Lock />}
+        disabled
+        title={`A submission waiting for review changes this ${singular}`}
+      >
+        Edit
+      </Button>
+    );
+  }
+  return (
+    <ButtonLink
+      to={`${recordPath(record.type, record.id)}/edit`}
+      icon={<PenLine />}
+      variant="secondary"
+    >
+      Edit
+    </ButtonLink>
+  );
+}
+
+function LockNotice({ record, canContribute }: { record: RecordView; canContribute: boolean }) {
+  if (record.lock === null) return null;
+  const singular = typeLabel(record.type).toLowerCase();
+  return (
+    <Notice tone="info" title="A submission is waiting for review">
+      It changes this {singular}, so new edits can start once a reviewer decides it.
+      {canContribute && record.type === 'video' && ' You can still add file versions.'}
+    </Notice>
   );
 }
 
@@ -98,13 +200,67 @@ function VideoRecord({ record }: { record: RecordView }) {
   const title = documentTitle(record.document);
   useDocumentTitle(title);
   const [adding, setAdding] = useState(false);
+  const nameOf = useLinkedNames(record);
   const canContribute = hasRole(member.role, 'contributor');
-  const locked = record.lock !== null;
   const versions = record.versions ?? [];
-  const released = text(record.document, 'publishedOn');
-  const recorded = text(record.document, 'recordedOn');
-  const description = text(record.document, 'description');
-  const studios = linkedStudios(record.document);
+  const document = record.document;
+  const released = text(document, 'publishedOn');
+  const recorded = text(document, 'recordedOn');
+  const description = text(document, 'description');
+  const studios = listValue(document, 'studioIds');
+  const credits = creditsValue(document);
+  const sourceId = text(document, 'sourceId');
+  const sourceUrl = text(document, 'sourceUrl');
+  const alternativeTitles = listValue(document, 'alternativeTitles');
+
+  const people: DetailRow[] = CREDIT_ROLES.flatMap((role) => {
+    const ids = credits.filter((credit) => credit.role === role).map((credit) => credit.personId);
+    return ids.length > 0
+      ? [
+          {
+            term: roleLabel(role),
+            value: <RecordLinks ids={ids} type="person" nameOf={nameOf} ordered />,
+          },
+        ]
+      : [];
+  });
+  const classification: DetailRow[] = (
+    [
+      ['categoryIds', 'Categories', 'category'],
+      ['genreIds', 'Genres', 'genre'],
+      ['tagIds', 'Tags', 'tag'],
+    ] as const
+  ).flatMap(([field, term, type]) => {
+    const ids = listValue(document, field);
+    return ids.length > 0
+      ? [{ term, value: <RecordLinks ids={ids} type={type} nameOf={nameOf} /> }]
+      : [];
+  });
+  const source: DetailRow[] = [];
+  if (sourceId) {
+    source.push({
+      term: 'Source',
+      value: (
+        <Link to={recordPath('source', sourceId)}>{nameOf(sourceId)?.name ?? 'Loading…'}</Link>
+      ),
+    });
+  }
+  if (sourceUrl) {
+    source.push({
+      term: 'Source page',
+      value: (
+        <a
+          href={sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          className="record-url"
+        >
+          {sourceUrl}
+          <ExternalLink aria-hidden="true" className="inline-icon" />
+        </a>
+      ),
+    });
+  }
 
   return (
     <article className="page record-page">
@@ -114,10 +270,10 @@ function VideoRecord({ record }: { record: RecordView }) {
           <h1>{title}</h1>
           {(released || studios.length > 0) && (
             <p className="record-meta">
-              {studios.map((studio, index) => (
-                <span key={studio.id}>
+              {studios.map((id, index) => (
+                <span key={id}>
                   {index > 0 && ', '}
-                  <Link to={recordPath('studio', studio.id)}>{studio.name}</Link>
+                  <Link to={recordPath('studio', id)}>{nameOf(id)?.name ?? 'Loading…'}</Link>
                 </span>
               ))}
               {studios.length > 0 && released && <span aria-hidden="true"> · </span>}
@@ -127,35 +283,24 @@ function VideoRecord({ record }: { record: RecordView }) {
         </div>
         {canContribute && (
           <div className="record-actions">
-            {locked ? (
-              <Button
-                icon={<Lock />}
-                disabled
-                title="A submission waiting for review changes this video"
-              >
-                Edit
-              </Button>
-            ) : (
-              <ButtonLink
-                to={`${recordPath('video', record.id)}/edit`}
-                icon={<PenLine />}
-                variant="secondary"
-              >
-                Edit
-              </ButtonLink>
-            )}
+            <EditAction record={record} />
           </div>
         )}
       </header>
 
-      {locked && (
-        <Notice tone="info" title="A submission is waiting for review">
-          It changes this video, so edits can start once a reviewer decides it.
-          {canContribute && ' You can still add file versions.'}
-        </Notice>
-      )}
+      <LockNotice record={record} canContribute={canContribute} />
 
       {description && <p className="record-description">{description}</p>}
+
+      <DetailSection id="people-heading" title="People" rows={people} />
+      <DetailSection id="classification-heading" title="Classification" rows={classification} />
+      <DetailSection id="source-heading" title="Source" rows={source} />
+      {alternativeTitles.length > 0 && (
+        <section className="record-section" aria-labelledby="alternative-titles-heading">
+          <h2 id="alternative-titles-heading">Alternative titles</h2>
+          <NameList names={alternativeTitles} />
+        </section>
+      )}
 
       <section className="section" aria-labelledby="versions-heading">
         <div className="section-heading">
@@ -208,9 +353,25 @@ function VideoRecord({ record }: { record: RecordView }) {
 
 /** People, studios, and classifications: their name and the shared details. */
 function NamedRecord({ record }: { record: RecordView }) {
+  const member = useSignedInMember();
   const title = documentTitle(record.document);
   useDocumentTitle(title);
+  const nameOf = useLinkedNames(record);
+  const canContribute = hasRole(member.role, 'contributor');
   const description = text(record.document, 'description');
+  const alternativeNames = listValue(record.document, 'alternativeNames');
+  const links: DetailRow[] = fieldsOf(record.type).flatMap((field) => {
+    if (field.kind !== 'reference' || !field.target) return [];
+    const id = text(record.document, field.name);
+    return id
+      ? [
+          {
+            term: field.label,
+            value: <Link to={recordPath(field.target, id)}>{nameOf(id)?.name ?? 'Loading…'}</Link>,
+          },
+        ]
+      : [];
+  });
   return (
     <article className="page record-page">
       <BackToResults />
@@ -219,8 +380,21 @@ function NamedRecord({ record }: { record: RecordView }) {
           <p className="record-type">{typeLabel(record.type)}</p>
           <h1>{title}</h1>
         </div>
+        {canContribute && (
+          <div className="record-actions">
+            <EditAction record={record} />
+          </div>
+        )}
       </header>
+      <LockNotice record={record} canContribute={canContribute} />
       {description && <p className="record-description">{description}</p>}
+      <DetailSection id="links-heading" title="Details" rows={links} />
+      {alternativeNames.length > 0 && (
+        <section className="record-section" aria-labelledby="alternative-names-heading">
+          <h2 id="alternative-names-heading">Alternative names</h2>
+          <NameList names={alternativeNames} />
+        </section>
+      )}
       <MoreDetails record={record} extra={[]} />
       <Attribution record={record} />
     </article>
