@@ -2,10 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Metashare.Core.Accounts;
-using Metashare.Server.Cli;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Metashare.Extended.Tests.Infrastructure;
 
@@ -143,30 +139,5 @@ public static class AccountSecurityScenario
     {
         using var response = await member.Http.GetAsync("/api/web/account/api-keys");
         return response.StatusCode;
-    }
-
-    /// <summary>
-    /// Runs a CLI command in process like <see cref="TestShare.RunCliAsync"/>, with extra service registrations such as a
-    /// recording notifier.
-    /// </summary>
-    public static async Task<CliRun> RunCliWithAsync(this TestShare share, string[] args, string standardInput, Action<IServiceCollection> configure)
-    {
-        var output = new StringWriter();
-        var error = new StringWriter();
-        var environment = new CliEnvironment
-        {
-            Out = output,
-            Error = error,
-            In = new StringReader(standardInput),
-            Configuration = new ConfigurationBuilder().AddInMemoryCollection(share.Configuration).Build(),
-            HttpHandlerFactory = () => share.Factory.Server.CreateHandler(),
-            ConfigureServices = services =>
-            {
-                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(share.Clock));
-                configure(services);
-            },
-        };
-        var code = await CliApp.RunAsync(args, environment);
-        return new CliRun(code, output.ToString(), error.ToString());
     }
 }

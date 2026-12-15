@@ -30,8 +30,7 @@ public sealed class M2DocumentTests(PostgresFixture postgres)
     [Trait("Case", "M2-05")]
     public async Task The_strictest_pending_restriction_wins_until_each_revision_is_acknowledged()
     {
-        var notices = new RecordingNotifier();
-        await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = notices.Install });
+        await using var share = await TestShare.StartAsync(postgres);
         var admin = await share.CompleteSetupAsync();
         var cora = await share.AddMemberAsync(admin, "contributor", "cora");
         var key = await cora.CreateApiKeyAsync("Library");
@@ -42,8 +41,11 @@ public sealed class M2DocumentTests(PostgresFixture postgres)
         // Revision 1 of the rules asks for a read-only acknowledgment.
         var rules = await admin.PublishDocumentAsync(Rules, "# Rules\n\nBe kind.", "read_only");
         Assert.Equal((1, "read_only", 1), (rules.Revision, rules.Acknowledgment, rules.MembersAsked));
-        Assert.Contains(notices.Notices, n => n.MemberId == cora.Session!.Member.Id && n.Kind == "document_acknowledgment_required" && n.SubjectId == Rules);
-        Assert.DoesNotContain(notices.Notices, n => n.MemberId == admin.Session!.Member.Id);
+        // The request arrives in the member's real notification center, not in the Administrator's.
+        var request = Assert.Single(await cora.NoticesAsync("document_acknowledgment_required"));
+        Assert.Equal((Rules, "/documents/community_rules", 1, "read_only"), (request["subjectId"]!.GetValue<string>(), request["link"]!.GetValue<string>(),
+            request["data"]!["revision"]!.GetValue<int>(), request["data"]!["restriction"]!.GetValue<string>()));
+        Assert.Empty(await admin.NoticesAsync("document_acknowledgment_required"));
 
         var readOnly = await cora.BootstrapAsync();
         Assert.Equal("read_only", readOnly.Access!.Restriction);
