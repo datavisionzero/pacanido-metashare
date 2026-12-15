@@ -265,4 +265,60 @@ public sealed class M3ArchiveRetentionTests(PostgresFixture postgres)
         Assert.Equal(("deleted", "deleted", "archived"), (await HashScenario.RecordStateAsync(share, ids["s"]),
             await HashScenario.RecordStateAsync(share, ids["x"]), await HashScenario.RecordStateAsync(share, ids["y"])));
     }
+
+    [Fact]
+    [Trait("Case", "M3-11")]
+    public async Task A_changed_retention_applies_to_later_archivals_and_never_moves_a_deadline_already_fixed()
+    {
+        var (share, _) = await StartAsync(postgres);
+        await using var _share = share;
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Thirty days" }),
+            M2Scenario.Create("b", "video", new { title = "Ten days" }),
+            M2Scenario.Create("c", "video", new { title = "Unlimited" }),
+            M2Scenario.Create("d", "video", new { title = "Five days" }));
+        async Task<DateTimeOffset?> DeadlineAsync(string id) =>
+            (await world.Admin.ArchiveDetailAsync(id))["archival"]!["retainUntil"]?.GetValue<DateTimeOffset>();
+
+        // 30 days: a gets its deadline at archival.
+        await world.Admin.SetRetentionDaysAsync(30);
+        var archivedA = share.Clock.GetUtcNow();
+        Assert.Equal(archivedA.AddDays(30), (await world.Admin.ArchiveAsync(ids["a"]))["retainUntil"]!.GetValue<DateTimeOffset>());
+
+        // Lowered from 30 to 10 a day later: b gets 10 days, a keeps its 30.
+        await share.AdvanceAsync(TimeSpan.FromDays(1), world.Admin);
+        await world.Admin.SetRetentionDaysAsync(10);
+        var archivedB = share.Clock.GetUtcNow();
+        Assert.Equal(archivedB.AddDays(10), (await world.Admin.ArchiveAsync(ids["b"]))["retainUntil"]!.GetValue<DateTimeOffset>());
+        Assert.Equal(archivedA.AddDays(30), await DeadlineAsync(ids["a"]));
+
+        // Switched to unlimited: c gets no deadline, and a and b keep theirs.
+        await world.Admin.SetRetentionDaysAsync(0);
+        Assert.Null((await world.Admin.ArchiveAsync(ids["c"]))["retainUntil"]);
+        Assert.Equal((archivedA.AddDays(30), archivedB.AddDays(10)), (await DeadlineAsync(ids["a"]), await DeadlineAsync(ids["b"])));
+
+        // Positive again: d gets 5 days, and c stays without a deadline.
+        await world.Admin.SetRetentionDaysAsync(5);
+        var archivedD = share.Clock.GetUtcNow();
+        Assert.Equal(archivedD.AddDays(5), (await world.Admin.ArchiveAsync(ids["d"]))["retainUntil"]!.GetValue<DateTimeOffset>());
+        Assert.Null(await DeadlineAsync(ids["c"]));
+
+        // Each record is deleted at its own fixed deadline, whatever the setting says by then.
+        async Task<(string?, string?, string?, string?)> StatesAsync() => (await HashScenario.RecordStateAsync(share, ids["a"]),
+            await HashScenario.RecordStateAsync(share, ids["b"]), await HashScenario.RecordStateAsync(share, ids["c"]),
+            await HashScenario.RecordStateAsync(share, ids["d"]));
+        await share.AdvanceAsync(TimeSpan.FromDays(6), world.Admin);
+        await share.RunDueActionsAsync();
+        Assert.Equal(("archived", "archived", "archived", "deleted"), await StatesAsync());
+        await share.AdvanceAsync(TimeSpan.FromDays(5), world.Admin);
+        await share.RunDueActionsAsync();
+        Assert.Equal(("archived", "deleted", "archived", "deleted"), await StatesAsync());
+        await share.AdvanceAsync(TimeSpan.FromDays(20), world.Admin);
+        await share.RunDueActionsAsync();
+        Assert.Equal(("deleted", "deleted", "archived", "deleted"), await StatesAsync());
+        await share.AdvanceAsync(TimeSpan.FromDays(3650), world.Admin);
+        await share.RunDueActionsAsync();
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ids["c"]));
+    }
 }

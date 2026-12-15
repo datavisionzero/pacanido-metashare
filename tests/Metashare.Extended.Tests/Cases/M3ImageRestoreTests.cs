@@ -196,6 +196,93 @@ public sealed class M3ImageRestoreTests(PostgresFixture postgres, ObjectStorageF
         Assert.Equal(2, await StoredCountAsync(fresh, await FileOfAsync(fresh.Share, kept.Id)));
     }
 
+    [Fact]
+    [Trait("Case", "M3-21")]
+    public async Task A_backup_older_than_30_days_restores_with_files_the_cleanup_removed_listed_as_missing_and_their_records_readable()
+    {
+        // Vision, Images after a restore: with a backup older than 30 days individual files can be missing. The
+        // affected records stay readable, Administrators see the missing images, and unknown files wait for the delay.
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+
+        var kept = await carla.UploadAsync(TestImages.Jpeg(1280, 720));
+        var keptVideo = await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Salt marsh", kept.Id);
+        var early = await carla.UploadAsync(TestImages.Png(1024, 768));
+        var earlyVideo = await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Fog bank", early.Id);
+        var late = await carla.UploadAsync(TestImages.Jpeg(900, 900));
+        var lateVideo = await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Low tide", late.Id);
+        var (keptSha, earlySha, lateSha) = (await FileOfAsync(share, kept.Id), await FileOfAsync(share, early.Id), await FileOfAsync(share, late.Id));
+
+        using var directory = new BackupDirectory();
+        var (path, _) = await share.CreateBackupAsync(directory);
+        var backupAt = share.Clock.GetUtcNow();
+
+        // After the backup, archive retention deletes "Fog bank" within two days and "Low tide" on day 52. A video
+        // published after the backup adds a file. The approved submissions keep their images referenced for 30 days, so
+        // the file of "Fog bank" is unreferenced from about day 30 and that of "Low tide" from day 52.
+        share.Clock.Advance(TimeSpan.FromHours(1));
+        await admin.SetRetentionDaysAsync(1);
+        await admin.ArchiveAsync(earlyVideo, "The entry was a placeholder.");
+        var added = await carla.UploadAsync(TestImages.Png(1200, 675));
+        await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Night ferry", added.Id);
+        var addedSha = await FileOfAsync(share, added.Id);
+        await AdvanceAndRunAsync(images, TimeSpan.FromDays(2));
+        Assert.Equal("deleted", await HashScenario.RecordStateAsync(share, earlyVideo));
+        await AdvanceUntilAsync(images, backupAt.AddDays(50));
+        await admin.SignInAsync(ShareScenario.AdministratorName);
+        await admin.ArchiveAsync(lateVideo, "Superseded by a better record.");
+        await AdvanceAndRunAsync(images, TimeSpan.FromDays(2));
+        Assert.Equal("deleted", await HashScenario.RecordStateAsync(share, lateVideo));
+
+        // On day 75 the cleanup has deleted the file of "Fog bank" but not yet that of "Low tide".
+        await AdvanceUntilAsync(images, backupAt.AddDays(75));
+        Assert.Equal((2, 0, 2), (await StoredCountAsync(images, keptSha), await StoredCountAsync(images, earlySha), await StoredCountAsync(images, lateSha)));
+        var restoreAt = share.Clock.GetUtcNow();
+
+        // Restore the 75-day-old backup and start the share on the same bucket.
+        var target = await postgres.CreateDatabaseAsync();
+        await BackupScenario.RestoreAsync(target, path, share.Clock);
+        await using var fresh = await ImageShare.StartOnBucketAsync(postgres, images.Bucket!, database: target, startAt: restoreAt);
+        await fresh.Share.RunDueActionsAsync();
+        var freshAdmin = fresh.Share.NewMember();
+        await freshAdmin.SignInAsync(ShareScenario.AdministratorName);
+        await freshAdmin.PostAsync<JsonObject>("/api/web/admin/restore-review/reopen", new { });
+        var freshRhea = fresh.Share.NewMember();
+        await freshRhea.SignInAsync("rhea");
+
+        // Both deleted videos are published again. The image removed within the last 30 days is delivered; the one
+        // whose file the cleanup deleted earlier is missing, while its record stays readable with its image ID.
+        Assert.Equal(HttpStatusCode.OK, await freshRhea.ImageStatusAsync(kept.Id));
+        Assert.Equal(HttpStatusCode.OK, await freshRhea.ImageStatusAsync(late.Id));
+        Assert.Equal(HttpStatusCode.OK, await freshRhea.ImageStatusAsync(late.Id, thumbnail: true));
+        Assert.Equal("Low tide", (await freshRhea.RecordAsync(lateVideo))["title"]!.GetValue<string>());
+        var earlyDocument = await freshRhea.RecordAsync(earlyVideo);
+        Assert.Equal("Fog bank", earlyDocument["title"]!.GetValue<string>());
+        Assert.Equal([early.Id], earlyDocument["imageIds"]!.AsArray().Select(i => i!.GetValue<string>()));
+        Assert.Equal(HttpStatusCode.NotFound, await freshRhea.ImageStatusAsync(early.Id));
+        Assert.Equal(HttpStatusCode.NotFound, await freshRhea.ImageStatusAsync(early.Id, thumbnail: true));
+        Assert.Equal("Salt marsh", (await freshRhea.RecordAsync(keptVideo))["title"]!.GetValue<string>());
+
+        // Only the lost file is listed, with the record that shows it, and only for Administrators.
+        var missing = await freshAdmin.GetAsync<JsonObject>("/api/web/admin/images/missing");
+        Assert.Equal(1, missing["files"]!.GetValue<int>());
+        var item = Assert.Single(missing["items"]!.AsArray())!;
+        Assert.Equal(early.Id, item["imageId"]!.GetValue<string>());
+        Assert.Equal([earlyVideo], item["recordIds"]!.AsArray().Select(r => r!.GetValue<string>()));
+        await freshRhea.FailAsync(HttpMethod.Get, "/api/web/admin/images/missing", null, HttpStatusCode.Forbidden);
+
+        // The file added after the backup is unknown to the restored database and leaves storage only after the delay;
+        // the files the restored records use stay.
+        Assert.Equal(2, await StoredCountAsync(fresh, addedSha));
+        await AdvanceAndRunAsync(fresh, TimeSpan.FromDays(29));
+        Assert.Equal(2, await StoredCountAsync(fresh, addedSha));
+        await AdvanceAndRunAsync(fresh, TimeSpan.FromDays(2));
+        Assert.Equal((0, 2, 2), (await StoredCountAsync(fresh, addedSha), await StoredCountAsync(fresh, keptSha), await StoredCountAsync(fresh, lateSha)));
+    }
+
     /// <summary>The text of the backup file and of every unpacked entry, to search for values that must not be in it.</summary>
     private static string UnpackedText(string path)
     {
@@ -214,6 +301,16 @@ public sealed class M3ImageRestoreTests(PostgresFixture postgres, ObjectStorageF
     {
         images.Share.Clock.Advance(by);
         await images.Share.RunDueActionsAsync();
+    }
+
+    /// <summary>Advances the fake clock to the moment in steps of at most four days, running due actions after each.</summary>
+    private static async Task AdvanceUntilAsync(ImageShare images, DateTimeOffset until)
+    {
+        while (images.Share.Clock.GetUtcNow() < until)
+        {
+            var step = until - images.Share.Clock.GetUtcNow();
+            await AdvanceAndRunAsync(images, step < TimeSpan.FromDays(4) ? step : TimeSpan.FromDays(4));
+        }
     }
 
     private static async Task<string> FileOfAsync(TestShare share, string useId) =>

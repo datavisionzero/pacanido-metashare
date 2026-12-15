@@ -291,6 +291,42 @@ test("M2-17 My contributions shows the image budget next to the other limits", a
   await expect(contributor.getByText(/Images in unpublished work: .+ of 1 GB/)).toBeVisible();
 });
 
+test("M2-17 an upload past the 1 GB image budget is refused with the limit and usage, and the draft keeps its text", async ({
+  browser,
+}) => {
+  const contributor = await share.page(browser, "contributor");
+  // Other unpublished work holds all but 1 KB of the budget, on top of what earlier tests left unpublished.
+  const limits = await contributor.request.get("/api/web/contributions/limits");
+  expect(limits.ok()).toBe(true);
+  const { unpublishedImages } = (await limits.json()) as { unpublishedImages: { maximum: number; usage: number } };
+  expect(unpublishedImages.maximum).toBe(1024 ** 3);
+  await share.holdUnpublishedImages("contributor", unpublishedImages.maximum - unpublishedImages.usage - 1024);
+  try {
+    await contributor.goto("/contributions");
+    await expect(contributor.getByText("Images in unpublished work: 1,024 MB of 1 GB")).toBeVisible();
+
+    await startVideo(contributor, "Budget Lighthouse");
+    await contributor.getByRole("textbox", { name: "Description" }).fill("Typed before the refusal.");
+    const artwork = contributor.getByRole("region", { name: "Artwork" });
+    await chooseImages(contributor, [pngFile("over-budget.png", 640, 360, 77)]);
+    await expect(artwork.getByRole("listitem", { name: "over-budget.png was not added" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(contributor.getByText("Limit reached: Images in unpublished work")).toBeVisible();
+    await expect(contributor.getByText("Images in unpublished work: 1,024 MB of 1 GB").first()).toBeVisible();
+    await expect(contributor.getByText(/Discard a draft, withdraw a submission, or remove images/).first()).toBeVisible();
+    await expect(artwork.getByText("0 of 20 images")).toBeVisible();
+    await expect(contributor.getByRole("textbox", { name: "Description" })).toHaveValue("Typed before the refusal.");
+
+    // Once capacity returns, the same image is added.
+    await share.holdUnpublishedImages("contributor", 0);
+    await chooseImages(contributor, [pngFile("over-budget.png", 640, 360, 77)]);
+    await expect(artwork.getByRole("listitem", { name: "Image 1, cover" })).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await share.holdUnpublishedImages("contributor", 0);
+  }
+});
+
 test("M3-16 turning artwork off after the preview hides images while the logo stays; turning it on brings them back; a replaced profile picture leaves storage", async ({
   browser,
 }) => {
