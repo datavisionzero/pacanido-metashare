@@ -71,4 +71,53 @@ public sealed class M3VersionLimitTests(PostgresFixture postgres)
         Assert.Contains(after, v => v.Oshash == HashScenario.Hash(100));
         Assert.DoesNotContain(after, v => v.Id == versions[1]);
     }
+    [Fact]
+    [Trait("Case", "M3-05")]
+    public async Task A_leading_zero_hash_is_stored_and_found_unchanged_and_the_limit_also_holds_for_reassignments()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var api = share.NewApiClient((await world.Admin.CreateApiKeyAsync("Check")).Secret);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Signal study" }),
+            M2Scenario.Create("b", "video", new { title = "Relay notes" }),
+            M2Scenario.Create("c", "video", new { title = "Beacon" }));
+
+        // A hash with leading zeros is kept exactly as given and looked up the same way; 131,072 bytes is accepted.
+        const string Leading = "00000000000000ab";
+        var (status, added, _) = await world.Carla.AddVersionAsync(ids["b"], new { oshash = Leading, fileSize = 131_072 });
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal((Leading, 131_072L), (added!.Version.Oshash, added.Version.FileSize!.Value));
+        Assert.Equal(Leading, (await world.Reader.VisibleVersionsAsync(ids["b"]))!.Single().Oshash);
+        var (found, match) = await SourceApi.LookupAsync(api, Leading);
+        Assert.Equal((HttpStatusCode.OK, ids["b"]), (found, match!["document"]!["video"]!["id"]!.GetValue<string>()));
+
+        // Video a holds 100 versions.
+        for (var i = 0; i < 100; i++)
+        {
+            await world.Carla.AddVersionAsync(ids["a"], HashScenario.Hash(i));
+        }
+
+        // A report decision cannot reassign a match onto the full video, and nothing changes.
+        var onC = await world.Carla.AddVersionAsync(ids["c"], HashScenario.Hash(200));
+        await world.Carla.AddVersionAsync(ids["c"], HashScenario.Hash(201));
+        await world.Cleo.ReportAsync(ids["c"], onC, "This is the other film.", ids["a"]);
+        var association = await HashScenario.LiveAssociationAsync(share, HashScenario.Hash(200));
+        using (var refused = await world.Admin.TryDecideAsync(association, new { decision = "reassign", reason = "Other film.", expectArchival = false, targetVideoId = ids["a"] }))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+            Assert.Contains("version_limit_reached", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal(association, await HashScenario.LiveAssociationAsync(share, HashScenario.Hash(200)));
+        Assert.Equal(100, (await world.Reader.VisibleVersionsAsync(ids["a"]))!.Count);
+
+        // A request to move a reserved hash onto the full video is refused as well.
+        await world.Admin.ArchiveAsync(ids["b"]);
+        using (var request = await world.Cleo.TryRequestReassignmentAsync(Leading, ids["a"]))
+        {
+            Assert.NotEqual(HttpStatusCode.Created, request.StatusCode);
+            Assert.Contains("version_limit_reached", await request.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        Assert.Equal(ids["b"], await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT video_id FROM hash_associations WHERE hash = '{Leading}' AND state = 'live'"));
+    }
 }
