@@ -104,6 +104,20 @@ public sealed class M5StatisticsTests(PostgresFixture postgres)
         }
         var videos = await world.Carla.GetAsync<JsonObject>("/api/web/catalog/videos?pageSize=100");
         Assert.Equal(Total(statistics, "versions"), videos["items"]!.AsArray().Sum(v => v!["versionCount"]!.GetValue<int>()));
+        // OSHashes: the distinct hashes of the versions members can see on the published videos.
+        var hashes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var video in videos["items"]!.AsArray())
+        {
+            foreach (var version in await world.Carla.VisibleVersionsAsync(video!["id"]!.GetValue<string>()) ?? [])
+            {
+                hashes.Add(version.Oshash);
+            }
+        }
+        Assert.Equal(Total(statistics, "hashes"), hashes.Count);
+        // Members: the active and suspended accounts in the Administrators' member list.
+        var active = (await admin.GetAsync<JsonObject>("/api/web/admin/members?status=active"))["total"]!.GetValue<int>();
+        var suspended = (await admin.GetAsync<JsonObject>("/api/web/admin/members?status=suspended"))["total"]!.GetValue<int>();
+        Assert.Equal(Total(statistics, "members"), active + suspended);
 
         // The home page and the public landing page use the same totals.
         var home = await world.Carla.GetAsync<JsonObject>("/api/web/home");
@@ -257,11 +271,11 @@ public sealed class M5StatisticsTests(PostgresFixture postgres)
                 Assert.False(text.Contains(hash, StringComparison.OrdinalIgnoreCase), $"An unknown lookup hash appeared in the {surface}.");
             }
         }
-        // Known hashes appear only in the catalog's own tables, never in a statistics table.
-        foreach (var table in new[] { "api_usage_daily", "api_usage_totals_daily", "community_statistics_daily", "api_request_allowance", "audit_log" })
-        {
-            Assert.DoesNotContain(known[0], surfaces[$"table {table}"], StringComparison.OrdinalIgnoreCase);
-        }
+        // Known hashes appear only in the catalog's own tables: checked over every table, not a chosen few.
+        var holding = surfaces.Where(s => s.Key.StartsWith("table ", StringComparison.Ordinal)
+                && known.Any(hash => s.Value.Contains(hash, StringComparison.OrdinalIgnoreCase)))
+            .Select(s => s.Key["table ".Length..]).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["hash_associations"], holding);
     }
 
     [Fact]
