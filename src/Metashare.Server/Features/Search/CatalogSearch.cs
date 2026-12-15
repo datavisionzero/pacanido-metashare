@@ -32,6 +32,15 @@ public sealed class CatalogSearch(MetashareDbContext db, ContentRestrictions res
     /// <summary>Names shorter than this many characters after folding are matched without typo tolerance (see <see cref="NameMatching.AllowedDistance"/>).</summary>
     public const int FuzzyMinimumLength = 5;
 
+    /// <summary>Trigram similarity of a whole name, PostgreSQL's default.</summary>
+    public const string SimilarityThreshold = "0.3";
+
+    /// <summary>
+    /// Trigram similarity of the query to the best-matching part of a name. 0.45 admits one wrong, missing, extra, or
+    /// swapped letter in a word of five or more letters, which PostgreSQL's default of 0.6 misses for swaps.
+    /// </summary>
+    public const string WordSimilarityThreshold = "0.45";
+
     public async Task<SearchResult> RunAsync(RecordType type, CatalogFilter filter, string order, int offset, int limit, CancellationToken cancellationToken)
     {
         var snapshot = await restrictions.CurrentAsync(cancellationToken);
@@ -57,6 +66,11 @@ public sealed class CatalogSearch(MetashareDbContext db, ContentRestrictions res
             from = "(SELECT r0.id AS record_id, 0 AS position, NULL::text AS name, 0 AS rank, 0::real AS score FROM records r0 WHERE r0.type = @type AND r0.state = 'published') b";
         }
         var body = $"FROM {from} JOIN records r ON r.id = b.record_id WHERE {string.Join(" AND ", where)}";
+        // The typo thresholds apply to this transaction only (decision record 0025).
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        await db.ExecuteAsync(
+            $"SELECT set_config('pg_trgm.similarity_threshold', '{SimilarityThreshold}', true), set_config('pg_trgm.word_similarity_threshold', '{WordSimilarityThreshold}', true)",
+            cancellationToken);
         var total = (await db.QueryAsync($"SELECT count(*) {body}", r => r.GetInt64(0), cancellationToken, Clone(parameters)))[0];
         if (total == 0 || offset >= total)
         {
