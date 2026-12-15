@@ -158,5 +158,16 @@ export async function checkLayout(page: Page, name: string): Promise<void> {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
-  expect(overflow, `${name} at ${width} px`).toBeLessThanOrEqual(0);
+  // On failure, name the widest elements so the cause is visible in the report.
+  const widest =
+    overflow > 0
+      ? await page.evaluate(() =>
+          [...document.querySelectorAll("body *")]
+            .filter((element) => element.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+            .slice(-5)
+            .map((element) => `${element.tagName.toLowerCase()}.${[...element.classList].join(".")}`)
+            .join(", "),
+        )
+      : "";
+  expect(overflow, `${name} at ${width} px: ${widest}`).toBeLessThanOrEqual(0);
 }

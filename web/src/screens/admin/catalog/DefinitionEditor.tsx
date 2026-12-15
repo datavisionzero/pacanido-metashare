@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProfileSlot, RecordType } from '../../../api';
 import { Badge, Button, IconButton, Tabs } from '../../../components';
@@ -96,8 +96,11 @@ export function DefinitionEditor({
                 <h3 id={`slot-group-${group.id}`}>{group.title}</h3>
                 <p className="text-meta">{group.hint}</p>
               </div>
-              <div className="slot-rows">
-                {entries.map((slot) => (
+              <SlotRows
+                key={`${type}-${group.id}`}
+                entries={entries}
+                collapsible={COLLAPSIBLE.has(group.id)}
+                render={(slot) => (
                   <SlotRow
                     key={slot.key}
                     slot={slot}
@@ -106,8 +109,13 @@ export function DefinitionEditor({
                     errors={errors}
                     readOnly={readOnly}
                   />
-                ))}
-              </div>
+                )}
+                inUse={(slot) =>
+                  isSlotEnabled(form, slot) ||
+                  form.codes[slot.key] !== undefined ||
+                  Object.keys(errors).some((path) => path.includes(`.${slot.key}`))
+                }
+              />
             </section>
           );
         })}
@@ -115,6 +123,44 @@ export function DefinitionEditor({
           <p className="text-secondary">This record type has no fields a profile can change.</p>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Groups with many interchangeable slots: unused ones beyond the first fold away. */
+const COLLAPSIBLE = new Set(['external', 'integer', 'string', 'boolean']);
+
+function SlotRows({
+  entries,
+  collapsible,
+  render,
+  inUse,
+}: {
+  entries: readonly ProfileSlot[];
+  collapsible: boolean;
+  render: (slot: ProfileSlot) => ReactNode;
+  inUse: (slot: ProfileSlot) => boolean;
+}) {
+  // Decided once per visit of the tab, so a slot never moves while the Administrator types into it.
+  const [visible] = useState(() => {
+    const keys = new Set(entries.filter(inUse).map((slot) => slot.key));
+    const first = entries.find((slot) => !keys.has(slot.key));
+    if (first) keys.add(first.key);
+    return keys;
+  });
+  if (!collapsible) return <div className="slot-rows">{entries.map(render)}</div>;
+  const rest = entries.filter((slot) => !visible.has(slot.key));
+  return (
+    <div className="slot-rows">
+      {entries.filter((slot) => visible.has(slot.key)).map(render)}
+      {rest.length > 0 && (
+        <details className="slot-more">
+          <summary>
+            {rest.length} more free {rest.length === 1 ? 'slot' : 'slots'}
+          </summary>
+          <div className="slot-rows">{rest.map(render)}</div>
+        </details>
+      )}
     </div>
   );
 }
