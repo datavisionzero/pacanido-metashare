@@ -235,5 +235,116 @@ public sealed class M2DocumentTests(PostgresFixture postgres)
         Assert.Equal("pending/awaiting_review/trusted_review_required", await ReviewScenario.SubmissionStateAsync(share, second));
     }
 
+    [Fact]
+    [Trait("Case", "M2-05")]
+    public async Task Every_contribution_and_review_write_stays_blocked_until_acknowledgment()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var maya = await share.AddModeratorAsync(world.Admin, "maya");
+        var video = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Signal study" })))["v"];
+        var draft = await world.Carla.CreateDraftAsync(M2Scenario.Create("d", "video", new { title = "Unfinished" }));
+        var open = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(video, "video", 1, new { title = "Signal studies" }));
+        var rejected = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("r", "video", new { title = "Tin soldier" }));
+        await world.Admin.RejectAsync(rejected, 1);
+        var cleos = await world.Cleo.SubmitForReviewAsync(M2Scenario.Create("c", "video", new { title = "Paper lantern" }));
+        share.Clock.Advance(TimeSpan.FromMinutes(1));
+        var rules = await world.Admin.PublishDocumentAsync(Rules, "# Rules\n\nCite your sources.", "read_only");
+
+        var items = new[] { M2Scenario.Create("d", "video", new { title = "Changed" }) };
+        var authorWrites = new (HttpMethod Method, string Path, object? Body)[]
+        {
+            (HttpMethod.Post, "/api/web/contributions/drafts", new { items }),
+            (HttpMethod.Put, $"/api/web/contributions/drafts/{draft.Id}", new { version = draft.Version, items }),
+            (HttpMethod.Post, $"/api/web/contributions/drafts/{draft.Id}/merge", new { baseItems = items, items, resolutions = Array.Empty<object>() }),
+            (HttpMethod.Post, $"/api/web/contributions/drafts/{draft.Id}/resolve", new { version = draft.Version, resolutions = Array.Empty<object>() }),
+            (HttpMethod.Post, $"/api/web/contributions/drafts/{draft.Id}/submit", new { version = draft.Version, previewToken = "token" }),
+            (HttpMethod.Delete, $"/api/web/contributions/drafts/{draft.Id}", null),
+            (HttpMethod.Post, $"/api/web/contributions/submissions/{open}/revise",
+                new { revision = 1, items = new[] { M2Scenario.Edit(video, "video", 1, new { title = "Signal" }) }, previewToken = "token" }),
+            (HttpMethod.Post, $"/api/web/contributions/submissions/{open}/withdraw", new { }),
+            (HttpMethod.Post, $"/api/web/contributions/submissions/{rejected}/copy", new { }),
+            (HttpMethod.Post, $"/api/web/contributions/submissions/{open}/comments", new { body = "One more source." }),
+            (HttpMethod.Post, $"/api/web/records/{video}/versions", new { oshash = PacanidoFixture.KnownOsHash }),
+            (HttpMethod.Post, "/api/web/account/api-keys", new { name = "Library" }),
+        };
+        var reviewerWrites = new (HttpMethod Method, string Path, object? Body)[]
+        {
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/approve", new { revision = 1 }),
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/reject", new { revision = 1, reason = "Not suitable." }),
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/request-changes", new { revision = 1, reason = "Add the year." }),
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/require-manual-review", new { revision = 1 }),
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/close", new { revision = 1, reason = "Closing." }),
+            (HttpMethod.Post, $"/api/web/review/submissions/{cleos}/comments", new { body = "Which year?" }),
+            (HttpMethod.Put, "/api/web/review/preferences", new { sort = "submitted_asc" }),
+        };
+        var before = await DatabaseSnapshot.TakeAsync(share.Database, Changes);
+        foreach (var (method, path, body) in authorWrites)
+        {
+            Assert.Equal("acknowledgment_required", (await world.Carla.FailAsync(method, path, body, HttpStatusCode.Forbidden)).Code);
+        }
+        foreach (var (method, path, body) in reviewerWrites)
+        {
+            Assert.Equal("acknowledgment_required", (await maya.FailAsync(method, path, body, HttpStatusCode.Forbidden)).Code);
+        }
+        Assert.Equal(before, await DatabaseSnapshot.TakeAsync(share.Database, Changes));
+
+        // Reading stays possible: own work, the queue, the review page, and notifications.
+        await world.Carla.OwnAsync(open);
+        await maya.QueueAsync();
+        await maya.ReviewAsync(cleos);
+        await world.Carla.NoticesAsync();
+
+        // Acknowledging restores every write at once.
+        await world.Carla.AcknowledgeAsync(Rules, rules.Revision);
+        await maya.AcknowledgeAsync(Rules, rules.Revision);
+        await world.Carla.CommentAsync(open, "One more source.", asReviewer: false);
+        await world.Carla.WithdrawAsync(open);
+        await maya.ApproveAsync(cleos, 1);
+        Assert.Equal(HttpStatusCode.Created, (await world.Carla.AddVersionAsync(video, new { oshash = PacanidoFixture.KnownOsHash })).Status);
+    }
+
+    [Fact]
+    [Trait("Case", "M2-05")]
+    public async Task Full_restriction_postpones_a_due_approval_and_publishes_it_once_after_acknowledgment()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.EnableAutomaticApprovalAsync(24);
+        var queued = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("a", "video", new { title = "Lantern harbor" }));
+        share.Clock.Advance(TimeSpan.FromHours(1));
+        var privacy = await world.Admin.PublishDocumentAsync(Privacy, "# Privacy", "full");
+
+        share.Clock.Advance(TimeSpan.FromHours(24));
+        for (var check = 0; check < 4; check++)
+        {
+            await share.RunDueActionsAsync();
+            share.Clock.Advance(AutomaticApprovalRecheck);
+        }
+        Assert.Equal("pending/awaiting_review/automatic_approval", await ReviewScenario.SubmissionStateAsync(share, queued));
+        Assert.Equal(["submission.automatic_approval:pending"], await ReviewScenario.ActionsAsync(share, queued));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE document->>'title' = 'Lantern harbor'"));
+
+        await world.Carla.SignInAsync("carla");
+        await world.Carla.AcknowledgeAsync(Privacy, privacy.Revision);
+        share.Clock.Advance(AutomaticApprovalRecheck);
+        await share.RunDueActionsAsync();
+        await share.RunDueActionsAsync();
+        Assert.Equal("approved", (await world.Carla.OwnAsync(queued))["status"]!.GetValue<string>());
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM records WHERE document->>'title' = 'Lantern harbor'"));
+        Assert.Single(await world.Carla.NoticesAsync("submission_approved", queued));
+    }
+
+    private const string Changes = """
+        SELECT 'draft:' || id || ':' || version FROM drafts
+        UNION ALL SELECT 'submission:' || id || ':' || status || ':' || current_revision || ':' || phase || ':' || coalesce(review_reason, '-') FROM submissions
+        UNION ALL SELECT 'comment:' || id FROM submission_comments
+        UNION ALL SELECT 'version:' || video_id || ':' || id FROM video_versions
+        UNION ALL SELECT 'key:' || id FROM api_keys
+        UNION ALL SELECT 'preferences:' || member_id FROM review_queue_preferences
+        UNION ALL SELECT 'record:' || id || ':' || revision FROM records
+        ORDER BY 1
+        """;
+
     private static readonly TimeSpan AutomaticApprovalRecheck = TimeSpan.FromMinutes(15);
 }
