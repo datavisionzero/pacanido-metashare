@@ -1,5 +1,5 @@
-import { useState, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState, type SubmitEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Eye, ListChecks } from 'lucide-react';
 import {
   isApiError,
@@ -34,7 +34,11 @@ import {
   DEFAULT_FILTERS,
   filtersFromPreferences,
   preferencesFromFilters,
+  viewFromSearch,
+  viewToSearch,
+  withView,
   type QueueFilters,
+  type QueueView as QueueViewState,
 } from './queueFilters';
 import { reviewReasonText, timerState } from './reviewState';
 import { joinNames } from './usePresence';
@@ -65,24 +69,46 @@ const TYPE_OPTIONS = [
 export function ReviewQueuePage() {
   useDocumentTitle('Submissions');
   const preferences = useQueuePreferences();
+  const [params] = useSearchParams();
+  // A link back from a submission carries the reviewer's view; otherwise the saved preferences apply.
+  const linked = viewFromSearch(params);
 
-  if (preferences.isPending) return <LoadingState label="Loading the queue" rows={4} />;
+  if (!linked && preferences.isPending) return <LoadingState label="Loading the queue" rows={4} />;
   return (
     <QueueView
-      initial={filtersFromPreferences(preferences.isError ? null : preferences.data)}
+      initial={
+        linked ?? {
+          filters: filtersFromPreferences(preferences.isError ? null : preferences.data),
+          returnedToMe: false,
+        }
+      }
       saved={preferences.data ?? null}
     />
   );
 }
 
-function QueueView({ initial, saved }: { initial: QueueFilters; saved: QueuePreferences | null }) {
+function QueueView({
+  initial,
+  saved,
+}: {
+  initial: QueueViewState;
+  saved: QueuePreferences | null;
+}) {
   const member = useSignedInMember();
   const toast = useToast();
   const savePreferences = useSaveQueuePreferences();
-  const [filters, setFilters] = useState<QueueFilters>(initial);
-  const [contributorText, setContributorText] = useState(initial.contributor);
-  const [returnedToMe, setReturnedToMe] = useState(false);
+  const [, setParams] = useSearchParams();
+  const [filters, setFilters] = useState<QueueFilters>(initial.filters);
+  const [contributorText, setContributorText] = useState(initial.filters.contributor);
+  const [returnedToMe, setReturnedToMe] = useState(initial.returnedToMe);
   const queue = useReviewQueue(preferencesFromFilters(filters));
+  const view: QueueViewState = { filters, returnedToMe };
+  const search = viewToSearch(view);
+
+  // The address keeps the view, so a submission's "Next in queue" and "Back to the queue" use the same filters.
+  useEffect(() => {
+    setParams(search, { replace: true });
+  }, [search, setParams]);
 
   const update = (change: Partial<QueueFilters>) =>
     setFilters((current) => ({ ...current, ...change }));
@@ -111,7 +137,7 @@ function QueueView({ initial, saved }: { initial: QueueFilters; saved: QueuePref
           {item.records.map((record, index) => (
             <span key={record.ref}>
               {index === 0 ? (
-                <Link to={reviewPath(item.id)} className="record-link">
+                <Link to={withView(reviewPath(item.id), view)} className="record-link">
                   {record.title}
                 </Link>
               ) : (
@@ -123,7 +149,7 @@ function QueueView({ initial, saved }: { initial: QueueFilters; saved: QueuePref
             </span>
           ))}
           {item.records.length === 0 && (
-            <Link to={reviewPath(item.id)} className="record-link">
+            <Link to={withView(reviewPath(item.id), view)} className="record-link">
               Open submission
             </Link>
           )}

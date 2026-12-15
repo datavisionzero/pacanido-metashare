@@ -99,6 +99,7 @@ public static partial class ShareSettings
 
         // Images in object storage (ShareSettings.Images.cs)
         ProfilePicturesEnabled,
+        CommunityProfilesEnabled,
 
         // Account security: 2FA policy and deletion grace period (ShareSettings.Security.cs).
         TwoFactorPolicy,

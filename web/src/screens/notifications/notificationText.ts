@@ -173,6 +173,15 @@ export function notificationText(notification: AppNotification): NotificationTex
       return { title: 'Your account suspension ended' };
     case 'two_factor_reset':
       return { title: 'An Administrator reset your two-factor authentication' };
+    case 'announcement':
+      return { title: 'New announcement', detail: 'Open it to read the full text.' };
+    case 'admin_message':
+      return {
+        title: 'New message from the administrators',
+        detail: 'Only you and the administrators can read it.',
+      };
+    case 'admin_message_reply':
+      return { title: 'A member replied to an administrative message' };
     case 'administrator_recovered':
       return { title: 'Access to an Administrator account was restored' };
     default: {

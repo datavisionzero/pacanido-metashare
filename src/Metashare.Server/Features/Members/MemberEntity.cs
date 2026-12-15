@@ -14,6 +14,9 @@ public sealed class MemberEntity
 
     public string? DisplayName { get; set; }
 
+    /// <summary>The short bio of the community profile (decision record 0028).</summary>
+    public string? Bio { get; set; }
+
     public string? Email { get; set; }
 
     public string? EmailNormalized { get; set; }

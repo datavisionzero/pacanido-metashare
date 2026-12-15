@@ -14,6 +14,7 @@ import {
   LifeBuoy,
   ListChecks,
   Mail,
+  MessagesSquare,
   ScanSearch,
   ScrollText,
   Settings,
@@ -78,6 +79,12 @@ export const NAVIGATION: readonly NavGroup[] = [
       },
       { to: '/admin/members', label: 'Members', icon: Users, minRole: 'administrator' },
       { to: '/admin/invitations', label: 'Invitations', icon: Mail, minRole: 'administrator' },
+      {
+        to: '/admin/messages',
+        label: 'Member messages',
+        icon: MessagesSquare,
+        minRole: 'administrator',
+      },
       {
         to: '/admin/documents',
         label: 'Community documents',

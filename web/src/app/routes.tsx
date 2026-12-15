@@ -42,6 +42,14 @@ import { SecondFactorPage } from '../screens/signin/SecondFactorPage';
 import { NotAvailableYet } from '../screens/NotAvailableYet';
 import { NotFoundPage } from '../screens/NotFoundPage';
 import { NotificationsPage } from '../screens/notifications/NotificationsPage';
+import { AnnouncementPage, AnnouncementsPage } from '../screens/community/AnnouncementsPage';
+import { MemberProfilePage } from '../screens/community/MemberProfilePage';
+import {
+  AdminMessagesPage,
+  ConversationPage,
+  MessagesPage,
+} from '../screens/community/MessagesPages';
+import { NotificationSettingsPage } from '../screens/community/NotificationSettingsPage';
 import { HashBlocksPage } from '../screens/hashes/HashBlocksPage';
 import { MatchCleanupPage } from '../screens/hashes/MatchCleanupPage';
 import { MatchReportPage } from '../screens/hashes/MatchReportPage';
@@ -233,6 +241,17 @@ export function SignedInRoutes() {
         <Route path="review/archive/:recordId" element={moderator(<ArchivedRecordPage />)} />
         <Route path="review/merge" element={moderator(<MergePage />)} />
         <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="account/notifications" element={<NotificationSettingsPage />} />
+        <Route path="members/:username" element={<MemberProfilePage />} />
+        <Route path="announcements" element={<AnnouncementsPage />} />
+        <Route path="announcements/:announcementId" element={<AnnouncementPage />} />
+        <Route path="messages" element={<MessagesPage />} />
+        <Route path="messages/:conversationId" element={<ConversationPage admin={false} />} />
+        <Route path="admin/messages" element={administrator(<AdminMessagesPage />)} />
+        <Route
+          path="admin/messages/:conversationId"
+          element={administrator(<ConversationPage admin />)}
+        />
         <Route path={API_ACCESS_PATH.slice(1)} element={<ApiAccessPage />} />
         {/* Membership: account, help and community documents, and administration. */}
         <Route path={ACCOUNT_PATH.slice(1)} element={<AccountPage />} />

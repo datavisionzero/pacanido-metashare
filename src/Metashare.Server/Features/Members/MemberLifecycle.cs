@@ -125,6 +125,7 @@ public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, Mem
         // Normalized usernames never contain a colon, so the tombstone can neither collide nor be signed into.
         member.UsernameNormalized = "deleted:" + id.ToString("N");
         member.DisplayName = null;
+        member.Bio = null;
         member.Email = null;
         member.EmailNormalized = null;
         member.EmailVerifiedAt = null;

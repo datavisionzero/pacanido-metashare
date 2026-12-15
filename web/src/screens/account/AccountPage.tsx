@@ -14,6 +14,7 @@ import {
   TextField,
   useToast,
 } from '../../components';
+import { BioSection, NotificationSettingsSection } from '../community/BioSection';
 import { EmailChangeForm } from './EmailChangeForm';
 import { ProfilePictureSection } from './ProfilePictureSection';
 import { DeletionSection } from './security/DeletionSection';
@@ -47,7 +48,9 @@ export function AccountPage() {
         <>
           <ProfileSection account={account.data} />
           <ProfilePictureSection />
+          <BioSection account={account.data} />
           <EmailSection account={account.data} />
+          <NotificationSettingsSection />
           <SecuritySections />
           <section className="section" aria-labelledby="account-api-heading">
             <h2 id="account-api-heading">API access</h2>

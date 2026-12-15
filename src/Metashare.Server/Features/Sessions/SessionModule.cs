@@ -16,7 +16,8 @@ public sealed record ShareView(
     string EmailPolicy,
     bool ArtworkEnabled,
     bool EmailRecoveryAvailable,
-    bool ProfilePicturesAvailable = false);
+    bool ProfilePicturesAvailable = false,
+    bool CommunityProfiles = false);
 
 /// <summary>
 /// The web app's starting point. <paramref name="Landing"/> holds what signed-out visitors may see;
@@ -74,7 +75,8 @@ public sealed class SessionModule : IFeatureModule
             Wire(snapshot.Get(ShareSettings.EmailPolicy)),
             snapshot.Get(ShareSettings.ArtworkEnabled),
             ShareSettings.EmailRecoveryAvailable(snapshot),
-            storage.IsConfigured && snapshot.Get(ShareSettings.ProfilePicturesEnabled));
+            storage.IsConfigured && snapshot.Get(ShareSettings.ProfilePicturesEnabled),
+            snapshot.Get(ShareSettings.CommunityProfilesEnabled));
         SessionView? session = null;
         if (current is { Actor: { } actor, Session: { } webSession })
         {

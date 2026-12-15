@@ -24,4 +24,5 @@ export * from './Markdown';
 export * from './ArtworkImage';
 export * from './ImageFileButton';
 export * from './MemberName';
+export * from './memberLinkContext';
 export * from './ListThumbnail';

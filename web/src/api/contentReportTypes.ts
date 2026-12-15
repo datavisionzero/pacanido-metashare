@@ -129,6 +129,8 @@ export interface RestrictedMaterial {
   imagePurpose?: string;
   imageHidden?: boolean;
   displayName?: string;
+  /** The member's short profile bio, for profile subjects. */
+  bio?: string;
   pictureId?: string;
   profileRestricted?: boolean;
 }

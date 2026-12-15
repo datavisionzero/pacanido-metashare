@@ -36,6 +36,11 @@ public static class NotificationKinds
     public const string ReviewResubmittedToYou = "review_resubmitted_to_you";
     public const string ReviewContributorReply = "review_contributor_reply";
     public const string ReviewPotentialDuplicates = "review_potential_duplicates";
+
+    // Community communication (decision record 0028).
+    public const string Announcement = "announcement";
+    public const string AdminMessage = "admin_message";
+    public const string AdminMessageReply = "admin_message_reply";
 }
 
 /// <summary>What a notification links to.</summary>
@@ -63,6 +68,15 @@ public static class NotificationSubjects
     /// </summary>
     public const string ContentReview = "content_review";
 
+    /// <summary>An announcement to all members.</summary>
+    public const string Announcement = "announcement";
+
+    /// <summary>The member's view of their administrative conversation.</summary>
+    public const string Message = "message";
+
+    /// <summary>The Administrators' view of an administrative conversation.</summary>
+    public const string AdminConversation = "admin_conversation";
+
     /// <summary>The path in the web app a notification opens, or null when it has no subject.</summary>
     public static string? Link(string? subjectType, string? subjectId) => (subjectType, subjectId) switch
     {
@@ -74,6 +88,9 @@ public static class NotificationSubjects
         (ContentReport, { } id) => $"/contributions/content-reports/{Uri.EscapeDataString(id)}",
         (ContentReview, { } key) when key.StartsWith("profile:", StringComparison.Ordinal) => $"/admin/profile-reports/{Uri.EscapeDataString(key)}",
         (ContentReview, { } key) => $"/review/content-reports/{Uri.EscapeDataString(key)}",
+        (Announcement, { } id) => $"/announcements/{id}",
+        (Message, { } id) => $"/messages/{id}",
+        (AdminConversation, { } id) => $"/admin/messages/{id}",
         _ => null,
     };
 }
@@ -95,6 +112,19 @@ public sealed class NotificationEntity
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? ReadAt { get; set; }
+
+    /// <summary>The email delivery state (decision record 0028). Null for notices that are never emailed.</summary>
+    public string? EmailState { get; set; }
+
+    public int EmailAttempts { get; set; }
+
+    public DateTimeOffset? EmailClaimedAt { get; set; }
+
+    public DateTimeOffset? EmailRetryAt { get; set; }
+
+    public DateTimeOffset? EmailedAt { get; set; }
+
+    public string? EmailSkipReason { get; set; }
 }
 
 internal sealed class NotificationEntityConfiguration : IEntityTypeConfiguration<NotificationEntity>
@@ -127,6 +157,7 @@ public sealed class DatabaseNotifier(MetashareDbContext db, TimeProvider clock) 
             SubjectId = subjectId,
             Data = data is null ? null : JsonSerializer.Serialize(data, Json),
             CreatedAt = now,
+            EmailState = EmailStates.Pending,
         });
     }
 }

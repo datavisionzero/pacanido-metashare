@@ -539,7 +539,7 @@ describe('review', () => {
     renderApp('/review/submissions');
     expect(await screen.findByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
       'href',
-      '/review/submissions/sub-1',
+      '/review/submissions/sub-1?phase=awaiting_review',
     );
     expect(screen.getByText('ava')).toBeInTheDocument();
     expect(screen.getByText(/1 submission/)).toBeInTheDocument();

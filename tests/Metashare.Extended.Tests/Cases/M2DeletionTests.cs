@@ -511,6 +511,14 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["content_decisions.reversed_by"] = Treatment.Tombstone,
         ["content_restrictions.member_id"] = Treatment.Tombstone,
         ["content_restrictions.lifted_by"] = Treatment.Tombstone,
+        ["announcements.author_id"] = Treatment.Tombstone,
+        ["announcements.updated_by"] = Treatment.Tombstone,
+        ["admin_conversations.member_id"] = Treatment.Removed,
+        ["admin_conversations.started_by"] = Treatment.Cleared,
+        ["admin_messages.author_id"] = Treatment.Removed,
+        ["notification_preferences.member_id"] = Treatment.Removed,
+        ["notification_digests.member_id"] = Treatment.Removed,
+        ["onboarding_progress.member_id"] = Treatment.Removed,
     };
 
     /// <summary>uuid columns that never hold a member ID.</summary>
@@ -548,6 +556,10 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "content_reports.decision_id",
         "content_decisions.id",
         "content_restrictions.decision_id",
+        "announcements.id",
+        "admin_conversations.id",
+        "admin_messages.id",
+        "admin_messages.conversation_id",
     ];
 
     private static (string Table, string Column) Split(string column) => (column[..column.IndexOf('.')], column[(column.IndexOf('.') + 1)..]);

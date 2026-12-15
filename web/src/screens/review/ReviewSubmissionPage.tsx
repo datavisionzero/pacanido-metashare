@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Combine, Eye, FileQuestion, RefreshCw } from 'lucide-react';
 import {
   isApiError,
@@ -29,6 +29,7 @@ import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
 import { hasRole } from '../../app/roles';
 import { DecisionPanel, type Decided } from './DecisionPanel';
+import { nextInQueue, preferencesFromFilters, viewFromSearch, withView } from './queueFilters';
 import { RequestSummary } from './RequestSummary';
 import { requestLink } from '../../lib/actions';
 import { archivePath, mergePath } from '../archive/archiveLabels';
@@ -88,7 +89,11 @@ interface ReviewBodyProps {
 
 function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
   const member = useSignedInMember();
-  const queue = useReviewQueue();
+  const [params] = useSearchParams();
+  // The queue view the reviewer came from; without one, the saved preferences decide what comes next.
+  const view = viewFromSearch(params);
+  const queue = useReviewQueue(view ? preferencesFromFilters(view.filters) : undefined);
+  const queuePath = withView('/review/submissions', view);
   const [decided, setDecided] = useState<Decided | null>(null);
   const reviewing = data.status === 'pending' && data.phase !== 'awaiting_corrections';
   const presence = usePresence(
@@ -98,7 +103,12 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
     member.username,
   );
 
-  const next = queue.data?.items.find((item) => item.id !== data.id && item.canDecide !== false);
+  const next = nextInQueue(
+    (queue.data?.items ?? []).filter(
+      (item) => !view?.returnedToMe || item.preferredReviewer?.username === member.username,
+    ),
+    data.id,
+  );
   const shownStatus: SubmissionStatus = decided?.status ?? data.status;
   const status = SUBMISSION_STATUS[shownStatus];
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
@@ -130,7 +140,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
 
   return (
     <div className="page page-narrow">
-      <Link to="/review/submissions" className="back-link">
+      <Link to={queuePath} className="back-link">
         <ArrowLeft aria-hidden="true" />
         Back to the queue
       </Link>
@@ -306,6 +316,12 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
         currentRevision={data.revision}
         records={data.records}
         canWrite={data.status === 'pending' && !decided}
+        changedFields={Object.fromEntries(
+          data.comparison.map((record) => [
+            record.ref,
+            record.changes.map((change) => change.field),
+          ]),
+        )}
         headingId="review-comments"
       />
 
@@ -316,11 +332,11 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
           </Notice>
           <div className="row">
             {next && (
-              <ButtonLink to={reviewPath(next.id)} variant="primary">
+              <ButtonLink to={withView(reviewPath(next.id), view)} variant="primary">
                 Next in queue
               </ButtonLink>
             )}
-            <ButtonLink to="/review/submissions" variant="secondary">
+            <ButtonLink to={queuePath} variant="secondary">
               Back to the queue
             </ButtonLink>
           </div>

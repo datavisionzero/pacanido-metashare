@@ -1,4 +1,6 @@
+import { Link } from 'react-router';
 import { ArtworkImage } from './ArtworkImage';
+import { useMemberLink } from './memberLinkContext';
 import './MemberName.css';
 
 /** A member as views credit them: the username and, while profile pictures are on, the current picture's ID. */
@@ -21,7 +23,7 @@ export function MemberAvatar({
   size = 'small',
 }: {
   member: CreditedMember;
-  size?: 'small' | 'medium';
+  size?: 'small' | 'medium' | 'large';
 }) {
   return (
     <span
@@ -42,7 +44,7 @@ export function MemberAvatar({
   );
 }
 
-/** A credited member: picture and username together. */
+/** A credited member: picture and username together, linked to the profile page while profiles are on. */
 export function MemberName({
   member,
   strong = false,
@@ -51,10 +53,17 @@ export function MemberName({
   strong?: boolean;
 }) {
   const Name = strong ? 'strong' : 'span';
+  const to = useMemberLink(member.username);
   return (
     <span className="member-name-inline">
       <MemberAvatar member={member} />
-      <Name>{member.username}</Name>
+      {to ? (
+        <Link to={to} className="member-name-link">
+          <Name>{member.username}</Name>
+        </Link>
+      ) : (
+        <Name>{member.username}</Name>
+      )}
     </span>
   );
 }

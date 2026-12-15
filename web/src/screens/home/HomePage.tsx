@@ -30,6 +30,7 @@ import { submissionPath } from '../../lib/records';
 import { VideoTable } from '../browse/CatalogViews';
 import { awaitingCorrections } from '../review/reviewState';
 import { CommunityStatistics } from './CommunityStatistics';
+import { HomeCommunity } from '../community/HomeCommunity';
 import './HomePage.css';
 
 const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
@@ -91,6 +92,7 @@ export function HomePage() {
           Identify a video
         </ButtonLink>
       </div>
+      <HomeCommunity />
       {content}
     </div>
   );

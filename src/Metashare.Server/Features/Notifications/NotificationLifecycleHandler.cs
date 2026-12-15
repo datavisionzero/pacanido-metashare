@@ -27,5 +27,8 @@ public sealed class NotificationLifecycleHandler(MetashareDbContext db) : IMembe
         await db.Set<NotificationEntity>()
             .Where(n => n.MemberId == memberId || (n.SubjectType == MemberSubject && n.SubjectId == subject))
             .ExecuteDeleteAsync(cancellationToken);
+        // Personal settings and the digest journal go with the account (decision record 0028).
+        await db.Set<NotificationPreferenceEntity>().Where(p => p.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM notification_digests WHERE member_id = {memberId}", cancellationToken);
     }
 }
