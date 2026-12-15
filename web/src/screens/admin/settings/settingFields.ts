@@ -336,6 +336,7 @@ export function formatSettingValue(spec: FieldSpec, value: SettingValue | undefi
       .map((item) => options.find((option) => option.value === item)?.label ?? item)
       .join(', ');
   }
+  if (typeof value === 'number') return value.toLocaleString('en');
   return String(value);
 }
 
