@@ -131,6 +131,15 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         AssertMissing(await client.PostAsync("proposals", proposal), "contribute");
         AssertMissing(await client.GetAsync("drafts"), "manage_submissions");
         (await client.GetAsync("records?type=studio&q=North")).Expect(HttpStatusCode.OK);
+
+        // A promotion never adds a permission the key did not select: a Reader's key keeps Read and Confirm only.
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+        using var readerKey = new ContributionClient(share, (await rhea.CreateApiKeyAsync("Library", "read", "confirm")).Secret);
+        await admin.ChangeRoleAsync(rhea.Id(), "trusted_contributor");
+        var promoted = (await readerKey.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json;
+        Assert.Equal("trusted_contributor", promoted["member"]!.Str("role"));
+        Assert.Equal(["read", "confirm"], M4ContributionDiscoveryTests.Strings(promoted["rights"]!["effectivePermissions"]));
+        AssertMissing(await readerKey.PostAsync("proposals", proposal), "contribute");
     }
 
     private static readonly object NoDetails = new { consent = new { fileSize = false, resolution = false, durationSeconds = false } };
