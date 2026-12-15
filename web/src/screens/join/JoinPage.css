@@ -1,0 +1,10 @@
+.join-ack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-3);
+}
+
+.join-ack .field-error {
+  grid-column: 1 / -1;
+}

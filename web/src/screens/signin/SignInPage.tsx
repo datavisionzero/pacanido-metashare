@@ -1,10 +1,13 @@
-import { useState, type SubmitEvent } from 'react';
+import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
-import { isApiError, useSignIn } from '../../api';
+import { FileText } from 'lucide-react';
+import { isApiError, useSignIn, type Landing, type LandingCounts } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
-import { shareDisplayName, useDocumentTitle, useShare } from '../../app/useSession';
-import { Button, Notice, PasswordField, TextField } from '../../components';
-import { formatWait } from '../../lib/format';
+import { shareDisplayName, useDocumentTitle, useLanding, useShare } from '../../app/useSession';
+import { Button, Markdown, Notice, PasswordField, ShareLogo, TextField } from '../../components';
+import { formatCount, formatWait } from '../../lib/format';
+import { documentPath } from '../documents/documentLabels';
+import './Landing.css';
 
 function signInError(error: unknown): string {
   if (!isApiError(error)) return 'Sign-in failed. Try again.';
@@ -20,13 +23,87 @@ function signInError(error: unknown): string {
   }
 }
 
+const COUNT_LABELS: { key: keyof LandingCounts; singular: string; plural: string }[] = [
+  { key: 'videos', singular: 'video', plural: 'videos' },
+  { key: 'people', singular: 'person', plural: 'people' },
+  { key: 'studios', singular: 'studio', plural: 'studios' },
+  { key: 'members', singular: 'member', plural: 'members' },
+];
+
+function visibleCounts(counts: LandingCounts | null | undefined) {
+  if (!counts) return [];
+  return COUNT_LABELS.flatMap(({ key, singular, plural }) => {
+    const value = counts[key];
+    return typeof value === 'number' ? [{ key, text: formatCount(value, singular, plural) }] : [];
+  });
+}
+
+function hasPublicContent(landing: Landing): boolean {
+  return (
+    Boolean(landing.description?.trim()) ||
+    landing.documents.length > 0 ||
+    visibleCounts(landing.counts).length > 0
+  );
+}
+
 /**
- * The signed-out landing page. It renders in place of any route, so the requested page opens
- * as soon as sign-in succeeds.
+ * The signed-out landing page. By default it shows only the share's name and logo, the sign-in form, and a
+ * registration link while registration is open. Administrators can add the community description, selected
+ * documents, and public totals. It renders in place of any route, so the requested page opens after sign-in.
  */
 export function SignInPage() {
   const share = useShare();
+  const landing = useLanding();
   useDocumentTitle('Sign in');
+
+  const form = <SignInForm />;
+  if (!hasPublicContent(landing)) return <PublicLayout>{form}</PublicLayout>;
+
+  const counts = visibleCounts(landing.counts);
+  return (
+    <div className="public">
+      <main className="landing">
+        <div className="landing-identity">
+          <ShareLogo share={share} size={64} />
+          <p className="landing-share-name">{shareDisplayName(share)}</p>
+        </div>
+        <div className="public-card landing-card">{form}</div>
+        <div className="landing-about">
+          {counts.length > 0 && (
+            <ul className="landing-counts" aria-label="Catalog totals">
+              {counts.map((count) => (
+                <li key={count.key}>{count.text}</li>
+              ))}
+            </ul>
+          )}
+          {landing.description?.trim() && (
+            <section aria-label="About this community" className="landing-description">
+              <Markdown>{landing.description}</Markdown>
+            </section>
+          )}
+          {landing.documents.length > 0 && (
+            <nav aria-label="Community documents" className="landing-documents">
+              <h2>Community documents</h2>
+              <ul>
+                {landing.documents.map((document) => (
+                  <li key={document.kind}>
+                    <Link to={documentPath(document.kind)}>
+                      <FileText aria-hidden="true" />
+                      {document.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function SignInForm(): ReactNode {
+  const share = useShare();
   const signIn = useSignIn();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -47,7 +124,7 @@ export function SignInPage() {
   };
 
   return (
-    <PublicLayout>
+    <>
       <h1>Sign in</h1>
       {signIn.isError && <Notice tone="danger">{signInError(signIn.error)}</Notice>}
       <form noValidate onSubmit={submit} aria-label={`Sign in to ${shareDisplayName(share)}`}>
@@ -86,6 +163,6 @@ export function SignInPage() {
           New here? <Link to="/join">Create an account</Link>
         </p>
       )}
-    </PublicLayout>
+    </>
   );
 }

@@ -1,8 +1,8 @@
-import { ChevronDown, KeyRound, LogOut } from 'lucide-react';
+import { ChevronDown, CircleUser, KeyRound, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useSignOut, type Member } from '../../api';
 import { Menu, useToast } from '../../components';
-import { API_ACCESS_PATH } from '../navigation';
+import { ACCOUNT_PATH, API_ACCESS_PATH } from '../navigation';
 import { roleLabel } from '../roles';
 import { memberName } from '../useSession';
 
@@ -13,7 +13,7 @@ function initials(name: string): string {
   return letters.toUpperCase();
 }
 
-/** The avatar menu with API access and sign out. */
+/** The avatar menu with the account page, API access, and sign out. */
 export function AccountMenu({ member }: { member: Member }) {
   const signOut = useSignOut();
   const navigate = useNavigate();
@@ -42,6 +42,7 @@ export function AccountMenu({ member }: { member: Member }) {
         </>
       }
       items={[
+        { key: 'account', label: 'Account', icon: <CircleUser />, to: ACCOUNT_PATH },
         { key: 'api', label: 'API access', icon: <KeyRound />, to: API_ACCESS_PATH },
         {
           key: 'sign-out',

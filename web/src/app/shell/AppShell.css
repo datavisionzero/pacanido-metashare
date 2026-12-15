@@ -219,3 +219,8 @@
     font-size: 14px;
   }
 }
+
+.access-notice {
+  max-width: var(--content-max);
+  margin-bottom: var(--space-6);
+}

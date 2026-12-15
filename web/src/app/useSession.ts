@@ -1,5 +1,12 @@
 import { createContext, useContext, useEffect } from 'react';
-import { useBootstrap, type Bootstrap, type Member, type ShareInfo } from '../api';
+import {
+  useBootstrap,
+  type AccessState,
+  type Bootstrap,
+  type Landing,
+  type Member,
+  type ShareInfo,
+} from '../api';
 
 /** The bootstrap data. Only call below <Boot>, which renders children once it has loaded. */
 export function useBootstrapData(): Bootstrap {
@@ -10,6 +17,39 @@ export function useBootstrapData(): Bootstrap {
 
 export function useShare(): ShareInfo {
   return useBootstrapData().share;
+}
+
+const NO_LANDING: Landing = { documents: [], registrationDocuments: [] };
+const NO_RESTRICTION: AccessState = {
+  restriction: 'none',
+  emailVerificationRequired: false,
+  pendingAcknowledgments: [],
+  limitedTo: null,
+};
+
+/** What signed-out visitors may see beyond the share's name, logo, and sign-in form. */
+export function useLanding(): Landing {
+  return useBootstrapData().landing ?? NO_LANDING;
+}
+
+/** What currently limits the signed-in member: pending acknowledgments or email verification. */
+export function useAccess(): AccessState {
+  return useBootstrapData().access ?? NO_RESTRICTION;
+}
+
+/** Why member changes are paused, or null when the member can make changes. */
+export function useWritePause(): string | null {
+  const access = useAccess();
+  if (access.pendingAcknowledgments.length === 0) return null;
+  const titles = access.pendingAcknowledgments.map((document) => document.title);
+  return `Changes are paused until you acknowledge the updated ${joinTitles(titles)}.`;
+}
+
+/** "A", "A and B", or "A, B, and C". */
+export function joinTitles(titles: readonly string[]): string {
+  if (titles.length <= 1) return titles[0] ?? '';
+  if (titles.length === 2) return `${titles[0]} and ${titles[1]}`;
+  return `${titles.slice(0, -1).join(', ')}, and ${titles[titles.length - 1]}`;
 }
 
 /** The signed-in member, or null when signed out. */

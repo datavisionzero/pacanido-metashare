@@ -35,12 +35,13 @@ import type {
   SetupRequest,
   SignInRequest,
 } from './types';
+import type { SetupResult } from './membershipTypes';
 
 export const api = {
   getBootstrap: (signal?: AbortSignal) => apiRequest<Bootstrap>('GET', paths.bootstrap, { signal }),
 
   completeSetup: (body: SetupRequest) =>
-    apiRequest<Record<string, never>>('POST', paths.setup, { body, anonymous: true }),
+    apiRequest<SetupResult>('POST', paths.setup, { body, anonymous: true }),
 
   signIn: (body: SignInRequest) =>
     apiRequest<Session>('POST', paths.session, { body, anonymous: true }),

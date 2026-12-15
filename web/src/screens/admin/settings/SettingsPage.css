@@ -1,0 +1,140 @@
+.settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 760px);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.settings-toc {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-4));
+}
+
+.settings-toc ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-toc a {
+  display: block;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  text-decoration: none;
+}
+
+.settings-toc a:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.settings-toc-dirty {
+  color: var(--color-warning);
+}
+
+.settings-groups {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.settings-group {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  scroll-margin-top: calc(var(--header-height) + var(--space-4));
+}
+
+.settings-group-heading {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.settings-fields {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.setting-field {
+  scroll-margin-top: calc(var(--header-height) + var(--space-6));
+}
+
+.setting-number .input {
+  max-width: 220px;
+}
+
+.setting-default {
+  color: var(--color-text-muted);
+}
+
+.setting-warning {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-warning);
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.settings-warnings,
+.settings-elsewhere,
+.settings-consequences {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.settings-consequences {
+  margin-top: var(--space-2);
+}
+
+.email-test {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.email-test-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.email-test-heading h3 {
+  font-size: var(--font-size-title);
+}
+
+.email-test-form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 420px;
+}
+
+@media (max-width: 1100px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 690px) {
+  .settings-group {
+    padding: var(--space-4);
+  }
+}

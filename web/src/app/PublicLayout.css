@@ -66,3 +66,17 @@
     padding: 20px 18px;
   }
 }
+
+.public-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.public-back svg {
+  width: 16px;
+  height: 16px;
+}

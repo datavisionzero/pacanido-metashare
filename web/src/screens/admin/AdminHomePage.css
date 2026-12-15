@@ -1,0 +1,62 @@
+.admin-areas {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.admin-area {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 100%;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.admin-area:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-raised);
+}
+
+.admin-area:hover .admin-area-title {
+  color: var(--color-accent);
+}
+
+.admin-area-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+}
+
+.admin-area-text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-area-title {
+  font-weight: 650;
+}
+
+.admin-area-chevron {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .admin-areas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

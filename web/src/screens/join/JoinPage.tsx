@@ -1,20 +1,26 @@
 import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { Link2Off } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Link2Off } from 'lucide-react';
 import {
   isApiError,
+  queryKeys,
   useInvitationInspection,
   useRegister,
   type InvitationInspection,
+  type LandingDocument,
   type RegistrationRequest,
 } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
 import { roleLabel } from '../../app/roles';
-import { shareDisplayName, useDocumentTitle, useShare } from '../../app/useSession';
+import { shareDisplayName, useDocumentTitle, useLanding, useShare } from '../../app/useSession';
 import {
   Button,
   ButtonLink,
+  Checkbox,
+  Dialog,
   EmptyState,
+  Fieldset,
   ErrorSummary,
   LoadingState,
   Notice,
@@ -29,9 +35,12 @@ import {
   splitServerErrors,
   summarize,
   withoutError,
+  withoutKeys,
   type FieldErrors,
 } from '../../lib/forms';
+import { DocumentReader } from '../documents/DocumentReader';
 import { useFragmentToken } from './useFragmentToken';
+import './JoinPage.css';
 
 export function InvitationUnavailable() {
   return (
@@ -112,13 +121,22 @@ interface Values {
   displayName: string;
 }
 
-const FIELD_IDS = {
+const BASE_FIELD_IDS = {
   username: 'join-username',
   password: 'join-password',
   passwordConfirmation: 'join-password-confirmation',
   email: 'join-email',
   displayName: 'join-display-name',
 };
+
+/** The server reports a missing acknowledgment as `acknowledgedDocuments.<kind>`. */
+function acknowledgmentKey(kind: string): string {
+  return `acknowledgedDocuments.${kind}`;
+}
+
+function acknowledgmentId(kind: string): string {
+  return `join-ack-${kind}`;
+}
 
 interface RegistrationFormProps {
   invitation: InvitationInspection | null;
@@ -128,8 +146,22 @@ interface RegistrationFormProps {
 
 function RegistrationForm({ invitation, token, onUnavailable }: RegistrationFormProps) {
   const share = useShare();
+  const required = useLanding().registrationDocuments;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const register = useRegister();
+  // Acknowledged revisions by document kind. A newer revision needs a new acknowledgment.
+  const [acknowledged, setAcknowledged] = useState<Record<string, number>>({});
+  const [reading, setReading] = useState<LandingDocument | null>(null);
+  const FIELD_IDS: Record<string, string> = {
+    ...BASE_FIELD_IDS,
+    ...Object.fromEntries(
+      required.map((document) => [
+        acknowledgmentKey(document.kind),
+        acknowledgmentId(document.kind),
+      ]),
+    ),
+  };
   const [values, setValues] = useState<Values>({
     username: '',
     password: '',
@@ -149,6 +181,15 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
     setErrors((current) => withoutError(current, key));
   };
 
+  const toggleAcknowledgment = (document: LandingDocument, checked: boolean) => {
+    setAcknowledged((current) =>
+      checked
+        ? { ...current, [document.kind]: document.revision }
+        : withoutKeys(current, [document.kind]),
+    );
+    setErrors((current) => withoutError(current, acknowledgmentKey(document.kind)));
+  };
+
   const validate = (): FieldErrors => {
     const found: FieldErrors = {};
     if (!values.username.trim()) found.username = 'Choose a username.';
@@ -163,6 +204,11 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
     if (showEmail && emailRequired && !email) found.email = 'Enter your email address.';
     else if (showEmail && email && !looksLikeEmail(email)) {
       found.email = 'Enter an email address such as name@example.com.';
+    }
+    for (const document of required) {
+      if (acknowledged[document.kind] !== document.revision) {
+        found[acknowledgmentKey(document.kind)] = `Read and accept the ${document.title} to join.`;
+      }
     }
     return found;
   };
@@ -182,6 +228,14 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
       password: values.password,
       ...(showEmail && email ? { email } : {}),
       ...(displayName ? { displayName } : {}),
+      ...(required.length > 0
+        ? {
+            acknowledgedDocuments: required.map((document) => ({
+              kind: document.kind,
+              revision: document.revision,
+            })),
+          }
+        : {}),
     };
     register.mutate(body, {
       onSuccess: () => void navigate('/', { replace: true }),
@@ -199,6 +253,15 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
             error.retryAfter
               ? `Too many attempts. Try again in ${formatWait(error.retryAfter)}.`
               : 'Too many attempts. Wait a few minutes and try again.',
+          );
+          return;
+        }
+        if (error.code === 'documents_changed') {
+          // A required document was published while the form was open. Load the new revisions.
+          setAcknowledged({});
+          void queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap });
+          setFormError(
+            'A required community document was updated while you were filling in the form. Read it and accept it again.',
           );
           return;
         }
@@ -290,10 +353,73 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
           autoComplete="nickname"
           maxLength={80}
         />
+        {required.length > 0 && (
+          <Fieldset
+            legend="Community documents"
+            hint="Read each document before you accept it. Reading opens on this page and keeps what you entered."
+          >
+            {required.map((document) => (
+              <div key={document.kind} className="join-ack">
+                <Checkbox
+                  id={acknowledgmentId(document.kind)}
+                  label={`I have read and accept the ${document.title}`}
+                  checked={acknowledged[document.kind] === document.revision}
+                  onChange={(event) => toggleAcknowledgment(document, event.target.checked)}
+                  aria-invalid={errors[acknowledgmentKey(document.kind)] ? true : undefined}
+                  aria-describedby={
+                    errors[acknowledgmentKey(document.kind)]
+                      ? `${acknowledgmentId(document.kind)}-error`
+                      : undefined
+                  }
+                />
+                <Button
+                  variant="quiet"
+                  size="small"
+                  icon={<BookOpen />}
+                  onClick={() => setReading(document)}
+                  aria-label={`Read the ${document.title}`}
+                >
+                  Read
+                </Button>
+                {errors[acknowledgmentKey(document.kind)] && (
+                  <p className="field-error" id={`${acknowledgmentId(document.kind)}-error`}>
+                    {errors[acknowledgmentKey(document.kind)]}
+                  </p>
+                )}
+              </div>
+            ))}
+          </Fieldset>
+        )}
         <Button type="submit" variant="primary" block loading={register.isPending}>
           Create account
         </Button>
       </form>
+      <Dialog
+        open={reading !== null}
+        onClose={() => setReading(null)}
+        title={reading?.title ?? ''}
+        size="large"
+        footer={
+          reading && (
+            <>
+              <Button variant="secondary" onClick={() => setReading(null)}>
+                Close
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  toggleAcknowledgment(reading, true);
+                  setReading(null);
+                }}
+              >
+                Accept
+              </Button>
+            </>
+          )
+        }
+      >
+        {reading && <DocumentReader kind={reading.kind} />}
+      </Dialog>
     </>
   );
 }

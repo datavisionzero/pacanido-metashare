@@ -15,4 +15,16 @@ export const queryKeys = {
   submission: (id: string) => ['contributions', 'submissions', id] as const,
   reviewQueue: ['review', 'submissions'] as const,
   reviewSubmission: (id: string) => ['review', 'submissions', id] as const,
+
+  // Membership
+  account: ['account', 'profile'] as const,
+  documents: ['documents'] as const,
+  document: (kind: string) => ['documents', kind] as const,
+  adminDocuments: ['admin', 'documents'] as const,
+  adminDocument: (kind: string) => ['admin', 'documents', kind] as const,
+  adminDocumentRevision: (kind: string, revision: number) =>
+    ['admin', 'documents', kind, 'revisions', revision] as const,
+  adminSettings: ['admin', 'settings'] as const,
+  audit: (filter: object) => ['admin', 'audit', filter] as const,
+  auditAll: ['admin', 'audit'] as const,
 };
