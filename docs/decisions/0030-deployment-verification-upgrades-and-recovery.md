@@ -26,9 +26,22 @@ Alternatives considered: generating the guide from the test script (rejected: th
 - A new suite `upgrade` runs the scenarios `upgrade` and `pgmajor` of the same runner. Building a second image and three installations would add about five minutes to `ops`; a separate suite keeps each nightly job focused and lets a developer run the update checks alone. It is in `AVAILABLE_SUITES` and in the nightly matrix, which `WorkflowScheduleTests` compares.
 - Every host port of the runner is configurable (`OPS_*_PORT`), and every project, container, volume, and image name carries the run ID, so concurrent runs on one machine do not collide.
 
-### The earlier release is built from an earlier commit
+### Earlier releases are built from two earlier commits
 
-No release exists yet, so the `upgrade` scenario builds the release image of an earlier commit (`OPS_UPGRADE_FROM`, by default the M4 milestone commit `7f817d6`) from `git archive` of that commit, with version `0.0.0-old.<commit>`, and installs it with the deployment files of the same commit. Its version sorts before the checkout's `0.0.0-ops.<time>` and before every real release, so backup compatibility behaves as between real releases. The commit must apply at least two migrations on the way to the checkout, so the test can show that migrations before a failed one stay applied. A shallow checkout (the nightly workflow's) fetches the commit from `origin` by its full hash. When a release exists, `OPS_UPGRADE_FROM` can point at its tag.
+No release exists yet, so the `upgrade` suite builds the release image of an earlier commit from `git archive` of that commit, with version `0.0.0-old.<commit>`, and installs it with the deployment files of the same commit. Its version sorts before the checkout's `0.0.0-ops.<time>` and before every real release, so backup compatibility behaves as between real releases. A shallow checkout (the nightly workflow's) fetches a missing commit from `origin` by its full hash.
+
+Two commits stand in for earlier releases, because no single commit meets both needs:
+
+| Stand-in | Default | Used by | Why this commit |
+|---|---|---|---|
+| `OPS_UPGRADE_FROM` | `7f817d6`, the M4 milestone commit | Scenario `upgrade`: the failed update, the refused in-place downgrade, the rollback in which this release restores its own backup, and the update with readiness held until the migrations finish | It leaves four migrations pending relative to the checkout. The suite requires at least two, so it can show that the migrations before a failed one stay applied. Its backups predate the seal of decision record 0018, and the current build refuses them |
+| `OPS_SEALED_FROM` | `924f8c5`, the merge that introduced the backup seal | Scenario `pgmajor`: the move from PostgreSQL 17 to 18, which crosses releases, because the current build verifies and restores this release's backup | It is the first commit whose backups the current build reads. It has the checkout's 21 migrations, so its restore applies none today. The suite computes the pending list instead of assuming it |
+
+A single stand-in with the seal and pending migrations does not exist: every commit after the seal has all current migrations. A later commit would get pending migrations only when the checkout adds one, so pinning it would not keep the update scenario meaningful. Only `pgmajor` builds the second image. That keeps the `upgrade` scenario at one extra build. In the first local run with both stand-ins, the suite took 232 seconds instead of 211.
+
+The suite states the boundary between the two explicitly. The current build's `backup verify` and `backup restore` report the unsealed backup of `7f817d6` as damaged (exit 8, `backup_damaged`). The refused restore changes no table and not the file. This follows decision record 0018: development builds before the seal had no release, so their backups are not kept readable.
+
+When the first release is published, it replaces both stand-ins: `OPS_SEALED_FROM` at once, and `OPS_UPGRADE_FROM` once a later commit adds at least two migrations. Its backups are sealed. Point the variables at its tag, and the suite then installs a real release instead of a reconstruction.
 
 ### A failed migration without anything test-only in an image
 
@@ -45,7 +58,7 @@ Before and after the successful update, with the application stopped, the suite 
 ## Consequences
 
 - An edit to a marked block in the guide is an edit to the nightly tests. Contributors run `scripts/extended-tests.sh ops -- guide` (about 1.5 minutes) after changing the guide.
-- The `upgrade` suite needs the earlier commit. If the nightly checkout cannot fetch it (for example a private repository with `persist-credentials: false`), the suite fails with a message naming the commit; the workflow then needs `fetch-depth: 0` for that job.
+- The `upgrade` suite needs both earlier commits on the remote. Today they exist only in the local history of `implementation`. They stay reachable only if that history is pushed as it is, without a squash merge, or if each commit gets a tag. If the nightly checkout cannot fetch a commit (for example a private repository with `persist-credentials: false`), the suite fails with a message naming the commit, and the job then needs `fetch-depth: 0`.
 - Findings that changed the guide: a secret file replaced with a new inode (by `install` or `mv`) while the share runs leaves the containers with the old, deleted file, so the guide writes key files in place and asks for a recreate after a key change. PostgreSQL 18 started on a PostgreSQL 17 volume mounted at `/var/lib/postgresql` creates a new, empty cluster next to the old data instead of refusing to start, so the share reports `awaiting_setup`; the guide warns against switching the image alone.
 
 ## Proposed product decisions

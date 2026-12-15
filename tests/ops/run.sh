@@ -21,8 +21,12 @@
 #   OPS_PROXY_HTTPS_PORT=18491 OPS_GUIDE_HTTP_PORT=18482 OPS_GUIDE_HTTPS_PORT=18444 OPS_GUIDE_APP_PORT=18492
 #   OPS_GUIDE_PROXY_HTTPS_PORT=18493 OPS_UPGRADE_HTTP_PORT=18483 OPS_UPGRADE_HTTPS_PORT=18445
 #   OPS_PGMAJOR_HTTP_PORT=18484 OPS_PGMAJOR_HTTPS_PORT=18446
-#   OPS_UPGRADE_FROM=<commit>  the earlier commit whose image and deployment files stand in for the previous release
-#                       (default 7f817d6, the M4 milestone commit). Fetched from origin when the checkout lacks it.
+#   OPS_UPGRADE_FROM=<commit>  the earlier commit whose image and deployment files stand in for the release before an
+#                              update; it must leave at least two migrations pending (default 7f817d6, the M4
+#                              milestone commit)
+#   OPS_SEALED_FROM=<commit>   the earlier commit that stands in for a release whose backups the current build restores;
+#                              it must write sealed backups (default 924f8c5, the merge that introduced the seal)
+#   Both are fetched from origin when the checkout lacks them (decision record 0030).
 #
 # Every container, network, and volume the run creates is removed on exit, also after a failure.
 set -euo pipefail
@@ -75,6 +79,7 @@ UPGRADE_HTTPS_PORT="${OPS_UPGRADE_HTTPS_PORT:-18445}"
 PGMAJOR_HTTP_PORT="${OPS_PGMAJOR_HTTP_PORT:-18484}"
 PGMAJOR_HTTPS_PORT="${OPS_PGMAJOR_HTTPS_PORT:-18446}"
 UPGRADE_FROM="${OPS_UPGRADE_FROM:-7f817d68e811e1af2820b89edf8d18318428bbd0}"
+SEALED_FROM="${OPS_SEALED_FROM:-924f8c54b525410a6c1b9800a7e6a16e22e0bba6}"
 CURL_IMAGE="curlimages/curl:8.24.0"
 NGINX_IMAGE="nginx:1.30-alpine"
 SHARE_HOST="metashare.test"
