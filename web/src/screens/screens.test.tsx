@@ -70,7 +70,11 @@ describe('setup wizard', () => {
     expect(await screen.findByRole('heading', { name: 'Review the defaults' })).toBeInTheDocument();
     expect(screen.getByText(/Invitation only/)).toBeInTheDocument();
     expect(screen.getByText(/No email server \(SMTP\) is needed/)).toBeInTheDocument();
-    expect(screen.getByText('Disabled until object storage is connected.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'On when the operator configured object storage and its connection test passes, otherwise off until storage is connected.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Standard.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Finish setup' }));

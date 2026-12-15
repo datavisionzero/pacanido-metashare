@@ -143,3 +143,53 @@
   display: block;
   margin-top: 4px;
 }
+
+/* The share logo under the general settings. */
+.share-logo-panel {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.share-logo-panel h3 {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.share-logo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.share-logo-preview {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-input);
+}
+
+.share-logo-preview img {
+  object-fit: contain;
+}
+
+.share-logo-text {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.share-logo-text p {
+  margin: 0;
+}
+
+.share-logo-text progress {
+  width: 100%;
+  max-width: 320px;
+  accent-color: var(--color-accent);
+}

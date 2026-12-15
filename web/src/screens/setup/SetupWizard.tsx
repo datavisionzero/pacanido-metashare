@@ -24,6 +24,7 @@ import {
   withoutError,
   type FieldErrors,
 } from '../../lib/forms';
+import { SetupArtworkNotice } from './SetupArtworkNotice';
 import './SetupWizard.css';
 
 type Step = 'details' | 'registration' | 'email' | 'review' | 'done';
@@ -251,6 +252,7 @@ export function SetupWizard() {
           <strong className="setup-strong">{values.shareName.trim()}</strong> is ready. The catalog
           starts empty.
         </p>
+        <SetupArtworkNotice />
         {warnings.length > 0 && (
           <Notice tone="warning" title="Recommendation">
             {warnings.map((warning) => (
@@ -400,7 +402,10 @@ export function SetupWizard() {
           </div>
           <div>
             <dt>Artwork</dt>
-            <dd>Disabled until object storage is connected.</dd>
+            <dd>
+              On when the operator configured object storage and its connection test passes,
+              otherwise off until storage is connected.
+            </dd>
           </div>
           <div>
             <dt>Metadata profile</dt>

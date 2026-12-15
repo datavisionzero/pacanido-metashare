@@ -225,3 +225,12 @@
   max-width: var(--content-max);
   margin-bottom: var(--space-6);
 }
+
+.avatar {
+  overflow: hidden;
+}
+
+.avatar .artwork {
+  width: 34px;
+  border-radius: 50%;
+}

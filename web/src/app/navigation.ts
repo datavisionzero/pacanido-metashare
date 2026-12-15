@@ -4,6 +4,7 @@ import {
   Eraser,
   FileSliders,
   FileText,
+  HardDrive,
   Flag,
   Hash,
   House,
@@ -97,6 +98,12 @@ export const NAVIGATION: readonly NavGroup[] = [
         minRole: 'administrator',
       },
       { to: '/admin/settings', label: 'Share settings', icon: Settings, minRole: 'administrator' },
+      {
+        to: '/admin/storage',
+        label: 'Storage and artwork',
+        icon: HardDrive,
+        minRole: 'administrator',
+      },
     ],
   },
 ];

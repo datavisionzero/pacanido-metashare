@@ -198,6 +198,8 @@ export interface VideoSummary {
   publishedOn?: string | null;
   studios: RecordLink[];
   versionCount: number;
+  /** The cover's image ID while artwork is on. Servers without list artwork leave it out. */
+  coverImageId?: string | null;
 }
 
 /** People, studios, and the classification types share this summary. */

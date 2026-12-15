@@ -1,0 +1,201 @@
+/* Artwork in the editor: the gallery with its cover, a portrait, or a logo. */
+
+.artwork-field {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.artwork-field-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.artwork-field-label {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.artwork-errors {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.single-image-tiles {
+  grid-template-columns: minmax(0, 220px);
+}
+
+.gallery-tile {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.gallery-tile[draggable='true'] {
+  cursor: grab;
+}
+
+.gallery-tile-dragging {
+  opacity: 0.5;
+}
+
+.gallery-tile-badge {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+}
+
+.gallery-tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.gallery-cover-chosen {
+  color: var(--color-accent);
+}
+
+.gallery-cover-chosen svg {
+  fill: currentcolor;
+}
+
+.upload-tile-failed {
+  border-color: var(--color-danger);
+}
+
+.upload-preview {
+  opacity: 0.6;
+}
+
+.upload-tile .artwork img {
+  opacity: 0.6;
+}
+
+.upload-tile-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-small);
+}
+
+.upload-tile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--color-accent);
+}
+
+.drop-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-input);
+}
+
+.drop-zone:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.drop-zone-over {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+}
+
+.drop-zone-disabled {
+  border-style: solid;
+}
+
+.drop-zone-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--color-text-muted);
+}
+
+.drop-zone-text {
+  flex: 1 1 220px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.drop-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.artwork-readonly {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reuse-picker {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.reuse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reuse-choice {
+  display: block;
+  width: 100%;
+  padding: var(--space-1);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.reuse-choice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.reuse-choice-selected {
+  border-color: var(--color-accent);
+}
+
+.dialog-actions-inline {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

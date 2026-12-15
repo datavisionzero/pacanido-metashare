@@ -1,0 +1,41 @@
+.artwork {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--artwork-ratio, 1.7778);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--color-input);
+}
+
+.artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.artwork-cover img {
+  object-fit: cover;
+}
+
+.artwork-loaded img {
+  opacity: 1;
+}
+
+.artwork-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+
+.artwork-placeholder svg {
+  width: 28%;
+  max-width: 40px;
+  height: auto;
+}

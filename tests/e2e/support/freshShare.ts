@@ -20,6 +20,7 @@ import {
   type TestInfo,
   type WorkerInfo,
 } from "@playwright/test";
+import { createBucket, type StorageAccess } from "./images";
 import {
   ADMINISTRATOR,
   CONTRIBUTOR,
@@ -48,6 +49,11 @@ export interface FreshShareOptions {
   directPublication?: boolean;
   /** Leave setup pending, for looking at the setup wizard. No members exist then. */
   pendingSetup?: boolean;
+  /**
+   * Connect the share to a new private bucket in the suite's storage container (run.sh). Setup then verifies the
+   * connection and turns artwork and profile pictures on, as the vision describes.
+   */
+  storage?: boolean;
 }
 
 function env(name: string): string {
@@ -132,8 +138,20 @@ export class FreshShare {
   private logFile = "";
   private codeFile = "";
   private readonly contexts: BrowserContext[] = [];
+  /** The share's bucket in the storage container, when the share has storage. */
+  bucket = "";
 
   constructor(private readonly options: FreshShareOptions) {}
+
+  /** The suite's storage container with its throwaway keys, for checks the browser cannot make. */
+  storageAccess(): StorageAccess {
+    return {
+      endpoint: env("E2E_S3_ENDPOINT"),
+      region: env("E2E_S3_REGION"),
+      accessKey: readFileSync(env("E2E_S3_ACCESS_KEY_FILE"), "utf8").trim(),
+      secretKey: readFileSync(env("E2E_S3_SECRET_KEY_FILE"), "utf8").trim(),
+    };
+  }
 
   member(key: MemberKey): TestMember {
     return MEMBERS[key];
@@ -156,6 +174,10 @@ export class FreshShare {
     );
 
     await psql("metashare", `CREATE DATABASE ${this.database}`);
+    if (this.options.storage) {
+      this.bucket = this.database.replace(/_/g, "-");
+      await createBucket(this.storageAccess(), this.bucket);
+    }
 
     let lastError: unknown = null;
     for (const port of workerPorts(info)) {
@@ -192,6 +214,16 @@ export class FreshShare {
         METASHARE_WEB_ROOT: env("E2E_WEB_ROOT_DIR"),
         METASHARE_SETUP_CODE_FILE: codeFile,
         ASPNETCORE_ENVIRONMENT: "Production",
+        ...(this.options.storage
+          ? {
+              METASHARE_S3_ENDPOINT: env("E2E_S3_ENDPOINT"),
+              METASHARE_S3_REGION: env("E2E_S3_REGION"),
+              METASHARE_S3_BUCKET: this.bucket,
+              METASHARE_S3_ACCESS_KEY_FILE: env("E2E_S3_ACCESS_KEY_FILE"),
+              METASHARE_S3_SECRET_KEY_FILE: env("E2E_S3_SECRET_KEY_FILE"),
+              METASHARE_S3_PATH_STYLE: "true",
+            }
+          : {}),
       },
       stdio: ["ignore", log, log],
     });

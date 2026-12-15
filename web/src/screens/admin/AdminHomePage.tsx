@@ -3,6 +3,7 @@ import {
   ChevronRight,
   FileSliders,
   FileText,
+  HardDrive,
   Mail,
   ScrollText,
   Settings,
@@ -33,6 +34,13 @@ const AREAS: readonly Area[] = [
     summary:
       'The metadata profile with its custom fields, external IDs, and codes, and the requirements for new records.',
     icon: FileSliders,
+  },
+  {
+    to: '/admin/storage',
+    title: 'Storage and artwork',
+    summary:
+      'The object storage connection and its test, catalog artwork, profile pictures, and missing images.',
+    icon: HardDrive,
   },
   {
     to: '/admin/documents',

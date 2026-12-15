@@ -1,5 +1,5 @@
 import type { ApiError, LimitKind, LimitUsage } from '../../api';
-import { formatFileSize } from '../../lib/format';
+import { formatImageBytes } from '../../lib/artwork';
 
 export const LIMIT_LABELS: Record<LimitKind, string> = {
   open_submissions: 'Open submissions',
@@ -16,7 +16,7 @@ export const REMEDY: Record<LimitKind, string> = {
 };
 
 function amount(limit: LimitKind, value: number): string {
-  return limit === 'unpublished_images' ? formatFileSize(value) : value.toLocaleString('en-US');
+  return limit === 'unpublished_images' ? formatImageBytes(value) : value.toLocaleString('en-US');
 }
 
 /** "3 of 20", or sizes for the image budget. */

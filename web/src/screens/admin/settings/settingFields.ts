@@ -211,6 +211,10 @@ const KNOWN: Record<string, FieldSpec> = {
     label: 'Catalog artwork',
     control: { kind: 'checkbox', label: 'Members can upload covers and images' },
   },
+  'profiles.pictures_enabled': {
+    label: 'Profile pictures',
+    control: { kind: 'checkbox', label: 'Members can upload a profile picture' },
+  },
   'security.two_factor_policy': {
     label: 'Two-factor authentication',
     control: {
@@ -396,6 +400,11 @@ export function consequencesOf(
   if (changed('accounts.deletion_grace_days') && grace === 0) {
     result.push(
       'Account deletion becomes immediate and irreversible. Members can no longer cancel a deletion.',
+    );
+  }
+  if (changed('artwork.enabled') && changes['artwork.enabled'] === false) {
+    result.push(
+      'Catalog images stop being delivered at once and their upload controls disappear. Pending image changes lose automatic approval and wait for a manual decision. Stored images and the share logo stay. Storage and artwork lists the affected submissions before you switch.',
     );
   }
   if (

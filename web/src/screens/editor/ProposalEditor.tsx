@@ -15,6 +15,9 @@ import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/recor
 import { editorGroups, formFor, profileFieldsOf } from '../../lib/profileForms';
 import { groupLabel, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
+import { ARTWORK_SECTION } from './ArtworkSection';
+import { hasArtwork } from '../../lib/artwork';
+import { useShare } from '../../app/useSession';
 import { RecordForm } from './RecordForm';
 import { ReactivateByIdForm } from '../contributions/Reactivation';
 import { includeForReactivation } from '../../lib/reactivation';
@@ -76,6 +79,7 @@ export function ProposalEditor({
   const { nameOf, remember } = useProposalNames(items);
   const drafts = useDrafts();
   const profile = useActiveProfile().data;
+  const share = useShare();
   const main = items.find((item) => item.ref === mainRef) ?? items[0];
   // The preview's message for the focused field stays beside it until the member changes that field.
   const [focusError] = useState(() => {
@@ -202,6 +206,7 @@ export function ProposalEditor({
     ...editorGroups(main.type, profileFieldsOf(formFor(profile, main.type)).length > 0),
     ...(main.type === 'video' ? ['versions' as const] : []),
   ];
+  const showArtwork = hasArtwork(main.type) && share.artworkEnabled;
 
   return (
     <div className="proposal-layout">
@@ -212,6 +217,11 @@ export function ProposalEditor({
               {group === 'versions' ? 'File versions' : groupLabel(main.type, group)}
             </button>
           ))}
+          {showArtwork && (
+            <button type="button" className="jump-link" onClick={() => jump(ARTWORK_SECTION)}>
+              Artwork
+            </button>
+          )}
         </nav>
         {notices}
         {linkProblem && (

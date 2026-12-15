@@ -60,7 +60,7 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expect(defaults).toContainText("Invitation only");
   await expect(defaults).toContainText("Optional for members");
   await expect(defaults).toContainText(
-    "Disabled until object storage is connected",
+    "otherwise off until storage is connected",
   );
   await expect(defaults).toContainText("Standard");
   await page.getByRole("button", { name: "Finish setup" }).click();
@@ -70,6 +70,8 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   ).toBeVisible();
   await expect(page.getByText(`${SHARE_NAME} is ready`)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Next steps" })).toBeVisible();
+  // This stack has no object storage, so the completion page says that artwork stayed off.
+  await expect(page.getByText("Catalog artwork is off")).toBeVisible();
 
   // Replaying setup through the web API changes nothing.
   const replay = await request.post("/api/web/setup", {

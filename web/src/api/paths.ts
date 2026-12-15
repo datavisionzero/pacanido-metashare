@@ -13,7 +13,7 @@ export const paths = {
     `${web}/admin/invitations/${encodeURIComponent(id)}/revoke`,
   apiKeys: `${web}/account/api-keys`,
   apiKey: (id: string) => `${web}/account/api-keys/${encodeURIComponent(id)}`,
-  logo: `${web}/logo`,
+  logo: `${web}/share/logo`,
   home: `${web}/home`,
   catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
@@ -141,7 +141,16 @@ export function withQuery(
 /** The bundled share mark, used until an Administrator uploads a logo. */
 export const DEFAULT_LOGO_URL = '/share.svg';
 
+// The logo keeps its address when an Administrator replaces it; a revision in the query makes pages load it again.
+let shareLogoRevision = 0;
+
+/** Marks the share logo as changed, so the next render asks for the new image. */
+export function bumpShareLogoRevision(): void {
+  shareLogoRevision += 1;
+}
+
 /** The single place that decides which image identifies the share. */
 export function shareLogoUrl(share: { hasLogo: boolean } | undefined): string {
-  return share?.hasLogo ? paths.logo : DEFAULT_LOGO_URL;
+  if (!share?.hasLogo) return DEFAULT_LOGO_URL;
+  return shareLogoRevision > 0 ? `${paths.logo}?v=${shareLogoRevision.toString()}` : paths.logo;
 }
