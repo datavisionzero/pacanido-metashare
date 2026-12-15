@@ -123,8 +123,9 @@ export function ReportDecisionForm({ detail, onDecided, onSettled }: ReportDecis
     <section className="decision-form" aria-labelledby="decision-heading">
       <h2 id="decision-heading">Decision</h2>
       <p className="text-secondary">
-        One decision resolves all {detail.openReports.toLocaleString('en-US')} open{' '}
-        {detail.openReports === 1 ? 'report' : 'reports'} on this match.
+        {detail.openReports === 1
+          ? 'One decision resolves the open report on this match.'
+          : `One decision resolves all ${detail.openReports.toLocaleString('en-US')} open reports on this match.`}
       </p>
       {changed && !confirming && (
         <Notice tone="warning" title="The consequence changed">

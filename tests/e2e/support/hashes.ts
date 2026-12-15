@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { expect, request, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  expect,
+  request,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 import { horizontalOverflow, KNOWN_OSHASH } from "./catalog";
 import type { FreshShare } from "./freshShare";
 
@@ -33,14 +38,24 @@ export async function addVersion(
     data: { oshash, ...details },
   });
   expect(response.ok(), await response.text()).toBe(true);
-  const body = (await response.json()) as { outcome: "added" | "exists"; version: { id: string } };
+  const body = (await response.json()) as {
+    outcome: "added" | "exists";
+    version: { id: string };
+  };
   return { outcome: body.outcome, versionId: body.version.id };
 }
 
-export async function confirmMatch(api: APIRequestContext, videoId: string, versionId: string) {
-  const response = await api.post(`/api/web/records/${videoId}/versions/${versionId}/confirm`, {
-    data: {},
-  });
+export async function confirmMatch(
+  api: APIRequestContext,
+  videoId: string,
+  versionId: string,
+) {
+  const response = await api.post(
+    `/api/web/records/${videoId}/versions/${versionId}/confirm`,
+    {
+      data: {},
+    },
+  );
   expect(response.ok(), await response.text()).toBe(true);
 }
 
@@ -50,9 +65,12 @@ export async function reportMatch(
   versionId: string,
   explanation: string,
 ) {
-  const response = await api.post(`/api/web/records/${videoId}/versions/${versionId}/reports`, {
-    data: { explanation },
-  });
+  const response = await api.post(
+    `/api/web/records/${videoId}/versions/${versionId}/reports`,
+    {
+      data: { explanation },
+    },
+  );
   expect(response.ok(), await response.text()).toBe(true);
 }
 
@@ -63,12 +81,20 @@ export async function versionsOf(
 ): Promise<{ id: string; confirmations: number; confidence: string }[]> {
   const response = await api.get(`/api/web/records/${videoId}`);
   expect(response.ok()).toBe(true);
-  return ((await response.json()) as { versions?: { id: string; confirmations: number; confidence: string }[] })
-    .versions ?? [];
+  return (
+    (
+      (await response.json()) as {
+        versions?: { id: string; confirmations: number; confidence: string }[];
+      }
+    ).versions ?? []
+  );
 }
 
 /** The HTTP status of a published record page: 200 while published, 404 once archived. */
-export async function recordStatus(api: APIRequestContext, id: string): Promise<number> {
+export async function recordStatus(
+  api: APIRequestContext,
+  id: string,
+): Promise<number> {
   return (await api.get(`/api/web/records/${id}`)).status();
 }
 
@@ -83,9 +109,14 @@ export async function addMember(
   username: string,
   role: "reader" | "contributor" | "trusted_contributor",
 ): Promise<{ member: ExtraMember; api: APIRequestContext }> {
-  const member = { username, password: `Synthetic-${randomBytes(6).toString("hex")}-pass` };
+  const member = {
+    username,
+    password: `Synthetic-${randomBytes(6).toString("hex")}-pass`,
+  };
   const admin = await share.api("admin");
-  const created = await admin.post("/api/web/admin/invitations", { data: { role } });
+  const created = await admin.post("/api/web/admin/invitations", {
+    data: { role },
+  });
   expect(created.ok(), await created.text()).toBe(true);
   const { link } = (await created.json()) as { link: string };
   await admin.dispose();
@@ -110,31 +141,63 @@ export async function addMember(
 }
 
 /** Publishes a video directly as the Administrator and returns its record ID. */
-export async function publishVideo(admin: APIRequestContext, title: string): Promise<string> {
+export async function publishVideo(
+  admin: APIRequestContext,
+  title: string,
+): Promise<string> {
   const created = await admin.post("/api/web/contributions/drafts", {
-    data: { items: [{ ref: "new-1", type: "video", action: "create", document: { title } }] },
+    data: {
+      items: [
+        { ref: "new-1", type: "video", action: "create", document: { title } },
+      ],
+    },
   });
   expect(created.status(), await created.text()).toBe(201);
   const draft = (await created.json()) as { id: string; version: number };
-  const preview = await admin.post(`/api/web/contributions/drafts/${draft.id}/preview`, {
-    data: { version: draft.version },
-  });
+  const preview = await admin.post(
+    `/api/web/contributions/drafts/${draft.id}/preview`,
+    {
+      data: { version: draft.version },
+    },
+  );
   const { previewToken } = (await preview.json()) as { previewToken: string };
-  const submitted = await admin.post(`/api/web/contributions/drafts/${draft.id}/submit`, {
-    data: { version: draft.version, previewToken },
-  });
+  const submitted = await admin.post(
+    `/api/web/contributions/drafts/${draft.id}/submit`,
+    {
+      data: { version: draft.version, previewToken },
+    },
+  );
   expect(submitted.status(), await submitted.text()).toBe(201);
-  const result = (await submitted.json()) as { outcome: string; recordIds: Record<string, string> };
+  const result = (await submitted.json()) as {
+    outcome: string;
+    recordIds: Record<string, string>;
+  };
   expect(result.outcome).toBe("published");
   return result.recordIds["new-1"]!;
 }
 
-const folder = path.join(process.env.E2E_RESULTS_DIR ?? "test-results", "screens");
+const folder = path.join(
+  process.env.E2E_RESULTS_DIR ?? "test-results",
+  "screens",
+);
 
 /** Saves a full-page screenshot to <results>/screens and checks that nothing scrolls sideways. */
-export async function checkLayout(page: Page, name: string, width: number): Promise<void> {
-  await page.evaluate(() => document.fonts.ready);
+export async function checkLayout(
+  page: Page,
+  name: string,
+  width: number,
+): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 0);
+  });
   mkdirSync(folder, { recursive: true });
-  await page.screenshot({ path: path.join(folder, `m3-${name}-${width}.png`), fullPage: true });
-  expect(await horizontalOverflow(page), `${name} at ${width} px`).toBeLessThanOrEqual(0);
+  await page.screenshot({
+    path: path.join(folder, `m3-${name}-${width}.png`),
+    fullPage: true,
+  });
+  expect(
+    await horizontalOverflow(page),
+    `${name} at ${width} px`,
+  ).toBeLessThanOrEqual(0);
 }
