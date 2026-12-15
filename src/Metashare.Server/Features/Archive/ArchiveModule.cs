@@ -24,6 +24,7 @@ public sealed class ArchiveModule : IFeatureModule
         services.AddScoped<ModerationService>();
         services.AddScoped<ArchivedCorrectionService>();
         services.AddScoped<ArchiveQueries>();
+        services.AddScoped<ArchivalPreviewQueries>();
         services.AddScoped<ArchiveRequestService>();
         services.AddScoped<IScheduledActionHandler, ArchiveRetentionHandler>();
         // IArchivedRecordReferences is registered by the image feature (ImagesModule).
@@ -40,6 +41,8 @@ public sealed class ArchiveModule : IFeatureModule
 
         routes.Web.MapGet("/archived-records/{recordId}", (string recordId, RequestActor current, ArchiveQueries queries, CancellationToken ct) =>
             queries.GetForContributorAsync(current.Require(), recordId, ct));
+        routes.Web.MapGet("/records/{recordId}/archival-preview", (string recordId, RequestActor current, ArchivalPreviewQueries queries, CancellationToken ct) =>
+            queries.GetAsync(current.Require(), recordId, ct));
         routes.Web.MapGet("/records/{recordId}/archival-request", (string recordId, RequestActor current, ArchiveRequestService service, CancellationToken ct) =>
             service.GetArchivalRequestAsync(current.Require(), recordId, ct));
         routes.Web.MapPost("/records/{recordId}/archival-requests", async (string recordId, ArchivalRequestInput request, RequestActor current, ArchiveRequestService service, CancellationToken ct) =>

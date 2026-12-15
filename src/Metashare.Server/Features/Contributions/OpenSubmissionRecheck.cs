@@ -9,9 +9,16 @@ namespace Metashare.Server.Features.Contributions;
 /// <summary>
 /// A problem found when the catalog changed under an open submission. <c>ref</c> names the affected record of the
 /// proposal, and <c>recordIds</c> the published records involved, which every member with catalog access can see.
-/// Matches with other members' pending submissions never appear here.
+/// An <c>archived_reference</c> names the archived record in <c>target</c>. Matches with other members' pending
+/// submissions never appear here.
 /// </summary>
-public sealed record ReviewIssue(string Code, string Message, string? Ref = null, string? Field = null, IReadOnlyList<string>? RecordIds = null);
+public sealed record ReviewIssue(
+    string Code,
+    string Message,
+    string? Ref = null,
+    string? Field = null,
+    IReadOnlyList<string>? RecordIds = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null);
 
 /// <summary>The issues of a flagged submission and what the author may do next: revise or withdraw it.</summary>
 public sealed record ReviewIssuesView(IReadOnlyList<ReviewIssue> Issues, IReadOnlyList<string> NextSteps);
@@ -152,7 +159,7 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
         foreach (var error in evaluation.Errors)
         {
             issues.Add(new ReviewIssue(error.Code, error.Message, error.Ref, error.Field,
-                error.Ref is not null && matchesByRef.TryGetValue(error.Ref, out var related) && related.Count > 0 ? related : null));
+                error.Ref is not null && matchesByRef.TryGetValue(error.Ref, out var related) && related.Count > 0 ? related : null, error.Target));
         }
         var known = stored.SelectMany(f => f.Matches.Select(m => (f.Ref, m.RecordId))).ToHashSet();
         foreach (var flag in evaluation.Duplicates)

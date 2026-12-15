@@ -17,13 +17,31 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
 
-/// <summary>A finding of the preview: <c>ref</c> names the record and <c>field</c> the field, when they apply.</summary>
+/// <summary>
+/// A finding of the preview: <c>ref</c> names the record and <c>field</c> the field, when they apply. An
+/// <c>archived_reference</c> names its <c>target</c>, so an editor need not parse the field path.
+/// </summary>
 public sealed record PreviewIssue(
     string Code,
     string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Profiles.ClaimHolder? Holder = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Profiles.ClaimHolder? Holder = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null);
+
+/// <summary>
+/// The archived record a link points to: its ID, type, and primary name (Contributors may open it by ID during a
+/// duplicate check), whether a reactivation can be requested for it now, and, when it cannot, why
+/// (<c>reactivation_open</c> while another submission reactivates it, <c>archive_expired</c> once its retention passed).
+/// For a video, <c>requiresOshash</c> says whether the reactivation needs a new valid OSHash.
+/// </summary>
+public sealed record ArchivedReferenceTarget(
+    string RecordId,
+    string Type,
+    string Name,
+    bool ReactivationAvailable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReactivationUnavailable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RequiresOshash = null);
 
 /// <summary>
 /// A file version of the proposal and what publication will do with it: <c>new</c>, <c>already_live</c> on this video,
@@ -241,8 +259,14 @@ public sealed record EvaluatedProposal(
                 Details = new Dictionary<string, object?> { ["refs"] = hashes.Select(h => h.Ref).Distinct().ToList() },
             };
         }
-        throw MetashareException.Validation([.. Errors.Select(e => new FieldError(
+        var validation = MetashareException.Validation([.. Errors.Select(e => new FieldError(
             e.Ref is null ? e.Field ?? "items" : e.Field is null ? e.Ref : $"{e.Ref}.{e.Field}", e.Code, e.Message))]);
+        var archived = Errors.Where(e => e.Target is not null).Select(e => new { e.Ref, e.Field, e.Target }).ToList();
+        // The archived records behind archived_reference errors, so a client can offer reactivation without a preview.
+        throw archived.Count == 0 ? validation : new MetashareException(validation.Kind, validation.Code, validation.Message, validation.Fields)
+        {
+            Details = new Dictionary<string, object?> { ["archivedReferences"] = archived },
+        };
     }
 }
 
@@ -562,9 +586,12 @@ public sealed class ProposalEvaluator(
 
         // 4. References of the final set, checked together.
         var catalog = known.ToDictionary(p => p.Key, p => new KnownRecord(RecordTypes.Parse(p.Value.Type), p.Value.State), StringComparer.Ordinal);
-        foreach (var (reference, issue) in ReferenceRules.Check([.. normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document))], catalog))
+        var referenceIssues = ReferenceRules.Check([.. normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document))], catalog);
+        var archivedTargets = await ArchivedTargetsAsync(normalized, referenceIssues, known, options.Submission, now, cancellationToken);
+        foreach (var (reference, issue) in referenceIssues)
         {
-            errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
+            errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field,
+                Target: issue.Code == ReferenceRules.ArchivedReference ? archivedTargets.GetValueOrDefault((reference, issue.Field ?? "")) : null));
         }
         var referencedItems = normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)).ToList();
         var involved = CategoryHierarchy.Involved(referencedItems).ToArray();
@@ -625,6 +652,45 @@ public sealed class ProposalEvaluator(
         }
 
         return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
+    }
+
+    /// <summary>
+    /// The archived record behind each <c>archived_reference</c>, keyed by the linking item and field path: its name, and
+    /// whether a reactivation can be requested for it now (not while another submission reactivates it, and not after
+    /// its retention passed).
+    /// </summary>
+    private async Task<Dictionary<(string Ref, string Field), ArchivedReferenceTarget>> ArchivedTargetsAsync(
+        IReadOnlyList<ProposalItem> items, IReadOnlyList<(string Ref, DocumentIssue Issue)> issues, IReadOnlyDictionary<string, RecordEntity> known,
+        Guid? submission, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<(string, string), ArchivedReferenceTarget>();
+        var archived = issues.Where(i => i.Issue.Code == ReferenceRules.ArchivedReference).ToList();
+        if (archived.Count == 0)
+        {
+            return result;
+        }
+        var byRef = items.ToDictionary(i => i.Ref, StringComparer.Ordinal);
+        var targets = archived.Select(i => (i.Ref, Field: i.Issue.Field ?? "", Target: RecordLinks.Of(byRef[i.Ref].Type, byRef[i.Ref].Document)
+            .FirstOrDefault(l => l.Path == i.Issue.Field)?.TargetId)).Where(t => t.Target is not null).ToList();
+        var ids = targets.Select(t => t.Target!).Distinct(StringComparer.Ordinal).ToArray();
+        var states = await requests.ArchivalStatesAsync(ids, cancellationToken);
+        var reactivating = await db.Set<RecordLockEntity>().AsNoTracking().Where(l => ids.Contains(l.RecordId))
+            .ToDictionaryAsync(l => l.RecordId, l => l.SubmissionId, StringComparer.Ordinal, cancellationToken);
+        foreach (var (reference, field, target) in targets)
+        {
+            if (!known.TryGetValue(target!, out var record))
+            {
+                continue;
+            }
+            var type = RecordTypes.Parse(record.Type);
+            var state = states.GetValueOrDefault(record.Id);
+            var unavailable = reactivating.TryGetValue(record.Id, out var holder) && holder != submission ? "reactivation_open"
+                : state is not null && ArchiveRetention.IsExpired(state.RetainUntil, now) ? ArchiveExpired
+                : null;
+            result[(reference, field)] = new ArchivedReferenceTarget(record.Id, record.Type, RecordDocuments.Deserialize(type, record.Document).Label,
+                unavailable is null, unavailable, type == RecordType.Video ? state?.RequiresOshash ?? false : null);
+        }
+        return result;
     }
 
     /// <summary>
