@@ -29,6 +29,34 @@ internal sealed class NotificationPreferenceConfiguration : IEntityTypeConfigura
     }
 }
 
+/// <summary>
+/// One member's daily email summary for one day. The primary key lets exactly one dispatcher claim it; the dispatcher
+/// writes it with SQL, and the mapping keeps the schema check and backups aware of the table.
+/// </summary>
+public sealed class NotificationDigestEntity
+{
+    public Guid MemberId { get; set; }
+
+    public DateOnly DigestDay { get; set; }
+
+    public string State { get; set; } = "";
+
+    public int ItemCount { get; set; }
+
+    public DateTimeOffset ClaimedAt { get; set; }
+
+    public DateTimeOffset? FinishedAt { get; set; }
+}
+
+internal sealed class NotificationDigestConfiguration : IEntityTypeConfiguration<NotificationDigestEntity>
+{
+    public void Configure(EntityTypeBuilder<NotificationDigestEntity> builder)
+    {
+        builder.ToTable("notification_digests");
+        builder.HasKey(d => new { d.MemberId, d.DigestDay });
+    }
+}
+
 /// <summary>One notification type on the settings page with the member's current delivery.</summary>
 public sealed record NotificationTypeSetting(string Type, string Label, string Delivery, string DefaultDelivery, bool HasDeadline);
 
