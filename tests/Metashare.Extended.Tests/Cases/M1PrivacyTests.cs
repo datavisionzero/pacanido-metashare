@@ -1,4 +1,5 @@
 using System.Net;
+using Metashare.Core.ApiKeys;
 using Metashare.Extended.Tests.Infrastructure;
 
 namespace Metashare.Extended.Tests.Cases;
@@ -6,7 +7,11 @@ namespace Metashare.Extended.Tests.Cases;
 /// <summary>M1-08: lookups leave no unknown hash, credential, or private file data, and change only the agreed counters.</summary>
 public sealed class M1PrivacyTests(PostgresFixture postgres)
 {
-    private const string PrivatePath = "/home/rhea/Videos/private/holiday-2026.mp4";
+    // The file name is unique per run: the exception capture observes the whole process, where other tests submit
+    // private paths of their own.
+    private readonly string _fileNameMarker = $"holiday-2026-{Guid.NewGuid():N}"[..21];
+
+    private string PrivatePath => $"/home/rhea/Videos/private/{_fileNameMarker}.mp4";
 
     private const string UsageSql =
         "SELECT coalesce(sum(requests), 0)::bigint, coalesce(sum(hash_checks), 0)::bigint, coalesce(sum(matches), 0)::bigint, coalesce(sum(misses), 0)::bigint FROM api_usage_daily";
@@ -33,8 +38,10 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
         var unknownMalformed = PacanidoFixture.NewUnknownOsHash();
         var unknownSha256 = PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash() + PacanidoFixture.NewUnknownOsHash();
         var unknowns = new[] { unknownSingle, unknownBatch, unknownMalformed, unknownSha256 };
-        var keyId = world.ReaderKey.Split('_')[1];
-        var wrongKey = $"mshr_{keyId}_{PacanidoFixture.NewUnknownOsHash()}{PacanidoFixture.NewUnknownOsHash()}";
+        // A key secret is base64url and can itself contain '_', so the parts come from the key parser, never from a split.
+        Assert.True(ApiKeyToken.TryParse(world.ReaderKey, out var readerKey));
+        var wrongKey = $"mshr_{readerKey.KeyId}_{PacanidoFixture.NewUnknownOsHash()}{PacanidoFixture.NewUnknownOsHash()}";
+        Assert.True(ApiKeyToken.TryParse(wrongKey, out var wrongToken));
         var responses = new List<string>();
 
         // A successful single lookup, an unknown single lookup, and a batch with both.
@@ -111,38 +118,32 @@ public sealed class M1PrivacyTests(PostgresFixture postgres)
             Assert.True(before[table] == after[table], $"The table {table} changed during lookups.");
         }
 
-        // No unknown hash, credential, or private path survives anywhere.
-        var secrets = new[] { world.ReaderKey, world.ReaderKey.Split('_')[2], wrongKey, wrongKey.Split('_')[2], PrivatePath, "holiday-2026" };
-        var surfaces = new Dictionary<string, string>
-        {
-            ["server log with exception traces"] = logs.Text,
-            ["exceptions raised in the process"] = exceptions.Text,
-            ["metrics"] = metrics.Text,
-            ["caches"] = string.Join('\n', StateInspection.CacheKeys(share.Services)),
-            ["error responses"] = string.Join('\n', responses),
-        };
-        foreach (var (table, rows) in await StateInspection.DumpTablesAsync(share.Database))
-        {
-            surfaces[$"table {table}"] = rows;
-        }
-        foreach (var (surface, text) in surfaces)
-        {
-            foreach (var unknown in unknowns)
-            {
-                Assert.False(text.Contains(unknown, StringComparison.OrdinalIgnoreCase), $"An unknown lookup hash appeared in the {surface}.");
-            }
-            foreach (var secret in secrets)
-            {
-                Assert.False(text.Contains(secret, StringComparison.Ordinal), $"A credential or private path appeared in the {surface}.");
-            }
-        }
+        var tables = await StateInspection.DumpTablesAsync(share.Database);
+        Assert.Contains("api_usage_daily", tables.Keys);
+
+        // No unknown hash, credential, or private path survives anywhere. A failure names the kind of value and where it
+        // appeared, with the value itself redacted.
+        new PrivacyCheck()
+            .UnknownHashes(unknowns)
+            .Value("full key", world.ReaderKey)
+            .Value("key secret", readerKey.Secret)
+            .Value("wrong key", wrongKey)
+            .Value("wrong key secret", wrongToken.Secret)
+            .Value("private path", PrivatePath)
+            .Value("file name marker", _fileNameMarker)
+            .Log("server log with exception traces", logs)
+            .Surface("exceptions raised in the process", exceptions.Text)
+            .Surface("metrics", metrics.Text)
+            .Surface("caches", string.Join('\n', StateInspection.CacheKeys(share.Services)))
+            .Surface("error responses", string.Join('\n', responses))
+            .Surfaces(tables.Select(t => KeyValuePair.Create($"table {t.Key}", t.Value)))
+            .AssertAbsent();
 
         // The capture saw the lookups, so the absence above is meaningful.
         Assert.Contains("/v1/lookup", logs.Text, StringComparison.Ordinal);
         Assert.Contains("Microsoft.EntityFrameworkCore.Database.Command", logs.Text, StringComparison.Ordinal);
         Assert.Contains("hash_associations", logs.Text, StringComparison.Ordinal);
         Assert.True(metrics.Count > 0, "No metric measurement was observed.");
-        Assert.Contains("table api_usage_daily", surfaces.Keys);
     }
 
     /// <summary>A JSON body that declares its length or, like a chunked upload, does not.</summary>
