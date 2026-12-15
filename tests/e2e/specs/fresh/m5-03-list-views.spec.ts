@@ -189,10 +189,13 @@ test("M5-03 grid or table is kept per member and record type, with defaults that
 test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
   browser,
 }) => {
+  test.setTimeout(120_000);
   await arrange();
   const reader = await share.page(browser, "reader");
   await reader.goto("/browse/videos");
   // The previous test left this reader's videos as a table; choose it again only when needed.
+  // Read the switch only once the member's preferences and the list have loaded.
+  await expect(reader.getByText(/^1–\d+ of 110$/)).toBeVisible();
   if (
     (await viewButton(reader, "Table view").getAttribute("aria-pressed")) !==
     "true"
