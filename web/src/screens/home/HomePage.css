@@ -28,25 +28,20 @@
   color: var(--color-accent);
 }
 
-.home-totals {
+.home-help ul,
+.home-updated {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.home-help li,
+.home-updated li {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-8);
-}
-
-.home-totals div {
-  display: flex;
-  flex-direction: column-reverse;
-}
-
-.home-totals dt {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-meta);
-}
-
-.home-totals dd {
-  font-size: var(--font-size-section);
-  font-weight: 640;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
 }
 
 .home-corrections {

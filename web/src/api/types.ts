@@ -914,9 +914,18 @@ export interface HomeTotals {
   members: number;
 }
 
+/** A published record whose content changed after its first publication. */
+export interface RecentlyUpdatedRecord {
+  id: string;
+  type: RecordType;
+  name: string;
+  updatedAt: string;
+}
+
 export interface HomeSummary {
   totals: HomeTotals;
   recentlyAdded: VideoSummary[];
+  recentlyUpdated: RecentlyUpdatedRecord[];
   tasks: {
     /** Present only for Moderators and Administrators. */
     pendingReview?: number | null;

@@ -26,11 +26,12 @@ import {
 } from '../../app/useSession';
 import { ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
 import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
-import { submissionPath } from '../../lib/records';
+import { recordPath, submissionPath, typeLabel } from '../../lib/records';
 import { VideoTable } from '../browse/CatalogViews';
+import { BUILT_IN_VIEWS, browsePath } from '../browse/filters';
 import { awaitingCorrections } from '../review/reviewState';
 import { CommunityStatistics } from './CommunityStatistics';
-import { HomeCommunity } from '../community/HomeCommunity';
+import { LatestAnnouncement, OnboardingChecklist } from '../community/HomeCommunity';
 import './HomePage.css';
 
 const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
@@ -45,9 +46,11 @@ const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
 ];
 
 /**
- * The community dashboard. Order: the Identify shortcut beside the heading (global search is in
- * the header), requested corrections with their deadlines, other personal tasks, the empty-share
- * welcome or recent activity, and the community statistics last.
+ * The community dashboard (vision: dashboards). Order: the Identify shortcut beside the heading
+ * (global search is in the header), requested corrections with their deadlines, other personal
+ * tasks, the optional getting-started checklist, the latest announcement, then either the
+ * empty-share welcome or the ways to help improve the catalog with recently added videos and
+ * recently updated records, and the compact community totals last.
  */
 export function HomePage() {
   const share = useShare();
@@ -74,10 +77,16 @@ export function HomePage() {
       <>
         <CorrectionRequests role={member.role} />
         <PersonalTasks tasks={home.data.tasks} role={member.role} />
+        <OnboardingChecklist />
+        <LatestAnnouncement />
         {empty ? (
           <EmptyShareWelcome shareName={shareName} role={member.role} />
         ) : (
-          <RecentActivity summary={home.data} />
+          <>
+            <HelpImproveCatalog role={member.role} artworkEnabled={share.artworkEnabled} />
+            <RecentActivity summary={home.data} />
+            <RecentlyUpdated summary={home.data} />
+          </>
         )}
         <CommunityStatistics />
       </>
@@ -92,7 +101,6 @@ export function HomePage() {
           Identify a video
         </ButtonLink>
       </div>
-      <HomeCommunity />
       {content}
     </div>
   );
@@ -204,6 +212,78 @@ function RecentActivity({ summary }: { summary: HomeSummary }) {
         <Link to="/browse/videos">Browse all</Link>
       </div>
       <VideoTable videos={summary.recentlyAdded} from="/" caption="Recently added videos" />
+    </section>
+  );
+}
+
+/** What each built-in view asks of the member (vision: help improve the catalog). */
+const HELP_VIEWS: readonly {
+  key: string;
+  label?: string;
+  help: string;
+  contributorsOnly: boolean;
+}[] = [
+  {
+    key: 'no-oshash',
+    label: 'Videos awaiting a first file version',
+    help: 'Have one of these files? It can become the video’s first version.',
+    contributorsOnly: false,
+  },
+  {
+    key: 'incomplete',
+    help: 'Add a missing release date, studio, or people.',
+    contributorsOnly: true,
+  },
+  { key: 'no-studio', help: 'Link the studio that released it.', contributorsOnly: true },
+  { key: 'no-cover', help: 'Add a cover image.', contributorsOnly: true },
+  { key: 'no-portrait', help: 'Add a portrait.', contributorsOnly: true },
+];
+
+/** Filtered lists of records that need something, with a short note on how to help. */
+function HelpImproveCatalog({ role, artworkEnabled }: { role: Role; artworkEnabled: boolean }) {
+  const contributor = hasRole(role, 'contributor');
+  const items = HELP_VIEWS.flatMap(({ key, label, help, contributorsOnly }) => {
+    const view = BUILT_IN_VIEWS.find((candidate) => candidate.key === key);
+    if (!view || (contributorsOnly && !contributor) || (view.artworkOnly && !artworkEnabled)) {
+      return [];
+    }
+    return [
+      <li key={key}>
+        <Link to={browsePath(view.collection, view.params)}>{label ?? view.label}</Link>
+        <span className="text-meta">{help}</span>
+      </li>,
+    ];
+  });
+  if (items.length === 0) return null;
+  return (
+    <section className="section home-help" aria-labelledby="help-improve-heading">
+      <h2 id="help-improve-heading">Help improve the catalog</h2>
+      <ul>{items}</ul>
+    </section>
+  );
+}
+
+/** Records of every type that changed after their first publication. */
+function RecentlyUpdated({ summary }: { summary: HomeSummary }) {
+  if (summary.recentlyUpdated.length === 0) return null;
+  return (
+    <section className="section" aria-labelledby="updated-heading">
+      <h2 id="updated-heading">Recently updated</h2>
+      <ul className="home-updated">
+        {summary.recentlyUpdated.map((record) => (
+          <li key={record.id}>
+            <Link to={recordPath(record.type, record.id)} className="record-link">
+              {record.name}
+            </Link>
+            <span className="text-meta">
+              {typeLabel(record.type)} · updated{' '}
+              <time dateTime={record.updatedAt} title={formatDateTime(record.updatedAt)}>
+                {formatRelative(record.updatedAt)}
+              </time>
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

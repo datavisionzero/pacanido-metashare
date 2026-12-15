@@ -26,8 +26,12 @@ public sealed record LinkCandidate(
 
 public sealed record LinkCandidateList(IReadOnlyList<LinkCandidate> Items);
 
-/// <summary>Record search for the editor's link pickers, with the ranking of catalog search. Linking never locks a record.</summary>
-public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions)
+/// <summary>
+/// Record search for the editor's link pickers. It is catalog search (decision record 0025) by relevance: primary and
+/// alternative names, case, accents, common umlaut spellings, minor typos, and exact record and external IDs, so a
+/// member finds an existing record before proposing a duplicate. Linking never locks a record.
+/// </summary>
+public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries, Search.CatalogSearch search, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions)
 {
     public const int DefaultLimit = 20;
     public const int MaxLimit = 50;
@@ -44,12 +48,14 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_limit", $"Choose a limit from 1 to {MaxLimit}.");
         }
-        if (string.IsNullOrWhiteSpace(q) || q.Length > 200)
+        if (string.IsNullOrWhiteSpace(q) || q.Length > Search.CatalogFilter.MaxTextLength)
         {
             return new LinkCandidateList([]);
         }
-        var (ids, _) = await queries.SearchAsync(recordType, q, null, null, 0, size, cancellationToken);
-        var rows = await queries.LoadAsync(ids, cancellationToken);
+        var hits = (await search.RunAsync(recordType, Search.CatalogFilter.TextOnly(recordType, q), "relevance", 0, size, cancellationToken)).Hits;
+        var matchedNames = hits.ToDictionary(h => h.Id, h => h.MatchedName, StringComparer.Ordinal);
+        var loaded = (await queries.LoadAsync([.. hits.Select(h => h.Id)], cancellationToken)).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var rows = hits.Where(h => loaded.ContainsKey(h.Id)).Select(h => loaded[h.Id]).ToList();
         // Hidden names and links to withheld records stay out of the candidates (vision: community content reports).
         var snapshot = await restrictions.CurrentAsync(cancellationToken);
         var documents = rows.ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(recordType,
@@ -64,13 +70,10 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
             .Where(r => !snapshot.IsWithheld(r.Id))
             .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label, StringComparer.Ordinal);
         var images = await artwork.ListImagesAsync(rows, cancellationToken);
-        var key = NameNormalizer.Normalize(q);
         return new LinkCandidateList([.. rows.Select(r =>
         {
             var document = documents[r.Id];
-            var matched = NameNormalizer.Normalize(document.Label).Contains(key, StringComparison.Ordinal)
-                ? null
-                : document.Alternatives.FirstOrDefault(a => NameNormalizer.Normalize(a).Contains(key, StringComparison.Ordinal));
+            var matched = matchedNames[r.Id];
             var context = document switch
             {
                 CategoryDocument { ParentId: { } parent } => contextNames.TryGetValue(parent, out var name) ? $"In {name}" : null,

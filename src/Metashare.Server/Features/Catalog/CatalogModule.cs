@@ -1,4 +1,5 @@
 using Metashare.Core.Access;
+using Metashare.Core.Catalog;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
@@ -13,10 +14,13 @@ public sealed record HomeTotals(int Videos, int Versions, int People, int Studio
 
 public sealed record HomeTasks(int? PendingReview, int OwnPending, int OwnDrafts);
 
-public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, HomeTasks Tasks);
+/// <summary>A published record whose current revision is newer than its first publication.</summary>
+public sealed record RecentlyUpdatedRecord(string Id, string Type, string Name, DateTimeOffset UpdatedAt);
 
-/// <summary>The community home: catalog totals, recently added videos, and the member's open tasks.</summary>
-public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions, Statistics.CommunityStatisticsService statistics)
+public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, IReadOnlyList<RecentlyUpdatedRecord> RecentlyUpdated, HomeTasks Tasks);
+
+/// <summary>The community home: catalog totals, recently added videos, recently updated records, and the member's open tasks.</summary>
+public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogReadService reads, ReviewService reviews, ContentReports.ContentRestrictions restrictions, Statistics.CommunityStatisticsService statistics)
 {
     public const int RecentCount = 8;
 
@@ -33,8 +37,18 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
             .Take(RecentCount)
             .ToListAsync(cancellationToken);
-        var recentVersions = await queries.LoadVersionsAsync([.. recent.Select(r => r.Id)], cancellationToken);
-        var covers = await artwork.ListImagesAsync(recent, cancellationToken);
+        // The same member-facing summaries as Browse: hidden values, hidden links, and hidden artwork stay out.
+        var recentlyAdded = (await reads.SummariesAsync(RecordType.Video, recent, null, cancellationToken)).Cast<VideoSummary>().ToList();
+
+        // Records of every type whose content changed after their first publication (vision: dashboards).
+        var updated = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => r.State == RecordStates.Published && r.UpdatedAt > r.CreatedAt && !withheld.Contains(r.Id))
+            .OrderByDescending(r => r.UpdatedAt).ThenBy(r => r.Id)
+            .Take(RecentCount)
+            .ToListAsync(cancellationToken);
+        var recentlyUpdated = updated
+            .Select(r => new RecentlyUpdatedRecord(r.Id, r.Type, RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label, r.UpdatedAt))
+            .ToList();
 
         var now = clock.GetUtcNow();
         var contributor = actor.Can(Permission.ManageOwnSubmissions);
@@ -51,7 +65,8 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
         return new HomeView(
             new HomeTotals(totals.Videos, totals.Versions, totals.People, totals.Studios, totals.Categories,
                 totals.Genres, totals.Tags, totals.Sources, totals.Members),
-            [.. recent.Select(r => CatalogReadService.VideoSummaryOf(r, recentVersions[r.Id].Count()) with { CoverImageId = covers.GetValueOrDefault(r.Id) })],
+            recentlyAdded,
+            recentlyUpdated,
             new HomeTasks(pendingReview, ownPending, ownDrafts));
     }
 }
