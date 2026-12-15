@@ -1,0 +1,276 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { expect, test } from "../../support/test";
+import { useFreshShare } from "../../support/freshShare";
+import {
+  createReadKey,
+  horizontalOverflow,
+  proposeVideo,
+  sourceApi,
+  unknownOshash,
+} from "../../support/catalog";
+import { addVersion, syntheticOshash } from "../../support/hashes";
+import { advanceClock, runScheduledActions } from "../../support/security";
+
+// M5-09 and M5-10 in the browser: the community totals on Home, the administration dashboard at 7, 30, and 365 days,
+// and the audit log screen with filters, paging, and readable event names. Layout checks at 1360 px and 390 px;
+// screenshots go to <results>/screens for a visual check.
+
+test.describe.configure({ mode: "serial" });
+
+const share = useFreshShare();
+const folder = path.join(
+  process.env.E2E_RESULTS_DIR ?? "test-results",
+  "screens",
+);
+const PHONE = { width: 390, height: 844 };
+
+async function snapshot(page: Page, name: string, width: number) {
+  await page.evaluate(() => document.fonts.ready);
+  mkdirSync(folder, { recursive: true });
+  await page.screenshot({
+    path: path.join(folder, `m5-${name}-${width}.png`),
+    fullPage: true,
+  });
+  expect(
+    await horizontalOverflow(page),
+    `${name} at ${width} px`,
+  ).toBeLessThanOrEqual(0);
+}
+
+test("M5-09 Home shows community totals only after the first publication", async ({
+  browser,
+}) => {
+  const reader = await share.page(browser, "reader");
+  await expect(reader.getByText(/Welcome to/).first()).toBeVisible();
+  await expect(
+    reader.getByRole("region", { name: "In this share" }),
+  ).toHaveCount(0);
+
+  const admin = await share.api("admin");
+  const known: string[] = [];
+  for (const title of [
+    "Harbor at dusk",
+    "Quay at dawn",
+    "Pier in fog",
+    "Dune at noon",
+  ]) {
+    const published = await proposeVideo(admin, title);
+    expect(published.outcome).toBe("published");
+    const hash = syntheticOshash();
+    await addVersion(admin, published.recordId!, hash);
+    known.push(hash);
+  }
+  await reader.reload();
+  const totals = reader.getByRole("region", { name: "In this share" });
+  await expect(totals).toBeVisible();
+  await expect(totals.locator('[data-total="videos"]')).toContainText("4");
+  await expect(totals.locator('[data-total="versions"]')).toContainText("4");
+  await expect(totals.locator('[data-total="hashes"]')).toContainText(
+    "OSHashes",
+  );
+  await expect(totals.locator('[data-total="categories"]')).toHaveCount(0);
+  await snapshot(reader, "home-statistics", 1360);
+
+  const phone = await share.page(browser, "reader", { viewport: PHONE });
+  await expect(
+    phone.getByRole("region", { name: "In this share" }),
+  ).toBeVisible();
+  await snapshot(phone, "home-statistics", 390);
+
+  // One batch with four matches and one miss: one request, five checks, an 80 percent hit rate.
+  const readerApi = await share.api("reader");
+  const key = await createReadKey(readerApi, "Library");
+  const lookups = sourceApi(readerApi, share.url, key.secret);
+  const batch = await lookups.batch([
+    ...known.map((oshash, id) => ({ id, oshash })),
+    { id: 4, oshash: unknownOshash() },
+  ]);
+  expect(batch.ok()).toBe(true);
+});
+
+test("M5-09 the administration dashboard shows health, backlog, and charts for 7, 30, and 365 days", async ({
+  browser,
+}) => {
+  const admin = await share.page(browser, "admin");
+  await admin.goto("/admin");
+  await expect(
+    admin.getByRole("heading", { name: "Administration", level: 1 }),
+  ).toBeVisible();
+  const health = admin.getByRole("list", { name: "System health" });
+  await expect(
+    health.locator(".health-title", { hasText: "Image storage" }),
+  ).toBeVisible();
+  await expect(
+    health.locator(".health-title", { hasText: "Email delivery" }),
+  ).toBeVisible();
+  await expect(
+    health.locator(".health-title", { hasText: "Background tasks" }),
+  ).toBeVisible();
+  await expect(
+    health.getByRole("link", { name: "Set up" }).first(),
+  ).toBeVisible();
+
+  const lookups = admin.getByRole("region", { name: "Lookups in 30 days" });
+  await expect(lookups.getByText("80%")).toBeVisible();
+  await expect(lookups).toContainText("4 matches of 5 answered checks");
+  await expect(lookups).toContainText("5 OSHashes checked in 1 API requests");
+  await expect(
+    admin.getByRole("region", { name: "Moderation backlog" }),
+  ).toBeVisible();
+  await expect(
+    admin.getByRole("img", { name: /^Published videos: 4/ }),
+  ).toBeVisible();
+  await expect(
+    admin.getByRole("img", { name: /^Hit rate per day: 80%/ }),
+  ).toBeVisible();
+  // A single day with data still shows: the line charts mark it with a dot.
+  for (const title of ["Published videos", "Hit rate per day"])
+    await expect(
+      admin
+        .locator(".trend-chart")
+        .filter({ hasText: title })
+        .getByTestId("trend-chart-point"),
+    ).toHaveCount(1);
+
+  // Hovering a chart names the day and its value.
+  const requests = admin.getByRole("img", { name: /^API requests per day/ });
+  const box = (await requests.boundingBox())!;
+  await admin.mouse.move(box.x + box.width - 12, box.y + box.height / 2);
+  await expect(admin.locator(".trend-chart-tooltip").first()).toContainText(
+    "1",
+  );
+  await snapshot(admin, "dashboard-30-days", 1360);
+
+  for (const range of [7, 365] as const) {
+    await admin.getByRole("button", { name: `${range} days` }).click();
+    await expect(admin).toHaveURL(new RegExp(`range=${range}`));
+    await expect(
+      admin.getByRole("button", { name: `${range} days` }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      admin.getByRole("region", { name: `Lookups in ${range} days` }),
+    ).toContainText("80%");
+    await expect(admin.locator(".trend-chart")).toHaveCount(6);
+    await snapshot(admin, `dashboard-${range}-days`, 1360);
+  }
+  await admin.getByText("Show the numbers as a table").click();
+  const table = admin.getByRole("table", { name: "Daily statistics" });
+  await expect(table.getByRole("row")).toHaveCount(366);
+
+  // Days later the lookup has left the 7-day range but stays in the year; the daily snapshot fills the chart.
+  await advanceClock(share, 9 * 24 * 3600);
+  await runScheduledActions(share);
+  const later = await share.page(browser, "admin");
+  await later.goto("/admin?range=7");
+  await expect(
+    later.getByRole("region", { name: "Lookups in 7 days" }),
+  ).toContainText("—");
+  await later.goto("/admin?range=365");
+  await expect(
+    later.getByRole("region", { name: "Lookups in 365 days" }),
+  ).toContainText("80%");
+  const phone = await share.page(browser, "admin", { viewport: PHONE });
+  await phone.goto("/admin");
+  await expect(
+    phone.getByRole("region", { name: "Lookups in 30 days" }),
+  ).toBeVisible();
+  await snapshot(phone, "dashboard-30-days", 390);
+
+  // Other roles get no dashboard.
+  const reader = await share.page(browser, "reader");
+  await reader.goto("/admin");
+  await expect(reader.getByRole("list", { name: "System health" })).toHaveCount(
+    0,
+  );
+});
+
+test("M5-10 the audit log screen filters, pages, and names every event in words", async ({
+  browser,
+  playwright,
+}) => {
+  const anonymous = await playwright.request.newContext({ baseURL: share.url });
+  const failed = await anonymous.post("/api/web/session", {
+    data: {
+      username: share.member("contributor").username,
+      password: "certainly not the password",
+    },
+  });
+  expect(failed.status()).toBe(401);
+  const api = await share.api("admin");
+  for (let i = 0; i < 55; i++) {
+    const response = await api.patch("/api/web/admin/settings", {
+      data: { values: { "share.name": `Harbor Archive ${i}` } },
+    });
+    expect(response.ok()).toBe(true);
+  }
+
+  const admin = await share.page(browser, "admin");
+  await admin.goto("/admin/audit-log");
+  await expect(
+    admin.getByRole("heading", { name: "Audit log", level: 1 }),
+  ).toBeVisible();
+  await expect(admin.getByText(/kept for 90 days/)).toBeVisible();
+  const table = admin.getByRole("table", { name: "Audit log entries" });
+  await expect(table.getByRole("row")).toHaveCount(51);
+  // No edit or delete controls on entries.
+  await expect(table.getByRole("button")).toHaveCount(0);
+  await expect(table.getByRole("link")).toHaveCount(0);
+  await snapshot(admin, "audit-log", 1360);
+
+  // Paging through older entries and back.
+  await admin.getByRole("button", { name: "Older entries" }).click();
+  await expect(admin.getByText("Page 2")).toBeVisible();
+  await expect(
+    table.getByRole("row").filter({ hasText: "Failed sign-in" }),
+  ).toHaveCount(1);
+  const failedRow = table
+    .getByRole("row")
+    .filter({ hasText: "Failed sign-in" });
+  await expect(failedRow).toContainText("Security");
+  await expect(failedRow.locator("code").last()).toHaveText(
+    /\d+\.\d+\.\d+\.\d+|:/,
+  );
+  await admin.getByRole("button", { name: "Newer entries" }).click();
+  await expect(admin.getByText("Page 1")).toBeVisible();
+
+  // Filters: category, then the affected account.
+  await admin.getByLabel("Category").selectOption({ label: "Security" });
+  await admin.getByRole("button", { name: "Apply filters" }).click();
+  await expect(admin).toHaveURL(/category=security/);
+  await expect(
+    table.getByRole("row").filter({ hasText: "Setting changed" }),
+  ).toHaveCount(0);
+  await expect(
+    table.getByRole("row").filter({ hasText: "Failed sign-in" }),
+  ).toHaveCount(1);
+  await admin.getByRole("button", { name: "Clear" }).click();
+  await admin
+    .getByLabel("Affected account")
+    .fill(share.member("contributor").username);
+  await admin.getByRole("button", { name: "Apply filters" }).click();
+  await expect(admin).toHaveURL(/account=/);
+  await expect(
+    table.getByRole("row").filter({ hasText: "Failed sign-in" }),
+  ).toHaveCount(1);
+  await expect(
+    table.getByRole("row").filter({ hasText: "Setting changed" }),
+  ).toHaveCount(0);
+
+  // Every action in the filter has a readable name, never a code.
+  const options = await admin
+    .getByLabel("Action")
+    .locator("option")
+    .allTextContents();
+  expect(options.length).toBeGreaterThan(40);
+  for (const option of options) expect(option).not.toMatch(/[._]/);
+
+  const phone = await share.page(browser, "admin", { viewport: PHONE });
+  await phone.goto("/admin/audit-log");
+  await expect(
+    phone.getByRole("heading", { name: "Audit log", level: 1 }),
+  ).toBeVisible();
+  await snapshot(phone, "audit-log", 390);
+  await anonymous.dispose();
+});

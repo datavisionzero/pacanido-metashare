@@ -9,6 +9,12 @@
   background: var(--color-surface);
 }
 
+/* Native date inputs have an intrinsic width; let them shrink to their column. */
+.audit-filters .input-wrap,
+.audit-filters .input {
+  min-width: 0;
+}
+
 .audit-filter-actions {
   display: flex;
   flex-wrap: wrap;
@@ -76,8 +82,10 @@
   }
 }
 
+/* Two narrow columns on phones keep the first entries close to the top of the screen. */
 @media (max-width: 690px) {
   .audit-filters {
-    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
   }
 }

@@ -140,9 +140,20 @@ export function TrendChart({
                 ),
               )
             : segments.map((d) => <path key={d} className="trend-chart-line" d={d} />)}
-          {!bars && count === 1 && values[0] !== null && values[0] !== undefined && (
-            <circle className="trend-chart-dot" cx={x(0)} cy={y(values[0])} r={4} />
-          )}
+          {!bars &&
+            values.map((v, i) =>
+              // A day whose neighbours have no data draws no line, so it gets a dot of its own.
+              v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? (
+                <circle
+                  key={days[i]}
+                  className="trend-chart-dot"
+                  data-testid="trend-chart-point"
+                  cx={x(i)}
+                  cy={y(v)}
+                  r={4}
+                />
+              ) : null,
+            )}
           {hover !== null && (
             <g>
               <line
