@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { ArrowLeft, FileQuestion, PenLine, Undo2 } from 'lucide-react';
-import { isApiError, useSubmission, useWithdrawSubmission } from '../../api';
+import { Link, useNavigate, useParams } from 'react-router';
+import { ArrowLeft, Copy, FileQuestion, PenLine, Undo2 } from 'lucide-react';
+import {
+  isApiError,
+  useCopySubmission,
+  useSubmission,
+  useWithdrawSubmission,
+  type SubmissionDetail,
+} from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
   Badge,
@@ -14,30 +20,26 @@ import {
   ServiceFailureState,
   useToast,
 } from '../../components';
-import { formatDateTime } from '../../lib/format';
-import { recordPath, submissionPath, typeLabel } from '../../lib/records';
+import { formatDateTime, formatRelative } from '../../lib/format';
+import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
+import {
+  awaitingCorrections,
+  canCopy,
+  closedReasonText,
+  reviewReasonText,
+  timerState,
+} from '../review/reviewState';
+import { CommentThread } from './CommentThread';
 import { ProposalComparison } from './comparison';
 import { comparisonNames } from './comparisonData';
 import { DuplicateReview } from './DuplicateReview';
-import { SUBMISSION_STATUS } from './submissionStatus';
+import { submissionBadge } from './submissionStatus';
 import './Contributions.css';
 
-const NEXT_STEP = {
-  pending:
-    'A Moderator or Administrator reviews it next and decides all its records together. The catalog stays unchanged until it is approved. You can revise or withdraw it meanwhile.',
-  approved: 'The changes are published.',
-  rejected: 'Nothing from this submission was published.',
-  withdrawn: 'You withdrew it. Nothing was published and its records are no longer locked.',
-  closed: 'It was closed without a decision. Nothing was published.',
-} as const;
-
-/** One of the member's own submissions with its status, decision, revisions, and comparison. */
+/** One of the member's own submissions with its status, feedback, deadlines, revisions, and comparison. */
 export function SubmissionPage() {
   const { submissionId = '' } = useParams();
   const submission = useSubmission(submissionId);
-  const withdraw = useWithdrawSubmission();
-  const toast = useToast();
-  const [confirming, setConfirming] = useState(false);
   const title =
     submission.data?.records[0]?.title || submission.data?.comparison[0]?.title || 'Submission';
   useDocumentTitle(title);
@@ -55,7 +57,9 @@ export function SubmissionPage() {
               Go to My contributions
             </ButtonLink>
           }
-        />
+        >
+          <p>Unsuccessful submissions are deleted 30 days after they end.</p>
+        </EmptyState>
       );
     }
     return (
@@ -67,21 +71,49 @@ export function SubmissionPage() {
       />
     );
   }
+  return <SubmissionBody data={submission.data} title={title} />;
+}
 
-  const data = submission.data;
-  const status = SUBMISSION_STATUS[data.status];
-  const reviewer = data.decision?.reviewer?.username;
+function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string }) {
+  const withdraw = useWithdrawSubmission();
+  const copy = useCopySubmission();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const badge = submissionBadge(data);
   const pending = data.status === 'pending';
+  const corrections = awaitingCorrections(data);
   const recordIds = new Map(
     data.records.filter((record) => record.recordId).map((record) => [record.ref, record.recordId]),
   );
   const nameOf = comparisonNames(data.comparison, null, data.items);
   const revisions = data.revisions ?? [];
 
+  const copyToDraft = () =>
+    copy.mutate(data.id, {
+      onSuccess: (draft) => {
+        toast.show({ message: 'Copied into a new private draft.' });
+        void navigate(draftPath(draft.id));
+      },
+      onError: (error) =>
+        toast.show({
+          tone: 'danger',
+          message: isApiError(error)
+            ? error.message
+            : 'The submission could not be copied. Try again.',
+        }),
+    });
+
   return (
     <div className="page page-narrow">
       <Link
-        to={pending ? '/contributions?tab=pending' : '/contributions?tab=history'}
+        to={
+          corrections
+            ? '/contributions?tab=changes'
+            : pending
+              ? '/contributions?tab=pending'
+              : '/contributions?tab=history'
+        }
         className="back-link"
       >
         <ArrowLeft aria-hidden="true" />
@@ -90,31 +122,19 @@ export function SubmissionPage() {
       <div className="page-heading">
         <h1>{title}</h1>
         <p>
-          <Badge tone={status.tone}>{status.label}</Badge> Submitted{' '}
+          <Badge tone={badge.tone}>{badge.label}</Badge> Submitted{' '}
           {formatDateTime(data.submittedAt)}
           {data.revision > 1 && ` · Revision ${data.revision}`}
-          {data.decidedAt && ` · ${pending ? '' : 'Closed'} ${formatDateTime(data.decidedAt)}`}
+          {data.decidedAt && !pending && ` · Ended ${formatDateTime(data.decidedAt)}`}
         </p>
       </div>
 
-      {data.status === 'rejected' ? (
-        <Notice tone="danger" title={`Rejected${reviewer ? ` by ${reviewer}` : ''}`}>
-          {data.decision?.reason ? `Reason: ${data.decision.reason}` : 'No reason was given.'}{' '}
-          {NEXT_STEP.rejected}
-        </Notice>
-      ) : data.status === 'approved' ? (
-        <Notice tone="success" title={`Approved${reviewer ? ` by ${reviewer}` : ''}`}>
-          {NEXT_STEP.approved}
-          {data.decision?.comment && <> Comment: {data.decision.comment}</>}
-        </Notice>
-      ) : (
-        <Notice tone="info">{NEXT_STEP[data.status]}</Notice>
-      )}
+      <StatusNotice data={data} />
 
       {pending && (
         <div className="row">
           <ButtonLink to={`${submissionPath(data.id)}/revise`} variant="primary" icon={<PenLine />}>
-            Revise
+            {corrections ? 'Revise and resubmit' : 'Revise'}
           </ButtonLink>
           <Button
             variant="secondary"
@@ -127,6 +147,27 @@ export function SubmissionPage() {
             Withdraw
           </Button>
         </div>
+      )}
+
+      {canCopy(data) && (
+        <Notice
+          tone="info"
+          title={
+            data.retainedUntil ? `Kept until ${formatDateTime(data.retainedUntil)}` : undefined
+          }
+          actions={
+            <Button size="small" icon={<Copy />} loading={copy.isPending} onClick={copyToDraft}>
+              Copy to a new draft
+            </Button>
+          }
+        >
+          {data.retainedUntil
+            ? `This submission and its feedback are deleted ${formatRelative(data.retainedUntil)}. `
+            : ''}
+          Copy it into a private draft to correct it and submit it again. The draft reserves no
+          records, and a new submission always needs a fresh decision by a reviewer. This decision
+          and its comments stay here.
+        </Notice>
       )}
 
       {(data.duplicates?.length ?? 0) > 0 && (
@@ -161,6 +202,15 @@ export function SubmissionPage() {
         </section>
       )}
 
+      <CommentThread
+        submissionId={data.id}
+        asReviewer={false}
+        currentRevision={data.revision}
+        records={data.records}
+        canWrite={pending}
+        headingId="submission-comments"
+      />
+
       <ConfirmDialog
         open={confirming}
         title="Withdraw this submission?"
@@ -191,8 +241,114 @@ export function SubmissionPage() {
             </li>
           ))}
         </ul>
-        <p>The records are unlocked so anyone can edit them again.</p>
+        <p>
+          The records are unlocked so anyone can edit them again. You can copy the work into a new
+          draft for 30 days.
+        </p>
       </ConfirmDialog>
     </div>
   );
+}
+
+/** What happened to the submission and what comes next, with the reviewer's words where there are any. */
+function StatusNotice({ data }: { data: SubmissionDetail }) {
+  const reviewer = data.decision?.reviewer?.username;
+  switch (data.status) {
+    case 'pending': {
+      if (awaitingCorrections(data)) {
+        const request = data.changesRequested;
+        const closeAt = data.correctionCloseAt;
+        return (
+          <Notice
+            tone="warning"
+            title={`Changes requested${request?.reviewer ? ` by ${request.reviewer.username}` : ''}`}
+          >
+            {request && <p className="decision-reason">{request.reason}</p>}
+            <p>
+              {closeAt
+                ? `Send a revision by ${formatDateTime(closeAt)} (${formatRelative(closeAt)}). `
+                : 'Send a revision. '}
+              Otherwise the submission closes without publishing anything and its records are
+              unlocked. Saving work elsewhere does not extend the deadline. Answering the comments
+              is optional.
+            </p>
+          </Notice>
+        );
+      }
+      const timer = timerState(data);
+      return (
+        <>
+          <Notice
+            tone="info"
+            title={timer.kind === 'automatic' ? timer.label : 'Waiting for a reviewer'}
+          >
+            {timer.kind === 'automatic'
+              ? `It is published automatically on ${timer.at} unless a reviewer intervenes first. Revising it starts the waiting period again.`
+              : `${reviewReasonText(data.reviewReason, true)} Manual review has no time limit.`}{' '}
+            The catalog stays unchanged until it is approved. You can revise or withdraw it
+            meanwhile.
+          </Notice>
+          {data.issues && data.issues.issues.length > 0 && (
+            <Notice tone="warning" title="The catalog changed under this submission">
+              <ul className="message-list">
+                {data.issues.issues.map((issue, index) => (
+                  <li key={`${issue.code}-${index}`}>{issue.message}</li>
+                ))}
+              </ul>
+              <p>Revise it to resolve the problem, or withdraw it.</p>
+            </Notice>
+          )}
+          {data.changesRequested && (
+            <section className="stack" aria-label="Earlier feedback">
+              <p className="text-meta">
+                Feedback on an earlier revision from{' '}
+                {data.changesRequested.reviewer?.username ?? 'a reviewer'},{' '}
+                {formatDateTime(data.changesRequested.at)}:
+              </p>
+              <p className="decision-reason">{data.changesRequested.reason}</p>
+            </section>
+          )}
+        </>
+      );
+    }
+    case 'approved':
+      return (
+        <Notice
+          tone="success"
+          title={
+            data.decision?.kind === 'automatic'
+              ? 'Approved automatically'
+              : `Approved${reviewer ? ` by ${reviewer}` : ''}`
+          }
+        >
+          The changes are published.
+          {data.decision?.comment && <> Comment: {data.decision.comment}</>}
+        </Notice>
+      );
+    case 'rejected':
+      return (
+        <Notice tone="danger" title={`Rejected${reviewer ? ` by ${reviewer}` : ''}`}>
+          {data.decision?.reason ? `Reason: ${data.decision.reason}` : 'No reason was given.'}{' '}
+          Nothing from this submission was published.
+        </Notice>
+      );
+    case 'withdrawn':
+      return (
+        <Notice tone="info">
+          You withdrew it. Nothing was published and its records are no longer locked.
+        </Notice>
+      );
+    case 'closed': {
+      const deadline = data.closedReason === 'correction_deadline';
+      return (
+        <Notice tone={deadline ? 'warning' : 'info'} title="Closed">
+          {deadline
+            ? 'No revision arrived before the correction deadline, so it closed. '
+            : `${closedReasonText(data.closedReason) ?? 'It was closed without a decision.'} `}
+          {data.decision?.reason && <>Reason: {data.decision.reason} </>}
+          Nothing was published and its records are unlocked.
+        </Notice>
+      );
+    }
+  }
 }

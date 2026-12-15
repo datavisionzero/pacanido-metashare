@@ -148,7 +148,7 @@ test('M2-11 a new person like a published one needs an explanation that the revi
   const admin = await share.page(browser, 'admin');
   await admin.goto('/review/submissions');
   const row = admin.getByRole('row').filter({ hasText: 'Night Ferry' });
-  await expect(row.getByText('Potential duplicate')).toBeVisible();
+  await expect(row.getByText('Potential duplicate', { exact: true })).toBeVisible();
   await row.getByRole('link', { name: 'Night Ferry' }).click();
   const flag = admin.getByRole('region', { name: '“Mara Lind” may be a duplicate' });
   await expect(flag.getByText('A different performer who shares the name.')).toBeVisible();

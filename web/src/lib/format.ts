@@ -80,3 +80,29 @@ export function formatDuration(totalSeconds: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * The distance to a moment as a short English phrase, such as "in 5 hours", "in 2 days", or "3 minutes ago". Rounds
+ * to the nearest minute below an hour, to the nearest hour below two days, and to whole days beyond.
+ */
+export function formatRelative(value: string | null | undefined, now: number = Date.now()): string {
+  const date = parse(value);
+  if (!date) return '—';
+  const delta = date.getTime() - now;
+  const distance = Math.abs(delta);
+  let phrase: string;
+  if (distance < MINUTE) return delta >= 0 ? 'in less than a minute' : 'less than a minute ago';
+  if (distance < HOUR) phrase = formatCount(Math.round(distance / MINUTE), 'minute');
+  else if (distance < 2 * DAY) phrase = formatCount(Math.round(distance / HOUR), 'hour');
+  else phrase = formatCount(Math.round(distance / DAY), 'day');
+  return delta >= 0 ? `in ${phrase}` : `${phrase} ago`;
+}
+
+/** A deadline in relative and absolute form, for example "in 5 hours (Dec 15, 2026, 3:00 PM UTC)". */
+export function formatDeadline(value: string | null | undefined, now: number = Date.now()): string {
+  return `${formatRelative(value, now)} (${formatDateTime(value)})`;
+}

@@ -200,3 +200,20 @@ export function useWithdrawSubmission() {
     },
   });
 }
+
+/**
+ * Copies a rejected, closed, or withdrawn submission into a new private draft during its retention period. The
+ * draft reserves no records; submitting it again needs a new manual decision.
+ */
+export function useCopySubmission() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (submissionId: string) => api.copySubmissionToDraft(submissionId),
+    onSuccess: (draft: Draft) => {
+      queryClient.setQueryData(queryKeys.draft(draft.id), draft);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home });
+    },
+  });
+}

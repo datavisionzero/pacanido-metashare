@@ -147,7 +147,8 @@ describe('browse', () => {
     calls.length = 0;
     renderApp('/browse/videos');
     expect(await screen.findByLabelText('Per page')).toHaveValue('100');
-    expect(new URLSearchParams(calls.at(-1)?.query).get('pageSize')).toBe('100');
+    const catalogCalls = calls.filter((call) => call.path.includes('/catalog/'));
+    expect(new URLSearchParams(catalogCalls.at(-1)?.query).get('pageSize')).toBe('100');
   });
 
   it('distinguishes an empty share from a search without results', async () => {

@@ -146,6 +146,8 @@ kbd {
 /* Page layout helpers shared by screens. */
 .page {
   display: grid;
+  /* One column that may shrink below its content, so a wide row (tabs, tables) scrolls inside itself. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   align-content: start;
   min-width: 0;

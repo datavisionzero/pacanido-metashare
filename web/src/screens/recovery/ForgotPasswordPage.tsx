@@ -11,6 +11,7 @@ import {
   tooManyAttemptsMessage,
 } from '../account/security/securityMessages';
 import { PASSWORD_RESET_NOTICE, signInNoticeState } from '../signin/signInNotice';
+import { emailRecoveryOffered } from './recoveryOptions';
 import './Recovery.css';
 
 type Method = 'email' | 'code';
@@ -31,7 +32,7 @@ export function ResetConsequences() {
 export function ForgotPasswordPage() {
   useDocumentTitle('Reset your password');
   const share = useShare();
-  const emailOffered = share.emailPolicy !== 'disabled';
+  const emailOffered = emailRecoveryOffered(share);
   const [method, setMethod] = useState<Method>(emailOffered ? 'email' : 'code');
 
   return (

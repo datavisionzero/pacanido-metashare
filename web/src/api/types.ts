@@ -18,6 +18,11 @@ export interface ShareInfo {
   registration: RegistrationMode;
   emailPolicy: EmailPolicy;
   artworkEnabled: boolean;
+  /**
+   * Whether a password reset link can be emailed: delivery works and the email policy is not disabled. Absent from
+   * older servers, which offer the email option whenever the policy allows addresses.
+   */
+  emailRecoveryAvailable?: boolean;
 }
 
 export interface Member {
@@ -465,6 +470,16 @@ export interface Preview {
   conflicts?: MergeConflict[] | null;
   duplicates?: DuplicateFlag[] | null;
   linkedRecords?: Record<string, LinkedRecord> | null;
+  /** What confirming will do under the current review policy. Absent from older servers. */
+  review?: ReviewRoute | null;
+}
+
+/** `publish_directly`, `timed_approval` after `automaticApprovalHours`, or `manual_decision`, with the reason. */
+export interface ReviewRoute {
+  route: 'publish_directly' | 'timed_approval' | 'manual_decision';
+  reason: string;
+  automaticApprovalHours?: number | null;
+  noEligibleReviewer?: boolean;
 }
 
 /** Direct publication creates no submission; it returns the published record ID per reference. */
@@ -489,6 +504,9 @@ export interface SubmissionDecision {
   comment?: string | null;
 }
 
+/** Where an open submission stands: waiting for a reviewer, or returned to its author for corrections. */
+export type SubmissionPhase = 'awaiting_review' | 'awaiting_corrections';
+
 export interface Submission {
   id: string;
   status: SubmissionStatus;
@@ -498,7 +516,40 @@ export interface Submission {
   records: SubmissionRecord[];
   decision?: SubmissionDecision | null;
   hasPotentialDuplicates?: boolean;
+  /** Why a submission ended without a decision, for example `correction_deadline` or `withdrawn`. */
   closedReason?: string | null;
+  phase?: SubmissionPhase;
+  /** Why a pending submission needs a manual decision, or `automatic_approval`. A stable code. */
+  reviewReason?: string | null;
+  /** The stored deadline of an automatic approval. */
+  automaticApprovalAt?: string | null;
+  correctionRemindAt?: string | null;
+  correctionCloseAt?: string | null;
+  /** When an unsuccessful submission is deleted. Absent while it is open or after approval. */
+  retainedUntil?: string | null;
+}
+
+/** The latest request for changes: the reviewer's reason and how often changes were requested. */
+export interface ChangesRequested {
+  reason: string;
+  reviewer?: MemberRef | null;
+  at: string;
+  count: number;
+}
+
+/** A problem found when the catalog changed under an open submission. */
+export interface ReviewIssue {
+  code: string;
+  message: string;
+  ref?: string | null;
+  field?: string | null;
+  recordIds?: string[] | null;
+}
+
+export interface ReviewIssues {
+  issues: ReviewIssue[];
+  /** What the author may do next, such as `revise` and `withdraw`. */
+  nextSteps: string[];
 }
 
 export interface SubmissionList {
@@ -516,6 +567,8 @@ export interface SubmissionDetail extends Submission {
   items?: ProposalItem[];
   duplicates?: DuplicateFlag[];
   revisions?: RevisionSummary[];
+  changesRequested?: ChangesRequested | null;
+  issues?: ReviewIssues | null;
 }
 
 export type LimitKind =
@@ -559,11 +612,88 @@ export interface ReviewQueueItem {
   revision: number;
   records: SubmissionRecord[];
   hasPotentialDuplicates?: boolean;
+  phase?: SubmissionPhase;
+  /** Whether it waits for a manual decision. */
+  manualReview?: boolean;
+  reviewReason?: string | null;
+  automaticApprovalAt?: string | null;
+  isResubmission?: boolean;
+  preferredReviewer?: MemberRef | null;
+  /** Who is reviewing the current revision right now. */
+  reviewers?: MemberRef[] | null;
+  correctionCloseAt?: string | null;
+  updatedAt?: string;
+  /** False for the reviewer's own submission. */
+  canDecide?: boolean;
+}
+
+export type QueueSort = 'default' | 'submitted_asc' | 'submitted_desc';
+export type QueuePhase = 'awaiting_review' | 'awaiting_corrections' | 'all';
+
+/** A reviewer's saved sort order and filters. Absent values mean no filter. */
+export interface QueuePreferences {
+  sort?: QueueSort | null;
+  contributor?: string | null;
+  recordType?: RecordType | null;
+  submittedFrom?: string | null;
+  submittedTo?: string | null;
+  potentialDuplicates?: boolean | null;
+  resubmission?: boolean | null;
+  manualReview?: boolean | null;
+  phase?: QueuePhase | null;
+}
+
+export interface QueueWarning {
+  code: string;
+  message: string;
+  count: number;
 }
 
 export interface ReviewQueue {
   items: ReviewQueueItem[];
   total: number;
+  /** The filters the server applied: the request's, or the reviewer's saved preferences. */
+  applied?: QueuePreferences | null;
+  warnings?: QueueWarning[] | null;
+}
+
+/** What a targeted comment refers to: an affected record and optionally a field or item. */
+export interface CommentTarget {
+  ref: string;
+  field?: string | null;
+  item?: string | null;
+}
+
+export interface SubmissionComment {
+  id: string;
+  /** The revision the comment was written on. */
+  revision: number;
+  /** `comment`, `changes_requested`, or `closure`. */
+  kind: string;
+  author: MemberRef;
+  byContributor: boolean;
+  parentId?: string | null;
+  target?: CommentTarget | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface CommentList {
+  items: SubmissionComment[];
+}
+
+export interface AddCommentRequest {
+  body: string;
+  parentId?: string;
+  target?: CommentTarget;
+}
+
+/** The result of a review decision. */
+export interface DecisionResult {
+  status: SubmissionStatus;
+  recordIds?: Record<string, string> | null;
+  phase?: SubmissionPhase | null;
+  reviewReason?: string | null;
 }
 
 export interface ReviewSubmission {
@@ -581,6 +711,48 @@ export interface ReviewSubmission {
   duplicates?: DuplicateFlag[];
   hasPotentialDuplicates?: boolean;
   linkedRecords?: Record<string, LinkedRecord> | null;
+  phase?: SubmissionPhase;
+  manualReview?: boolean;
+  reviewReason?: string | null;
+  /** The sticky reason that keeps every later revision in manual review. */
+  manualReviewRequirement?: string | null;
+  automaticApprovalAt?: string | null;
+  changesRequested?: ChangesRequested | null;
+  correctionRemindAt?: string | null;
+  correctionCloseAt?: string | null;
+  preferredReviewer?: MemberRef | null;
+  issues?: ReviewIssues | null;
+  reviewers?: MemberRef[] | null;
+  revisions?: RevisionSummary[] | null;
+  closedReason?: string | null;
+  /** No Moderator or Administrator other than the author could decide it right now. */
+  noEligibleReviewer?: boolean;
+}
+
+// ---- Notifications ----
+
+export interface AppNotification {
+  id: string;
+  /** A stable notification type such as `submission_changes_requested`. */
+  kind: string;
+  subjectType?: string | null;
+  subjectId?: string | null;
+  /** The path in the web app the notification opens, or null. */
+  link?: string | null;
+  /** IDs, kinds, times, and counts. Never proposal content. */
+  data?: Record<string, unknown> | null;
+  createdAt: string;
+  readAt?: string | null;
+}
+
+export interface NotificationPage {
+  items: AppNotification[];
+  unread: number;
+  nextCursor?: string | null;
+}
+
+export interface UnreadCount {
+  unread: number;
 }
 
 export interface ApproveResult {

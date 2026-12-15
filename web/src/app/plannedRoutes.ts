@@ -20,12 +20,6 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'reader',
   },
   {
-    path: 'notifications',
-    title: 'Notifications',
-    purpose: 'Updates on your submissions, reports, and community announcements.',
-    minRole: 'reader',
-  },
-  {
     path: 'review/hash-reports/*',
     title: 'Hash reports',
     purpose: 'Resolve reports of incorrect file matches.',

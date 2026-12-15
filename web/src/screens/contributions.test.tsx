@@ -619,9 +619,8 @@ describe('review', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
 
     expect(await screen.findByText('Your decision was not applied')).toBeInTheDocument();
-    expect(
-      screen.getByText(/This submission was already approved\. No further decision is possible\./),
-    ).toBeInTheDocument();
     expect(screen.getByText(/It was approved by mia\./)).toBeInTheDocument();
+    // The typed reason survives the refused decision.
+    expect(screen.getByText('Duplicate.')).toBeInTheDocument();
   });
 });

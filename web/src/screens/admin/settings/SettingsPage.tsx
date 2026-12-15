@@ -59,6 +59,10 @@ const GROUP_INTROS: Record<string, string> = {
   landing:
     'What signed-out visitors see beside the sign-in form. By default they see only the name and logo.',
   moderation: 'How catalog changes and file matches are published.',
+  contributions:
+    'How much unpublished work one member can hold. Lowering a limit affects new submissions only; existing work stays.',
+  review:
+    'Timed automatic approval and the deadlines for requested corrections. A change applies to future submissions and requests; deadlines already set keep their time.',
   security:
     'Who must use two-factor authentication, and how long members can cancel an account deletion. After a stricter policy, members it newly covers must set up two-factor authentication at their next request before they can continue.',
   audit: 'How long the audit log keeps each entry.',
@@ -296,6 +300,18 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     warning={warningsFor(setting.key).join(' ') || undefined}
                   />
                 ))}
+                {group.id === 'review' && (
+                  <p className="text-meta">
+                    Direct publication for trusted roles is under{' '}
+                    {settings.groups.some((item) => item.id === 'moderation') ? (
+                      <a href="#settings-moderation">Moderation</a>
+                    ) : (
+                      'Moderation'
+                    )}
+                    . Manual reviews have no time limit. Drafts and unsuccessful submissions are
+                    always kept for 30 days, with a reminder seven days before deletion.
+                  </p>
+                )}
                 {group.id === 'landing' && (
                   <p className="text-meta">
                     Visitors see only published documents. Write and publish them in{' '}

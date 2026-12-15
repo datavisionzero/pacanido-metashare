@@ -16,7 +16,16 @@ export const queryKeys = {
   submissions: ['contributions', 'submissions'] as const,
   submission: (id: string) => ['contributions', 'submissions', id] as const,
   reviewQueue: ['review', 'submissions'] as const,
+  reviewQueueLists: ['review', 'submissions', 'list'] as const,
+  reviewQueueList: (query: object) => ['review', 'submissions', 'list', query] as const,
   reviewSubmission: (id: string) => ['review', 'submissions', id] as const,
+  reviewPreferences: ['review', 'preferences'] as const,
+  /** The thread of a submission, by viewpoint: the author's or a reviewer's. */
+  comments: (id: string, asReviewer: boolean) =>
+    ['comments', asReviewer ? 'review' : 'author', id] as const,
+  notifications: ['notifications'] as const,
+  notificationList: (unreadOnly: boolean) => ['notifications', 'list', unreadOnly] as const,
+  unreadCount: ['notifications', 'unread-count'] as const,
 
   // Membership
   account: ['account', 'profile'] as const,

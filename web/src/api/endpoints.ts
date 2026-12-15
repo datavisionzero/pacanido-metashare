@@ -1,6 +1,15 @@
 import { apiRequest } from './client';
 import { paths, withQuery } from './paths';
 import type {
+  AddCommentRequest,
+  AppNotification,
+  CommentList,
+  DecisionResult,
+  MemberRef,
+  NotificationPage,
+  QueuePreferences,
+  SubmissionComment,
+  UnreadCount,
   AddVersionRequest,
   AddVersionResult,
   ApiKeyList,
@@ -142,8 +151,59 @@ export const api = {
     }),
   withdrawSubmission: (id: string) => apiRequest<Submission>('POST', paths.submissionWithdraw(id)),
 
-  getReviewQueue: (signal?: AbortSignal) =>
-    apiRequest<ReviewQueue>('GET', paths.reviewSubmissions, { signal }),
+  copySubmissionToDraft: (id: string) => apiRequest<Draft>('POST', paths.submissionCopy(id)),
+  /** The submission's thread, from the author's viewpoint or a reviewer's. */
+  listComments: (id: string, asReviewer: boolean, signal?: AbortSignal) =>
+    apiRequest<CommentList>(
+      'GET',
+      asReviewer ? paths.reviewComments(id) : paths.submissionComments(id),
+      { signal },
+    ),
+  addComment: (id: string, asReviewer: boolean, body: AddCommentRequest) =>
+    apiRequest<SubmissionComment>(
+      'POST',
+      asReviewer ? paths.reviewComments(id) : paths.submissionComments(id),
+      { body },
+    ),
+
+  /** Without filters the server applies the reviewer's saved preferences. */
+  getReviewQueue: (query: QueuePreferences = {}, signal?: AbortSignal) =>
+    apiRequest<ReviewQueue>('GET', queuePath(query), { signal }),
+  getQueuePreferences: (signal?: AbortSignal) =>
+    apiRequest<QueuePreferences>('GET', paths.reviewPreferences, { signal }),
+  saveQueuePreferences: (preferences: QueuePreferences) =>
+    apiRequest<QueuePreferences>('PUT', paths.reviewPreferences, { body: preferences }),
+  requestChanges: (id: string, revision: number, reason: string) =>
+    apiRequest<DecisionResult>('POST', paths.reviewRequestChanges(id), {
+      body: { revision, reason },
+    }),
+  requireManualReview: (id: string, revision: number) =>
+    apiRequest<DecisionResult>('POST', paths.reviewRequireManual(id), { body: { revision } }),
+  closeSubmission: (id: string, revision: number, reason: string) =>
+    apiRequest<DecisionResult>('POST', paths.reviewClose(id), { body: { revision, reason } }),
+  /** Tells other reviewers that this member is looking at the revision. Returns everyone reviewing it now. */
+  reviewHeartbeat: (id: string, revision: number) =>
+    apiRequest<MemberRef[]>('POST', paths.reviewPresence(id), { body: { revision } }),
+  leaveReview: (id: string) => apiRequest<undefined>('DELETE', paths.reviewPresence(id)),
+
+  listNotifications: (
+    query: { cursor?: string | null; limit?: number; unread?: boolean } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiRequest<NotificationPage>(
+      'GET',
+      withQuery(paths.notifications, {
+        cursor: query.cursor ?? undefined,
+        limit: query.limit,
+        unread: query.unread ? 'true' : undefined,
+      }),
+      { signal },
+    ),
+  getUnreadCount: (signal?: AbortSignal) =>
+    apiRequest<UnreadCount>('GET', paths.notificationsUnreadCount, { signal }),
+  markNotificationRead: (id: AppNotification['id']) =>
+    apiRequest<UnreadCount>('POST', paths.notificationRead(id)),
+  markAllNotificationsRead: () => apiRequest<UnreadCount>('POST', paths.notificationsReadAll),
   getReviewSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<ReviewSubmission>('GET', paths.reviewSubmission(id), { signal }),
   approveSubmission: (id: string, revision: number, comment?: string) =>
@@ -153,6 +213,23 @@ export const api = {
   rejectSubmission: (id: string, revision: number, reason: string) =>
     apiRequest<RejectResult>('POST', paths.reviewReject(id), { body: { revision, reason } }),
 };
+
+/** The queue path with the filters as query parameters. Absent and null values are left out. */
+export function queuePath(query: QueuePreferences): string {
+  const flag = (value: boolean | null | undefined) =>
+    value === true ? 'true' : value === false ? 'false' : undefined;
+  return withQuery(paths.reviewSubmissions, {
+    sort: query.sort,
+    contributor: query.contributor?.trim(),
+    recordType: query.recordType,
+    submittedFrom: query.submittedFrom,
+    submittedTo: query.submittedTo,
+    potentialDuplicates: flag(query.potentialDuplicates),
+    resubmission: flag(query.resubmission),
+    manualReview: flag(query.manualReview),
+    phase: query.phase,
+  });
+}
 
 function catalogPath(collection: CatalogCollection, query: CatalogQuery): string {
   return withQuery(paths.catalog(collection), {

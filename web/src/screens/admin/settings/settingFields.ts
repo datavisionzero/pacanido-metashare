@@ -166,6 +166,37 @@ const KNOWN: Record<string, FieldSpec> = {
       label: 'Trusted roles publish their own catalog edits without review',
     },
   },
+  'contributions.max_open_submissions': {
+    label: 'Open submissions per member',
+    control: { kind: 'number', min: 1 },
+  },
+  'review.automatic_approval.enabled': {
+    label: 'Automatic approval',
+    control: {
+      kind: 'checkbox',
+      label:
+        'Publish eligible submissions when the waiting period ends without a reviewer stepping in',
+    },
+  },
+  'review.automatic_approval.hours': {
+    label: 'Waiting period (hours)',
+    control: { kind: 'number', min: 1, max: 8760 },
+  },
+  'review.automatic_approval.allow_potential_duplicates': {
+    label: 'Potential duplicates',
+    control: {
+      kind: 'checkbox',
+      label: 'Also approve submissions with potential duplicates automatically',
+    },
+  },
+  'review.corrections.reminder_hours': {
+    label: 'Remind the contributor after (hours)',
+    control: { kind: 'number', min: 1, max: 8760 },
+  },
+  'review.corrections.close_hours': {
+    label: 'Close the submission after (hours)',
+    control: { kind: 'number', min: 1, max: 8760 },
+  },
   'matches.minimum_confirmations': {
     label: 'Minimum confirmations',
     control: { kind: 'number', min: 0 },
@@ -354,6 +385,30 @@ export function consequencesOf(
   if (changed('accounts.deletion_grace_days') && grace === 0) {
     result.push(
       'Account deletion becomes immediate and irreversible. Members can no longer cancel a deletion.',
+    );
+  }
+  if (
+    changed('review.automatic_approval.enabled') &&
+    changes['review.automatic_approval.enabled'] === false
+  ) {
+    result.push(
+      'Pending automatic approvals are cancelled at once. Those submissions wait for a manual decision, and switching it on again does not restart their timers.',
+    );
+  }
+  if (
+    changed('review.automatic_approval.allow_potential_duplicates') &&
+    changes['review.automatic_approval.allow_potential_duplicates'] === false
+  ) {
+    result.push(
+      'Pending automatic approvals of submissions with potential duplicates are cancelled at once.',
+    );
+  }
+  if (
+    changed('contributions.direct_publication') &&
+    changes['contributions.direct_publication'] === false
+  ) {
+    result.push(
+      'Trusted Contributors, Moderators, and Administrators need another reviewer’s approval for their own catalog edits. Their pending automatic approvals are cancelled.',
     );
   }
   const retention = changes['audit.retention_days'];
