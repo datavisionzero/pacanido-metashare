@@ -30,7 +30,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
     public const string Version = "0.1.0-rc.29";
     public const string Commit = "daa6daba603aa6730abb2e0ded95e8aec8b38c1e";
 
-    private static int s_nextPort = -1;
+    private static int _nextPort = -1;
 
     private readonly HttpClient _http;
     private readonly string _password;
@@ -278,10 +278,10 @@ public sealed class PacanidoInstance : IAsyncDisposable
     internal static int NextPort()
     {
         var first = int.TryParse(Environment.GetEnvironmentVariable(PortVariable), CultureInfo.InvariantCulture, out var chosen) ? chosen : 5540;
-        Interlocked.CompareExchange(ref s_nextPort, first, -1);
+        Interlocked.CompareExchange(ref _nextPort, first, -1);
         for (var attempt = 0; attempt < 20; attempt++)
         {
-            var port = first + ((Interlocked.Increment(ref s_nextPort) - first - 1) % 20);
+            var port = first + ((Interlocked.Increment(ref _nextPort) - first - 1) % 20);
             try
             {
                 using var probe = new TcpListener(IPAddress.Loopback, port);
