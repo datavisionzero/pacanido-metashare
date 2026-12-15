@@ -5,7 +5,6 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
-using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Notifications;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,7 +39,7 @@ public sealed record CommentList(IReadOnlyList<CommentView> Items);
 /// acknowledgment of them. A reviewer's comment notifies the author; the author's reply notifies the reviewers taking
 /// part in the thread, or all eligible reviewers when none has yet.
 /// </summary>
-public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ReviewPolicyService policy, INotifier notifier)
+public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ReviewPolicyService policy, INotifier notifier, MemberReferences members)
 {
     public const int MaxFieldLength = 100;
     public const int MaxItemLength = 200;
@@ -53,7 +52,7 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
             .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
         var memberIds = comments.Where(c => c.AuthorId is not null).Select(c => c.AuthorId!.Value).Distinct().ToArray();
-        var names = await db.Set<MemberEntity>().AsNoTracking().Where(m => memberIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
+        var names = await members.LoadAsync(memberIds, cancellationToken);
         return new CommentList([.. comments.Select(c => ViewOf(c, submission, names))]);
     }
 
@@ -128,7 +127,7 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
         }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        var names = new Dictionary<Guid, string> { [actor.MemberId] = await db.Set<MemberEntity>().Where(m => m.Id == actor.MemberId).Select(m => m.Username).SingleAsync(cancellationToken) };
+        var names = await members.LoadAsync([actor.MemberId], cancellationToken);
         return ViewOf(comment, submission, names);
     }
 
@@ -177,11 +176,11 @@ public sealed class SubmissionCommentService(MetashareDbContext db, TimeProvider
         return new CommentTarget(reference, field, item);
     }
 
-    private static CommentView ViewOf(SubmissionCommentEntity c, SubmissionEntity submission, IReadOnlyDictionary<Guid, string> names) => new(
+    private static CommentView ViewOf(SubmissionCommentEntity c, SubmissionEntity submission, MemberRefs names) => new(
         c.Id,
         c.Revision,
         c.Kind,
-        new MemberRef(c.AuthorId is { } id ? names.GetValueOrDefault(id, SubmissionViews.DeletedUser) : SubmissionViews.DeletedUser),
+        names.Of(c.AuthorId) ?? MemberRefs.Deleted,
         c.AuthorId == submission.AuthorId,
         c.ParentId,
         c.TargetRef is null ? null : new CommentTarget(c.TargetRef, c.TargetField, c.TargetItem),

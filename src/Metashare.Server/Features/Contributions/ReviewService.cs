@@ -31,7 +31,8 @@ public sealed class ReviewService(
     ReviewPolicyService policy,
     SubmissionTimers timers,
     INotifier notifier,
-    OpenSubmissionRecheck recheck)
+    OpenSubmissionRecheck recheck,
+    MemberReferences members)
 {
     public const string OwnSubmission = "own_submission";
     public const string AwaitingCorrections = "awaiting_corrections";
@@ -112,7 +113,7 @@ public sealed class ReviewService(
     {
         RequireTransaction();
         var now = clock.GetUtcNow();
-        var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
+        var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken);
         if (kind != RevisionKinds.Manual && ReviewActionKinds.ForItems(views.Proposal(submission)).Any(ReviewActionKinds.RequiresManualDecision))
         {
             // Reactivations and archival and reassignment requests never pass on a timer, whatever the settings say.

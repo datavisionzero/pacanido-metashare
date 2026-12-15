@@ -7,16 +7,22 @@ using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Contributions;
 using Metashare.Server.Features.Images;
-using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Catalog;
 
 public sealed record LinkedRecordRef(string Id, string Name);
 
-public sealed record VideoSummary(string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount);
+/// <summary>A video in a list; <c>coverImageId</c> is null without a visible cover or while artwork is switched off.</summary>
+public sealed record VideoSummary(string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount, string? CoverImageId = null);
 
 public sealed record NamedSummary(string Id, string Name);
+
+/// <summary>A person in a list; <c>portraitImageId</c> is null without a visible portrait or while artwork is switched off.</summary>
+public sealed record PersonSummary(string Id, string Name, string? PortraitImageId);
+
+/// <summary>A studio in a list; <c>logoImageId</c> is null without a visible logo or while artwork is switched off.</summary>
+public sealed record StudioSummary(string Id, string Name, string? LogoImageId);
 
 public sealed record CatalogPage(IReadOnlyList<object> Items, int Total, int Page, int PageSize);
 
@@ -50,7 +56,7 @@ public sealed record RecordDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ConfirmationThreshold = null);
 
 /// <summary>The published catalog for signed-in members: paged lists with search and sorting, and record details.</summary>
-public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects)
+public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries queries, PublishedArtwork artwork, Merges.RecordRedirects redirects, MemberReferences members)
 {
     public static readonly IReadOnlyList<int> PageSizes = [25, 50, 100];
     public const int DefaultPageSize = 50;
@@ -106,14 +112,24 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         }
 
         IReadOnlyList<object> items;
+        var images = await artwork.ListImagesAsync(rows, cancellationToken);
         if (type == RecordType.Video)
         {
             var versions = await queries.LoadVersionsAsync([.. rows.Select(r => r.Id)], cancellationToken);
-            items = [.. rows.Select(r => (object)VideoSummaryOf(r, versions[r.Id].Count()))];
+            items = [.. rows.Select(r => (object)(VideoSummaryOf(r, versions[r.Id].Count()) with { CoverImageId = images.GetValueOrDefault(r.Id) }))];
         }
         else
         {
-            items = [.. rows.Select(r => (object)new NamedSummary(r.Id, RecordDocuments.Deserialize(type, r.Document).Label))];
+            items = [.. rows.Select(r =>
+            {
+                var name = RecordDocuments.Deserialize(type, r.Document).Label;
+                return type switch
+                {
+                    RecordType.Person => (object)new PersonSummary(r.Id, name, images.GetValueOrDefault(r.Id)),
+                    RecordType.Studio => new StudioSummary(r.Id, name, images.GetValueOrDefault(r.Id)),
+                    _ => new NamedSummary(r.Id, name),
+                };
+            })];
         }
         return new CatalogPage(items, total, number, size);
     }
@@ -158,11 +174,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         var locked = await db.Set<RecordLockEntity>().AnyAsync(l => l.RecordId == record.Id, cancellationToken);
         var revision = await db.Set<RecordRevisionEntity>().AsNoTracking()
             .SingleAsync(r => r.RecordId == record.Id && r.Revision == record.Revision, cancellationToken);
-        var people = new[] { revision.AuthorId, revision.ReviewerId }.OfType<Guid>().ToArray();
-        var names = await db.Set<MemberEntity>().AsNoTracking()
-            .Where(m => people.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-        MemberRef? Ref(Guid? memberId) => memberId is { } value ? new MemberRef(names.GetValueOrDefault(value, SubmissionViews.DeletedUser)) : null;
+        var names = await members.LoadAsync([revision.AuthorId, revision.ReviewerId], cancellationToken);
+        MemberRef? Ref(Guid? memberId) => names.Of(memberId);
 
         return new RecordDetail(
             record.Id,

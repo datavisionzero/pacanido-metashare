@@ -9,7 +9,6 @@ using Metashare.Server.Data;
 using Metashare.Server.Features.Archive;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
-using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Notifications;
 using Microsoft.EntityFrameworkCore;
 
@@ -121,7 +120,8 @@ public sealed class HashReviewService(
     ArchiveService archive,
     CatalogQueries queries,
     OpenSubmissionRecheck recheck,
-    INotifier notifier)
+    INotifier notifier,
+    MemberReferences members)
 {
     public const string NoOpenReports = "no_open_reports";
     public const string ReportObsolete = "report_obsolete";
@@ -160,9 +160,8 @@ public sealed class HashReviewService(
         var version = (await VersionsAsync([association], cancellationToken))[(association.VideoId, association.VersionId)];
         var videoIds = reports.Select(r => r.SuggestedVideoId).OfType<string>().Append(association.VideoId);
         var videos = await VideosAsync(videoIds, cancellationToken);
-        var people = reports.Select(r => r.ReporterId).Append(association.SuppliedBy).OfType<Guid>().ToArray();
-        var names = await db.Set<MemberEntity>().AsNoTracking().Where(m => people.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-        MemberRef? Ref(Guid? id) => id is { } value && names.TryGetValue(value, out var name) ? new MemberRef(name) : null;
+        var names = await members.LoadAsync(reports.Select(r => r.ReporterId).Append(association.SuppliedBy), cancellationToken);
+        MemberRef? Ref(Guid? id) => names.Find(id);
         var confirmations = (await queries.ConfirmationCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
         var archives = association.State == AssociationStates.Live && (await associations.WouldArchiveAsync([association], cancellationToken)).Count > 0;
         return new ReportedMatchDetail(
@@ -336,9 +335,8 @@ public sealed class HashReviewService(
             .Where(b => includeLifted || b.LiftedAt == null)
             .OrderByDescending(b => b.BlockedAt).ThenByDescending(b => b.Id)
             .Take(500).ToListAsync(cancellationToken);
-        var people = rows.SelectMany(b => new[] { b.BlockedBy, b.LiftedBy }).OfType<Guid>().Distinct().ToArray();
-        var names = await db.Set<MemberEntity>().AsNoTracking().Where(m => people.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-        MemberRef? Ref(Guid? id) => id is { } value && names.TryGetValue(value, out var name) ? new MemberRef(name) : null;
+        var names = await members.LoadAsync(rows.SelectMany(b => new[] { b.BlockedBy, b.LiftedBy }), cancellationToken);
+        MemberRef? Ref(Guid? id) => names.Find(id);
         return new HashBlockList([.. rows.Select(b => new HashBlockView(
             b.Id, b.Hash, b.Reason, b.BlockedAt, Ref(b.BlockedBy), b.LiftedAt is null, b.LiftedAt, Ref(b.LiftedBy), b.LiftReason))]);
     }

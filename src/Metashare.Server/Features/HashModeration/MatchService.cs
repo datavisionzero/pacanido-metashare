@@ -60,7 +60,7 @@ public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
 /// Lookups never confirm. A report is one open report per member and association; repeating it updates the
 /// explanation and suggestion. Pending reports change neither availability nor confidence.
 /// </summary>
-public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries)
+public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck)
 {
     public const string OwnMatch = "own_match";
     public const string MatchNotFound = "match_not_found";
@@ -104,6 +104,11 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             {
                 filled.Add("durationSeconds");
             }
+        }
+        if (filled.Count > 0)
+        {
+            // An open correction of a field that was empty now conflicts with the published value.
+            await recheck.AfterVersionsChangedAsync([(videoId, versionId)], cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
         return new ConfirmMatchResult(inserted > 0 ? "confirmed" : "already_confirmed", filled, await ViewAsync(videoId, versionId, cancellationToken));

@@ -13,8 +13,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
 
-/// <summary>An edited record whose published version moved on since the draft started: the merged document and the open conflicts.</summary>
-public sealed record CatalogChangeView(string Ref, int BaseRevision, int CurrentRevision, JsonObject Merged, IReadOnlyList<MergeConflict> Conflicts);
+/// <summary>
+/// An edited record whose published version moved on since the draft started: the merged document, the version
+/// corrections merged with the published versions, and the open conflicts.
+/// </summary>
+public sealed record CatalogChangeView(
+    string Ref,
+    int BaseRevision,
+    int CurrentRevision,
+    JsonObject Merged,
+    IReadOnlyList<MergeConflict> Conflicts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonArray? VersionCorrections = null);
 
 public sealed record DraftView(
     Guid Id,
@@ -74,7 +83,7 @@ public sealed class DraftService(
         var merges = await evaluator.MergeWithCatalogAsync(Proposals.FromJson(draft.Proposal), BasesOf(draft), null, cancellationToken);
         return ViewOf(draft) with
         {
-            CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, m.Merged, m.Conflicts))],
+            CatalogChanges = [.. merges.Select(m => new CatalogChangeView(m.Ref, m.BaseRevision, m.CurrentRevision, m.Merged, m.Conflicts, m.Corrections))],
         };
     }
 
@@ -96,7 +105,7 @@ public sealed class DraftService(
         CancellationToken cancellationToken)
     {
         RequireContributor(actor);
-        var proposal = Proposals.Parse(items);
+        var proposal = await WithCorrectionBasesAsync(Proposals.Parse(items), null, cancellationToken);
         var json = await CheckAsync(actor, proposal, cancellationToken);
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -144,7 +153,7 @@ public sealed class DraftService(
             throw MetashareException.Validation([new FieldError("version", "required", "Send the draft version this save is based on.")]);
         }
         var existing = await LoadOwnAsync(actor, id, cancellationToken);
-        var proposal = Proposals.Parse(items);
+        var proposal = await WithCorrectionBasesAsync(Proposals.Parse(items), Proposals.FromJson(existing.Proposal), cancellationToken);
         var json = await CheckAsync(actor, proposal, cancellationToken);
         if (existing.Version != version)
         {
@@ -218,7 +227,9 @@ public sealed class DraftService(
             return ViewOf(draft);
         }
         var byRef = merges.ToDictionary(m => m.Ref, StringComparer.Ordinal);
-        var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
+        var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m)
+            ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision, VersionCorrections = m.Corrections }
+            : i).ToList();
         var json = await CheckAsync(actor, rebased, cancellationToken);
         return await WriteAsync(actor, draft, rebased, json, [.. byRef.Keys], cancellationToken);
     }
@@ -390,6 +401,57 @@ public sealed class DraftService(
             }
         }
         return root.ToJsonString();
+    }
+
+    /// <summary>
+    /// Gives every version correction the values its author started from (vision: drafts and intervening catalog
+    /// changes). A correction keeps the previous values it carries; a field without one takes the previous value of the
+    /// same correction in the last saved draft, else the value published now. Later merges compare against these.
+    /// </summary>
+    private async Task<IReadOnlyList<ProposalItem>> WithCorrectionBasesAsync(
+        IReadOnlyList<ProposalItem> proposal, IReadOnlyList<ProposalItem>? saved, CancellationToken cancellationToken)
+    {
+        var videos = proposal.Where(i => i.VersionCorrections is { Count: > 0 }).Select(i => i.Ref).ToArray();
+        if (videos.Length == 0)
+        {
+            return proposal;
+        }
+        var versions = await evaluator.VersionValuesAsync(videos, cancellationToken);
+        var earlier = (saved ?? []).Where(i => i.VersionCorrections is { Count: > 0 })
+            .SelectMany(i => i.VersionCorrections!.Select(VersionCorrections.TryParse).OfType<VersionCorrection>().Select(c => (i.Ref, Correction: c)))
+            .ToDictionary(p => (p.Ref, p.Correction.VersionId), p => p.Correction);
+        return [.. proposal.Select(item =>
+        {
+            if (item.VersionCorrections is not { Count: > 0 } corrections)
+            {
+                return item;
+            }
+            var filled = new JsonArray();
+            foreach (var node in corrections)
+            {
+                var correction = VersionCorrections.TryParse(node);
+                if (correction is null)
+                {
+                    filled.Add(node?.DeepClone());
+                    continue;
+                }
+                if (earlier.TryGetValue((item.Ref, correction.VersionId), out var before))
+                {
+                    var previous = correction.Previous.ToDictionary(StringComparer.Ordinal);
+                    foreach (var (field, value) in before.Previous.Where(p => correction.Changes.ContainsKey(p.Key) && !previous.ContainsKey(p.Key)))
+                    {
+                        previous[field] = value?.DeepClone();
+                    }
+                    correction = correction with { Previous = previous };
+                }
+                if (versions.TryGetValue((item.Ref, correction.VersionId), out var version) && version.Published)
+                {
+                    correction = VersionCorrections.WithPrevious(correction, version.Values);
+                }
+                filled.Add(correction.ToJson());
+            }
+            return item with { VersionCorrections = filled };
+        })];
     }
 
     private static JsonObject Entry(int revision, JsonObject fields) => new() { ["revision"] = revision, ["fields"] = fields };

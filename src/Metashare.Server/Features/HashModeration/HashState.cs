@@ -92,7 +92,8 @@ public sealed class HashGuard(MetashareDbContext db)
 /// open requests to reassign the ended hashes close as obsolete, and a published video that lost its last valid version
 /// is archived with the cause <c>last_version_lost</c>.
 /// </summary>
-public sealed class AssociationLifecycle(MetashareDbContext db, TimeProvider clock, INotifier notifier, ArchiveService archive, HashGuard guard, RequestClaims claims)
+public sealed class AssociationLifecycle(
+    MetashareDbContext db, TimeProvider clock, INotifier notifier, ArchiveService archive, HashGuard guard, RequestClaims claims, Contributions.OpenSubmissionRecheck recheck)
 {
     public const string ConsequenceChanged = "consequence_changed";
 
@@ -144,6 +145,9 @@ public sealed class AssociationLifecycle(MetashareDbContext db, TimeProvider clo
 
         // A request to reassign a reservation that just ended can no longer apply (decision record 0019).
         await claims.CloseForHashesAsync([.. associations.Select(a => a.Hash)], null, cancellationToken);
+
+        // An open correction of an ended version now conflicts with the published state.
+        await recheck.AfterVersionsChangedAsync([.. associations.Select(a => (a.VideoId, a.VersionId))], cancellationToken);
     }
 
     /// <summary>

@@ -9,9 +9,16 @@ namespace Metashare.Server.Features.Contributions;
 /// <summary>
 /// A problem found when the catalog changed under an open submission. <c>ref</c> names the affected record of the
 /// proposal, and <c>recordIds</c> the published records involved, which every member with catalog access can see.
-/// Matches with other members' pending submissions never appear here.
+/// An <c>archived_reference</c> names the archived record in <c>target</c>. Matches with other members' pending
+/// submissions never appear here.
 /// </summary>
-public sealed record ReviewIssue(string Code, string Message, string? Ref = null, string? Field = null, IReadOnlyList<string>? RecordIds = null);
+public sealed record ReviewIssue(
+    string Code,
+    string Message,
+    string? Ref = null,
+    string? Field = null,
+    IReadOnlyList<string>? RecordIds = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null);
 
 /// <summary>The issues of a flagged submission and what the author may do next: revise or withdraw it.</summary>
 public sealed record ReviewIssuesView(IReadOnlyList<ReviewIssue> Issues, IReadOnlyList<string> NextSteps);
@@ -64,6 +71,30 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
         {
             candidates.Remove(self);
         }
+        await RecheckAsync(candidates, cancellationToken);
+    }
+
+    /// <summary>
+    /// Rechecks the open submissions whose current revision corrects one of these file versions, after the version
+    /// ended (removal, reassignment, block, cleanup) or a confirmation filled one of its empty details: the correction
+    /// now conflicts with the published state, and the author has to resolve it.
+    /// </summary>
+    public async Task AfterVersionsChangedAsync(IReadOnlyCollection<(string VideoId, string VersionId)> versions, CancellationToken cancellationToken)
+    {
+        if (versions.Count == 0)
+        {
+            return;
+        }
+        var keys = versions.Select(v => $"{v.VideoId}/{v.VersionId}").Distinct(StringComparer.Ordinal).ToArray();
+        var candidates = await db.QueryAsync("""
+            SELECT s.id
+            FROM submissions s
+            JOIN submission_revisions v ON v.submission_id = s.id AND v.revision = s.current_revision
+            WHERE s.status = 'pending' AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(v.proposal -> 'items') AS i,
+                     jsonb_array_elements(CASE WHEN jsonb_typeof(i -> 'versionCorrections') = 'array' THEN i -> 'versionCorrections' ELSE '[]'::jsonb END) AS c
+                WHERE (i ->> 'ref') || '/' || (c ->> 'versionId') = ANY(@keys))
+            """, r => r.GetGuid(0), cancellationToken, RawSql.Param("keys", keys));
         await RecheckAsync(candidates, cancellationToken);
     }
 
@@ -128,7 +159,7 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
         foreach (var error in evaluation.Errors)
         {
             issues.Add(new ReviewIssue(error.Code, error.Message, error.Ref, error.Field,
-                error.Ref is not null && matchesByRef.TryGetValue(error.Ref, out var related) && related.Count > 0 ? related : null));
+                error.Ref is not null && matchesByRef.TryGetValue(error.Ref, out var related) && related.Count > 0 ? related : null, error.Target));
         }
         var known = stored.SelectMany(f => f.Matches.Select(m => (f.Ref, m.RecordId))).ToHashSet();
         foreach (var flag in evaluation.Duplicates)

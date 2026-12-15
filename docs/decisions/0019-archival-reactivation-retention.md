@@ -39,9 +39,19 @@ The queue, the open-submission limit (it counts pending submissions), withdrawal
 ### Archival rules
 
 - **Only videos may have incoming links.** Any other record type with a published record linking to it cannot be archived. Links from archived records do not count, so a studio whose videos are all archived can be archived while its owner stays published.
-- **Links to archived records** are reported as `archived_reference` with a hint to include the record for reactivation. A reactivated record in the same proposal counts as published for the other items.
+- **Links to archived records** are reported as `archived_reference` with a hint to include the record for reactivation. A reactivated record in the same proposal counts as published for the other items. The issue carries `target`: the archived record's `recordId`, `type`, and `name` (the primary name, which Contributors may already open by ID through the duplicate check), and `reactivationAvailable`. When a reactivation cannot be requested, `reactivationUnavailable` says why: `reactivation_open` while another submission holds the record's lock, or `archive_expired` once its retention passed. Only videos are archived after losing their last version, and no record type links to a video, so a target never needs a new OSHash. The same `target` appears on preview errors, on review issues of flagged pending submissions, and in `details.archivedReferences` (a list of `{ref, field, target}`) of the 422 a submission, revision, or approval gets when the target was archived after the preview.
 - **Duplicate checks include archived records.** A match has kind `archived_record` and next step `request_reactivation`. For videos it says whether reactivation needs a new OSHash (`requiresOshash`). An archived match needs an explanation like a published one. A unique name held by an archived record gives `name_taken` with a message suggesting reactivation.
 - **Reactivation rechecks the current rules.** The document is validated again, links must resolve, new versions must be valid and unblocked, and the version limit applies. A video archived after losing its last valid version needs at least one new valid hash (`oshash_required`). On approval, unchanged reservations become visible again with their confirmations. `record_archivals` records the end (`end_kind` `reactivated`, `ended_by`, `end_reason`, `ended_submission_id`).
+
+### Archival preview
+
+`GET /api/web/records/{recordId}/archival-preview` (`ArchivalPreviewQueries`) tells what archiving a published record would do now. It needs `ContributeChanges`, so Readers get 403. Everyone gets the record's `recordId`, `type`, `title`, `blocked`, and `blockingLinkCount` (published records linking a non-video record; a video is never blocked by links). Contributors get nothing more, so they learn nothing about other members' pending work. Moderators and Administrators also get:
+- `blockingRecords`: at most 50 linking published records with ID, type, and name;
+- `closingSubmissionCount` and `closingSubmissions`: the pending submissions archival would close, each with `submissionId`, `kind` (`edit` for a holder of the record's lock, `archival_request`, or `reassignment_request` for a request to move a reserved hash to this video), `author`, and `submittedAt`;
+- `reservedHashes` for a video: each live version's `versionId`, `oshash`, `label`, and `confirmations`, which stay reserved and invisible to lookups;
+- `retentionDays` and `retainUntil`: the deadline the archival would get now (no `retainUntil` when retention is unlimited).
+
+An archived record gets 409 `record_already_archived` for Moderators and 404 for everyone else; other unpublished records get 404. The preview changes nothing. The direct archive action and the approval of an archival request still recheck links and close submissions inside their own transaction, so a link published after the preview still blocks with `record_referenced`.
 
 ### Moving a reserved hash
 
@@ -112,7 +122,7 @@ These take effect at once whatever `contributions.direct_publication` says. The 
 | `GET /api/web/records/{recordId}/archival-request` | Contributors | Whether an archival request is open, and its ID when it is the caller's own. |
 | `POST /api/web/reassignment-requests` `{oshash, targetVideoId, label?, reason}` | Contributors | Requests to move a reserved hash to a published video. |
 
-Reactivation requests use the normal drafts and proposals with `action: "reactivate"`. A standalone hash addition that hits a reserved hash now returns `nextStep: "request_reassignment"`.
+`GET /api/web/records/{recordId}/archival-preview` (see "Archival preview") completes the member endpoints. Reactivation requests use the normal drafts and proposals with `action: "reactivate"`. A standalone hash addition that hits a reserved hash now returns `nextStep: "request_reassignment"`.
 
 ## Consequences
 
@@ -135,4 +145,5 @@ The status of this record is unchanged.
 - **Archived corrections.** `moderation.archived_external_id_corrected` is used as reserved. Removing obsolete profile values without setting one is `moderation.archived_profile_values_removed` (see 0015's notes).
 - **Retention deletion releases external ID claims** (see 0015's notes).
 - **Account changes.** Archival, reactivation, and reassignment requests are submissions, so a suspension keeps them for manual review or closes them like other open work, demotion to Reader closes them, and every closure releases their request claims and locks.
+- **Reactivation after the loss of the last version.** Both paths refuse a reactivation without a new hash with `oshash_required` at field `versions` and the text "This video was archived after losing its last valid file version. Add a file version with a new valid OSHash to reactivate it." A hash that is live on another video (`hash_conflict`), reserved for another archived video (`hash_reserved`), or blocked (`hash_blocked`) is refused at `versions[i].oshash` in a preview and as a 409 with that code from the direct action, like any direct publication. Lifting a block changes nothing by itself; the video stays archived until a reactivation with a valid hash.
 - **The link trigger.** `zz_record_links_target_live` was checked against reactivation, restoration, merges, retention deletion, and archival. The trigger matches the vision; one service was fixed: a merge rewrote an archived incoming record's links by deleting and reinserting all of them, which the trigger refused when the record also linked a deleted record. It now changes only the links that move. An archived record may keep a link to a deleted record; reactivating it with that link is refused at the field.

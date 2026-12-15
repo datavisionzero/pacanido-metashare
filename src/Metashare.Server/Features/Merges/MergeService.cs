@@ -125,7 +125,8 @@ public sealed class MergeService(
     Archive.DirectModeration moderation,
     INotifier notifier,
     IEnumerable<IRecordMergeHandler> handlers,
-    IDataProtectionProvider dataProtection)
+    IDataProtectionProvider dataProtection,
+    MemberReferences members)
 {
     public const string Outdated = "merge_outdated";
     public const string ChoicesRequired = "merge_choices_required";
@@ -624,13 +625,11 @@ public sealed class MergeService(
 
     private async Task<IReadOnlyList<MergeView>> ViewsAsync(IReadOnlyList<RecordMergeEntity> merges, CancellationToken cancellationToken)
     {
-        var ids = merges.Select(m => m.MergedBy).OfType<Guid>().Distinct().ToArray();
-        var names = await db.Set<Members.MemberEntity>().AsNoTracking().Where(m => ids.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.PublicName, cancellationToken);
+        var names = await members.LoadAsync(merges.Select(m => m.MergedBy), cancellationToken);
         return
         [
             .. merges.Select(m => new MergeView(m.Id, m.RecordType, m.SurvivorId, m.RetiredId, m.CurrentId,
-                m.MergedBy is { } by ? new MemberRef(names.GetValueOrDefault(by, SubmissionViews.DeletedUser)) : null,
+                names.Of(m.MergedBy),
                 m.MergedAt, m.Reason, m.SurvivorRevision,
                 m.Details is null ? null : JsonNode.Parse(m.Details)!.AsObject())),
         ];

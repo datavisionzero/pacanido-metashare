@@ -96,7 +96,7 @@ public sealed record PresenceRequest(int? Revision);
 /// <see cref="PresenceTimeout"/>; it clears when the reviewer leaves or becomes inactive, or when the revision leaves the
 /// queue, and has no effect on record locks.
 /// </summary>
-public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy)
+public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, MemberReferences members)
 {
     public static readonly TimeSpan PresenceTimeout = TimeSpan.FromMinutes(2);
     public const int MaxQueue = 2000;
@@ -115,8 +115,10 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             .OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id)
             .Take(MaxQueue)
             .ToListAsync(cancellationToken);
-        var views = await SubmissionViews.LoadAsync(db, pending, cancellationToken, extraMembers: pending.Select(s => s.PreferredReviewerId));
-        var presence = await PresenceAsync(pending, now, cancellationToken);
+        var present = await PresenceAsync(pending, now, cancellationToken);
+        var views = await SubmissionViews.LoadAsync(db, members, pending, cancellationToken,
+            extraMembers: pending.Select(s => s.PreferredReviewerId).Concat(present.Values.SelectMany(p => p).Select(id => (Guid?)id)));
+        var presence = Present(present, views.Member);
 
         IEnumerable<SubmissionEntity> filtered = pending;
         var phase = applied.Phase ?? SubmissionPhases.AwaitingReview;
@@ -160,7 +162,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         };
         var items = ordered.Take(500).Select(s => new QueueItem(
             s.Id,
-            new MemberRef(views.Username(s.AuthorId)),
+            views.Member(s.AuthorId),
             s.SubmittedAt,
             s.CurrentRevision,
             views.Records(s),
@@ -170,7 +172,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             s.ReviewReason,
             s.AutoApproveAt,
             IsResubmission(s),
-            s.PreferredReviewerId is { } preferred ? new MemberRef(views.Username(preferred)) : null,
+            s.PreferredReviewerId is { } preferred ? views.Member(preferred) : null,
             presence.GetValueOrDefault(s.Id, []),
             s.CorrectionCloseAt,
             s.UpdatedAt,
@@ -200,7 +202,10 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         {
             throw SubmissionViews.NotFound();
         }
-        var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken, extraMembers: [submission.PreferredReviewerId, submission.ChangesRequestedBy]);
+        var present = await PresenceAsync([submission], now, cancellationToken);
+        var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken,
+            extraMembers: [submission.PreferredReviewerId, submission.ChangesRequestedBy, .. present.Values.SelectMany(p => p).Select(id => (Guid?)id)]);
+        var presence = Present(present, views.Member);
         IReadOnlyList<PreviewRecord> comparison;
         IReadOnlyDictionary<string, LinkedRecordView> linked = new Dictionary<string, LinkedRecordView>();
         if (submission.Status == SubmissionStatuses.Pending)
@@ -215,12 +220,11 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             comparison = views.StoredComparison(submission);
         }
         var own = submission.AuthorId == actor.MemberId;
-        var presence = await PresenceAsync([submission], now, cancellationToken);
         var noReviewer = submission.Status == SubmissionStatuses.Pending
             && !(await policy.EligibleReviewersAsync(submission.AuthorId, cancellationToken)).Any();
         return new ReviewDetail(
             submission.Id,
-            new MemberRef(views.Username(submission.AuthorId)),
+            views.Member(submission.AuthorId),
             submission.Status,
             submission.CurrentRevision,
             submission.SubmittedAt,
@@ -241,7 +245,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             ChangesRequestedOf(submission, views),
             submission.CorrectionRemindAt,
             submission.CorrectionCloseAt,
-            submission.PreferredReviewerId is { } preferred ? new MemberRef(views.Username(preferred)) : null,
+            submission.PreferredReviewerId is { } preferred ? views.Member(preferred) : null,
             OpenSubmissionRecheck.ViewOf(submission),
             presence.GetValueOrDefault(submission.Id, []),
             await views.RevisionsAsync(db, submission, cancellationToken),
@@ -251,7 +255,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
 
     public static ChangesRequestedView? ChangesRequestedOf(SubmissionEntity submission, SubmissionViews views) =>
         submission.ChangesRequestedAt is { } at && submission.ChangesRequestedReason is { } reason
-            ? new ChangesRequestedView(reason, submission.ChangesRequestedBy is { } by ? new MemberRef(views.Username(by)) : null, at, submission.ChangesRequestedCount)
+            ? new ChangesRequestedView(reason, submission.ChangesRequestedBy is { } by ? views.Member(by) : null, at, submission.ChangesRequestedCount)
             : null;
 
     public async Task<QueuePreferences> GetPreferencesAsync(Actor actor, CancellationToken cancellationToken)
@@ -293,7 +297,9 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             INSERT INTO review_presence (submission_id, member_id, revision, last_seen_at) VALUES ({id}, {actor.MemberId}, {submission.CurrentRevision}, {now})
             ON CONFLICT (submission_id, member_id) DO UPDATE SET revision = excluded.revision, last_seen_at = excluded.last_seen_at
             """, cancellationToken);
-        return (await PresenceAsync([submission], now, cancellationToken)).GetValueOrDefault(id, []);
+        var present = await PresenceAsync([submission], now, cancellationToken);
+        var refs = await members.LoadAsync(present.Values.SelectMany(p => p), cancellationToken);
+        return Present(present, refs.Of).GetValueOrDefault(id, []);
     }
 
     public async Task LeaveAsync(Actor actor, Guid id, CancellationToken cancellationToken)
@@ -305,20 +311,25 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
     private static bool IsResubmission(SubmissionEntity submission) =>
         submission.ChangesRequestedCount > 0 && submission.Phase == SubmissionPhases.AwaitingReview;
 
-    private async Task<Dictionary<Guid, IReadOnlyList<MemberRef>>> PresenceAsync(IReadOnlyList<SubmissionEntity> submissions, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The present reviewers of each submission as member references, ordered by username.</summary>
+    private static Dictionary<Guid, IReadOnlyList<MemberRef>> Present(Dictionary<Guid, IReadOnlyList<Guid>> present, Func<Guid, MemberRef> member) =>
+        present.ToDictionary(p => p.Key, p => (IReadOnlyList<MemberRef>)[.. p.Value.Select(member).OrderBy(m => m.Username, StringComparer.Ordinal)]);
+
+    /// <summary>The members currently reviewing each submission's pending revision.</summary>
+    private async Task<Dictionary<Guid, IReadOnlyList<Guid>>> PresenceAsync(IReadOnlyList<SubmissionEntity> submissions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var ids = submissions.Select(s => s.Id).ToArray();
         var since = now - PresenceTimeout;
         var rows = await db.Set<ReviewPresenceEntity>().AsNoTracking()
             .Where(p => ids.Contains(p.SubmissionId) && p.LastSeenAt > since)
-            .Join(db.Set<MemberEntity>(), p => p.MemberId, m => m.Id, (p, m) => new { p.SubmissionId, p.Revision, m.Username, m.Status, m.Role })
+            .Join(db.Set<MemberEntity>(), p => p.MemberId, m => m.Id, (p, m) => new { p.SubmissionId, p.Revision, p.MemberId, m.Status, m.Role })
             .ToListAsync(cancellationToken);
         var current = submissions.ToDictionary(s => s.Id);
         return rows
             .Where(r => current[r.SubmissionId] is { Status: SubmissionStatuses.Pending, Phase: SubmissionPhases.AwaitingReview } s && s.CurrentRevision == r.Revision
                 && r.Status == MemberStatus.Active && RolePermissions.Has(r.Role, Permission.ReviewSubmissions))
             .GroupBy(r => r.SubmissionId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<MemberRef>)[.. g.Select(r => new MemberRef(r.Username)).OrderBy(m => m.Username, StringComparer.Ordinal)]);
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Guid>)[.. g.Select(r => r.MemberId)]);
     }
 
     private async Task<QueuePreferences> LoadPreferencesAsync(Guid memberId, CancellationToken cancellationToken)

@@ -164,4 +164,37 @@ public sealed class PublishedArtwork(MetashareDbContext db, ShareSettingsStore s
         var hidden = await ImageModerationService.HiddenAmongAsync(db, ids, cancellationToken);
         return hidden.Count == 0 ? document : ImageIds.Without(type, document, hidden);
     }
+
+    /// <summary>
+    /// The image that lists and link pickers show for each published record, keyed by record ID: a video's cover, a
+    /// person's portrait, or a studio's logo. The same rules as <see cref="FilterAsync"/> apply in one batched query:
+    /// nothing while artwork is switched off, and never a hidden use. Records without such an image are left out.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string>> ListImagesAsync(IEnumerable<RecordEntity> records, CancellationToken cancellationToken)
+    {
+        var wanted = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var record in records)
+        {
+            if (ListImageField(RecordTypes.Parse(record.Type)) is { } field
+                && JsonNode.Parse(record.Document)?[field] is JsonValue value && value.TryGetValue<string>(out var id) && ImageIds.IsValid(id))
+            {
+                wanted[record.Id] = id;
+            }
+        }
+        if (wanted.Count == 0 || !(await settings.GetAsync(cancellationToken)).Get(ShareSettings.ArtworkEnabled))
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+        var hidden = await ImageModerationService.HiddenAmongAsync(db, [.. wanted.Values.Distinct(StringComparer.Ordinal)], cancellationToken);
+        return wanted.Where(w => !hidden.Contains(w.Value)).ToDictionary(w => w.Key, w => w.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>The field whose image represents a record in lists: <c>coverImageId</c>, <c>portraitImageId</c>, or <c>logoImageId</c>.</summary>
+    public static string? ListImageField(RecordType type) => type switch
+    {
+        RecordType.Video => "coverImageId",
+        RecordType.Person => "portraitImageId",
+        RecordType.Studio => "logoImageId",
+        _ => null,
+    };
 }

@@ -7,7 +7,6 @@ using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
-using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Merges;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +15,8 @@ namespace Metashare.Server.Features.History;
 /// <summary>
 /// One change of a record. <c>detailed</c> is false once the revision expired: the entry then holds only the revision
 /// number, who made the change, and when. <c>kind</c> (<c>direct</c>, <c>manual</c>, <c>automatic</c>, or <c>merge</c>) is
-/// part of the detailed data.
+/// part of the detailed data, and so is <c>versionChanges</c>: the file versions the change added, removed, or
+/// corrected, shown to Moderators and Administrators like revision documents.
 /// </summary>
 public sealed record HistoryEntry(
     int Revision,
@@ -25,7 +25,8 @@ public sealed record HistoryEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRef? Reviewer,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind,
     bool Detailed,
-    bool Current);
+    bool Current,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RevisionVersionChanges? VersionChanges = null);
 
 /// <summary>A merge into this record: the retired ID, who merged it, and when. The reason is shown to Moderators and Administrators.</summary>
 public sealed record HistoryMerge(
@@ -61,7 +62,7 @@ public sealed record RevisionComparison(string RecordId, string Type, int From, 
 /// history of archived and retired records. Expired detail is hidden from the stored timestamps even before the
 /// cleanup has run.
 /// </summary>
-public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
+public sealed class HistoryService(MetashareDbContext db, TimeProvider clock, MemberReferences members)
 {
     public const string RevisionNotFound = "revision_not_found";
     public const string RevisionExpired = "revision_expired";
@@ -79,7 +80,7 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
             .Where(m => m.SurvivorId == record.Id)
             .OrderByDescending(m => m.MergedAt)
             .ToListAsync(cancellationToken);
-        var names = await NamesAsync(revisions.SelectMany(r => new[] { r.AuthorId, r.ReviewerId }).Concat(merges.Select(m => m.MergedBy)), cancellationToken);
+        var names = await members.LoadAsync(revisions.SelectMany(r => new[] { r.AuthorId, r.ReviewerId }).Concat(merges.Select(m => m.MergedBy)), cancellationToken);
         var moderator = actor.Can(Permission.ModerateCatalog);
         var mergedInto = record.State == RecordStates.Retired
             ? await db.Set<RecordMergeEntity>().AsNoTracking().Where(m => m.RetiredId == record.Id).Select(m => m.CurrentId).SingleOrDefaultAsync(cancellationToken)
@@ -89,7 +90,7 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
             record.Type,
             record.State,
             record.Revision,
-            [.. revisions.Select(r => EntryOf(r, record.Revision, now, names))],
+            [.. revisions.Select(r => EntryOf(r, record.Revision, now, names, moderator))],
             [.. merges.Select(m => new HistoryMerge(m.Id, m.RetiredId, m.MergedAt, Ref(m.MergedBy, names), moderator ? m.Reason : null))],
             mergedInto);
     }
@@ -99,8 +100,8 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
         actor.Require(Permission.ModerateCatalog);
         var record = await LoadAsync(actor, recordId, cancellationToken);
         var stored = await RetainedAsync(record, revision, cancellationToken);
-        var names = await NamesAsync([stored.AuthorId, stored.ReviewerId], cancellationToken);
-        return new RevisionView(record.Id, record.Type, EntryOf(stored, record.Revision, clock.GetUtcNow(), names), JsonNode.Parse(stored.Document!)!.AsObject());
+        var names = await members.LoadAsync([stored.AuthorId, stored.ReviewerId], cancellationToken);
+        return new RevisionView(record.Id, record.Type, EntryOf(stored, record.Revision, clock.GetUtcNow(), names, withVersionChanges: true), JsonNode.Parse(stored.Document!)!.AsObject());
     }
 
     /// <summary>Compares two retained revisions; <paramref name="to"/> defaults to the current revision.</summary>
@@ -153,22 +154,13 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
         return record;
     }
 
-    private static HistoryEntry EntryOf(RecordRevisionEntity revision, int current, DateTimeOffset now, IReadOnlyDictionary<Guid, string> names)
+    private static HistoryEntry EntryOf(RecordRevisionEntity revision, int current, DateTimeOffset now, MemberRefs names, bool withVersionChanges)
     {
         var detailed = HistoryRetention.IsDetailed(revision, current, now);
         return new HistoryEntry(revision.Revision, revision.PublishedAt, Ref(revision.AuthorId, names), Ref(revision.ReviewerId, names),
-            detailed ? revision.Kind : null, detailed, revision.Revision == current);
+            detailed ? revision.Kind : null, detailed, revision.Revision == current,
+            detailed && withVersionChanges ? VersionChanges.Parse(revision.VersionChanges) : null);
     }
 
-    private static MemberRef? Ref(Guid? memberId, IReadOnlyDictionary<Guid, string> names) =>
-        memberId is { } id ? new MemberRef(names.GetValueOrDefault(id, SubmissionViews.DeletedUser)) : null;
-
-    /// <summary>Usernames by member ID; a deleted account's tombstone already shows as Deleted User.</summary>
-    private async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IEnumerable<Guid?> ids, CancellationToken cancellationToken)
-    {
-        var wanted = ids.OfType<Guid>().Distinct().ToArray();
-        return await db.Set<MemberEntity>().AsNoTracking()
-            .Where(m => wanted.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.Status == MemberStatus.Deleted ? MemberStatus.DeletedUserName : m.Username, cancellationToken);
-    }
+    private static MemberRef? Ref(Guid? memberId, MemberRefs names) => names.Of(memberId);
 }

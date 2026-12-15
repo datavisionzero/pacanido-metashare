@@ -17,7 +17,7 @@ public sealed record HomeTasks(int? PendingReview, int OwnPending, int OwnDrafts
 public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, HomeTasks Tasks);
 
 /// <summary>The community home: catalog totals, recently added videos, and the member's open tasks.</summary>
-public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews)
+public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork)
 {
     public const int RecentCount = 8;
 
@@ -43,6 +43,7 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
             .Take(RecentCount)
             .ToListAsync(cancellationToken);
         var recentVersions = await queries.LoadVersionsAsync([.. recent.Select(r => r.Id)], cancellationToken);
+        var covers = await artwork.ListImagesAsync(recent, cancellationToken);
 
         var now = clock.GetUtcNow();
         var contributor = actor.Can(Permission.ManageOwnSubmissions);
@@ -57,7 +58,7 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
         return new HomeView(
             new HomeTotals(Count(RecordType.Video), versions, Count(RecordType.Person), Count(RecordType.Studio), Count(RecordType.Category),
                 Count(RecordType.Genre), Count(RecordType.Tag), Count(RecordType.Source), members),
-            [.. recent.Select(r => CatalogReadService.VideoSummaryOf(r, recentVersions[r.Id].Count()))],
+            [.. recent.Select(r => CatalogReadService.VideoSummaryOf(r, recentVersions[r.Id].Count()) with { CoverImageId = covers.GetValueOrDefault(r.Id) })],
             new HomeTasks(pendingReview, ownPending, ownDrafts));
     }
 }

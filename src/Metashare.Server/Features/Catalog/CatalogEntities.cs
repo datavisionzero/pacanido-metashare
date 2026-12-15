@@ -75,6 +75,12 @@ public sealed class RecordRevisionEntity
 
     /// <summary>When the detailed data was removed, 30 days after publication once the revision was no longer current.</summary>
     public DateTimeOffset? ExpiredAt { get; set; }
+
+    /// <summary>
+    /// What the change did to the video's file versions (<see cref="VersionChanges"/>), or null. Detailed data that
+    /// expires with the document.
+    /// </summary>
+    public string? VersionChanges { get; set; }
 }
 
 public sealed class RecordNameEntity
@@ -210,6 +216,7 @@ internal sealed class CatalogEntityConfiguration :
         builder.ToTable("record_revisions");
         builder.HasKey(r => new { r.RecordId, r.Revision });
         builder.Property(r => r.Document).HasColumnType("jsonb");
+        builder.Property(r => r.VersionChanges).HasColumnType("jsonb");
     }
 
     public void Configure(EntityTypeBuilder<RecordNameEntity> builder)
