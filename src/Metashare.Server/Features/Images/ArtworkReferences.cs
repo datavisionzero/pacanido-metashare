@@ -1,0 +1,158 @@
+using System.Text.Json.Nodes;
+using Metashare.Core.Catalog;
+using Metashare.Core.Settings;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Settings;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.Images;
+
+/// <summary>One record of a proposal as the artwork rules see it: its documents before and after the change.</summary>
+public sealed record ArtworkItem(string Ref, RecordType Type, JsonObject Document, JsonObject? Current);
+
+/// <summary>A violated artwork rule for one field of one record.</summary>
+public sealed record ArtworkIssue(string Ref, string Field, string Code, string Message);
+
+/// <summary>
+/// Which image uses a proposal may reference (decision record 0017). The same rules apply to drafts, previews,
+/// submissions, revisions, and publication, for the web app and the Contribution API alike. An image the edited record
+/// already shows can always stay. A newly referenced image must exist, fit the field's purpose, be visible, and be
+/// either the author's own upload or an image a published record already uses for the same purpose. While artwork is
+/// switched off, no image field may change.
+/// </summary>
+public sealed class ArtworkReferences(MetashareDbContext db, ShareSettingsStore settings)
+{
+    public const string ImageNotFound = "image_not_found";
+    public const string ImagePurposeMismatch = "image_purpose_mismatch";
+    public const string ImageHidden = "image_hidden";
+    public const string ArtworkDisabled = "artwork_disabled";
+
+    /// <param name="items">The records of the proposal.</param>
+    /// <param name="authorId">The proposal's author, or null when unknown, which allows only published images.</param>
+    /// <param name="enforceSetting">Whether a switched-off artwork setting blocks image changes. Drafts may keep them.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    public async Task<IReadOnlyList<ArtworkIssue>> CheckAsync(
+        IReadOnlyList<ArtworkItem> items, Guid? authorId, bool enforceSetting, CancellationToken cancellationToken)
+    {
+        var issues = new List<ArtworkIssue>();
+        var fresh = new List<(ArtworkItem Item, string Field, string Id)>();
+        var enabled = (await settings.GetAsync(cancellationToken)).Get(ShareSettings.ArtworkEnabled);
+        foreach (var item in items)
+        {
+            if (!RecordFields.Images(item.Type).Any())
+            {
+                continue;
+            }
+            if (enforceSetting && !enabled && ImageIds.ArtworkDiffers(item.Type, item.Current, item.Document))
+            {
+                foreach (var field in RecordFields.Images(item.Type).Where(f => !SameField(item, f.Name)))
+                {
+                    issues.Add(new ArtworkIssue(item.Ref, field.Name, ArtworkDisabled,
+                        "Catalog artwork is turned off on this share, so images cannot be added, replaced, or removed."));
+                }
+                continue;
+            }
+            var kept = item.Current is null
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : ImageIds.Of(item.Type, item.Current).Select(i => i.ImageId).ToHashSet(StringComparer.Ordinal);
+            // A selection such as the cover must also be in the gallery, which the validator checks; check the gallery entry.
+            var selections = RecordFields.Images(item.Type).Where(f => f.Kind == FieldKind.ImageSelection).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            foreach (var (field, id) in ImageIds.Of(item.Type, item.Document))
+            {
+                if (!kept.Contains(id) && !selections.Contains(field))
+                {
+                    fresh.Add((item, field, id));
+                }
+            }
+        }
+        if (fresh.Count == 0)
+        {
+            return issues;
+        }
+
+        var ids = fresh.Select(f => f.Id).Distinct(StringComparer.Ordinal).ToArray();
+        var uses = (await db.QueryAsync("""
+            SELECT u.id, u.purpose, u.uploaded_by, u.hidden_at IS NOT NULL,
+                   EXISTS (SELECT 1 FROM image_references r JOIN records rec ON rec.id = r.record_id
+                           WHERE r.use_id = u.id AND r.holder_kind = 'record' AND rec.state = 'published')
+            FROM image_uses u WHERE u.id = ANY(@ids)
+            """, r => new UseRow(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetBoolean(3), r.GetBoolean(4)),
+            cancellationToken, RawSql.Param("ids", ids))).ToDictionary(u => u.Id, StringComparer.Ordinal);
+        foreach (var (item, field, id) in fresh)
+        {
+            var purpose = RecordFields.Images(item.Type).First(f => f.Name == field).ImagePurpose;
+            if (!uses.TryGetValue(id, out var use) || !(use.UploadedBy is { } uploader && uploader == authorId || use.Published))
+            {
+                issues.Add(new ArtworkIssue(item.Ref, field, ImageNotFound, "This image does not exist or is not available to you. Upload it again."));
+            }
+            else if (use.Purpose != purpose)
+            {
+                issues.Add(new ArtworkIssue(item.Ref, field, ImagePurposeMismatch,
+                    $"This image was uploaded as a {use.Purpose} image. Upload it again as a {purpose} image."));
+            }
+            else if (use.Hidden)
+            {
+                issues.Add(new ArtworkIssue(item.Ref, field, ImageHidden, "A reviewer has hidden this image. Choose another image."));
+            }
+        }
+        return issues;
+    }
+
+    private static bool SameField(ArtworkItem item, string field)
+    {
+        var before = item.Current?[field];
+        var after = item.Document[field];
+        return JsonNode.DeepEquals(Empty(before), Empty(after));
+    }
+
+    private static JsonNode? Empty(JsonNode? node) => node is JsonArray { Count: 0 } ? null : node;
+
+    private sealed record UseRow(string Id, string Purpose, Guid? UploadedBy, bool Hidden, bool Published);
+}
+
+/// <summary>Applies the artwork rules inside proposal evaluation.</summary>
+public static class ArtworkEvaluation
+{
+    /// <summary>The proposal's author: given directly, else the author of the submission being evaluated.</summary>
+    public static async Task<Guid?> AuthorOfAsync(MetashareDbContext db, Guid? authorId, Guid? submissionId, CancellationToken cancellationToken) =>
+        authorId ?? (submissionId is { } id
+            ? await db.Set<Contributions.SubmissionEntity>().AsNoTracking().Where(s => s.Id == id).Select(s => (Guid?)s.AuthorId).SingleOrDefaultAsync(cancellationToken)
+            : null);
+
+    /// <summary>
+    /// The item with the document it changes: the published document of an edit, or the archived document of a
+    /// reactivation, whose images may stay like those of an edited record.
+    /// </summary>
+    public static ArtworkItem ItemOf(ProposalItem item, IReadOnlyDictionary<string, RecordEntity> known) => new(
+        item.Ref,
+        item.Type,
+        item.Document,
+        known.TryGetValue(item.Ref, out var record)
+            && (item.Action == ProposalAction.Edit && record.State == RecordStates.Published
+                || item.Action == ProposalAction.Reactivate && record.State == RecordStates.Archived)
+            ? JsonNode.Parse(record.Document)!.AsObject()
+            : null);
+}
+
+/// <summary>
+/// The artwork of a published record as members read it: without any image fields while artwork is switched off, and
+/// without hidden uses otherwise. A hidden cover falls back to no cover rather than revealing anything.
+/// </summary>
+public sealed class PublishedArtwork(MetashareDbContext db, ShareSettingsStore settings)
+{
+    public async Task<JsonObject> FilterAsync(RecordType type, JsonObject document, CancellationToken cancellationToken)
+    {
+        if (!RecordFields.Images(type).Any())
+        {
+            return document;
+        }
+        if (!(await settings.GetAsync(cancellationToken)).Get(ShareSettings.ArtworkEnabled))
+        {
+            return ImageIds.WithoutArtwork(type, document);
+        }
+        var ids = ImageIds.Of(type, document).Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToList();
+        var hidden = await ImageModerationService.HiddenAmongAsync(db, ids, cancellationToken);
+        return hidden.Count == 0 ? document : ImageIds.Without(type, document, hidden);
+    }
+}

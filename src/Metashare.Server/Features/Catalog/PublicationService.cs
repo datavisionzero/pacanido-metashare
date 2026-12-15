@@ -83,7 +83,7 @@ public sealed class PublicationService(
             .Where(r => editIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
 
-        var evaluation = await evaluator.EvaluateAsync(items, outcome, (options ?? new EvaluationOptions()) with { Submission = attribution.SubmissionId }, cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(items, outcome, (options ?? new EvaluationOptions()) with { Submission = attribution.SubmissionId, AuthorId = attribution.AuthorId }, cancellationToken);
         evaluation.ThrowIfInvalid();
         verify?.Invoke(evaluation);
 

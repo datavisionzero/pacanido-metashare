@@ -495,6 +495,11 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["profile_revisions.published_by"] = Treatment.Tombstone,
         ["profile_drafts.created_by"] = Treatment.Tombstone,
         ["profile_drafts.updated_by"] = Treatment.Tombstone,
+        ["image_references.member_id"] = Treatment.Removed,
+        ["image_uses.uploaded_by"] = Treatment.Tombstone,
+        ["image_uses.hidden_by"] = Treatment.Tombstone,
+        ["object_storage_state.verified_by"] = Treatment.Tombstone,
+        ["share_logo.updated_by"] = Treatment.Tombstone,
     };
 
     /// <summary>uuid columns that never hold a member ID.</summary>
@@ -523,6 +528,8 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "submission_revisions.submission_id",
         "submissions.id",
         "submissions.reuses_submission_id",
+        "image_references.draft_id",
+        "image_references.submission_id",
     ];
 
     private static (string Table, string Column) Split(string column) => (column[..column.IndexOf('.')], column[(column.IndexOf('.') + 1)..]);

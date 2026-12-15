@@ -141,7 +141,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
-        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), ProfileContext: draft.ProfileId), cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), ProfileContext: draft.ProfileId, AuthorId: actor.MemberId), cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
@@ -155,7 +155,7 @@ public sealed class ContributionService(
         DraftService.RequireContributor(actor);
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
-        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), null, cancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), new EvaluationOptions(AuthorId: actor.MemberId), cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reusesWork: false);
         return await WithRouteAsync(ViewOf(evaluation, null), route, actor.MemberId, cancellationToken);
     }
@@ -219,6 +219,7 @@ public sealed class ContributionService(
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var (current, _) = await guard.LockAsync(actor, Permissions, cancellationToken);
+        var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         var snapshot = await policy.ReadSettingsAsync(cancellationToken);
         var submission = await closer.LockAsync(submissionId, cancellationToken);
         if (submission is null || submission.AuthorId != actor.MemberId)
@@ -236,7 +237,6 @@ public sealed class ContributionService(
         {
             throw PreviewOutdated();
         }
-        await images.EnsureCapacityAsync(actor.MemberId, [], cancellationToken);
 
         submission.CurrentRevision += 1;
         submission.UpdatedAt = now;
@@ -256,6 +256,7 @@ public sealed class ContributionService(
         }
         db.Add(RevisionOf(submission.Id, submission.CurrentRevision, evaluation, now));
         await db.SaveChangesAsync(cancellationToken);
+        await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
         await claims.ClaimForSubmissionAsync(submission.Id, evaluation, cancellationToken);
@@ -414,12 +415,13 @@ public sealed class ContributionService(
         Actor actor, IReadOnlyList<ProposalItem> items, DraftEntity? draft, string? expectedDigest, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft), ProfileContext: draft?.ProfileId);
+        var options = new EvaluationOptions(Bases: draft is null ? null : DraftService.BasesOf(draft), ProfileContext: draft?.ProfileId, AuthorId: actor.MemberId);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // The outcome comes from the locked member row and settings read inside the transaction, so a demotion or a
         // change of the direct publication setting either applies to this submission or waits for it.
         var (current, member) = await guard.LockAsync(actor, Permissions, cancellationToken);
+        var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         var snapshot = await policy.ReadSettingsAsync(cancellationToken);
         var reuses = draft?.SourceSubmissionId is not null;
         // Reactivations, archival requests, and reassignment requests always need a manual decision, whatever the role.
@@ -471,7 +473,6 @@ public sealed class ContributionService(
         {
             throw WorkLimits.Exceeded(WorkLimits.OpenSubmissions, maximum, open);
         }
-        await images.EnsureCapacityAsync(actor.MemberId, [], cancellationToken);
 
         var editIds = EditIds(items);
         await locks.LockRowsAsync(editIds, cancellationToken);
@@ -499,6 +500,7 @@ public sealed class ContributionService(
         await db.SaveChangesAsync(cancellationToken);
         db.Add(RevisionOf(submission.Id, 1, evaluation, now));
         await db.SaveChangesAsync(cancellationToken);
+        await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
         // External IDs are claimed together with the locks: all or none, decided by the primary key under concurrency.
         await claims.ClaimForSubmissionAsync(submission.Id, evaluation, cancellationToken);
@@ -597,18 +599,32 @@ public sealed class ContributionService(
 }
 
 /// <summary>
-/// The accounting hook of the 1 GB budget for unpublished optimized images. Artwork in M3 supplies the images held
-/// by a member's drafts and open submissions; until then members hold none.
+/// The 1 GB budget for optimized images in a member's drafts and unpublished submissions (decision record 0017). It
+/// counts each distinct stored file once, with its thumbnail, across the member's fresh uploads, drafts, and the
+/// current revision of each pending submission, and leaves out files a record already uses. References follow the
+/// stored documents through database triggers, so callers measure before a write and check after it inside the same
+/// transaction: a write that grows usage beyond the budget fails and rolls back, while one that shrinks or keeps usage
+/// always passes. The member row lock of the write serializes a member's concurrent writes.
 /// </summary>
-public sealed class UnpublishedImageUsage
+public sealed class UnpublishedImageUsage(MetashareDbContext db, TimeProvider clock)
 {
-    /// <summary>The images held by the member's drafts and unpublished submissions.</summary>
-    public static Task<IReadOnlyList<HeldImage>> HeldAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        _ = memberId;
-        _ = cancellationToken;
-        return Task.FromResult<IReadOnlyList<HeldImage>>([]);
-    }
+    /// <summary>The images held by the member's fresh uploads, drafts, and unpublished submissions.</summary>
+    public async Task<IReadOnlyList<HeldImage>> HeldAsync(Guid memberId, CancellationToken cancellationToken) =>
+        await db.QueryAsync("""
+            SELECT DISTINCT f.sha256, f.byte_size::bigint + coalesce(f.thumbnail_size, 0)
+            FROM image_references r
+            JOIN image_uses u ON u.id = r.use_id
+            JOIN image_files f ON f.sha256 = u.file_sha256
+            LEFT JOIN drafts d ON d.id = r.draft_id
+            LEFT JOIN submissions s ON s.id = r.submission_id
+            WHERE u.purpose <> 'profile'
+              AND ((r.holder_kind = 'upload' AND r.member_id = @member AND r.expires_at > @now)
+                OR (r.holder_kind = 'draft' AND d.author_id = @member AND d.expires_at > @now)
+                OR (r.holder_kind = 'submission' AND s.author_id = @member AND s.status = 'pending' AND r.submission_revision = s.current_revision))
+              AND NOT EXISTS (SELECT 1 FROM image_references p JOIN image_uses pu ON pu.id = p.use_id
+                              WHERE pu.file_sha256 = f.sha256 AND p.holder_kind = 'record')
+            """, r => new HeldImage(r.GetString(0), r.GetInt64(1)), cancellationToken,
+            RawSql.Param("member", memberId), RawSql.Param("now", clock.GetUtcNow()));
 
     public async Task<long> UsageAsync(Guid memberId, CancellationToken cancellationToken) =>
         UnpublishedImageAccounting.Usage(await HeldAsync(memberId, cancellationToken));
@@ -618,9 +634,22 @@ public sealed class UnpublishedImageUsage
         UnpublishedImageAccounting.EnsureCapacity(await HeldAsync(memberId, cancellationToken), adding);
 
     /// <summary>
-    /// Releases the image references of deleted unpublished work (<paramref name="ownerKind"/> <c>draft</c> or
-    /// <c>submission</c>). Stored files then follow the delayed deletion rule. Artwork in M3 fills this in; until then
-    /// unpublished work holds no images.
+    /// After a write in the caller's transaction: refuses it when usage now exceeds the budget and grew compared with
+    /// <paramref name="before"/>, the usage measured before the write.
+    /// </summary>
+    public async Task EnsureWithinBudgetAsync(Guid memberId, long before, CancellationToken cancellationToken)
+    {
+        var after = await UsageAsync(memberId, cancellationToken);
+        if (after > WorkLimits.UnpublishedImageBudgetBytes && after > before)
+        {
+            throw WorkLimits.Exceeded(WorkLimits.UnpublishedImages, WorkLimits.UnpublishedImageBudgetBytes, before);
+        }
+    }
+
+    /// <summary>
+    /// Releases the image references of deleted unpublished work. Deleting a draft or submission removes its
+    /// references through foreign keys, and the stored files then follow the delayed deletion rule, so nothing is left
+    /// to do here; the hook stays for callers that delete work.
     /// </summary>
     public Task ReleaseAsync(Guid memberId, string ownerKind, Guid ownerId, CancellationToken cancellationToken)
     {

@@ -66,6 +66,14 @@ public static class AuditActions
     // Backup and restore (decision record 0018).
     public const string ShareRestored = "share.restored";
     public const string ShareReopenedAfterRestore = "share.reopened_after_restore";
+
+    // Images (decision record 0017).
+    public const string ObjectStorageVerified = "object_storage.verified";
+    public const string ObjectStorageVerificationFailed = "object_storage.verification_failed";
+    public const string ShareLogoChanged = "share_logo.changed";
+    public const string ShareLogoRemoved = "share_logo.removed";
+    public const string ImageHidden = "image.hidden";
+    public const string ImageRevealed = "image.revealed";
 }
 
 public sealed class AuditEntryEntity

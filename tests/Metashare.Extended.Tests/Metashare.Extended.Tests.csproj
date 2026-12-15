@@ -20,6 +20,9 @@
     <ProjectReference Include="../../src/Metashare.Server/Metashare.Server.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Metashare.Server.Tests/Images/TestImages.cs" Link="Infrastructure/TestImages.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

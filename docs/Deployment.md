@@ -2,7 +2,7 @@
 
 This guide installs a share with Docker Compose on a VPS or dedicated server and verifies it over HTTPS. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
 
-**Status of this guide** — First version. It covers installation, both proxy modes, setup, verification, safe reruns, version selection, and backups with restore, rollback, and PostgreSQL major upgrades. Object storage arrives with a later milestone (see [Not available yet](#not-available-yet)).
+**Status of this guide** — First version. It covers installation, both proxy modes, object storage for member images, setup, verification, safe reruns, version selection, and backups with restore, rollback, and PostgreSQL major upgrades.
 
 ## Contents
 
@@ -12,6 +12,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server and
 - [2. Configure](#2-configure)
 - [3. Create the protected files](#3-create-the-protected-files)
 - [4. Choose the proxy mode](#4-choose-the-proxy-mode)
+- [Optional: object storage for member images](#optional-object-storage-for-member-images)
 - [5. Start](#5-start)
 - [6. Wait for the right state](#6-wait-for-the-right-state)
 - [7. Complete setup without a browser](#7-complete-setup-without-a-browser)
@@ -110,7 +111,7 @@ sudo install -d -m 0700 -o 1654 -g 1654 backups
 
 **Why the files are mode 0644 inside a 0700 directory.** Each container reads its secrets under its own user (the application as 1654, PostgreSQL as 70), so the files must be readable by those users. The directory, readable only by you, keeps other users of the host away from them.
 
-Keep `.env` and the `secrets/` directory in your own safe storage as well. A backup of the share does not contain the server configuration: the domain, the database password, the proxy mode, and later the object storage credentials.
+Keep `.env` and the `secrets/` directory in your own safe storage as well. A backup of the share does not contain the server configuration: the domain, the database password, the proxy mode, and the object storage credentials. Member images are not part of the backup either; see [object storage](#optional-object-storage-for-member-images).
 
 ## 4. Choose the proxy mode
 
@@ -154,6 +155,47 @@ METASHARE_TRUSTED_PROXIES=10.84.84.1
   - A proxy container attached to the edge network (`<COMPOSE_PROJECT_NAME>_edge`) with a fixed address, for example `docker network connect --ip 10.84.84.20 metashare_edge my-proxy`, is trusted with that address. It then forwards to `http://app:8080`. The ops suite uses this setup.
   - Compose refuses to start this mode without the setting and names it.
 - Your proxy should not write access logs that contain query strings, or should drop them, because third-party clients may put tokens in URLs.
+
+## Optional: object storage for member images
+
+Catalog artwork and member profile pictures live only in S3-compatible object storage, never on the server's disk. A share runs without it: the share logo is stored in the database and always works, and artwork and profile pictures stay disabled until a connection is configured and verified. You can add the storage before the first start or later, followed by `docker compose up -d`.
+
+**Provider.** Metashare uses only basic S3 object operations (upload, read, list, delete) with AWS Signature Version 4, no multipart uploads, no presigned links, and no provider-specific extensions. [Bunny Storage](https://docs.bunny.net/storage/s3) is the reference provider; other S3-compatible services work without a compatibility assurance. Create a storage zone (a bucket) only for this share:
+
+- **Keep it private.** Do not attach a pull zone, CDN, website hosting, or public access policy. Metashare checks each viewer's permission and streams the image itself; the connection test fails with `bucket_public` when the bucket serves files without a signature.
+- **Replicate it across at least two regions.** Member images are not part of the share's backup, which keeps only their IDs and record associations, so the provider's replication is their only safeguard. With Bunny Storage, choose replication regions for the zone.
+- Use credentials with read, write, list, and delete rights on this bucket only.
+
+**Configuration.** Add `compose.storage.yaml` to `COMPOSE_FILE` and set the endpoint, region, and bucket in `.env`; the keys go into protected files like the database password:
+
+```sh
+# .env
+COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.storage.yaml
+METASHARE_S3_ENDPOINT=https://storage.example.com
+METASHARE_S3_REGION=example-region
+METASHARE_S3_BUCKET=metashare-images
+```
+
+```sh
+(umask 022 && printf '%s' 'ACCESS-KEY-FROM-THE-PROVIDER' > secrets/s3_access_key)
+(umask 022 && printf '%s' 'SECRET-KEY-FROM-THE-PROVIDER' > secrets/s3_secret_key)
+```
+
+Paste the values in an editor rather than on the command line if your shell keeps a history.
+
+| Input | Meaning |
+|---|---|
+| `METASHARE_S3_ENDPOINT` | HTTPS address of the provider's S3 API, as the provider documents it for the zone |
+| `METASHARE_S3_REGION` | Region name used for request signing |
+| `METASHARE_S3_BUCKET` | The bucket (storage zone) name |
+| `METASHARE_S3_PATH_STYLE` | `true` (default) for `https://endpoint/bucket/key` addresses, `false` for `https://bucket.endpoint/key` |
+| `secrets/s3_access_key`, `secrets/s3_secret_key` | The access key and secret key. They reach the application as files (`METASHARE_S3_ACCESS_KEY_FILE`, `METASHARE_S3_SECRET_KEY_FILE`) and never enter the database, the backup, the web app, or the logs |
+
+Compose stops with a message naming the variable when one of the three values is missing. An incomplete configuration in the application environment (for example a key file without an endpoint) stops the application at start with a message that names only the missing variables.
+
+**Verify.** Setup checks the connection with signed requests: upload, read, list, an anonymous read that must fail, and deletion of a test object under `metashare-verification/`. When the check passes, setup enables artwork and profile pictures. Afterwards an Administrator reruns the check and sees the state, the connection details without keys, and the usage through the administration endpoints `POST /api/web/admin/storage/verify` and `GET /api/web/admin/storage` (the web administration page builds on them). `state` is `not_configured`, `unverified`, `available`, or `unreachable`. When the storage is unreachable, records stay readable without images, uploads fail with `storage_unavailable`, and the status reports the failure until a request succeeds again. After changing the endpoint, region, bucket, or keys, run the check again: until it passes for the new connection, artwork and profile pictures cannot be switched on.
+
+**Deletion.** Metashare deletes a stored file 30 days after its last reference ended, so a restore of a backup up to 30 days old finds its images. Replaced and removed profile pictures are deleted at once. A daily sweep also removes files under `images/` and `thumbnails/` that Metashare does not know, 30 days after it first saw them, for example after a restore of an older backup. Do not put other data in this bucket.
 
 ## 5. Start
 
@@ -426,7 +468,6 @@ Before testing a build that has no published image yet, build it from the checko
 
 | Feature | State in this version |
 |---|---|
-| Object storage for member images (S3-compatible, Bunny Storage as reference) | Not supported yet. `example.env` shows the planned inputs as comments. Nothing reads them, and artwork stays disabled |
 | SMTP | Not supported yet. Setup works without it |
 | Prebuilt image on GHCR | Published by the release workflow from the first release tag. Until then, build locally |
 

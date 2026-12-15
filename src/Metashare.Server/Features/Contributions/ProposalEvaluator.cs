@@ -11,6 +11,7 @@ using Metashare.Core.Security;
 using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
@@ -109,13 +110,15 @@ public static class DuplicateKinds
 
 /// <summary>
 /// Inputs beyond the items: the submission whose own locks and names do not count, the comparison data of a draft
-/// per reference, and the author's conflict resolutions.
+/// per reference, the author's conflict resolutions, and the author, whose own uploads the proposal may reference
+/// (for a submission the evaluator reads its author when none is given).
 /// </summary>
 public sealed record EvaluationOptions(
     Guid? Submission = null,
     IReadOnlyDictionary<string, DraftBase>? Bases = null,
     IReadOnlyList<MergeResolution>? Resolutions = null,
-    string? ProfileContext = null);
+    string? ProfileContext = null,
+    Guid? AuthorId = null);
 
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
@@ -224,7 +227,13 @@ public sealed record EvaluatedProposal(
 /// them. The final set of records is validated together: fields, references, unique names, file versions, and
 /// potential duplicates, and every problem is reported per record and field.
 /// </summary>
-public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profiles, ExternalIdClaimService claims, TimeProvider clock, Archive.RequestEvaluator requests)
+public sealed class ProposalEvaluator(
+    MetashareDbContext db,
+    ProfileStore profiles,
+    ExternalIdClaimService claims,
+    TimeProvider clock,
+    Archive.RequestEvaluator requests,
+    ArtworkReferences artwork)
 {
     public const string ProfileContextChanged = "profile_context_changed";
     public const string NotArchived = "record_not_archived";
@@ -466,6 +475,13 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
         }
         var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published)
             .ToDictionary(id => id, id => new LinkedRecordView(known[id].Type, RecordDocuments.Deserialize(RecordTypes.Parse(known[id].Type), known[id].Document).Label), StringComparer.Ordinal);
+
+        // 4b. Artwork: the images the author may reference, and no image changes while artwork is switched off.
+        var author = await ArtworkEvaluation.AuthorOfAsync(db, options.AuthorId, options.Submission, cancellationToken);
+        foreach (var issue in await artwork.CheckAsync([.. normalized.Select(i => ArtworkEvaluation.ItemOf(i, known))], author, enforceSetting: true, cancellationToken))
+        {
+            errors.Add(new PreviewIssue(issue.Code, issue.Message, issue.Ref, issue.Field));
+        }
 
         // 5. Unique names: within the proposal and against published records.
         await CheckUniqueNamesAsync(normalized, validated, editIds, errors, cancellationToken);

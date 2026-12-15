@@ -7,6 +7,7 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Profiles;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,7 +43,15 @@ public sealed record DraftMergeView(int Version, IReadOnlyList<JsonObject> Items
 /// edited record the draft keeps the base revision and the base values of the fields it changes, so a later
 /// comparison with the published catalog stays safe for the draft's lifetime.
 /// </summary>
-public sealed class DraftService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, ProposalEvaluator evaluator, SubmissionTimers timers, ProfileStore profiles)
+public sealed class DraftService(
+    MetashareDbContext db,
+    TimeProvider clock,
+    MemberWriteGuard guard,
+    ProposalEvaluator evaluator,
+    SubmissionTimers timers,
+    ProfileStore profiles,
+    ArtworkReferences artwork,
+    UnpublishedImageUsage images)
 {
     private static readonly Permission[] Permissions = [Permission.ContributeChanges, Permission.ManageOwnSubmissions];
 
@@ -88,11 +97,12 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
     {
         RequireContributor(actor);
         var proposal = Proposals.Parse(items);
-        var json = await CheckAsync(proposal, cancellationToken);
+        var json = await CheckAsync(actor, proposal, cancellationToken);
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, Permissions, cancellationToken);
         await RemoveExpiredAsync(actor, now, cancellationToken);
+        var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         if (replaceDraftId is { } replaced
             && await db.Set<DraftEntity>().Where(d => d.Id == replaced && d.AuthorId == actor.MemberId).ExecuteDeleteAsync(cancellationToken) == 0)
         {
@@ -119,6 +129,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         (draft.ProfileId, draft.ProfileRevision) = profileContext is { } context ? (context.Id, context.Revision) : (active.Id, active.PublisherRevision);
         db.Add(draft);
         await db.SaveChangesAsync(cancellationToken);
+        await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await ClaimRecordsAsync(actor, draft.Id, proposal, cancellationToken);
         await timers.ScheduleDraftRetentionAsync(draft.Id, draft.Version, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -134,7 +145,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         }
         var existing = await LoadOwnAsync(actor, id, cancellationToken);
         var proposal = Proposals.Parse(items);
-        var json = await CheckAsync(proposal, cancellationToken);
+        var json = await CheckAsync(actor, proposal, cancellationToken);
         if (existing.Version != version)
         {
             throw Conflict(existing.Version);
@@ -208,7 +219,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         }
         var byRef = merges.ToDictionary(m => m.Ref, StringComparer.Ordinal);
         var rebased = proposal.Select(i => byRef.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
-        var json = await CheckAsync(rebased, cancellationToken);
+        var json = await CheckAsync(actor, rebased, cancellationToken);
         return await WriteAsync(actor, draft, rebased, json, [.. byRef.Keys], cancellationToken);
     }
 
@@ -278,6 +289,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, Permissions, cancellationToken);
         await RemoveExpiredAsync(actor, now, cancellationToken);
+        var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         var bases = await TrackBasesAsync(proposal, existing, rebasedRefs, cancellationToken);
         var (profileId, profileRevision) = await ProfileContextAfterSaveAsync(existing, proposal, cancellationToken);
         var updated = await db.Set<DraftEntity>()
@@ -297,6 +309,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
                 .Select(d => (int?)d.Version).FirstOrDefaultAsync(cancellationToken);
             throw latest is { } current ? Conflict(current) : NotFound();
         }
+        await images.EnsureWithinBudgetAsync(actor.MemberId, imageUsage, cancellationToken);
         await db.Set<DraftRecordEntity>().Where(r => r.DraftId == existing.Id).ExecuteDeleteAsync(cancellationToken);
         await ClaimRecordsAsync(actor, existing.Id, proposal, cancellationToken);
         // A content change resets both the reminder and the deletion date.
@@ -392,7 +405,7 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             SourceSubmissionId: draft.SourceSubmissionId, ProfileId: draft.ProfileId);
 
     /// <summary>Checks the size and that every edited record exists with the stated type, and returns the stored JSON.</summary>
-    private async Task<string> CheckAsync(IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)
+    private async Task<string> CheckAsync(Actor actor, IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)
     {
         var json = Proposals.ToJson(proposal).ToJsonString();
         if (Encoding.UTF8.GetByteCount(json) > CatalogLimits.MaxDraftBytes)
@@ -400,22 +413,41 @@ public sealed class DraftService(MetashareDbContext db, TimeProvider clock, Memb
             throw MetashareException.Validation([new FieldError("items", "too_large", "This draft is too large. Split it into smaller proposals.")]);
         }
         var edits = proposal.Select((item, index) => (item, index)).Where(p => p.item.Action == ProposalAction.Edit).ToList();
+        var found = new Dictionary<string, RecordEntity>(StringComparer.Ordinal);
+        var errors = new FieldErrors();
         if (edits.Count > 0)
         {
             var ids = edits.Select(e => e.item.Ref).ToArray();
-            var found = await db.Set<RecordEntity>().AsNoTracking()
+            found = await db.Set<RecordEntity>().AsNoTracking()
                 .Where(r => ids.Contains(r.Id) && r.State == RecordStates.Published)
-                .ToDictionaryAsync(r => r.Id, r => r.Type, StringComparer.Ordinal, cancellationToken);
-            var errors = new FieldErrors();
+                .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
             foreach (var (item, index) in edits)
             {
-                if (!found.TryGetValue(item.Ref, out var type) || type != item.Type.ToWire())
+                if (!found.TryGetValue(item.Ref, out var record) || record.Type != item.Type.ToWire())
                 {
                     errors.Add($"items[{index}].ref", "record_not_found", "This record does not exist or is not published.");
                 }
             }
             errors.ThrowIfAny();
         }
+        var reactivated = proposal.Where(i => i.Action == ProposalAction.Reactivate).Select(i => i.Ref).ToArray();
+        if (reactivated.Length > 0)
+        {
+            foreach (var record in await db.Set<RecordEntity>().AsNoTracking()
+                .Where(r => reactivated.Contains(r.Id) && r.State == RecordStates.Archived).ToListAsync(cancellationToken))
+            {
+                found[record.Id] = record;
+            }
+        }
+        // A draft may keep image changes while artwork is switched off, but it may only reference images the author
+        // is allowed to use, because a draft's images are delivered to its author.
+        var issues = await artwork.CheckAsync([.. proposal.Select(i => ArtworkEvaluation.ItemOf(i, found))], actor.MemberId, enforceSetting: false, cancellationToken);
+        foreach (var issue in issues)
+        {
+            var index = proposal.Select((item, i) => (item, i)).First(p => p.item.Ref == issue.Ref).i;
+            errors.Add($"items[{index}].document.{issue.Field}", issue.Code, issue.Message);
+        }
+        errors.ThrowIfAny();
         return json;
     }
 

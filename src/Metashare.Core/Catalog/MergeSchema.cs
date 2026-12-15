@@ -68,6 +68,8 @@ public sealed class MergeSchema
             Key: n => Text(n["personId"]) is { } person && Text(n["role"]) is { } role ? $"{role}:{person}" : null,
             Group: n => Text(n["role"]) ?? "",
             Ordered: true),
+        FieldKind.ImageList => new MergeField(spec.Name, MergeFieldKind.Collection, Key: Text, Ordered: true),
+        FieldKind.ImageSelection => new MergeField(spec.Name, MergeFieldKind.Selection, SelectsFrom: spec.SelectsFrom),
         _ => new MergeField(spec.Name, MergeFieldKind.Scalar),
     };
 

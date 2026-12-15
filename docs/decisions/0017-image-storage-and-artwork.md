@@ -1,0 +1,95 @@
+# 0017 Image storage, processing, uses, and artwork
+
+**Status** — Accepted, with the proposed decisions at the end awaiting confirmation
+
+**Date** — 2026-12-15
+
+## Context
+
+M3 adds [identity and images](../../Vision.md#identity-and-images): catalog artwork (video galleries with a cover, person portraits, studio logos) and member profile pictures. The files live only in a private S3-compatible bucket, never on the server's disk, and the share logo lives in the database. The workflows are M3-14 (processing), M3-15 (uses and visibility; the content-report half belongs to the content-report strand), M3-16 (switching artwork off and on, cleanup), M3-20 (the storage connection), and the image part of M2-17 (the 1 GB budget). The backup strand consumes the inventory described below.
+
+## Decision
+
+### Libraries
+
+- **S3 client: a small built-in client (`S3ObjectStorage`) with AWS Signature Version 4**, not AWSSDK.S3 or Minio. Metashare needs six requests: PUT, GET, HEAD, DELETE, ListObjectsV2 with a prefix, and an unsigned GET for the public-bucket check. The AWS SDK v4 sends checksum trailers and other defaults by default that several S3-compatible providers reject, and pulls in a large dependency for features we must not use (multipart, presigning, provider extensions). The client is about 340 lines, tested against the AWS signature test vectors and against RustFS in every extended run, and against Bunny Storage by the opt-in reference provider check. It uses a plain `HttpClient` with redirects off, a 10 s connect timeout and a 60 s request timeout, and deliberately not `IHttpClientFactory`, whose logging handlers would log request URLs. Exceptions carry a code and HTTP status only, never a URL, header, or body. Listings skip keys ending in `/`, which some providers return as folder markers; Metashare never writes such keys.
+- **Image processing: SkiaSharp 4.158 (MIT) with `SkiaSharp.NativeAssets.Linux.NoDependencies`.** It decodes JPEG, PNG, WebP, and GIF, applies the EXIF orientation through `SKCodec`, resizes with linear filtering and mipmaps, and encodes WebP from memory. The NoDependencies package ships `libSkiaSharp.so` for linux-x64, linux-arm64, and their musl variants without fontconfig, so the Alpine release image needs no extra packages and the Dockerfile is unchanged. ImageSharp was rejected because the Six Labors Split License is not an open-source licence for every user of the share; Magick.NET was rejected for its size and its native delegates.
+- **Test storage: RustFS (`rustfs/rustfs:1.0.4`, Apache-2.0)** in one Testcontainers container per test run, a fresh private bucket per test share, random throwaway keys. RustFS starts in seconds and needs no license key; the MinIO images could not be pulled in the development environment.
+
+### Storage connection (M3-20)
+
+The connection comes only from the environment: `METASHARE_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY` or `_ACCESS_KEY_FILE`, `_SECRET_KEY` or `_SECRET_KEY_FILE`, `_PATH_STYLE` (default `true`), and `_PREFIX` (optional). All five required values or none; a partial set stops startup with the missing names. `deploy/compose.storage.yaml` passes them, with the keys as Compose secrets. Registrations are lazy so test configuration and the CLI see the same options.
+
+The verification (`POST /api/web/admin/storage/verify`, and once during setup) writes, heads, reads, lists, reads anonymously, deletes, and heads again a random object under `metashare-verification/`. An anonymous read that succeeds fails the check with `bucket_public`. Success stores only a SHA-256 fingerprint of the whole connection in `object_storage_state`, so any change of endpoint, bucket, or key needs a new verification before artwork or profile pictures can be switched on. The settings rule `ArtworkStorageRule` refuses both settings with `object_storage_required` otherwise. Delivery does not depend on the verification, only on the configuration.
+
+Health is the outcome of the last storage request (`ObjectStorageHealth`). `GET /api/web/admin/storage` reports `not_configured`, `unverified`, `available`, or `unreachable` with endpoint host, bucket, region, the last error code, and usage, and probes the bucket live. It is the data source for the dashboard health card. A storage failure in any image endpoint becomes 503 `storage_unavailable` with a message that records stay available; record reads never touch storage.
+
+### Processing (M3-14)
+
+Uploads are raw request bodies (`Content-Type` image/*), not multipart forms, because ASP.NET Core buffers large form files to disk. The large-body routes (`POST /images`, `PUT /account/picture`, `PUT /admin/share-logo`) raise the web body limit to 20 MiB + 1 byte through `WebLargeBodyRoute`, and the reader stops at 20 MiB with 413 `image_too_large`. Decoding, resizing, and encoding run on `byte[]` and `SKBitmap` in memory; nothing is written to disk, which an extended test checks with file-system watchers on the temp folder, the working directory, and the content root.
+
+Output is static WebP quality 85 without metadata (EXIF, XMP, ICC are not written), with the orientation applied and never upscaled. Bounding boxes, keeping the aspect ratio and never cropping: video images 2560 × 2560, portraits 1600 × 1600, studio logos 1024 × 1024, catalog thumbnails 400 × 400 (derived from the optimized image), profile pictures 400 × 400 without a separate thumbnail, and the share logo 1024 × 1024. A 3840 × 2160 cover becomes 2560 × 1440 with a 400 × 225 thumbnail. A video holds at most 20 images including the cover, which must be one of them and defaults to the first.
+
+### Files, uses, and references
+
+- `image_files` holds one row per byte-identical optimized file, keyed by its SHA-256. Objects are `images/{sha[0..2]}/{sha}.webp` and `thumbnails/{sha[0..2]}/{sha}.webp`, written once (`INSERT … ON CONFLICT`, PUT only when new or missing).
+- `image_uses` gives every upload its own 22-character ID, purpose, uploader, and visibility (`hidden_at`, `hidden_by`, `hidden_reason`). URLs and documents carry only use IDs.
+- `image_references` records who needs a use: `upload` (a 24-hour hold for an upload not yet in a draft), `draft`, `submission` (per revision), `record` (the live document), `revision` (every stored record revision, so archived records and history keep their images), and `profile`. Triggers on `records`, `record_revisions`, `drafts`, and `submission_revisions` derive the references from the stored JSON, so every write path, including strands that write documents later, maintains them in the same transaction. Foreign keys cascade when the holder disappears.
+
+### Delivery and visibility (M3-15)
+
+`GET|HEAD /api/web/images/{id}` and `/thumbnail` stream the object after `ImageDelivery.AuthorizeAsync`, with `Cache-Control: private, no-cache`, an ETag (304 on match), `nosniff`, and `Content-Security-Policy: sandbox`. No redirect, presigned link, or CDN. Rules, first match wins:
+
+1. Catalog images while artwork is off: nobody (404).
+2. A hidden use: catalog uses only for `ReviewSubmissions` holders, profile uses only for `ManageMembers` holders. Everyone else gets 404, the uploader included.
+3. Published record: `BrowseCatalog`. Current profile picture: `BrowseCatalog`.
+4. Archived records and older revisions: `ModerateCatalog` or `ReviewSubmissions`.
+5. Submission: its author and reviewers. Draft and fresh upload: the author.
+
+Read paths (`CatalogReadService` through `PublishedArtwork.FilterAsync`) drop hidden uses from galleries and drop a hidden cover rather than substituting another image, and drop every image field while artwork is off. `POST /api/web/review/images/{id}/visibility` (`ImageModerationService.SetVisibilityAsync`) hides with a required reason or reveals, audited as `image.hidden` / `image.revealed`. Members without the permission get 404, a moderator who tries a profile picture gets 403.
+
+Proposals may reference images already on the record, the author's own uploads of the same purpose, or published uses of the same purpose; never hidden ones (`image_not_found`, `image_purpose_mismatch`, `image_hidden`). `ProposalEvaluator` runs the check at preview, submission, revision, and again at approval inside the publication transaction, so a new record and its image publish both or neither.
+
+### Contributions and the budget
+
+Drafts check the same references at write time. Each member's uploads (unexpired holds), drafts, and the current revision of pending submissions may hold 1 GiB of optimized images, counting each file (image plus thumbnail) once and not counting files that any record uses or profile pictures. The upload, draft, submit, and revise paths measure the usage under the member row lock and refuse an increase past the budget with 409 `limit_reached` naming the limit, maximum, and usage.
+
+### Switching artwork off and on (M3-16)
+
+`GET /api/web/admin/artwork/disable-preview` lists blocking requirements (from `IArtworkRequirementSource`, which the profile strand implements) and pending submissions with image changes. The settings change handler refuses the switch with 422 `artwork_required` while a requirement is active. Otherwise, in the settings transaction, it sets the sticky `artwork_disabled` manual-review requirement on every pending image change and cancels its timer through `OpenSubmissionRecheck`. While off, uploads return 409 `artwork_disabled`, image changes cannot be submitted, delivery returns 404, and records read without image fields; drafts may keep image changes. Stored files follow normal retention and the logo and profile pictures are unaffected. Switching on restores delivery under the same rules; hidden uses stay hidden, flagged submissions stay flagged.
+
+### Cleanup and inventory (M3-16)
+
+The `image_cleanup` scheduled action runs hourly: it removes expired upload holds, marks files without any reference (`unreferenced_since`), clears the mark when a reference returns, and deletes files unreferenced for 30 days. Each deletion locks the file row with `SKIP LOCKED`, rechecks references with a fresh statement, deletes both objects, then the row. Replaced or removed profile pictures get `purge_requested_at` and are deleted inline after commit, with `image_purge` as the retry. Final account deletion removes the picture the same way.
+
+`ImageInventory` serves the backup strand: `FindMissingAsync` lists files whose objects are absent with their use and record IDs (the "missing images" list), `FindUnknownObjectsAsync` lists objects under `images/` and `thumbnails/` without a file row, and `SweepUnknownObjectsAsync` (daily `image_orphan_sweep` at 03:00) deletes unknown objects 30 days after first seeing them, recorded in `image_storage_orphans`.
+
+### Share logo
+
+`PUT|DELETE /api/web/admin/share-logo` (`ManageShareSettings`) stores an optimized WebP in `share_logo` (bytea), so it works without storage and is in the backup. `GET|HEAD /api/web/share/logo` is public with an ETag.
+
+### Endpoints
+
+All under `/api/web/`, session and CSRF as usual: `POST images?purpose=video|portrait|logo`, `DELETE images/{id}`, `GET|HEAD images/{id}[/thumbnail]`, `POST review/images/{id}/visibility`, `GET|PUT|DELETE account/picture`, `GET|HEAD share/logo`, `PUT|DELETE admin/share-logo`, `GET admin/storage`, `POST admin/storage/verify`, `GET admin/artwork/disable-preview`. Settings: `artwork.enabled` (existing) and `profiles.pictures_enabled` (new group `member_profiles`).
+
+### Service surface for other strands
+
+- Backup and restore: `ImageInventory.FindMissingAsync`, `FindUnknownObjectsAsync`, `SweepUnknownObjectsAsync`. Tables to include: `image_files`, `image_uses`, `image_references`, `share_logo`. Tables to exclude: `object_storage_state` (a digest derived from the credentials; a restored share verifies its own connection) and `image_storage_orphans` (transient sweep state).
+- Content reports: `ImageModerationService.SetVisibilityAsync` and `HiddenAmongAsync`, `ImageDelivery.MayViewAsync`.
+- Profiles: `IArtworkRequirementSource`; `ProfilePictureService.CurrentIdsAsync` for member lists.
+- Dashboard: `ObjectStorageService.GetStatusAsync`.
+
+## Consequences
+
+Any S3-compatible provider with basic operations works, and the storage code can be read in one sitting. References are maintained by the database, so new write paths need no image code, but a new holder kind needs a migration. Deleting a file is always delayed and rechecked, so a race can only keep a file longer. Images are not in the backup; the inventory and the 30-day delay make a restore of a recent backup complete and make gaps visible.
+
+## Proposed decisions
+
+1. **Profile pictures behind their own setting.** The vision says profile pictures are available whenever the connection is verified, independent of the artwork policy; the M3 brief asks for a profile-picture setting. Example: a share with verified storage that wants artwork but no member pictures. *Assumption:* `profiles.pictures_enabled`, default off, can only be switched on with a verified connection and is switched on by setup when storage verifies, so the vision's default behaviour holds. *Recommendation:* keep the switch.
+2. **MB means MiB.** 20 MB input = 20 × 1,048,576 bytes; 1 GB budget = 1,073,741,824 bytes; messages show "MB". *Recommendation:* keep.
+3. **What the budget counts.** Optimized file plus thumbnail, each distinct file once, only the current revision of a pending submission, fresh uploads for 24 hours, not files already used by any record. Example: Carla resubmits revision 2 with a new cover; the old cover no longer counts. *Recommendation:* keep.
+4. **Input formats.** JPEG, PNG, WebP, and GIF; animated inputs keep their first frame; HEIC, AVIF, and other formats are refused as `unsupported_image_type`. Example: an iPhone HEIC photo must be exported as JPEG. *Recommendation:* keep for this release.
+5. **Hidden means hidden for the uploader too.** Example: Carla's reported cover returns 404 to Carla; reviewers still see it. *Recommendation:* keep, so a hidden image cannot be shared by its uploader's link.
+6. **Reuse of published images.** Any member may reference a published use of the same purpose in a new proposal (the same use ID, not a copy). Example: Cleo adds Carla's published studio logo to a second studio record. *Recommendation:* keep; hidden or unpublished uses stay private.
+7. **Archived and historical images.** Only moderators and reviewers can open images that are only on an archived record or an older revision. *Recommendation:* keep until a public history view exists.
+8. **Schema note for merging.** The images migration relaxes `submissions_manual_review_requirement_check` to a length check so new sticky reasons (`artwork_disabled`, and those of other strands) need no further constraint migrations. The list of valid reasons lives in `ReviewReasons`.
