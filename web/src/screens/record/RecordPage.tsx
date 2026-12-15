@@ -45,6 +45,7 @@ import { ReportMatchDialog } from './ReportMatchDialog';
 import { ProfileDetailList } from './ProfileDetails';
 import { useStandardDetailRows } from './useStandardDetailRows';
 import { VersionList } from './VersionList';
+import { LinkedVideos } from './LinkedVideos';
 import { RecordPortrait, VideoCover, VideoGallery } from './RecordArtwork';
 import { useGalleryViewer } from './useGalleryViewer';
 import { coverOf, singleImageOf } from '../../lib/artwork';
@@ -531,6 +532,7 @@ function NamedRecord({ record }: { record: RecordView }) {
           <NameList names={alternativeNames} />
         </section>
       )}
+      <LinkedVideos record={record} />
       <MoreDetails record={record} extra={[]} />
       <Attribution record={record} />
     </article>

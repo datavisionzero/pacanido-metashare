@@ -300,6 +300,31 @@ describe('record page', () => {
     expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
   });
 
+  it('lists the videos that link a studio and opens the full filtered list', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/records/s-1': json(
+        200,
+        record({ id: 's-1', type: 'studio', document: { name: 'North Pier' }, versions: [] }),
+      ),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 30)),
+    });
+    renderApp('/studios/s-1');
+
+    expect(await screen.findByRole('heading', { name: 'Videos (30)' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Videos with this studio' });
+    expect(within(table).getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+    expect(screen.getByRole('link', { name: 'Show all 30 videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?studio=s-1',
+    );
+    const request = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(request?.query).get('studio')).toBe('s-1');
+  });
+
   it('states when a record is not available', async () => {
     mockFetch({
       ...signedIn('reader'),
