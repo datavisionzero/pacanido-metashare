@@ -476,7 +476,9 @@ describe('restricted content in the editor', () => {
     expect(
       await screen.findByText('Moderators have hidden some content of this record'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Affected fields: Alternative titles, Description.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Affected fields: Alternative titles, Description.'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/A new value replaces it/)).toBeInTheDocument();
   });
 

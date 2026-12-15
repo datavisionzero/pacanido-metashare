@@ -19,6 +19,7 @@ import { bootstrap, json, mockFetch, session, testQueryClient } from '../test/ut
 import { StoragePage } from './admin/storage/StoragePage';
 import { LimitNotice } from './contributions/LimitNotice';
 import { ArtworkSection } from './editor/ArtworkSection';
+import { uploadErrorMessage } from './editor/useImageUploads';
 
 // Synthetic image IDs and storage data. They exist only in tests and never ship with the app.
 
@@ -431,6 +432,32 @@ describe('storage administration', () => {
     expect(screen.getByRole('button', { name: 'Turn artwork on' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Turn profile pictures on' })).toBeDisabled();
     expect(screen.queryByText('Missing images')).not.toBeInTheDocument();
+  });
+
+  it('reports unreachable storage with its last error and keeps uploads explaining the outage', async () => {
+    mockFetch({
+      'GET /api/web/admin/storage': json(200, {
+        ...STATUS_BASE,
+        state: 'unreachable',
+        verified: true,
+        verifiedAt: '2026-12-15T09:00:00Z',
+        lastError: 'unreachable',
+        lastFailureAt: '2026-12-15T10:00:00Z',
+      }),
+      'GET /api/web/admin/images/missing': json(200, {
+        checkedAt: '2026-12-15T10:00:00Z',
+        files: 0,
+        items: [],
+      }),
+    });
+    renderStorage();
+    expect(await screen.findByText('The storage cannot be reached')).toBeInTheDocument();
+    expect(screen.getByText(/Records stay readable without their images/)).toBeInTheDocument();
+    expect(
+      uploadErrorMessage(new ApiError(503, 'storage_unavailable', 'Storage is unavailable.')),
+    ).toBe(
+      'Image storage is not available right now. Your draft is kept; try the upload again later.',
+    );
   });
 
   it('tests an unverified connection and reports the failing step without credentials', async () => {

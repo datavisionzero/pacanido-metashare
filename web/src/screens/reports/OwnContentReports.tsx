@@ -1,6 +1,11 @@
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Flag } from 'lucide-react';
-import { isApiError, useOwnContentReport, useOwnContentReports, type OwnContentReport } from '../../api';
+import {
+  isApiError,
+  useOwnContentReport,
+  useOwnContentReports,
+  type OwnContentReport,
+} from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import { Badge, ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
 import { formatDateTime } from '../../lib/format';

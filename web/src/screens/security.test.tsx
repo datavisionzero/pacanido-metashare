@@ -354,9 +354,9 @@ describe('member administration', () => {
 
     await userEvent.setup().click(casey);
     await screen.findByRole('heading', { name: /casey/ });
-    expect(
-      container.querySelector('.account-facts img')?.getAttribute('src'),
-    ).toBe('/api/web/images/pic-casey');
+    expect(container.querySelector('.account-facts img')?.getAttribute('src')).toBe(
+      '/api/web/images/pic-casey',
+    );
   });
 
   it('shows a last-Administrator refusal in the role dialog', async () => {
