@@ -343,4 +343,63 @@ public sealed class M3MergeTests(PostgresFixture postgres)
         var entry = Assert.Single((await admin.AuditAsync("moderation.duplicates_merged")).Items);
         Assert.Equal(("founder", "Two spellings of one tag."), (entry.Actor!.Username, entry.Details!["reason"]!.GetValue<string>()));
     }
+    [Fact]
+    [Trait("Case", "M3-13")]
+    public async Task Conflicting_external_ids_need_a_choice_release_the_unchosen_claim_and_chained_merges_resolve_in_one_lookup()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        await world.Admin.PublishProfileAsync(ProfileScenario.FilmDefinition(), name: "Film archive");
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Iron bridge", externalId1 = "tt0200001" }),
+            M2Scenario.Create("b", "video", new { title = "The iron bridge", externalId1 = "tt0200002" }),
+            M2Scenario.Create("c", "video", new { title = "Iron bridge (1938)" }));
+        var (a, b, c) = (ids["a"], ids["b"], ids["c"]);
+
+        // Two different values in one external ID slot need a choice before a token is given.
+        var open = await PreviewAsync(world.Admin, a, b);
+        Assert.Null(open["previewToken"]);
+        Assert.Contains("choices.fields.externalId1", open["unresolved"]!.AsArray().Select(u => u!["field"]!.GetValue<string>()));
+        var choices = new { fields = new { externalId1 = "retired" } };
+        await MergeAsync(world.Admin, a, b, choices);
+
+        // The survivor holds the chosen ID with its claim; the unchosen one is free again and the retired record holds none.
+        Assert.Equal("tt0200002", (await world.Reader.RecordAsync(a))["externalId1"]!.GetValue<string>());
+        Assert.Equal(1L, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{a}' AND external_id = 'tt0200002'"));
+        Assert.Equal(0L, await ProfileScenario.ClaimCountAsync(share, "external_id = 'tt0200001'"));
+        Assert.Equal(0L, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{b}'"));
+        var draft = await world.Carla.CreateDraftAsync(M2Scenario.Create("n", "video", new { title = "Stone arch", externalId1 = "tt0200001" }));
+        Assert.DoesNotContain((await world.Carla.PreviewAsync(draft)).Errors, e => e.Code is "external_id_taken" or "external_id_pending");
+
+        // The survivor is merged again: the first retired ID resolves to the final survivor in one lookup.
+        await MergeAsync(world.Admin, c, a, new { fields = new { title = "survivor", externalId1 = "retired" } });
+        var resolved = await world.Reader.GetAsync<JsonObject>($"/api/web/records/{b}");
+        Assert.Equal((c, b), (resolved["id"]!.GetValue<string>(), resolved["resolvedFrom"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-12")]
+    [Trait("Case", "M3-13")]
+    public async Task Merge_details_expire_after_30_days_while_the_merge_entry_and_the_redirect_stay()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "tag", new { name = "Lighthouses" }),
+            M2Scenario.Create("b", "tag", new { name = "Light houses" }));
+        await MergeAsync(world.Admin, ids["a"], ids["b"]);
+        const string Details = "SELECT (details IS NOT NULL)::text || '|' || (details_expired_at IS NOT NULL)::text FROM record_merges";
+        Assert.Equal("true|false", await DatabaseSnapshot.ScalarAsync<string>(share.Database, Details));
+
+        await share.AdvanceAsync(TimeSpan.FromDays(29), world.Admin, world.Reader);
+        await share.RunDueActionsAsync();
+        Assert.Equal("true|false", await DatabaseSnapshot.ScalarAsync<string>(share.Database, Details));
+
+        await share.AdvanceAsync(TimeSpan.FromDays(2), world.Admin, world.Reader);
+        await share.RunDueActionsAsync();
+        Assert.Equal("false|true", await DatabaseSnapshot.ScalarAsync<string>(share.Database, Details));
+        var merge = Assert.Single((await world.Admin.GetAsync<JsonObject>($"/api/web/records/{ids["a"]}/history"))["merges"]!.AsArray());
+        Assert.Contains(ids["b"], merge!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal(ids["a"], (await world.Reader.GetAsync<JsonObject>($"/api/web/records/{ids["b"]}"))["id"]!.GetValue<string>());
+    }
 }

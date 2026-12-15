@@ -290,4 +290,23 @@ public sealed class M3HistoryTests(PostgresFixture postgres)
                 ? [new RestorationRestriction(Code, "The profile image of this revision was hidden by a reviewer.", "images")]
                 : []);
     }
+    [Fact]
+    [Trait("Case", "M3-12")]
+    public async Task Older_revisions_keep_expiring_while_the_record_is_archived_and_the_latest_stays_readable()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var id = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("s", "studio", new { name = "Breakwater Films" })))["s"];
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(id, "studio", 1, new { name = "Breakwater Pictures" }));
+        await world.Admin.ArchiveAsync(id, "Duplicate record.");
+
+        await share.AdvanceAsync(TimeSpan.FromDays(31), world.Admin);
+        await share.RunDueActionsAsync();
+
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, id));
+        Assert.StartsWith("expired|", await RevisionStateAsync(share, id, 1), StringComparison.Ordinal);
+        var latest = (int)await CountAsync(share, $"SELECT max(revision)::bigint FROM record_revisions WHERE record_id = '{id}'");
+        Assert.StartsWith("detailed|", await RevisionStateAsync(share, id, latest), StringComparison.Ordinal);
+        Assert.Contains("Breakwater Pictures", (await world.Admin.ArchiveDetailAsync(id)).ToJsonString(), StringComparison.Ordinal);
+    }
 }
