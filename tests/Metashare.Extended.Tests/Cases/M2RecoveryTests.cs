@@ -219,4 +219,62 @@ public sealed class M2RecoveryTests(PostgresFixture postgres)
         Assert.DoesNotContain(Metashare.Core.Accounts.Base32.Encode(authenticator.Secret), text, StringComparison.Ordinal);
         Assert.All(authenticator.BackupCodes, code => Assert.DoesNotContain(code, text, StringComparison.Ordinal));
     }
+
+    [Fact]
+    [Trait("Case", "M2-03")]
+    public async Task A_web_reset_forces_a_new_enrollment_only_while_the_policy_covers_the_role()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        await admin.EnrollTwoFactorAsync(share);
+        var milo = await share.AddMemberAsync(admin, "contributor", "milo");
+        var miloId = await admin.MemberIdAsync("milo");
+        await milo.EnrollTwoFactorAsync(share);
+
+        // Under the optional policy a reset removes the factor, and the member signs in with the password alone.
+        var detail = await admin.PostAsync<MemberDetailDto>($"/api/web/admin/members/{miloId}/two-factor/reset", new { identityVerified = true });
+        Assert.Equal((false, false), (detail.TwoFactorEnabled, detail.TwoFactorRequired));
+        var browser = share.NewMember();
+        await browser.SignInAsync("milo");
+        Assert.Null((await browser.SecurityBootstrapAsync()).NextStep);
+        Assert.Equal(HttpStatusCode.OK, await browser.OrdinaryStatusAsync());
+        Assert.False((await browser.GetAsync<AccountSecurityDto>("/api/web/account/security")).TwoFactor.Required);
+
+        // Once a policy covers the role, the next request needs a new enrollment.
+        await admin.SetSettingAsync("security.two_factor_policy", "all_accounts");
+        Assert.Equal(HttpStatusCode.Forbidden, await browser.OrdinaryStatusAsync());
+        Assert.Equal("two_factor_enrollment", (await browser.SecurityBootstrapAsync()).NextStep);
+    }
+
+    [Fact]
+    [Trait("Case", "M2-03")]
+    public async Task The_bootstrap_tells_signed_out_visitors_whether_email_recovery_is_available()
+    {
+        var mail = new RecordingEmailTransport();
+        await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = mail.Install });
+        var admin = await share.CompleteSetupAsync();
+        var visitor = share.NewMember();
+        async Task<bool> Available() => (await visitor.BootstrapAsync()).Share.EmailRecoveryAvailable;
+        object Request() => new { username = ShareScenario.AdministratorName };
+
+        // Optional email without delivery: only the code-based methods, and the email request says so.
+        Assert.False(await Available());
+        Assert.Equal("email_unavailable", (await visitor.FailAsync(HttpMethod.Post, "/api/web/password-recovery/email", Request(), HttpStatusCode.Conflict)).Code);
+
+        await admin.EnableTestedEmailAsync(host: "smtp-relay.share.test");
+        Assert.True(await Available());
+        var text = await visitor.Http.GetStringAsync("/api/web/bootstrap");
+        Assert.DoesNotContain("smtp-relay", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("share@example.org", text, StringComparison.Ordinal);
+        await visitor.PostAsync<JsonObject>("/api/web/password-recovery/email", Request());
+
+        // A disabled email policy collects no addresses, so email recovery is off although delivery works.
+        await admin.UpdateSettingsAsync(new JsonObject { ["registration.email_policy"] = "disabled" });
+        Assert.False(await Available());
+        Assert.Equal("email_unavailable", (await visitor.FailAsync(HttpMethod.Post, "/api/web/password-recovery/email", Request(), HttpStatusCode.Conflict)).Code);
+
+        // Switching delivery off ends it too.
+        await admin.UpdateSettingsAsync(new JsonObject { ["registration.email_policy"] = "optional", ["email.smtp.enabled"] = false });
+        Assert.False(await Available());
+    }
 }

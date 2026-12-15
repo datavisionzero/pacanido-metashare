@@ -66,6 +66,8 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<IScheduledActionHandler, DraftRetentionDeletionHandler>();
         services.AddScoped<IScheduledActionHandler, SubmissionRetentionReminderHandler>();
         services.AddScoped<IScheduledActionHandler, SubmissionRetentionDeletionHandler>();
+        // The limit on open submissions per member. Records per submission, drafts, and the image budget are fixed.
+        services.AddSingleton(new SettingsGroup("contributions", "Contributions", 52, [ShareSettings.MaxOpenSubmissions]));
         services.AddSingleton(new SettingsGroup("review", "Review policy", 55,
         [
             ShareSettings.AutomaticApprovalEnabled,

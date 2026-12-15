@@ -10,7 +10,7 @@ public sealed record MemberDto(Guid Id, string Username, string? DisplayName, st
 
 public sealed record SessionDto(MemberDto Member, string CsrfToken);
 
-public sealed record ShareDto(string? Name, bool HasLogo, string Registration, string EmailPolicy, bool ArtworkEnabled);
+public sealed record ShareDto(string? Name, bool HasLogo, string Registration, string EmailPolicy, bool ArtworkEnabled, bool EmailRecoveryAvailable);
 
 public sealed record BootstrapDto(ShareDto Share, string Setup, SessionDto? Session);
 

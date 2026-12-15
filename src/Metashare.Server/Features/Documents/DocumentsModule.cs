@@ -1,7 +1,5 @@
 using Metashare.Server.Features.Access;
-using Metashare.Server.Features.Notifications;
 using Metashare.Server.Hosting;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Metashare.Server.Features.Documents;
 
@@ -14,8 +12,6 @@ public sealed class DocumentsModule : IFeatureModule
         services.AddScoped<AcknowledgmentState>();
         services.AddScoped<IMemberAccessCheck, FullAcknowledgmentRestrictionCheck>();
         services.AddScoped<IMemberWriteCheck, AcknowledgmentWriteCheck>();
-        // The notification feature replaces this fallback with real in-app notifications.
-        services.TryAddScoped<INotifier, DiscardingNotifier>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -46,13 +42,5 @@ public sealed class DocumentsModule : IFeatureModule
             Results.Json(await service.PublishAsync(current.Require(), kind, request, ct), statusCode: StatusCodes.Status201Created));
         admin.MapPut("/{kind}/settings", (string kind, DocumentSettingsRequest request, RequestActor current, DocumentService service, CancellationToken ct) =>
             service.UpdateSettingsAsync(current.Require(), kind, request, ct));
-    }
-}
-
-/// <summary>Discards notifications until the notification feature provides its own <see cref="INotifier"/>.</summary>
-public sealed class DiscardingNotifier : INotifier
-{
-    public void Notify(Guid memberId, string kind, string? subjectType = null, string? subjectId = null, object? data = null)
-    {
     }
 }

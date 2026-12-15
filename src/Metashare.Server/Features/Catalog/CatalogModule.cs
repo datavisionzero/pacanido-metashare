@@ -70,6 +70,7 @@ public sealed class CatalogModule : IFeatureModule
         services.AddScoped<HomeService>();
         services.AddScoped<MemberWriteGuard>();
         services.AddScoped<LinkSearchService>();
+        services.AddScoped<IMemberLifecycleHandler, CatalogLifecycleHandler>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)

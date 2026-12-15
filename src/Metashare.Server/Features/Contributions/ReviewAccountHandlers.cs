@@ -16,7 +16,8 @@ namespace Metashare.Server.Features.Contributions;
 /// approval publish. Demotion to Reader closes the member's open catalog submissions with a notice; hash reports are
 /// a later milestone. Promotion never publishes queued work: timers only lose eligibility under a stricter role
 /// policy. A deletion request closes open submissions; final deletion removes private drafts and unsuccessful
-/// submissions and detaches the member from comments, while published work and its history stay.
+/// submissions, detaches the member from comments, and clears them as a preferred reviewer, while published work and
+/// its history stay. The member's notifications are removed by the notification feature.
 /// </summary>
 public sealed class ReviewLifecycleHandler(
     MetashareDbContext db,
@@ -82,7 +83,9 @@ public sealed class ReviewLifecycleHandler(
         // Retained moderation records keep no identifying reference: comments become those of "Deleted User".
         await db.Set<SubmissionCommentEntity>().Where(c => c.AuthorId == memberId)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.AuthorId, (Guid?)null), cancellationToken);
-        await db.Set<NotificationEntity>().Where(n => n.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        // A deleted reviewer can no longer be the preferred reviewer of anyone's resubmission.
+        await db.Set<SubmissionEntity>().Where(s => s.PreferredReviewerId == memberId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.PreferredReviewerId, (Guid?)null), cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<ReviewQueuePreferencesEntity>().Where(p => p.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
     }

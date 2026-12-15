@@ -64,7 +64,6 @@ public sealed class M6AdminRecoverTests(PostgresFixture postgres)
     [Trait("Case", "M6-02")]
     public async Task Resetting_2FA_needs_the_flag_forces_a_new_enrollment_and_notifies_the_other_Administrators()
     {
-        var notifier = new RecordingNotifier();
         await using var share = await TestShare.StartAsync(postgres);
         var admin = await share.CompleteSetupAsync();
         var authenticator = await admin.EnrollTwoFactorAsync(share);
@@ -76,9 +75,8 @@ public sealed class M6AdminRecoverTests(PostgresFixture postgres)
         await File.WriteAllTextAsync(passwordFile, NewPassword + "\n", TestContext.Current.CancellationToken);
         try
         {
-            var run = await share.RunCliWithAsync(
-                ["admin", "recover", "--username", ShareScenario.AdministratorName, "--password-file", passwordFile, "--reset-2fa", "--json"], "",
-                notifier.Install);
+            var run = await share.RunCliAsync(
+                ["admin", "recover", "--username", ShareScenario.AdministratorName, "--password-file", passwordFile, "--reset-2fa", "--json"]);
             Assert.Equal(ExitCodes.Success, run.ExitCode);
             using var json = JsonDocument.Parse(run.Out);
             Assert.True(json.RootElement.GetProperty("twoFactorReset").GetBoolean());
@@ -90,8 +88,12 @@ public sealed class M6AdminRecoverTests(PostgresFixture postgres)
             File.Delete(passwordFile);
         }
 
-        var notice = Assert.Single(notifier.Notices);
-        Assert.Equal((valeId, MemberNotices.AdministratorRecovered, "member", founderId.ToString()), notice);
+        // The other Administrator finds the notice in the real notification center.
+        await vale.SignInAsync("vale");
+        var notice = Assert.Single(await vale.NoticesAsync(MemberNotices.AdministratorRecovered));
+        Assert.Equal((MemberNotices.AdministratorRecovered, "member", founderId.ToString()),
+            (notice["kind"]!.GetValue<string>(), notice["subjectType"]!.GetValue<string>(), notice["subjectId"]!.GetValue<string>()));
+        Assert.True(notice["data"]!["twoFactorReset"]!.GetValue<bool>());
 
         // The policy is optional, yet the next sign-in must enroll a new authenticator before regular access.
         var browser = share.NewMember();

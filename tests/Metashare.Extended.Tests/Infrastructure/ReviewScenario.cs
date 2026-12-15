@@ -1,9 +1,5 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Metashare.Server.Data;
-using Metashare.Server.Features.Members;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Metashare.Extended.Tests.Infrastructure;
@@ -89,31 +85,6 @@ public static class ReviewScenario
     public static async Task<string> SubmissionStateAsync(TestShare share, Guid id) =>
         await DatabaseSnapshot.ScalarAsync<string>(share.Database,
             $"SELECT status || '/' || phase || '/' || coalesce(review_reason, '-') FROM submissions WHERE id = '{id}'") ?? "missing";
-
-    /// <summary>
-    /// Calls every registered account lifecycle handler in one transaction the way the membership feature does after
-    /// storing an account change; <paramref name="change"/> stores the change itself in the same transaction.
-    /// </summary>
-    public static async Task RunLifecycleAsync(TestShare share, Func<MetashareDbContext, Task>? change, Func<IMemberLifecycleHandler, Task> call)
-    {
-        await using var scope = share.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MetashareDbContext>();
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        if (change is not null)
-        {
-            await change(db);
-        }
-        foreach (var handler in scope.ServiceProvider.GetServices<IMemberLifecycleHandler>())
-        {
-            await call(handler);
-        }
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
-    }
-
-    /// <summary>Changes a member's stored role, as the membership feature's role change does before calling the handlers.</summary>
-    public static Func<MetashareDbContext, Task> SetRole(Guid memberId, string role) =>
-        db => db.Database.ExecuteSqlAsync($"UPDATE members SET role = {role} WHERE id = {memberId}");
 
     public static async Task<ErrorDto> FailPostAsync(this MemberClient member, string path, object body, HttpStatusCode status) =>
         await member.FailAsync(HttpMethod.Post, path, body, status);

@@ -1,4 +1,5 @@
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Members;
 using Metashare.Server.Hosting;
 
 namespace Metashare.Server.Features.Notifications;
@@ -8,9 +9,9 @@ public sealed class NotificationsModule : IFeatureModule
 {
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
-        // Registered unconditionally: the last registration wins over the documents feature's discarding fallback.
         services.AddScoped<INotifier, DatabaseNotifier>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<IMemberLifecycleHandler, NotificationLifecycleHandler>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)

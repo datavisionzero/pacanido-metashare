@@ -61,6 +61,60 @@ public sealed class M2ReviewDecisionTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M2-13")]
+    public async Task A_rejection_a_change_request_and_a_due_approval_race_and_exactly_one_takes_effect()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var maya = await share.AddModeratorAsync(world.Admin, "maya");
+        await world.Admin.EnableAutomaticApprovalAsync(24);
+        var winners = new HashSet<string>();
+
+        string[] titles = ["Salt marsh", "Signal tower", "Quiet harbour", "Iron bridge", "Glass house", "Tide pool"];
+        foreach (var title in titles)
+        {
+            var id = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("v", "video", new { title }));
+            share.Clock.Advance(TimeSpan.FromHours(24));
+
+            var reject = world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{id}/reject", new { revision = 1, reason = "Not suitable for this share." });
+            var changes = maya.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{id}/request-changes", new { revision = 1, reason = "Please add the release date." });
+            var timer = share.RunDueActionsAsync();
+            await Task.WhenAll(reject, changes, timer);
+            using var rejected = await reject;
+            using var requested = await changes;
+
+            // Exactly one outcome: the stored state, the publication, and the author's notices agree on it.
+            var state = await ReviewScenario.SubmissionStateAsync(share, id);
+            var winner = state switch
+            {
+                _ when state.StartsWith("rejected/", StringComparison.Ordinal) => "reject",
+                _ when state.StartsWith("approved/", StringComparison.Ordinal) => "approve",
+                "pending/awaiting_corrections/changes_requested" => "changes",
+                _ => throw new Xunit.Sdk.XunitException($"Unexpected state {state}"),
+            };
+            winners.Add(winner);
+            Assert.Equal(winner == "reject", rejected.StatusCode == HttpStatusCode.OK);
+            Assert.Equal(winner == "changes", requested.StatusCode == HttpStatusCode.OK);
+            foreach (var loser in new[] { rejected, requested }.Where(r => r.StatusCode != HttpStatusCode.OK))
+            {
+                var error = await MemberClient.ReadError(loser, HttpStatusCode.Conflict);
+                Assert.Equal(winner == "changes" ? "awaiting_corrections" : "stale_decision", error.Code);
+            }
+
+            Assert.Equal(winner == "approve" ? 1L : 0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM records WHERE document->>'title' = '{title}'"));
+            Assert.Equal(winner == "approve" ? 1 : 0, (await world.Carla.NoticesAsync("submission_approved", id)).Count);
+            Assert.Equal(winner == "reject" ? 1 : 0, (await world.Carla.NoticesAsync("submission_rejected", id)).Count);
+            Assert.Equal(winner == "changes" ? 1 : 0, (await world.Carla.NoticesAsync("submission_changes_requested", id)).Count);
+            Assert.DoesNotContain(await ReviewScenario.ActionsAsync(share, id), a => a == "submission.automatic_approval:pending");
+
+            // A later run finds nothing left to do for this submission.
+            await share.RunDueActionsAsync();
+            Assert.Equal(state, await ReviewScenario.SubmissionStateAsync(share, id));
+        }
+        Assert.NotEmpty(winners);
+    }
+
+    [Fact]
+    [Trait("Case", "M2-13")]
     public async Task Stale_decisions_fail_and_viewing_or_commenting_leaves_the_timer_intact()
     {
         await using var share = await TestShare.StartAsync(postgres);

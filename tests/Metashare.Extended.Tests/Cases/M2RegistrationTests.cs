@@ -158,6 +158,13 @@ public sealed class M2RegistrationTests(PostgresFixture postgres)
         Assert.Equal("revoked", statuses[revoked.Id]);
         Assert.Equal("redeemed", statuses[redeemed.Id]);
         Assert.Equal("redeemed", statuses[fresh.Id]);
+
+        // The seven days are only the default: an Administrator can change the share's validity for new invitations,
+        // and an invitation created earlier keeps its expiry.
+        var earlier = await admin.InviteAsync("reader");
+        await admin.UpdateSettingsAsync(new JsonObject { ["invitations.validity_days"] = 3 });
+        Assert.Equal(share.Clock.GetUtcNow().AddDays(3), (await admin.InviteAsync("reader")).ExpiresAt);
+        Assert.Equal(earlier.ExpiresAt, (await admin.GetAsync<InvitationListDto>("/api/web/admin/invitations")).Items.Single(i => i.Id == earlier.Id).ExpiresAt);
     }
 
     [Fact]

@@ -110,6 +110,51 @@ public sealed class M2LimitTests(PostgresFixture postgres)
         Assert.Single((await world.Carla.GetAsync<DraftListDto>("/api/web/contributions/drafts")).Items);
     }
 
+    [Fact]
+    [Trait("Case", "M2-17")]
+    public async Task Links_do_not_count_awaiting_corrections_does_and_a_limit_lowered_in_settings_spares_revisions()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var existing = await world.Admin.PublishDirectlyAsync(
+            Enumerable.Range(1, 5).Select(i => M2Scenario.Create($"t{i}", "tag", new { name = Name("Linked tag") })).ToArray());
+        var linked = existing.Values.ToArray();
+
+        // 99 new tags plus one video that links five existing tags are exactly 100 records: the links do not count.
+        var items = Enumerable.Range(1, 99).Select(i => M2Scenario.Create($"new-{i}", "tag", new { name = Name("Tag") }))
+            .Append(M2Scenario.Create("new-video", "video", new { title = "Harbour at dusk", tagIds = linked }))
+            .ToArray();
+        var big = await world.Carla.SubmitForReviewAsync(items);
+
+        // A submission awaiting corrections still counts as open.
+        await world.Admin.RequestChangesAsync(big, 1);
+        Assert.Equal("pending/awaiting_corrections/changes_requested", await ReviewScenario.SubmissionStateAsync(share, big));
+        var second = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("new-1", "tag", new { name = Name("Tag") }));
+        var third = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("new-1", "tag", new { name = Name("Tag") }));
+        var limits = await world.Carla.JsonAsync("/api/web/contributions/limits");
+        Assert.Equal(3, limits["openSubmissions"]!["usage"]!.GetValue<int>());
+
+        // An Administrator lowers the limit to two through the settings page: nothing open is closed, new submissions
+        // are refused, and revising an open submission is still allowed because it is not a new one.
+        await world.Admin.UpdateSettingsAsync(new System.Text.Json.Nodes.JsonObject { ["contributions.max_open_submissions"] = 2 });
+        Assert.Equal(3L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM submissions WHERE status = 'pending'"));
+        var draft = await world.Carla.CreateDraftAsync(M2Scenario.Create("new-1", "tag", new { name = Name("Tag") }));
+        AssertLimit(await SubmitAsync(world.Carla, draft, HttpStatusCode.Conflict), "open_submissions", 2, 3);
+        await world.Carla.ReviseAsync(second, 1, M2Scenario.Create("new-1", "tag", new { name = Name("Revised tag") }));
+        Assert.Equal("pending", (await ReviewScenario.SubmissionStateAsync(share, second)).Split('/')[0]);
+
+        // A closure after the missed correction deadline frees a slot, but usage (2) still equals the lowered limit.
+        share.Clock.Advance(TimeSpan.FromHours(49));
+        await share.RunDueActionsAsync();
+        Assert.StartsWith("closed/", await ReviewScenario.SubmissionStateAsync(share, big), StringComparison.Ordinal);
+        AssertLimit(await SubmitAsync(world.Carla, draft, HttpStatusCode.Conflict), "open_submissions", 2, 2);
+
+        // A reviewer's early closure frees another, and the waiting draft can now be submitted.
+        await world.Admin.RequestChangesAsync(third, 1);
+        await world.Admin.CloseEarlyAsync(third, 1);
+        Assert.Equal("submitted", (await world.Carla.PreviewAndSubmitAsync(draft)).Outcome);
+    }
+
     private static async Task<ErrorDto> SubmitAsync(MemberClient member, DraftDto draft, HttpStatusCode expected)
     {
         var preview = await member.PreviewAsync(draft);
