@@ -132,11 +132,32 @@ describe('video editor', () => {
     expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('Changed');
   });
 
-  it('explains a draft changed elsewhere instead of overwriting it', async () => {
-    renderDraft({
+  it('pauses on a conflicting change from another tab and keeps the local text', async () => {
+    let loads = 0;
+    const theirs = { ...NEW_VIDEO, document: { title: 'Harbor Lights', description: 'Theirs' } };
+    const calls = renderDraft({
+      'GET /api/web/contributions/drafts/d-1': () => {
+        loads += 1;
+        return json(200, loads === 1 ? draft() : draft({ version: 2, items: [theirs] }));
+      },
       'PUT /api/web/contributions/drafts/d-1': json(409, {
         code: 'draft_conflict',
         message: 'The draft changed.',
+        details: { currentVersion: 2 },
+      }),
+      'POST /api/web/contributions/drafts/d-1/merge': json(200, {
+        version: 2,
+        items: [theirs],
+        conflicts: [
+          {
+            ref: 'new-1',
+            field: 'description',
+            kind: 'both_changed',
+            base: null,
+            draft: 'Mine',
+            current: 'Theirs',
+          },
+        ],
       }),
     });
     await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Mine');
@@ -144,8 +165,14 @@ describe('video editor', () => {
     expect(
       await screen.findByText('This draft changed in another tab or on another device'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Keep my changes' })).toBeInTheDocument();
+    expect(screen.getByText('Autosave paused: newer draft found')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Use mine/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /Description/ })).toHaveValue('Mine');
+    const merge = calls.find((call) => call.path.endsWith('/merge'));
+    expect(merge?.body).toMatchObject({
+      baseItems: [NEW_VIDEO],
+      items: [{ ...NEW_VIDEO, document: { title: 'Harbor Lights', description: 'Mine' } }],
+    });
   });
 
   it('points to the existing draft when the record already has one', async () => {
@@ -158,7 +185,9 @@ describe('video editor', () => {
     });
     await userEvent.type(await screen.findByRole('textbox', { name: /Description/ }), 'Mine');
     await userEvent.click(screen.getByRole('button', { name: 'Save as Draft' }));
-    expect(await screen.findByText('You already have a draft for this video')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You already have a draft for one of these records'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open that draft' })).toHaveAttribute(
       'href',
       '/contributions/drafts/d-7',
@@ -245,7 +274,9 @@ describe('preview', () => {
         ],
       }),
     );
-    const link = await screen.findByRole('link', { name: 'Enter a valid release date.' });
+    const link = await screen.findByRole('link', {
+      name: 'Release date: Enter a valid release date.',
+    });
     expect(link).toHaveAttribute('href', '/contributions/drafts/d-1');
     expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
   });
@@ -335,7 +366,9 @@ describe('preview', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
     expect(
-      await screen.findByText(/Another submission changes Harbor Lights\. Your draft is kept\./),
+      await screen.findByText(
+        /Another submission changes Harbor Lights\. Nothing was sent and your draft is kept\./,
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -370,7 +403,7 @@ describe('my contributions', () => {
 
     await userEvent.click(within(list).getByRole('button', { name: 'Discard' }));
     const dialog = await screen.findByRole('dialog', { name: 'Discard this draft?' });
-    expect(within(dialog).getByText('Harbor Lights')).toBeInTheDocument();
+    expect(within(dialog).getByText('Harbor Lights (Video)')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard draft' }));
 
     expect(await screen.findByText('The draft was discarded.')).toBeInTheDocument();

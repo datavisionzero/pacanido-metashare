@@ -158,3 +158,35 @@
     gap: 0;
   }
 }
+
+.record-section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.record-links,
+.record-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-links li:not(:last-child)::after,
+.record-names li:not(:last-child)::after {
+  content: ',';
+  color: var(--color-text-secondary);
+}
+
+.record-url {
+  overflow-wrap: anywhere;
+}
+
+.record-url svg.lucide {
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  vertical-align: -2px;
+}

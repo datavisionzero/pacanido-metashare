@@ -59,6 +59,18 @@ const FIELD_LABELS: Record<string, string> = {
   recordedOn: 'Recording date',
   studios: 'Studios',
   versions: 'File versions',
+  alternativeTitles: 'Alternative titles',
+  alternativeNames: 'Alternative names',
+  sourceId: 'Source',
+  sourceUrl: 'Source page URL',
+  studioIds: 'Studios',
+  credits: 'People',
+  categoryIds: 'Categories',
+  genreIds: 'Genres',
+  tagIds: 'Tags',
+  ownerPersonId: 'Owner',
+  parentId: 'Parent category',
+  explanation: 'Explanation',
 };
 
 /** A readable label for a document field such as "publishedOn". */

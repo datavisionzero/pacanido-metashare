@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from 'react';
+import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Check, FileQuestion, X } from 'lucide-react';
 import {
@@ -21,13 +21,57 @@ import {
   TextArea,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
-import { recordPath, reviewPath } from '../../lib/records';
+import { recordPath, reviewPath, typeLabel } from '../../lib/records';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { ProposalComparison } from '../contributions/comparison';
+import { comparisonNames } from '../contributions/comparisonData';
+import { DuplicateReview } from '../contributions/DuplicateReview';
+import { FullRecord } from '../contributions/FullRecord';
 import '../contributions/Contributions.css';
 import './Review.css';
 
 type Decided = { status: 'approved' | 'rejected' };
+
+/**
+ * The decisions a reviewer can take. Requesting changes, comments, and timers can join this list
+ * later without changing the page structure.
+ */
+type DecisionKind = 'approve' | 'reject';
+
+const DECISIONS: Record<
+  DecisionKind,
+  {
+    label: string;
+    variant: 'primary' | 'danger';
+    icon: ReactNode;
+    title: string;
+    description: string;
+    textLabel: string;
+    textRequired: boolean;
+  }
+> = {
+  reject: {
+    label: 'Reject',
+    variant: 'danger',
+    icon: <X />,
+    title: 'Reject this submission?',
+    description: 'Nothing is published. The contributor sees your reason.',
+    textLabel: 'Reason',
+    textRequired: true,
+  },
+  approve: {
+    label: 'Approve',
+    variant: 'primary',
+    icon: <Check />,
+    title: 'Approve this submission?',
+    description: 'All its records are published at once and the contributor is told.',
+    textLabel: 'Comment',
+    textRequired: false,
+  },
+};
+
+/** The order of the decision buttons, the most consequential last. */
+const DECISION_ORDER: readonly DecisionKind[] = ['reject', 'approve'];
 
 /** One submission with the comparison first and a single decision for the current revision. */
 export function ReviewSubmissionPage() {
@@ -70,6 +114,14 @@ export function ReviewSubmissionPage() {
   const next = queue.data?.items.find((item) => item.id !== data.id);
   const status = SUBMISSION_STATUS[decided?.status ?? data.status];
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
+  const items = data.items ?? [];
+  const duplicates = data.duplicates ?? [];
+  const nameOf = comparisonNames(data.comparison, data.linkedRecords, items);
+  const edits = data.comparison.filter((record) => record.action === 'edit');
+  const creates = data.comparison.filter((record) => record.action !== 'edit');
+  const linked = Object.entries(data.linkedRecords ?? {}).filter(
+    ([id]) => !data.comparison.some((record) => record.ref === id),
+  );
   const published = new Map(
     data.records.flatMap((record) =>
       record.recordId ? [[record.ref, { type: record.type, id: record.recordId }] as const] : [],
@@ -91,15 +143,74 @@ export function ReviewSubmissionPage() {
         </p>
       </div>
 
-      <ProposalComparison
-        records={data.comparison}
-        link={(record) => {
-          const target = published.get(record.ref);
-          return target && (decided?.status ?? data.status) === 'approved' ? (
-            <Link to={recordPath(target.type, target.id)}>Open the published record</Link>
-          ) : null;
-        }}
-      />
+      <p className="text-secondary">
+        {data.comparison.length === 1
+          ? 'One record. '
+          : `${data.comparison.length.toLocaleString('en-US')} records, decided together. `}
+        Changes to published records come first, then new records in full.
+      </p>
+
+      {duplicates.length > 0 && (
+        <section className="stack" aria-labelledby="review-duplicates">
+          <h2 id="review-duplicates">Potential duplicates</h2>
+          <p className="text-secondary">
+            Each new record below resembles an existing one. Compare it with the matches and read
+            the author’s explanation.
+          </p>
+          <DuplicateReview mode="reviewer" flags={duplicates} />
+        </section>
+      )}
+
+      {edits.length > 0 && (
+        <section className="section-group" aria-labelledby="review-edits">
+          <h2 id="review-edits">Changes to published records</h2>
+          <ProposalComparison
+            records={edits}
+            nameOf={nameOf}
+            headingLevel={3}
+            link={(record) => {
+              const target = published.get(record.ref) ?? { type: record.type, id: record.ref };
+              return <Link to={recordPath(target.type, target.id)}>Open the published record</Link>;
+            }}
+            renderExtra={(record) => {
+              const item = items.find((entry) => entry.ref === record.ref);
+              return item ? <FullRecord item={item} nameOf={nameOf} /> : null;
+            }}
+          />
+        </section>
+      )}
+
+      {creates.length > 0 && (
+        <section className="section-group" aria-labelledby="review-new">
+          <h2 id="review-new">New records</h2>
+          <ProposalComparison
+            records={creates}
+            nameOf={nameOf}
+            headingLevel={3}
+            link={(record) => {
+              const target = published.get(record.ref);
+              return target && (decided?.status ?? data.status) === 'approved' ? (
+                <Link to={recordPath(target.type, target.id)}>Open the published record</Link>
+              ) : null;
+            }}
+          />
+        </section>
+      )}
+
+      {linked.length > 0 && (
+        <section className="stack" aria-labelledby="review-linked">
+          <h2 id="review-linked">Linked published records</h2>
+          <p className="text-secondary">These stay unchanged. The proposal only links to them.</p>
+          <ul className="linked-records">
+            {linked.map(([id, record]) => (
+              <li key={id} className="linked-chip">
+                <span className="text-meta">{typeLabel(record.type)}</span>
+                <Link to={recordPath(record.type, id)}>{record.name}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {decided ? (
         <div className="decision-done">
@@ -144,7 +255,7 @@ interface DecisionPanelProps {
 
 function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelProps) {
   const decide = useDecideSubmission(submission.id);
-  const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null);
+  const [dialog, setDialog] = useState<DecisionKind | null>(null);
   const [text, setText] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -182,7 +293,7 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
     );
   }
 
-  const open = (kind: 'approve' | 'reject') => {
+  const open = (kind: DecisionKind) => {
     decide.reset();
     setText('');
     setFieldError(null);
@@ -193,7 +304,7 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
   const confirm = (event: SubmitEvent) => {
     event.preventDefault();
     const value = text.trim();
-    if (dialog === 'reject' && !value) {
+    if (dialog && DECISIONS[dialog].textRequired && !value) {
       setFieldError('Explain to the contributor why the proposal is rejected.');
       document.getElementById('decision-text')?.focus();
       return;
@@ -239,34 +350,32 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
         </Notice>
       )}
       <div className="decision-bar">
-        <p>Your decision applies to the whole submission as shown above.</p>
+        <p>Your decision applies to every record of this submission together.</p>
         <div className="row">
-          <Button variant="danger" icon={<X />} onClick={() => open('reject')}>
-            Reject
-          </Button>
-          <Button variant="primary" icon={<Check />} onClick={() => open('approve')}>
-            Approve
-          </Button>
+          {DECISION_ORDER.map((kind) => (
+            <Button
+              key={kind}
+              variant={DECISIONS[kind].variant}
+              icon={DECISIONS[kind].icon}
+              onClick={() => open(kind)}
+            >
+              {DECISIONS[kind].label}
+            </Button>
+          ))}
         </div>
       </div>
       <Dialog
         open={dialog !== null}
         onClose={() => setDialog(null)}
         dismissible={!decide.isPending}
-        title={dialog === 'approve' ? 'Approve this submission?' : 'Reject this submission?'}
-        description={
-          dialog === 'approve' ? (
-            <p>The changes are published at once and the contributor is told.</p>
-          ) : (
-            <p>Nothing is published. The contributor sees your reason.</p>
-          )
-        }
+        title={dialog ? DECISIONS[dialog].title : ''}
+        description={dialog ? <p>{DECISIONS[dialog].description}</p> : null}
       >
         <form className="stack" noValidate onSubmit={confirm}>
           <TextArea
             id="decision-text"
-            label={dialog === 'approve' ? 'Comment' : 'Reason'}
-            optional={dialog === 'approve'}
+            label={dialog ? DECISIONS[dialog].textLabel : ''}
+            optional={dialog ? !DECISIONS[dialog].textRequired : false}
             rows={4}
             value={text}
             onChange={(event) => {
@@ -283,10 +392,10 @@ function DecisionPanel({ submission, stale, onDecided, onStale }: DecisionPanelP
             </Button>
             <Button
               type="submit"
-              variant={dialog === 'approve' ? 'primary' : 'danger'}
+              variant={dialog ? DECISIONS[dialog].variant : 'primary'}
               loading={decide.isPending}
             >
-              {dialog === 'approve' ? 'Approve' : 'Reject'}
+              {dialog ? DECISIONS[dialog].label : ''}
             </Button>
           </div>
         </form>
