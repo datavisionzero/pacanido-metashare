@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ExternalLink, FileQuestion, Lock, PenLine, Plus } from 'lucide-react';
 import {
   isApiError,
@@ -35,6 +35,7 @@ import type { ReturnState } from '../browse/CatalogViews';
 import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
 import { RemoveVersionDialog } from '../archive/RemoveVersionDialog';
+import { archivePath } from '../archive/archiveLabels';
 import { RecordManagementActions, RecordManagementNotices } from './RecordManagement';
 import { ReportMatchDialog } from './ReportMatchDialog';
 import { VersionList } from './VersionList';
@@ -217,6 +218,7 @@ function VideoRecord({ record }: { record: RecordView }) {
   const [confirming, setConfirming] = useState<FileVersion | null>(null);
   const [reporting, setReporting] = useState<FileVersion | null>(null);
   const [removing, setRemoving] = useState<FileVersion | null>(null);
+  const navigate = useNavigate();
   const nameOf = useLinkedNames(record);
   const canContribute = hasRole(member.role, 'contributor');
   const canModerate = hasRole(member.role, 'moderator');
@@ -405,6 +407,9 @@ function VideoRecord({ record }: { record: RecordView }) {
           version={removing}
           archivesVideo={versions.length === 1}
           onClose={() => setRemoving(null)}
+          onRemoved={(archived) => {
+            if (archived) void navigate(archivePath(record.id));
+          }}
         />
       )}
     </article>
