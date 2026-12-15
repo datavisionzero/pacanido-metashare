@@ -6,7 +6,6 @@ using Metashare.Core.Settings;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
-using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Settings;
 using Microsoft.EntityFrameworkCore;
 
@@ -54,7 +53,7 @@ public static class ArchivalClosingKinds
 }
 
 /// <summary>Reads what blocks or follows the archival of a published record, before anyone tries it.</summary>
-public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ShareSettingsStore settings)
+public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ShareSettingsStore settings, MemberReferences members)
 {
     public const int MaxBlockers = 50;
 
@@ -109,11 +108,9 @@ public sealed class ArchivalPreviewQueries(MetashareDbContext db, TimeProvider c
         var ids = kinds.Keys.ToArray();
         var submissions = await db.Set<SubmissionEntity>().AsNoTracking()
             .Where(s => ids.Contains(s.Id) && s.Status == SubmissionStatuses.Pending).ToListAsync(cancellationToken);
-        var authorIds = submissions.Select(s => s.AuthorId).Distinct().ToArray();
-        var names = await db.Set<MemberEntity>().AsNoTracking().Where(m => authorIds.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.Status == MemberStatus.Deleted ? MemberStatus.DeletedUserName : m.Username, cancellationToken);
+        var names = await members.LoadAsync(submissions.Select(s => s.AuthorId), cancellationToken);
         var closing = submissions.OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id)
-            .Select(s => new ArchivalClosingSubmission(s.Id, kinds[s.Id], new MemberRef(names.GetValueOrDefault(s.AuthorId, SubmissionViews.DeletedUser)), s.SubmittedAt))
+            .Select(s => new ArchivalClosingSubmission(s.Id, kinds[s.Id], names.Of(s.AuthorId), s.SubmittedAt))
             .ToList();
 
         var reserved = new List<ArchivalReservedHash>();

@@ -10,19 +10,24 @@ namespace Metashare.Server.Features.Catalog;
 
 /// <summary>
 /// A published record offered while linking: its primary name, the alternative name that matched when the primary
-/// did not, and identifying context such as a category's parent or a studio's owner.
+/// did not, and identifying context such as a category's parent or a studio's owner. A video may carry
+/// <c>coverImageId</c>, a person <c>portraitImageId</c>, and a studio <c>logoImageId</c>; the field is left out (null)
+/// without a visible image or while artwork is switched off.
 /// </summary>
 public sealed record LinkCandidate(
     string Id,
     string Type,
     string Name,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CoverImageId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PortraitImageId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LogoImageId = null);
 
 public sealed record LinkCandidateList(IReadOnlyList<LinkCandidate> Items);
 
 /// <summary>Record search for the editor's link pickers, with the ranking of catalog search. Linking never locks a record.</summary>
-public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries)
+public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries, Images.PublishedArtwork artwork)
 {
     public const int DefaultLimit = 20;
     public const int MaxLimit = 50;
@@ -54,6 +59,7 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
         }).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         var contextNames = (await db.Set<RecordEntity>().AsNoTracking().Where(r => contextIds.Contains(r.Id)).ToListAsync(cancellationToken))
             .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label, StringComparer.Ordinal);
+        var images = await artwork.ListImagesAsync(rows, cancellationToken);
         var key = NameNormalizer.Normalize(q);
         return new LinkCandidateList([.. rows.Select(r =>
         {
@@ -67,7 +73,11 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
                 StudioDocument { OwnerPersonId: { } owner } => contextNames.TryGetValue(owner, out var name) ? $"Owned by {name}" : null,
                 _ => null,
             };
-            return new LinkCandidate(r.Id, r.Type, document.Label, matched, context);
+            var image = images.GetValueOrDefault(r.Id);
+            return new LinkCandidate(r.Id, r.Type, document.Label, matched, context,
+                CoverImageId: recordType == RecordType.Video ? image : null,
+                PortraitImageId: recordType == RecordType.Person ? image : null,
+                LogoImageId: recordType == RecordType.Studio ? image : null);
         })]);
     }
 }

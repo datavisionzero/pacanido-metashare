@@ -9,7 +9,6 @@ using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
 using Metashare.Server.Features.HashModeration;
-using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Archive;
@@ -75,7 +74,7 @@ public sealed record ArchiveDetail(ArchiveListItem Archival, JsonObject Document
 public sealed record ArchivedRecordView(string RecordId, string Type, string Title, int Revision, JsonObject Document, bool RequiresOshash, bool ReactivationOpen);
 
 /// <summary>Reads of the internal archive. Browsing it is for Moderators and Administrators only; Contributors can open one archived record by ID.</summary>
-public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries)
+public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberReferences members)
 {
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
@@ -126,7 +125,7 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
         var item = (await ItemsAsync([(archival, record)], cancellationToken))[0];
         var history = await db.Set<RecordArchivalEntity>().AsNoTracking().Where(a => a.RecordId == recordId)
             .OrderByDescending(a => a.ArchivedAt).ThenByDescending(a => a.Id).ToListAsync(cancellationToken);
-        var names = await UsernamesAsync(history.SelectMany(h => new[] { h.ArchivedBy, h.EndedBy }), cancellationToken);
+        var names = await members.LoadAsync(history.SelectMany(h => new[] { h.ArchivedBy, h.EndedBy }), cancellationToken);
         var reserved = new List<ReservedVersionView>();
         if (record.Type == RecordType.Video.ToWire())
         {
@@ -206,7 +205,7 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
             GROUP BY a.video_id
             """, r => (Id: r.GetString(0), Count: r.GetInt32(1)), cancellationToken, RawSql.Param("ids", ids));
         var requestCounts = reassignments.ToDictionary(r => r.Id, r => r.Count, StringComparer.Ordinal);
-        var names = await UsernamesAsync(rows.Select(r => r.Archival.ArchivedBy), cancellationToken);
+        var names = await members.LoadAsync(rows.Select(r => r.Archival.ArchivedBy), cancellationToken);
         var now = clock.GetUtcNow();
         return [.. rows.Select(row =>
         {
@@ -220,14 +219,7 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
         })];
     }
 
-    private async Task<Dictionary<Guid, string>> UsernamesAsync(IEnumerable<Guid?> ids, CancellationToken cancellationToken)
-    {
-        var values = ids.OfType<Guid>().Distinct().ToArray();
-        return await db.Set<MemberEntity>().AsNoTracking().Where(m => values.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-    }
-
-    private static MemberRef? Ref(Dictionary<Guid, string> names, Guid? id) =>
-        id is { } value ? new MemberRef(names.GetValueOrDefault(value, SubmissionViews.DeletedUser)) : null;
+    private static MemberRef? Ref(MemberRefs names, Guid? id) => names.Of(id);
 
     private static (DateTimeOffset At, long Id)? ParseCursor(string? cursor)
     {

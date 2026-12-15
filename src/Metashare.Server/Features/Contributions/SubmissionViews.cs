@@ -2,7 +2,6 @@ using System.Text.Json;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
-using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -11,16 +10,16 @@ namespace Metashare.Server.Features.Contributions;
 public sealed class SubmissionViews
 {
     private readonly Dictionary<(Guid, int), SubmissionRevisionEntity> _revisions;
-    private readonly Dictionary<Guid, string> _usernames;
+    private readonly MemberRefs _members;
 
-    private SubmissionViews(Dictionary<(Guid, int), SubmissionRevisionEntity> revisions, Dictionary<Guid, string> usernames)
+    private SubmissionViews(Dictionary<(Guid, int), SubmissionRevisionEntity> revisions, MemberRefs members)
     {
         _revisions = revisions;
-        _usernames = usernames;
+        _members = members;
     }
 
     public static async Task<SubmissionViews> LoadAsync(
-        MetashareDbContext db, IReadOnlyList<SubmissionEntity> submissions, CancellationToken cancellationToken, IEnumerable<Guid?>? extraMembers = null)
+        MetashareDbContext db, MemberReferences members, IReadOnlyList<SubmissionEntity> submissions, CancellationToken cancellationToken, IEnumerable<Guid?>? extraMembers = null)
     {
         var keys = submissions.Select(s => s.Id).ToArray();
         var revisions = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
@@ -29,19 +28,17 @@ public sealed class SubmissionViews
         var current = revisions
             .Where(r => submissions.Any(s => s.Id == r.SubmissionId && s.CurrentRevision == r.Revision))
             .ToDictionary(r => (r.SubmissionId, r.Revision));
-        var memberIds = submissions.SelectMany(s => new[] { s.AuthorId, s.DecidedBy ?? Guid.Empty })
-            .Concat((extraMembers ?? []).Select(id => id ?? Guid.Empty))
-            .Distinct().ToArray();
-        var usernames = await db.Set<MemberEntity>().AsNoTracking()
-            .Where(m => memberIds.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.Username, cancellationToken);
-        return new SubmissionViews(current, usernames);
+        var memberIds = submissions.SelectMany(s => new[] { (Guid?)s.AuthorId, s.DecidedBy }).Concat(extraMembers ?? []);
+        return new SubmissionViews(current, await members.LoadAsync(memberIds, cancellationToken));
     }
 
     /// <summary>The attribution shown for a member whose account no longer exists.</summary>
     public const string DeletedUser = "Deleted User";
 
-    public string Username(Guid memberId) => _usernames.GetValueOrDefault(memberId, DeletedUser);
+    public string Username(Guid memberId) => _members.Username(memberId);
+
+    /// <summary>The member reference, with the current profile picture, of a member loaded with the views.</summary>
+    public MemberRef Member(Guid memberId) => _members.Of(memberId);
 
     public IReadOnlyList<ProposalItem> Proposal(SubmissionEntity submission) =>
         Proposals.FromJson(_revisions[(submission.Id, submission.CurrentRevision)].Proposal);
@@ -77,7 +74,7 @@ public sealed class SubmissionViews
         ? null
         : new DecisionView(
             submission.DecisionKind,
-            submission.DecidedBy is { } reviewer ? new MemberRef(Username(reviewer)) : null,
+            _members.Of(submission.DecidedBy),
             submission.DecisionReason,
             submission.DecisionComment);
 

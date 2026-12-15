@@ -45,8 +45,6 @@ public sealed record SubmitResult(
     IReadOnlyDictionary<string, string>? RecordIds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Revision = null);
 
-public sealed record MemberRef(string Username);
-
 public sealed record DecisionView(string Kind, MemberRef? Reviewer = null, string? Reason = null, string? Comment = null);
 
 public sealed record SubmissionItem(
@@ -119,7 +117,8 @@ public sealed class ContributionService(
     ReviewPolicyService policy,
     SubmissionTimers timers,
     ExternalIdClaimService claims,
-    Archive.RequestClaims requestClaims)
+    Archive.RequestClaims requestClaims,
+    MemberReferences members)
 {
     public const string NoEligibleReviewer = "no_eligible_reviewer";
 
@@ -286,7 +285,7 @@ public sealed class ContributionService(
         await closer.CloseAsync(submission.Id, SubmissionStatuses.Withdrawn, CloseReasons.Withdrawn, null, null, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         var stored = await db.Set<SubmissionEntity>().AsNoTracking().SingleAsync(s => s.Id == submissionId, cancellationToken);
-        return (await SubmissionViews.LoadAsync(db, [stored], cancellationToken)).Item(stored);
+        return (await SubmissionViews.LoadAsync(db, members, [stored], cancellationToken)).Item(stored);
     }
 
     public async Task<LimitsView> GetLimitsAsync(Actor actor, CancellationToken cancellationToken)
@@ -317,7 +316,7 @@ public sealed class ContributionService(
             query = query.Where(s => s.Status == status);
         }
         var submissions = await query.OrderByDescending(s => s.SubmittedAt).Take(500).ToListAsync(cancellationToken);
-        var views = await SubmissionViews.LoadAsync(db, submissions, cancellationToken);
+        var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
         return new SubmissionList([.. submissions.Select(s => views.Item(s))]);
     }
 
@@ -325,7 +324,7 @@ public sealed class ContributionService(
     {
         DraftService.RequireContributor(actor);
         var submission = await LoadOwnRetainedAsync(actor, id, cancellationToken);
-        var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken, extraMembers: [submission.ChangesRequestedBy]);
+        var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken, extraMembers: [submission.ChangesRequestedBy]);
         var item = views.Item(submission);
         return new SubmissionDetail(item.Id, item.Status, item.Revision, item.SubmittedAt, item.DecidedAt, item.Records, item.Decision,
             views.StoredComparison(submission),
@@ -369,7 +368,7 @@ public sealed class ContributionService(
                 Details = new Dictionary<string, object?> { ["status"] = submission.Status },
             };
         }
-        var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
+        var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken);
         var items = views.Proposal(submission).Select(i => new ProposalItemInput(
             i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
             i.Versions?.DeepClone().AsArray(), i.Explanation, i.RemovedVersions?.DeepClone().AsArray(), i.VersionCorrections?.DeepClone().AsArray())).ToList();

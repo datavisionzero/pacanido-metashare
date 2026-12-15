@@ -57,6 +57,7 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<ReviewQueueService>();
         services.AddScoped<OpenSubmissionRecheck>();
         services.AddScoped<SubmissionCommentService>();
+        services.AddScoped<MemberReferences>();
         services.AddScoped<IMemberLifecycleHandler, ReviewLifecycleHandler>();
         services.AddScoped<IShareSettingsChangeHandler, ReviewSettingsChangeHandler>();
         services.AddScoped<IScheduledActionHandler, AutomaticApprovalHandler>();
