@@ -76,7 +76,7 @@ public sealed class M2AccountEventTests(PostgresFixture postgres)
         // The submission awaiting corrections keeps both deadlines unchanged.
         Assert.Equal("pending/awaiting_corrections/changes_requested", await ReviewScenario.SubmissionStateAsync(share, correcting));
         Assert.Equal(deadlines, await ReviewScenario.PendingDueAsync(share, correcting));
-        Assert.Equal([ids["a"], ids["b"]], (await M2Scenario.LockedRecordsAsync(share)).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { ids["a"], ids["b"] }.Order(StringComparer.Ordinal), (await M2Scenario.LockedRecordsAsync(share)).Order(StringComparer.Ordinal));
         Assert.Empty(await world.Carla.NoticesAsync("submission_closed"));
 
         // After the suspension ends nothing publishes on its own: the deadlines run as stored, approval stays manual.
