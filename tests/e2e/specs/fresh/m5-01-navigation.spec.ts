@@ -99,40 +99,63 @@ test("M5-01 signed out and invited visitors see only the landing page and regist
   browser,
 }) => {
   const page = await visitor(browser);
-  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Sign in", level: 1 }),
+  ).toBeVisible();
   await expect(page.getByText(share.name).first()).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await expect(page.getByRole("banner")).toHaveCount(0);
   // Invitation only (the default): no registration link and no public totals.
-  await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
-  await expect(page.getByRole("list", { name: "Catalog totals" })).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Create an account" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Catalog totals" })).toHaveCount(
+    0,
+  );
   await screenshot(page, "signed-out-default");
   // Any address shows the sign-in form; catalog and administration data need a session.
   await page.goto("/browse/videos");
-  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Sign in", level: 1 }),
+  ).toBeVisible();
   await page.goto("/admin/members");
-  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
-  for (const url of ["/api/web/catalog/videos", "/api/web/home", "/api/web/admin/members", "/api/web/admin/settings"]) {
+  await expect(
+    page.getByRole("heading", { name: "Sign in", level: 1 }),
+  ).toBeVisible();
+  for (const url of [
+    "/api/web/catalog/videos",
+    "/api/web/home",
+    "/api/web/admin/members",
+    "/api/web/admin/settings",
+  ]) {
     expect((await page.request.get(url)).status(), url).toBe(401);
   }
 
   // An invited person opens the link: registration with the assigned role, still no navigation.
   const admin = await share.api("admin");
-  const created = await admin.post("/api/web/admin/invitations", { data: { role: "contributor" } });
+  const created = await admin.post("/api/web/admin/invitations", {
+    data: { role: "contributor" },
+  });
   expect(created.ok()).toBe(true);
   const { link } = (await created.json()) as { link: string };
   await admin.dispose();
   const invited = await visitor(browser);
   await invited.goto(localPath(link));
-  await expect(invited.getByRole("heading", { name: `Join ${share.name}`, level: 1 })).toBeVisible();
+  await expect(
+    invited.getByRole("heading", { name: `Join ${share.name}`, level: 1 }),
+  ).toBeVisible();
   await expect(invited.getByText("Contributor").first()).toBeVisible();
-  await expect(invited.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await expect(invited.getByRole("navigation", { name: "Main" })).toHaveCount(
+    0,
+  );
   // The token leaves the address bar.
   expect(new URL(invited.url()).hash).toBe("");
   await screenshot(invited, "invited");
 });
 
-test("M5-01 public landing sections follow the share settings", async ({ browser }) => {
+test("M5-01 public landing sections follow the share settings", async ({
+  browser,
+}) => {
   const admin = await share.api("admin");
   await patchSettings(admin, { "landing.counts": ["videos", "members"] });
   await share.setSetting("registration.mode", '"open"');
@@ -143,17 +166,27 @@ test("M5-01 public landing sections follow the share settings", async ({ browser
   await expect(totals).toContainText("video");
   await expect(totals).toContainText("member");
   await expect(totals).not.toContainText("people");
-  await expect(page.getByRole("link", { name: "Create an account" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Create an account" }),
+  ).toBeVisible();
   // Public totals never open the catalog itself.
-  expect((await page.request.get("/api/web/catalog/videos")).status()).toBe(401);
+  expect((await page.request.get("/api/web/catalog/videos")).status()).toBe(
+    401,
+  );
   await screenshot(page, "signed-out-public");
 
   await patchSettings(admin, { "landing.counts": [] });
   await share.setSetting("registration.mode", '"invitation"');
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Catalog totals" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Sign in", level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole("list", { name: "Catalog totals" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("link", { name: "Create an account" }),
+  ).toHaveCount(0);
   await admin.dispose();
 });
 
@@ -163,70 +196,150 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
   const reader = await share.page(browser, "reader");
   expect(await navigationLinks(reader)).toEqual([...MAIN, HELP]);
   const readerHeader = reader.getByRole("banner");
-  await expect(readerHeader.getByRole("searchbox", { name: "Search the catalog" })).toBeVisible();
-  await expect(readerHeader.getByRole("link", { name: /^Notifications/ })).toBeVisible();
-  await expect(readerHeader.getByRole("button", { name: "Account menu" })).toBeVisible();
-  await expect(readerHeader.getByRole("link", { name: "Add", exact: true })).toHaveCount(0);
-  await expect(reader.getByRole("heading", { name: `Welcome to ${share.name}` })).toBeVisible();
-  await expect(reader.getByRole("link", { name: "Add the first video" })).toHaveCount(0);
-  await expect(reader.getByRole("region", { name: "In this share" })).toHaveCount(0);
-  await expect(reader.getByRole("main").getByRole("link", { name: "Identify a video" })).toBeVisible();
+  await expect(
+    readerHeader.getByRole("searchbox", { name: "Search the catalog" }),
+  ).toBeVisible();
+  await expect(
+    readerHeader.getByRole("link", { name: /^Notifications/ }),
+  ).toBeVisible();
+  await expect(
+    readerHeader.getByRole("button", { name: "Account menu" }),
+  ).toBeVisible();
+  await expect(
+    readerHeader.getByRole("link", { name: "Add", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    reader.getByRole("heading", { name: `Welcome to ${share.name}` }),
+  ).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: "Add the first video" }),
+  ).toHaveCount(0);
+  await expect(
+    reader.getByRole("region", { name: "In this share" }),
+  ).toHaveCount(0);
+  await expect(
+    reader.getByRole("main").getByRole("link", { name: "Identify a video" }),
+  ).toBeVisible();
   // API access lives in the account menu.
   await readerHeader.getByRole("button", { name: "Account menu" }).click();
-  await expect(reader.getByRole("menuitem", { name: "API access" })).toBeVisible();
+  await expect(
+    reader.getByRole("menuitem", { name: "API access" }),
+  ).toBeVisible();
   await reader.keyboard.press("Escape");
   await screenshot(reader, "reader-empty");
   // Administrative pages and data stay restricted.
   await reader.goto("/admin/members");
-  await expect(reader.getByRole("heading", { name: "You do not have access to this page" })).toBeVisible();
+  await expect(
+    reader.getByRole("heading", {
+      name: "You do not have access to this page",
+    }),
+  ).toBeVisible();
   await reader.goto("/review/submissions");
-  await expect(reader.getByRole("heading", { name: "You do not have access to this page" })).toBeVisible();
-  for (const url of ["/api/web/admin/members", "/api/web/admin/settings", "/api/web/review/submissions", "/api/web/admin/audit"]) {
+  await expect(
+    reader.getByRole("heading", {
+      name: "You do not have access to this page",
+    }),
+  ).toBeVisible();
+  for (const url of [
+    "/api/web/admin/members",
+    "/api/web/admin/settings",
+    "/api/web/review/submissions",
+    "/api/web/admin/audit",
+  ]) {
     expect((await reader.request.get(url)).status(), url).toBe(403);
   }
 
   const contributor = await share.page(browser, "contributor");
-  expect(await navigationLinks(contributor)).toEqual([...MAIN, "My contributions", HELP]);
-  await expect(contributor.getByRole("banner").getByRole("link", { name: "Add", exact: true })).toHaveAttribute("href", "/add");
-  await expect(contributor.getByRole("link", { name: "Add the first video" })).toHaveAttribute("href", "/add/video");
-  await expect(contributor.getByRole("link", { name: "Add another record" })).toBeVisible();
-  await expect(contributor.getByRole("link", { name: "Invite members" })).toHaveCount(0);
-  expect((await contributor.request.get("/api/web/admin/members")).status()).toBe(403);
+  expect(await navigationLinks(contributor)).toEqual([
+    ...MAIN,
+    "My contributions",
+    HELP,
+  ]);
+  await expect(
+    contributor
+      .getByRole("banner")
+      .getByRole("link", { name: "Add", exact: true }),
+  ).toHaveAttribute("href", "/add");
+  await expect(
+    contributor.getByRole("link", { name: "Add the first video" }),
+  ).toHaveAttribute("href", "/add/video");
+  await expect(
+    contributor.getByRole("link", { name: "Add another record" }),
+  ).toBeVisible();
+  await expect(
+    contributor.getByRole("link", { name: "Invite members" }),
+  ).toHaveCount(0);
+  expect(
+    (await contributor.request.get("/api/web/admin/members")).status(),
+  ).toBe(403);
   await screenshot(contributor, "contributor-empty");
 
   const reviewer = await reviewerPage(browser);
   const reviewerLinks = await navigationLinks(reviewer);
   expect(reviewerLinks).toEqual([...MAIN, "My contributions", ...REVIEW, HELP]);
-  await expect(reviewer.getByRole("navigation", { name: "Main" }).getByRole("heading", { name: "Review" })).toBeVisible();
-  await expect(reviewer.getByRole("navigation", { name: "Main" }).getByRole("heading", { name: "Administration" })).toHaveCount(0);
-  await expect(reviewer.getByRole("link", { name: "Add the first video" })).toBeVisible();
-  expect((await reviewer.request.get("/api/web/admin/members")).status()).toBe(403);
+  await expect(
+    reviewer
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("heading", { name: "Review" }),
+  ).toBeVisible();
+  await expect(
+    reviewer
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("heading", { name: "Administration" }),
+  ).toHaveCount(0);
+  await expect(
+    reviewer.getByRole("link", { name: "Add the first video" }),
+  ).toBeVisible();
+  expect((await reviewer.request.get("/api/web/admin/members")).status()).toBe(
+    403,
+  );
   await reviewer.goto("/admin/settings");
-  await expect(reviewer.getByRole("heading", { name: "You do not have access to this page" })).toBeVisible();
+  await expect(
+    reviewer.getByRole("heading", {
+      name: "You do not have access to this page",
+    }),
+  ).toBeVisible();
   await reviewer.goto("/");
   await screenshot(reviewer, "reviewer-empty");
 
   const admin = await share.page(browser, "admin");
   const adminLinks = await navigationLinks(admin);
-  expect(adminLinks.slice(0, 4 + REVIEW.length)).toEqual([...MAIN, "My contributions", ...REVIEW]);
+  expect(adminLinks.slice(0, 4 + REVIEW.length)).toEqual([
+    ...MAIN,
+    "My contributions",
+    ...REVIEW,
+  ]);
   expect(adminLinks).toContain("Members");
   expect(adminLinks).toContain("Share settings");
   expect(adminLinks.at(-1)).toBe(HELP);
-  await expect(admin.getByRole("link", { name: "Invite members" })).toHaveAttribute("href", "/admin/invitations");
+  await expect(
+    admin.getByRole("link", { name: "Invite members" }),
+  ).toHaveAttribute("href", "/admin/invitations");
   await screenshot(admin, "admin-empty");
 
   // Opening an administrative page never changes the landing page: the next sign-in opens Home.
   await admin.goto("/admin/settings");
-  await expect(admin.getByRole("heading", { name: "Share settings", level: 1 })).toBeVisible();
-  await admin.getByRole("banner").getByRole("button", { name: "Account menu" }).click();
+  await expect(
+    admin.getByRole("heading", { name: "Share settings", level: 1 }),
+  ).toBeVisible();
+  await admin
+    .getByRole("banner")
+    .getByRole("button", { name: "Account menu" })
+    .click();
   await admin.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(admin.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+  await expect(
+    admin.getByRole("heading", { name: "Sign in", level: 1 }),
+  ).toBeVisible();
   await signIn(admin, share.member("admin"));
-  await expect(admin.getByRole("heading", { name: share.name, level: 1 })).toBeVisible();
+  await expect(
+    admin.getByRole("heading", { name: share.name, level: 1 }),
+  ).toBeVisible();
   expect(new URL(admin.url()).pathname).toBe("/");
 
   // Icon-only header actions carry tooltips with their names.
-  const bell = reader.getByRole("banner").getByRole("link", { name: /^Notifications/ });
+  const bell = reader
+    .getByRole("banner")
+    .getByRole("link", { name: /^Notifications/ });
   await reader.goto("/");
   await bell.hover();
   await expect(bell.locator(".tooltip")).toBeVisible();
@@ -244,12 +357,19 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   expect(returned.outcome).toBe("submitted");
   const pending = await proposeVideo(contributorApi, "Quiet Pier");
   expect(pending.outcome).toBe("submitted");
-  await requestChanges(admin, returned.submissionId!, 1, "Please add the release date.");
+  await requestChanges(
+    admin,
+    returned.submissionId!,
+    1,
+    "Please add the release date.",
+  );
   await contributorApi.dispose();
   await admin.dispose();
 
   const contributor = await share.page(browser, "contributor");
-  const corrections = contributor.getByRole("region", { name: "Changes requested" });
+  const corrections = contributor.getByRole("region", {
+    name: "Changes requested",
+  });
   await expect(corrections).toBeVisible();
   await expect(corrections).toContainText("Harbor Lights");
   await expect(corrections).toContainText("Please add the release date.");
@@ -257,27 +377,48 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   const tasks = contributor.getByRole("region", { name: "Your tasks" });
   const recent = contributor.getByRole("region", { name: "Recently added" });
   const totals = contributor.getByRole("region", { name: "In this share" });
-  for (const region of [tasks, recent, totals]) await expect(region).toBeVisible();
+  for (const region of [tasks, recent, totals])
+    await expect(region).toBeVisible();
   const tops = await Promise.all(
-    [corrections, tasks, recent, totals].map(async (region) => (await region.boundingBox())!.y),
+    [corrections, tasks, recent, totals].map(
+      async (region) => (await region.boundingBox())!.y,
+    ),
   );
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-  await expect(contributor.getByRole("heading", { name: `Welcome to ${share.name}` })).toHaveCount(0);
+  await expect(
+    contributor.getByRole("heading", { name: `Welcome to ${share.name}` }),
+  ).toHaveCount(0);
   await screenshot(contributor, "contributor-populated");
   // Continue editing opens the revision with the feedback.
   await corrections.getByRole("link", { name: "Continue editing" }).click();
-  await expect(contributor.getByRole("heading", { name: "Revise submission", level: 1 })).toBeVisible();
-  await expect(contributor.getByText("Please add the release date.")).toBeVisible();
+  await expect(
+    contributor.getByRole("heading", { name: "Revise submission", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    contributor.getByText("Please add the release date."),
+  ).toBeVisible();
   // My contributions opens on the requests for corrections.
   await contributor.goto("/contributions");
-  await expect(contributor.getByRole("tab", { name: /Changes requested/ })).toHaveAttribute("aria-selected", "true");
-  await expect(contributor.getByText("Please add the release date.")).toBeVisible();
+  await expect(
+    contributor.getByRole("tab", { name: /Changes requested/ }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    contributor.getByText("Please add the release date."),
+  ).toBeVisible();
 
   const reader = await share.page(browser, "reader");
-  await expect(reader.getByRole("region", { name: "Recently added" })).toBeVisible();
-  await expect(reader.getByRole("region", { name: "In this share" })).toContainText("videos");
-  await expect(reader.getByRole("region", { name: "Your tasks" })).toHaveCount(0);
-  await expect(reader.getByRole("region", { name: "Changes requested" })).toHaveCount(0);
+  await expect(
+    reader.getByRole("region", { name: "Recently added" }),
+  ).toBeVisible();
+  await expect(
+    reader.getByRole("region", { name: "In this share" }),
+  ).toContainText("videos");
+  await expect(reader.getByRole("region", { name: "Your tasks" })).toHaveCount(
+    0,
+  );
+  await expect(
+    reader.getByRole("region", { name: "Changes requested" }),
+  ).toHaveCount(0);
   // Unpublished proposals stay out of the lists and totals.
   await expect(reader.getByRole("main")).not.toContainText("Quiet Pier");
   await expect(reader.getByRole("main")).not.toContainText("Harbor Lights");
@@ -285,9 +426,13 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
 
   const reviewer = await reviewerPage(browser);
   const reviewerTasks = reviewer.getByRole("region", { name: "Your tasks" });
-  await expect(reviewerTasks.getByRole("link", { name: /submissions? to review/ })).toBeVisible();
+  await expect(
+    reviewerTasks.getByRole("link", { name: /submissions? to review/ }),
+  ).toBeVisible();
   const reviewerTop = (await reviewerTasks.boundingBox())!.y;
-  const reviewerTotals = (await reviewer.getByRole("region", { name: "In this share" }).boundingBox())!.y;
+  const reviewerTotals = (await reviewer
+    .getByRole("region", { name: "In this share" })
+    .boundingBox())!.y;
   expect(reviewerTop).toBeLessThan(reviewerTotals);
   await screenshot(reviewer, "reviewer-populated");
   expect(await horizontalOverflow(reviewer)).toBeLessThanOrEqual(0);
