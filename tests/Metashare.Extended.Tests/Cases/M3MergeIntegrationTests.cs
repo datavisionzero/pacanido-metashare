@@ -6,7 +6,7 @@ namespace Metashare.Extended.Tests.Cases;
 
 /// <summary>
 /// M3-13 across the strands, through the real endpoints: what a merge does with the open requests, reports, and blocks
-/// that involve the retired record; a merge into an archived record's links and the link trigger; and the 300-link cap
+/// that involve the retired record; a merge into an archived record's links and the link trigger; and the 300-link and 100-version limits
 /// of a merged video.
 /// </summary>
 public sealed class M3MergeIntegrationTests(PostgresFixture postgres)
@@ -193,7 +193,7 @@ public sealed class M3MergeIntegrationTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M3-13")]
-    public async Task A_merged_video_with_more_than_300_links_is_refused_and_one_with_300_is_merged()
+    public async Task A_merge_beyond_300_links_or_100_versions_is_refused_and_one_at_both_limits_is_applied()
     {
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
@@ -209,15 +209,29 @@ public sealed class M3MergeIntegrationTests(PostgresFixture postgres)
             M2Scenario.Create("b", "video", new { title = "Census of tags (copy)", tagIds = tags.Skip(151).Take(150).ToArray() }, "A duplicate on purpose."));
         var (a, b) = (ids["a"], ids["b"]);
 
+        // 51 + 50 file versions: 101 together.
+        var aVersions = new List<string>();
+        for (var i = 0; i < 51; i++)
+        {
+            aVersions.Add(await world.Carla.AddVersionAsync(a, HashScenario.Hash(400 + i)));
+        }
+        for (var i = 0; i < 50; i++)
+        {
+            await world.Carla.AddVersionAsync(b, HashScenario.Hash(500 + i));
+        }
+
         var refused = await world.Admin.PostAsync<JsonObject>($"{Merges}/preview", new { survivorId = a, retiredId = b });
         Assert.Contains(refused["errors"]!.AsArray(), e => e!["code"]!.GetValue<string>() == "too_many_links");
+        Assert.Contains(refused["errors"]!.AsArray(), e => e!["code"]!.GetValue<string>() == "version_limit_reached");
         Assert.Null(refused["previewToken"]);
         Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM record_merges"));
 
-        // One link fewer fits exactly, and the merged video keeps all 300.
+        // One link and one version fewer fit exactly, and the merged video keeps all 300 links and 100 versions.
         await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(b, "video", 1, new { title = "Census of tags (copy)", tagIds = tags.Skip(151).Take(149).ToArray() }));
+        await world.Admin.RemoveVersionDirectlyAsync(a, aVersions[0], expectArchival: false);
         await MergeAsync(world.Admin, a, b);
         Assert.Equal(300, (await world.Reader.RecordAsync(a))["tagIds"]!.AsArray().Count);
+        Assert.Equal(100, (await world.Reader.VisibleVersionsAsync(a))!.Count);
         Assert.Equal("retired", await HashScenario.RecordStateAsync(share, b));
         await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
     }
