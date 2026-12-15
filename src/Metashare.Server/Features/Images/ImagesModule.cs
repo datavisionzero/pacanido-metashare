@@ -145,7 +145,7 @@ public sealed class ImagesModule : IFeatureModule
                 return Results.StatusCode(StatusCodes.Status304NotModified);
             }
             return Results.Bytes(logo.Content, "image/webp");
-        });
+        }).WithMetadata(new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending));
         web.MapPut("/admin/share-logo", (HttpRequest request, RequestActor current, ShareLogoService service, CancellationToken ct) =>
             service.SetAsync(current.Require(), request.Body, ct))
             .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Upload));

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Metashare.Core.Members;
 using Metashare.Server.Features.Access;
 using Metashare.Server.Hosting;
 
@@ -34,7 +35,9 @@ public sealed class ProfileModule : IFeatureModule
         var admin = routes.Web.MapGroup("/admin/profile");
         admin.MapGet("/slots", (RequestActor current) =>
         {
-            current.Require().RequireWeb();
+            var actor = current.Require();
+            actor.RequireWeb();
+            actor.Require(Permission.ManageShareSettings);
             return ProfileEditorService.Slots();
         });
         admin.MapGet("/draft", async (RequestActor current, ProfileEditorService service, CancellationToken ct) =>
