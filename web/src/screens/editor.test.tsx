@@ -390,6 +390,51 @@ describe('editor links', () => {
     expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
   });
 
+  it('shows the portrait of each matching person when the share shows artwork', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(
+        200,
+        bootstrap({
+          session: session('contributor'),
+          share: {
+            name: 'Test Share',
+            hasLogo: false,
+            registration: 'invitation',
+            emailPolicy: 'optional',
+            artworkEnabled: true,
+          },
+        }),
+      ),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [VIDEO],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/search': json(200, {
+        items: [
+          { id: 'p-1', type: 'person', name: 'Ana Rios', portraitImageId: 'img-1' },
+          { id: 'p-2', type: 'person', name: 'Ana Rivera', portraitImageId: null },
+        ],
+      }),
+    });
+    const { container } = renderApp('/contributions/drafts/d-1');
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Add a person as an actor' }),
+      'Ana',
+    );
+    const options = await screen.findByRole('list', { name: 'Matching person records' });
+    const withPortrait = within(options).getByRole('button', { name: /Ana Rios/ });
+    const withoutPortrait = within(options).getByRole('button', { name: /Ana Rivera/ });
+    const portrait = withPortrait.querySelector('img');
+    expect(portrait).not.toBeNull();
+    expect(portrait?.getAttribute('src')).toBe('/api/web/images/img-1/thumbnail');
+    expect(withoutPortrait.querySelector('img')).toBeNull();
+    expect(container.querySelectorAll('.link-option-with-image')).toHaveLength(2);
+  });
+
   it('jumps to a section, explains versions, and opens guides and rules in a new tab', async () => {
     mockFetch({
       ...signedIn('contributor'),
