@@ -67,7 +67,9 @@ public sealed record SubmissionItem(
     DateTimeOffset? CorrectionRemindAt = null,
     DateTimeOffset? CorrectionCloseAt = null,
     DateTimeOffset? RetainedUntil = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? UpdatedAt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? UpdatedAt = null,
+    // The reviewer's reason while the author's corrections are awaited, so Home and My contributions show it first.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChangesRequestedReason = null);
 
 public sealed record SubmissionDetail(
     Guid Id,
@@ -368,7 +370,10 @@ public sealed class ContributionService(
         var submissions = await query.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).Take(Math.Clamp(limit, 1, 500)).ToListAsync(cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
         var redactor = await redaction.ForAsync([], [], cancellationToken);
-        return new SubmissionList([.. submissions.Select(s => views.Item(s)).Select(i => i with
+        return new SubmissionList([.. submissions.Select(s => views.Item(s) with
+        {
+            ChangesRequestedReason = s.Status == SubmissionStatuses.Pending && s.Phase == SubmissionPhases.AwaitingCorrections ? s.ChangesRequestedReason : null,
+        }).Select(i => i with
         {
             Records = [.. i.Records.Select(r => r with { Title = redactor.Title(r.RecordId ?? r.Ref, r.Title) })],
         })]);
