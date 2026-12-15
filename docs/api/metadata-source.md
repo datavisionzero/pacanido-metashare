@@ -2,7 +2,7 @@
 
 A Metashare share is a read-only metadata source for [pacanido](https://github.com/datavisionzero/pacanido) libraries and other compatible clients. Libraries send OSHash values of their files and receive the community's published records. Media files and paths never leave the library.
 
-This guide covers what a share supports, its limits, and how to connect pacanido. The protocol itself is defined by pacanido.
+This guide covers what a share supports, its limits, and how to connect pacanido. The protocol itself is defined by pacanido. The [integration guide](integration-guide.md) covers what both APIs share, and its [examples](integration-guide.md#examples) show complete requests and responses.
 
 ## Protocol version
 
@@ -13,7 +13,7 @@ This guide covers what a share supports, its limits, and how to connect pacanido
 | `apiVersion` in discovery | `1` |
 | Contract | [Protocol guide](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json), and the [Signal fixture](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/examples/metadata-source/fixture.json) |
 
-The files under [`vendor/`](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/) are unmodified copies of the pinned upstream files with their [MIT licence](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/LICENSE). A unit test compares their checksums with the pins in `scripts/fetch-pacanido-refs.sh`. The upstream originals are at [the pinned commit](https://github.com/datavisionzero/pacanido/tree/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts). The nightly conformance suite runs the pinned, unmodified pacanido contract test against a share.
+The files under `vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/` are unmodified copies of the pinned upstream files with their [MIT licence](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/LICENSE). A unit test compares their checksums with the pins in `scripts/fetch-pacanido-refs.sh`. The upstream originals are at [the pinned commit](https://github.com/datavisionzero/pacanido/tree/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts). The nightly conformance suite runs the pinned, unmodified pacanido contract test against a share.
 
 The API is read-only. Contributions from external applications use the separate Contribution API under `contributions/v1/`.
 
@@ -25,7 +25,7 @@ The API is read-only. Contributions from external applications use the separate 
 | Authentication | `Authorization: Bearer <API key>` on every request, discovery and artwork included |
 | Key permission | **Read** |
 
-Each member creates personal API keys under **Account → Manage API keys**. A key acts for its member: blocking, suspending, or deleting the member stops the key, and role changes apply at the next request. Keys with only Confirm or Contribute do not read the catalog.
+Each member creates personal API keys on the **API access** page in the account menu. A key acts for its member: blocking, suspending, or deleting the member stops the key, and role changes apply at the next request. Keys with only Confirm or Contribute do not read the catalog.
 
 The server never redirects an API request and sets no cookies for it.
 
@@ -147,7 +147,7 @@ A temporary failure is never reported as a miss.
 
 ## Connect pacanido
 
-1. In Metashare, open **Account → Manage API keys** and create a key with the **Read** permission. Copy it once; the share shows it only at creation.
+1. In Metashare, open **API access** in the account menu and create a key with the **Read** permission. Copy it once; the share shows it only at creation.
 2. In pacanido, open **Metadata sources → Add source → Connect an API source**. Enter the base URL `https://<your share>/api/` and the key.
 3. Select the libraries and choose **Remote lookup**. Leave automatic import off until you have checked the suggestions.
 4. Set the recheck interval to **weekly**.
