@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fast checks: locked restore, build with warnings as errors, formatting and analyzers, unit tests, and the web
-# app's lint, type check, unit tests, and formatting. Runs in development and on every CI event. Needs no Docker.
+# Fast checks: locked restore, build with warnings as errors, formatting and analyzers, unit tests, the web app's lint,
+# type check, unit tests, and formatting, and the tests of the release and nightly scripts in scripts/ci. Runs in
+# development, in ci.yml, and before every release. Needs no Docker.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -29,6 +30,12 @@ if [[ -f web/package.json ]]; then
   fi
   step "Web app checks"
   npm --prefix web run check
+
+  # Release tag selection, the pinned Compose file, and the nightly failure issue lifecycle (decision record 0029).
+  # Plain Node.js modules with the built-in test runner, formatted with the web app's Prettier settings.
+  step "Release and nightly script tests"
+  node --test 'scripts/ci/test/*.test.mjs'
+  web/node_modules/.bin/prettier --config web/.prettierrc.json --check scripts/ci
 fi
 
 printf '\nAll fast checks passed.\n'
