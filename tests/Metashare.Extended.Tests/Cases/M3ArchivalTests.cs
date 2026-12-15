@@ -13,6 +13,9 @@ namespace Metashare.Extended.Tests.Cases;
 /// </summary>
 public sealed class M3ArchivalTests(PostgresFixture postgres)
 {
+    // Distinct titles: archived records take part in duplicate checks, so similar ones would need an explanation.
+    private static readonly string[] LanternTitles = ["Paper lantern", "Glass harbor", "Iron orchard"];
+
     private static object RemoveVersions(string id, int baseRevision, string title, string[] removed, params string[] added) =>
         new
         {
@@ -169,13 +172,13 @@ public sealed class M3ArchivalTests(PostgresFixture postgres)
         var mona = await share.AddModeratorAsync(world.Admin, "mona");
         for (var round = 0; round < 3; round++)
         {
-            var ids = await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = $"Paper lantern {round}" }));
+            var ids = await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = LanternTitles[round] }));
             var videoId = ids["a"];
             var (h1, h2) = (HashScenario.Hash(70 + (2 * round)), HashScenario.Hash(71 + (2 * round)));
             var first = await world.Carla.AddVersionAsync(videoId, h1);
             var secondVersion = await world.Carla.AddVersionAsync(videoId, h2);
             var second = await HashScenario.LiveAssociationAsync(share, h2);
-            var submissionId = await world.Carla.SubmitForReviewAsync(RemoveVersions(videoId, 1, $"Paper lantern {round}", [first]));
+            var submissionId = await world.Carla.SubmitForReviewAsync(RemoveVersions(videoId, 1, LanternTitles[round], [first]));
             await world.Cleo.ReportAsync(videoId, secondVersion, "Wrong film.");
 
             // Both expect no archival; whichever commits second would archive and must not.
