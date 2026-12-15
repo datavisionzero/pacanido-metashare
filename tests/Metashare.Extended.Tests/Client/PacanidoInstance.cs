@@ -59,7 +59,10 @@ public sealed class PacanidoInstance : IAsyncDisposable
         return image;
     }
 
-    /// <summary>Starts a fresh installation with an empty data directory and an administrator, and signs in.</summary>
+    /// <summary>
+    /// Starts a fresh installation with an empty data directory and an administrator, checks that it reports the pinned
+    /// version, and signs in.
+    /// </summary>
     public static async Task<PacanidoInstance> StartAsync()
     {
         var image = Image();
@@ -85,6 +88,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
         try
         {
             await instance.WaitUntilReadyAsync();
+            Assert.Equal(Version, await instance.ServerVersionAsync());
             var login = await instance.CallAsync(HttpMethod.Post, "api/login", new { username = "operator", password });
             instance._token = login!["token"]!.GetValue<string>();
             return instance;

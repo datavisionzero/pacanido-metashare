@@ -67,7 +67,6 @@ public sealed class M4ClientProfileTests(PostgresFixture postgres, ITestOutputHe
         // A fresh installation that never saw revisions 1 and 2 imports revision 3 directly.
         await using (var fresh = await PacanidoInstance.StartAsync())
         {
-            Assert.Equal(PacanidoInstance.Version, await fresh.ServerVersionAsync());
             var hashes = await AddFilesAsync(fresh, client, ids);
             var installed = await fresh.ImportProfileAsync(exports[2]);
             Assert.Equal((1, 3, false), (installed["revision"]!.GetValue<int>(), installed["publisherRevision"]!.GetValue<int>(), installed["revised"]!.GetValue<bool>()));
