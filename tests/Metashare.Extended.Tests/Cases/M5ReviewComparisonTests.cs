@@ -131,4 +131,41 @@ public sealed class M5ReviewComparisonTests(PostgresFixture postgres)
         await world.Admin.LiftSuspensionAsync(maya.Id());
         Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM notifications WHERE member_id = '{maya.Id()}' AND subject_id = '{third}' AND kind IN ('review_revised', 'review_resubmitted_to_you')"));
     }
+
+    [Fact]
+    [Trait("Case", "M5-07")]
+    public async Task Comparisons_name_linked_records_also_a_removed_credit_for_the_author_and_the_reviewer()
+    {
+        // Found in the M5-05 review: replacing a credit showed the removed person, and on the author's submission page
+        // every linked person, as a record ID instead of a name.
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("ruiz", "person", new { name = "Ana Ruiz" }),
+            M2Scenario.Create("rios", "person", new { name = "Ana Rios" }),
+            M2Scenario.Create("v", "video", new { title = "Harbor Lights", credits = new[] { new { personId = "ruiz", role = "Actor" } } }));
+        var (ruiz, rios, video) = (ids["ruiz"], ids["rios"], ids["v"]);
+        object Edit() => M2Scenario.Edit(video, "video", 1, new { title = "Harbor Lights", credits = new[] { new { personId = rios, role = "Actor" } } });
+
+        void AssertNames(JsonNode? linked, string where)
+        {
+            Assert.True(linked is JsonObject, $"{where}: no linked records");
+            Assert.Equal("Ana Ruiz", linked![ruiz]?["name"]?.GetValue<string>());
+            Assert.Equal("Ana Rios", linked[rios]?["name"]?.GetValue<string>());
+            Assert.Equal("person", linked[ruiz]!["type"]!.GetValue<string>());
+        }
+
+        var draft = await world.Carla.CreateDraftAsync(Edit());
+        AssertNames((await world.Carla.PostAsync<JsonObject>($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version }))["linkedRecords"], "preview");
+        var submitted = await world.Carla.PreviewAndSubmitAsync(draft);
+        Assert.Equal("submitted", submitted.Outcome);
+        var id = submitted.SubmissionId!.Value;
+        AssertNames((await world.Carla.GetAsync<JsonObject>($"/api/web/contributions/submissions/{id}"))["linkedRecords"], "author, pending");
+        AssertNames((await world.Admin.ReviewAsync(id))["linkedRecords"], "reviewer, pending");
+
+        // After approval the video no longer links Ana Ruiz; the stored comparison still names her from the base revision.
+        await world.Admin.ApproveAsync(id, 1);
+        AssertNames((await world.Carla.GetAsync<JsonObject>($"/api/web/contributions/submissions/{id}"))["linkedRecords"], "author, decided");
+        AssertNames((await world.Admin.ReviewAsync(id))["linkedRecords"], "reviewer, decided");
+    }
 }

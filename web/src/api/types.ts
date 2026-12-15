@@ -695,6 +695,8 @@ export interface SubmissionDetail extends Submission {
   revisions?: RevisionSummary[];
   changesRequested?: ChangesRequested | null;
   issues?: ReviewIssues | null;
+  /** Names of linked records, so the comparison reads links as names instead of IDs. */
+  linkedRecords?: Record<string, LinkedRecord> | null;
 }
 
 export type LimitKind =
