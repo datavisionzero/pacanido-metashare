@@ -133,10 +133,9 @@ export async function enrollOnPage(
   await expect(
     page.getByRole("img", { name: "QR code for your authenticator app" }),
   ).toBeVisible();
-  const secret = (await page.getByRole("textbox", { name: "Setup key" }).inputValue()).replace(
-    /\s+/g,
-    "",
-  );
+  const secret = (
+    await page.getByRole("textbox", { name: "Setup key" }).inputValue()
+  ).replace(/\s+/g, "");
   // A wrong code is refused with an explanation. Pick one that no accepted time step produces.
   const now = await serverNow(share);
   const accepted = [-30_000, 0, 30_000].map((offset) =>

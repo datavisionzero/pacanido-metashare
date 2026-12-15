@@ -118,7 +118,9 @@ test("M2-03 an Administrator issues a temporary code after confirming identity v
     name: `Recovery code for ${reader.username}`,
   });
   await expect(shown.getByText("Shown only once")).toBeVisible();
-  const code = await shown.getByRole("textbox", { name: "Temporary recovery code" }).inputValue();
+  const code = await shown
+    .getByRole("textbox", { name: "Temporary recovery code" })
+    .inputValue();
   expect(code).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/);
   await shown.getByRole("button", { name: "Done" }).click();
   await expect(shown).toHaveCount(0);

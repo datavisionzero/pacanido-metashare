@@ -33,12 +33,16 @@ test("M2-04 the last active Administrator cannot be demoted, suspended, or delet
     .click();
   const table = admin.getByRole("table", { name: "Members" });
   await expect(table.getByRole("row")).toHaveCount(4);
-  await admin.getByRole("combobox", { name: "Role" }).selectOption({ label: "Administrator" });
+  await admin
+    .getByRole("combobox", { name: "Role" })
+    .selectOption({ label: "Administrator" });
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText(adminMember.username);
 
   await openMember(admin, adminMember.username);
-  await admin.getByRole("combobox", { name: "Role" }).selectOption({ label: "Moderator" });
+  await admin
+    .getByRole("combobox", { name: "Role" })
+    .selectOption({ label: "Moderator" });
   await admin.getByRole("button", { name: "Change role" }).click();
   const dialog = admin.getByRole("dialog", {
     name: `Change ${adminMember.username}'s role to Moderator?`,
@@ -81,7 +85,9 @@ test("M2-06 a role change states its consequences: demotion to Reader and promot
   const admin = await share.page(browser, "admin");
   await openMember(admin, contributor.username);
 
-  await admin.getByRole("combobox", { name: "Role" }).selectOption({ label: "Reader" });
+  await admin
+    .getByRole("combobox", { name: "Role" })
+    .selectOption({ label: "Reader" });
   await admin.getByRole("button", { name: "Change role" }).click();
   let dialog = admin.getByRole("dialog", {
     name: `Change ${contributor.username}'s role to Reader?`,
@@ -94,7 +100,9 @@ test("M2-06 a role change states its consequences: demotion to Reader and promot
     admin.getByText(`${contributor.username} is now Reader.`),
   ).toBeVisible();
 
-  await admin.getByRole("combobox", { name: "Role" }).selectOption({ label: "Trusted Contributor" });
+  await admin
+    .getByRole("combobox", { name: "Role" })
+    .selectOption({ label: "Trusted Contributor" });
   await admin.getByRole("button", { name: "Change role" }).click();
   dialog = admin.getByRole("dialog", {
     name: `Change ${contributor.username}'s role to Trusted Contributor?`,
