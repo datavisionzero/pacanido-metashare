@@ -123,7 +123,17 @@ public sealed class M3ImageReferenceTests(PostgresFixture postgres, ObjectStorag
                 Field(own["decision"]!["reviewer"], "pictureImageId"));
         }
 
+        // The Administrators' member list and member detail name the same picture under the same rules.
+        var carlaId = await world.Admin.MemberIdAsync("carla");
+        async Task<(string? Listed, string? Detail)> AdminPicturesAsync()
+        {
+            var list = (await world.Admin.GetAsync<JsonObject>("/api/web/admin/members?query=carla"))["items"]!.AsArray();
+            var detail = await world.Admin.GetAsync<JsonObject>($"/api/web/admin/members/{carlaId}");
+            return (Field(list.Single(i => Field(i, "username") == "carla"), "pictureImageId"), Field(detail, "pictureImageId"));
+        }
+
         Assert.Equal((carlaPicture, adminPicture, carlaPicture, adminPicture), await PicturesAsync());
+        Assert.Equal((carlaPicture, carlaPicture), await AdminPicturesAsync());
         var history = (await world.Reader.GetAsync<JsonObject>($"/api/web/records/{videoId}/history"))["entries"]!.AsArray();
         Assert.Equal(carlaPicture, Field(history.Single()!["author"], "pictureImageId"));
         // A member without a picture has none.
@@ -134,12 +144,14 @@ public sealed class M3ImageReferenceTests(PostgresFixture postgres, ObjectStorag
         // A hidden picture disappears from every reference; the other member's picture stays.
         await world.Admin.SetVisibilityAsync(carlaPicture, hidden: true, reason: "Offensive picture.");
         Assert.Equal((null, adminPicture, null, adminPicture), await PicturesAsync());
+        Assert.Equal((null, null), await AdminPicturesAsync());
         await world.Admin.SetVisibilityAsync(carlaPicture, hidden: false, reason: "Reviewed again.");
         Assert.Equal((carlaPicture, adminPicture, carlaPicture, adminPicture), await PicturesAsync());
 
         // Switched off, no reference names a picture.
         await SetAsync(world.Admin, "profiles.pictures_enabled", false);
         Assert.Equal((null, null, null, null), await PicturesAsync());
+        Assert.Equal((null, null), await AdminPicturesAsync());
         await SetAsync(world.Admin, "profiles.pictures_enabled", true);
 
         // A deleted member shows as Deleted User without a picture.

@@ -131,7 +131,7 @@ export interface Suspension {
 export interface MemberListItem {
   id: string;
   username: string;
-  /** The current profile picture; the server does not send it yet. */
+  /** The current profile picture; absent while pictures are off, without a picture, or while it is hidden. */
   pictureImageId?: string | null;
   displayName?: string | null;
   role: Role;
@@ -161,7 +161,7 @@ export interface MemberQuery {
 export interface MemberDetail {
   id: string;
   username: string;
-  /** The current profile picture; the server does not send it yet. */
+  /** The current profile picture; absent while pictures are off, without a picture, or while it is hidden. */
   pictureImageId?: string | null;
   displayName?: string | null;
   role: Role;

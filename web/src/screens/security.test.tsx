@@ -330,6 +330,35 @@ describe('member administration', () => {
     );
   });
 
+  it('shows the current profile picture the server sends and initials otherwise', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, signedIn('administrator')),
+      'GET /api/web/admin/members': json(200, {
+        items: [
+          member({ id: 'm-2', username: 'casey', pictureImageId: 'pic-casey' }),
+          member({ id: 'm-3', username: 'robin', pictureImageId: null }),
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 50,
+      }),
+      'GET /api/web/admin/members/m-2': json(200, member({ pictureImageId: 'pic-casey' })),
+    });
+    const { container } = renderApp('/admin/members');
+
+    const casey = await screen.findByRole('link', { name: 'casey' });
+    expect(casey.querySelector('img')?.getAttribute('src')).toBe('/api/web/images/pic-casey');
+    const robin = screen.getByRole('link', { name: 'robin' });
+    expect(robin.querySelector('img')).toBeNull();
+    expect(robin.querySelector('[data-initials="RO"]')).not.toBeNull();
+
+    await userEvent.setup().click(casey);
+    await screen.findByRole('heading', { name: /casey/ });
+    expect(
+      container.querySelector('.account-facts img')?.getAttribute('src'),
+    ).toBe('/api/web/images/pic-casey');
+  });
+
   it('shows a last-Administrator refusal in the role dialog', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(200, signedIn('administrator')),
