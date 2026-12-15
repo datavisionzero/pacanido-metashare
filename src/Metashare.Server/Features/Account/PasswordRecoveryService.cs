@@ -89,6 +89,11 @@ public sealed class PasswordRecoveryService(
         actor.RequireWeb();
         var errors = new FieldErrors();
         var displayName = AccountRules.ValidateDisplayName(request.DisplayName, "displayName", errors);
+        if (await ContentReports.ProfileRestrictions.HidesDisplayNameAsync(db, actor.MemberId, displayName, cancellationToken))
+        {
+            // A profile restriction cannot be lifted by entering the hidden name again (decision record 0021).
+            errors.Add("displayName", "content_restricted", "An Administrator hid this display name after a report. Choose a different one.");
+        }
         errors.ThrowIfAny();
         var member = await db.Set<MemberEntity>().SingleAsync(m => m.Id == actor.MemberId, cancellationToken);
         member.DisplayName = displayName;

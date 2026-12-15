@@ -84,6 +84,10 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var pending = await carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 2, new { title = "Lighthouse keepers", externalId1 = "tt0700001", tagIds = new[] { ids["t1"] } }));
         var correction = await carla.SubmitForReviewAsync(M2Scenario.Create("n", "video", new { title = "Harbour lights" }));
         await maya.RequestChangesAsync(correction, 1, "Add the release year.");
+        // Content reports: one decided with a restriction, one still open.
+        var hidden = await rhea.ReportRecordAsync(ids["p"], "This person record is spam.");
+        await rhea.ReportRecordAsync(ids["v"], "The title is misspelled on purpose.");
+        await maya.DecideAsync(hidden["subjectKey"]!.GetValue<string>(), "hide", "Spam record.");
 
         var adminKey = await admin.CreateApiKeyAsync("Admin tools");
         var rheaKey = await rhea.CreateApiKeyAsync("Library");
@@ -172,8 +176,11 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
         string[] strandTables = ["profile_revisions", "profile_drafts", "record_external_ids", "hash_confirmations", "hash_reports", "hash_blocks",
-            "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions"];
+            "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions",
+            "content_reports", "content_decisions", "content_restrictions"];
         Assert.All(strandTables, t => Assert.False(before[t].StartsWith("0:", StringComparison.Ordinal), $"{t} has no rows to compare"));
+        Assert.Equal("2|1|1", await DatabaseSnapshot.ScalarAsync<string>(target,
+            "SELECT (SELECT count(*) FROM content_reports) || '|' || (SELECT count(*) FROM content_decisions) || '|' || (SELECT count(*) FROM content_restrictions WHERE lifted_at IS NULL)"));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM sessions"));
 
         // The fresh environment starts on the restored database with its own server and no key material of its own.

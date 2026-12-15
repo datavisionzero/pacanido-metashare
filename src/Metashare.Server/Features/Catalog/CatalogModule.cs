@@ -17,15 +17,17 @@ public sealed record HomeTasks(int? PendingReview, int OwnPending, int OwnDrafts
 public sealed record HomeView(HomeTotals Totals, IReadOnlyList<VideoSummary> RecentlyAdded, HomeTasks Tasks);
 
 /// <summary>The community home: catalog totals, recently added videos, and the member's open tasks.</summary>
-public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork)
+public sealed class HomeService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, ReviewService reviews, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions)
 {
     public const int RecentCount = 8;
 
     public async Task<HomeView> GetAsync(Actor actor, CancellationToken cancellationToken)
     {
         actor.Require(Permission.BrowseCatalog);
+        // Withheld records stay out of totals and activity lists like unpublished ones.
+        var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
         var counts = await db.Set<RecordEntity>().AsNoTracking()
-            .Where(r => r.State == RecordStates.Published)
+            .Where(r => r.State == RecordStates.Published && !withheld.Contains(r.Id))
             .GroupBy(r => r.Type)
             .Select(g => new { Type = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Type, g => g.Count, cancellationToken);
@@ -33,12 +35,12 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
         // Hashes of archived videos stay reserved but are no longer part of the published catalog.
         var versions = await db.Set<HashAssociationEntity>()
             .Where(a => a.State == AssociationStates.Live)
-            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published), a => a.VideoId, r => r.Id, (a, _) => a)
+            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published && !withheld.Contains(r.Id)), a => a.VideoId, r => r.Id, (a, _) => a)
             .CountAsync(cancellationToken);
         var members = await db.Set<MemberEntity>().CountAsync(m => m.Status == MemberStatus.Active, cancellationToken);
 
         var recent = await db.Set<RecordEntity>().AsNoTracking()
-            .Where(r => r.Type == "video" && r.State == RecordStates.Published)
+            .Where(r => r.Type == "video" && r.State == RecordStates.Published && !withheld.Contains(r.Id))
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
             .Take(RecentCount)
             .ToListAsync(cancellationToken);

@@ -26,7 +26,7 @@ public sealed record DeliverableImage(string Key, string ETag, long Size);
 /// <item>A current profile picture reaches every signed-in member.</item>
 /// </list>
 /// </summary>
-public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore settings, ObjectStorageConfiguration configuration)
+public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore settings, ObjectStorageConfiguration configuration, ContentReports.ContentRestrictions restrictions)
 {
     public async Task<DeliverableImage> AuthorizeAsync(Actor actor, string id, bool thumbnail, CancellationToken cancellationToken)
     {
@@ -62,7 +62,7 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
             return actor.Can(profile ? Permission.ManageMembers : Permission.ReviewSubmissions);
         }
         var holders = await db.QueryAsync("""
-            SELECT r.holder_kind, rec.state, d.author_id, s.author_id, r.member_id
+            SELECT r.holder_kind, rec.state, d.author_id, s.author_id, r.member_id, r.record_id
             FROM image_references r
             LEFT JOIN records rec ON rec.id = r.record_id AND r.holder_kind = 'record'
             LEFT JOIN drafts d ON d.id = r.draft_id
@@ -73,7 +73,8 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
                 r.IsDBNull(1) ? null : r.GetString(1),
                 r.IsDBNull(2) ? null : r.GetGuid(2),
                 r.IsDBNull(3) ? null : r.GetGuid(3),
-                r.IsDBNull(4) ? null : r.GetGuid(4)), cancellationToken, RawSql.Param("id", use.Id));
+                r.IsDBNull(4) ? null : r.GetGuid(4),
+                r.IsDBNull(5) ? null : r.GetString(5)), cancellationToken, RawSql.Param("id", use.Id));
         if (profile)
         {
             return holders.Any(h => h.Kind == ImageHolderKinds.Profile) && actor.Can(Permission.BrowseCatalog)
@@ -83,10 +84,14 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
         {
             return true;
         }
+        // Artwork of a withheld record is as unavailable as the record itself (vision: community content reports).
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
         foreach (var holder in holders)
         {
             var allowed = holder.Kind switch
             {
+                ImageHolderKinds.Record when holder.RecordState == RecordStates.Published && holder.RecordId is { } recordId && snapshot.IsWithheld(recordId) =>
+                    actor.Can(Permission.ModerateCatalog) || actor.Can(Permission.ReviewSubmissions),
                 ImageHolderKinds.Record when holder.RecordState == RecordStates.Published => actor.Can(Permission.BrowseCatalog),
                 ImageHolderKinds.Record or ImageHolderKinds.Revision => actor.Can(Permission.ModerateCatalog) || actor.Can(Permission.ReviewSubmissions),
                 ImageHolderKinds.Draft => holder.DraftAuthor == actor.MemberId,
@@ -104,7 +109,7 @@ public sealed class ImageDelivery(MetashareDbContext db, ShareSettingsStore sett
 
     public static MetashareException NotFound() => MetashareException.NotFound("image_not_found", "This image does not exist or is not available to you.");
 
-    private sealed record Holder(string Kind, string? RecordState, Guid? DraftAuthor, Guid? SubmissionAuthor, Guid? Member);
+    private sealed record Holder(string Kind, string? RecordState, Guid? DraftAuthor, Guid? SubmissionAuthor, Guid? Member, string? RecordId);
 }
 
 /// <summary>

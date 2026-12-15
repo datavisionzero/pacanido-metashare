@@ -117,6 +117,7 @@ public sealed class ContributionService(
     ReviewPolicyService policy,
     SubmissionTimers timers,
     ExternalIdClaimService claims,
+    ContentReports.ContributionRedaction redaction,
     Archive.RequestClaims requestClaims,
     MemberReferences members)
 {
@@ -317,7 +318,11 @@ public sealed class ContributionService(
         }
         var submissions = await query.OrderByDescending(s => s.SubmittedAt).Take(500).ToListAsync(cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
-        return new SubmissionList([.. submissions.Select(s => views.Item(s))]);
+        var redactor = await redaction.ForAsync([], [], cancellationToken);
+        return new SubmissionList([.. submissions.Select(s => views.Item(s)).Select(i => i with
+        {
+            Records = [.. i.Records.Select(r => r with { Title = redactor.Title(r.RecordId ?? r.Ref, r.Title) })],
+        })]);
     }
 
     public async Task<SubmissionDetail> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken)
@@ -326,9 +331,14 @@ public sealed class ContributionService(
         var submission = await LoadOwnRetainedAsync(actor, id, cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken, extraMembers: [submission.ChangesRequestedBy]);
         var item = views.Item(submission);
-        return new SubmissionDetail(item.Id, item.Status, item.Revision, item.SubmittedAt, item.DecidedAt, item.Records, item.Decision,
-            views.StoredComparison(submission),
-            [.. views.Proposal(submission).Select(Proposals.ItemToJson)],
+        // Content hidden after a report stays stored in the proposal but leaves the author's view (decision record 0021).
+        var proposal = views.Proposal(submission);
+        var comparison = views.StoredComparison(submission);
+        var redactor = await redaction.ForAsync(proposal, comparison, cancellationToken);
+        return new SubmissionDetail(item.Id, item.Status, item.Revision, item.SubmittedAt, item.DecidedAt,
+            [.. item.Records.Select(r => r with { Title = redactor.Title(r.RecordId ?? r.Ref, r.Title) })], item.Decision,
+            [.. comparison.Select(redactor.Record)],
+            [.. proposal.Select(redactor.Item).Select(Proposals.ItemToJson)],
             [.. views.Duplicates(submission).Select(d => d.ForAuthor())],
             await views.RevisionsAsync(db, submission, cancellationToken),
             submission.ClosedReason,

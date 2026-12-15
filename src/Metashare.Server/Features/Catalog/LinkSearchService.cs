@@ -27,7 +27,7 @@ public sealed record LinkCandidate(
 public sealed record LinkCandidateList(IReadOnlyList<LinkCandidate> Items);
 
 /// <summary>Record search for the editor's link pickers, with the ranking of catalog search. Linking never locks a record.</summary>
-public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries, Images.PublishedArtwork artwork)
+public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries queries, Images.PublishedArtwork artwork, ContentReports.ContentRestrictions restrictions)
 {
     public const int DefaultLimit = 20;
     public const int MaxLimit = 50;
@@ -50,14 +50,18 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
         }
         var (ids, _) = await queries.SearchAsync(recordType, q, null, null, 0, size, cancellationToken);
         var rows = await queries.LoadAsync(ids, cancellationToken);
-        var documents = rows.ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(recordType, r.Document), StringComparer.Ordinal);
+        // Hidden names and links to withheld records stay out of the candidates (vision: community content reports).
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        var documents = rows.ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(recordType,
+            snapshot.Filter(r.Id, recordType, System.Text.Json.Nodes.JsonNode.Parse(r.Document)!.AsObject()).ToJsonString()), StringComparer.Ordinal);
         var contextIds = documents.Values.Select(d => d switch
         {
             CategoryDocument c => c.ParentId,
             StudioDocument s => s.OwnerPersonId,
             _ => null,
         }).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-        var contextNames = (await db.Set<RecordEntity>().AsNoTracking().Where(r => contextIds.Contains(r.Id)).ToListAsync(cancellationToken))
+        var contextNames = (await db.Set<RecordEntity>().AsNoTracking().Where(r => contextIds.Contains(r.Id) && r.State == RecordStates.Published).ToListAsync(cancellationToken))
+            .Where(r => !snapshot.IsWithheld(r.Id))
             .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordTypes.Parse(r.Type), r.Document).Label, StringComparer.Ordinal);
         var images = await artwork.ListImagesAsync(rows, cancellationToken);
         var key = NameNormalizer.Normalize(q);

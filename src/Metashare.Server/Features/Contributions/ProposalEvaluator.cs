@@ -284,7 +284,8 @@ public sealed class ProposalEvaluator(
     TimeProvider clock,
     Archive.RequestEvaluator requests,
     ArtworkReferences artwork,
-    Merges.RecordRedirects redirects)
+    Merges.RecordRedirects redirects,
+    ContentReports.ContentRestrictions restrictions)
 {
     public const string ProfileContextChanged = "profile_context_changed";
     public const string NotArchived = "record_not_archived";
@@ -298,6 +299,9 @@ public sealed class ProposalEvaluator(
     public const string ExplanationRequired = "explanation_required";
     public const string ReferenceMerged = "reference_merged";
     public const string RecordMerged = "record_merged";
+
+    /// <summary>The proposal would bring back content a reviewer hid (vision: community content reports).</summary>
+    public const string ContentRestricted = "content_restricted";
 
     /// <summary>Whether confirming a proposal publishes it now or submits it for review.</summary>
     public static string OutcomeFor(Actor actor, ShareSettingsSnapshot settings) =>
@@ -321,6 +325,7 @@ public sealed class ProposalEvaluator(
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
         var versions = await VersionValuesAsync(edits.Where(i => i.VersionCorrections is { Count: > 0 }).Select(i => i.Ref).ToArray(), cancellationToken);
         var result = new List<CatalogMerge>();
+        var restricted = await restrictions.CurrentAsync(cancellationToken);
         foreach (var item in edits)
         {
             var expectedState = item.Action == ProposalAction.Reactivate ? RecordStates.Archived : RecordStates.Published;
@@ -356,8 +361,13 @@ public sealed class ProposalEvaluator(
                     .Select(r => r.Document).SingleOrDefaultAsync(cancellationToken);
                 mergeBase = stored is null ? MergeBase.Unavailable : MergeBase.Full(JsonNode.Parse(stored)!.AsObject());
             }
-            var outcome = RecordMerge.Merge(item.Type, item.Ref, mergeBase, item.Document, JsonNode.Parse(record.Document)!.AsObject(), resolutions);
-            result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, outcome.Merged, [.. outcome.Conflicts, .. conflicts], corrections));
+            // Hidden content the author could not see stays, and no conflict shows it (vision: community content reports).
+            var currentDocument = JsonNode.Parse(record.Document)!.AsObject();
+            var restrictionsOfRecord = restricted.For(item.Ref);
+            var proposed = restricted.IsEmpty ? item.Document : RestrictedContent.Preserve(item.Type, item.Document, currentDocument, restrictionsOfRecord, restricted.IsWithheld);
+            var outcome = RecordMerge.Merge(item.Type, item.Ref, mergeBase, proposed, currentDocument, resolutions);
+            result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, outcome.Merged,
+                [.. outcome.Conflicts.Select(c => RestrictedContent.Redact(item.Type, c, restrictionsOfRecord)), .. conflicts], corrections));
         }
         return result;
     }
@@ -424,6 +434,14 @@ public sealed class ProposalEvaluator(
         // 0. Links to a record that was merged resolve to the survivor; the comparison shows each substitution.
         var (resolvedInput, merged) = await ResolveMergedReferencesAsync(input, warnings, cancellationToken);
         input = resolvedInput;
+
+        // 0b. Hidden content the author could not see stays where it is. Read fresh: an approval rechecks restrictions
+        //     inside its transaction after its row locks.
+        var restricted = await restrictions.FreshAsync(cancellationToken);
+        var restrictedCurrent = await RestrictedCurrentAsync(input, restricted, cancellationToken);
+        input = [.. input.Select(i => i.Action.LocksRecord() && restrictedCurrent.TryGetValue(i.Ref, out var current)
+            ? i with { Document = RestrictedContent.Preserve(i.Type, i.Document, current, restricted.For(i.Ref), restricted.IsWithheld) }
+            : i)];
 
         // 1. Carry over intervening catalog changes into outdated edits.
         var merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
@@ -573,7 +591,16 @@ public sealed class ProposalEvaluator(
                 }
             }
             var document = validated[item.Ref].Document;
-            var changes = RecordComparison.Compare(before, document);
+            // Comparisons never carry hidden content; authorized reviewers inspect it in the content review.
+            var changes = RestrictedContent.Redact(item.Type, RecordComparison.Compare(before, document), restricted.For(item.Ref));
+            if (item.Action.LocksRecord() && before is not null)
+            {
+                foreach (var field in RestrictedContent.Reintroduced(item.Type, document.ToJson(), before.ToJson(), restricted.For(item.Ref)))
+                {
+                    errors.Add(new PreviewIssue(ContentRestricted,
+                        "This value was hidden after a content report. It cannot be published again; enter different content.", item.Ref, field));
+                }
+            }
             if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 } && item.RemovedVersions is not { Count: > 0 }
                 && item.VersionCorrections is not { Count: > 0 })
             {
@@ -592,6 +619,22 @@ public sealed class ProposalEvaluator(
             errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field,
                 Target: issue.Code == ReferenceRules.ArchivedReference ? archivedTargets.GetValueOrDefault((reference, issue.Field ?? "")) : null));
         }
+        // A record withheld after a content report cannot gain new links; links the record already had stay hidden.
+        if (!restricted.IsEmpty)
+        {
+            foreach (var item in normalized)
+            {
+                var existing = item.Action.LocksRecord() && known.TryGetValue(item.Ref, out var current)
+                    ? RecordLinks.Of(item.Type, JsonNode.Parse(current.Document)!.AsObject()).Select(l => l.TargetId).ToHashSet(StringComparer.Ordinal)
+                    : [];
+                foreach (var link in RecordLinks.Of(item.Type, item.Document).Where(l => restricted.IsWithheld(l.TargetId) && !existing.Contains(l.TargetId)))
+                {
+                    var noun = link.TargetType.ToWire();
+                    errors.Add(new PreviewIssue(ReferenceRules.UnknownReference,
+                        $"This {noun} does not exist. Choose a published {noun} or add it to this proposal.", item.Ref, link.Path));
+                }
+            }
+        }
         var referencedItems = normalized.Select(i => new ReferencedItem(i.Ref, i.Type, i.Action, i.Document)).ToList();
         var involved = CategoryHierarchy.Involved(referencedItems).ToArray();
         if (involved.Length > 0)
@@ -604,7 +647,7 @@ public sealed class ProposalEvaluator(
                 errors.Add(new PreviewIssue(issue.Code, issue.Message, reference, issue.Field));
             }
         }
-        var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published)
+        var linked = referenced.Where(id => known.TryGetValue(id, out var r) && r.State == RecordStates.Published && !restricted.IsWithheld(id))
             .ToDictionary(id => id, id => new LinkedRecordView(known[id].Type, RecordDocuments.Deserialize(RecordTypes.Parse(known[id].Type), known[id].Document).Label), StringComparer.Ordinal);
 
         // 4b. Artwork: the images the author may reference, and no image changes while artwork is switched off.
@@ -640,7 +683,7 @@ public sealed class ProposalEvaluator(
             profile.Definition, options.Submission, cancellationToken));
 
         // 8. Potential duplicates against published and archived records and other pending submissions.
-        var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
+        var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, restricted, cancellationToken);
         // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
         var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
         foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref) && !options.MergeRewrite))
@@ -650,7 +693,29 @@ public sealed class ProposalEvaluator(
                 : "An archived record looks like this one. Request its reactivation instead, or explain why this record is distinct.", flag.Ref, "explanation"));
         }
 
+        // Comparisons never show links to withheld records or hidden image uses either.
+        var redactor = await ContentReports.Redactor.LoadAsync(db, restricted, [], records, cancellationToken);
+        records = [.. records.Select(redactor.Record)];
         return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
+    }
+
+    /// <summary>The current documents of edited and reactivated records that have hidden content.</summary>
+    private async Task<Dictionary<string, JsonObject>> RestrictedCurrentAsync(
+        IReadOnlyList<ProposalItem> items, ContentReports.RestrictionSnapshot restricted, CancellationToken cancellationToken)
+    {
+        if (restricted.IsEmpty)
+        {
+            return new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        }
+        var ids = items.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        }
+        return (await db.Set<RecordEntity>().AsNoTracking()
+                .Where(r => ids.Contains(r.Id) && (r.State == RecordStates.Published || r.State == RecordStates.Archived))
+                .Select(r => new { r.Id, r.Document }).ToListAsync(cancellationToken))
+            .ToDictionary(r => r.Id, r => JsonNode.Parse(r.Document)!.AsObject(), StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -979,7 +1044,7 @@ public sealed class ProposalEvaluator(
 
     private async Task<IReadOnlyList<DuplicateFlag>> FindDuplicatesAsync(
         List<ProposalItem> items, Dictionary<string, ValidatedDocument> validated, Dictionary<string, RecordDocument> current, Guid? submission,
-        CancellationToken cancellationToken)
+        ContentReports.RestrictionSnapshot restricted, CancellationToken cancellationToken)
     {
         var introduced = items
             .Select(i => (Item: i, Names: IntroducedNames(i, validated[i.Ref].Document, current.GetValueOrDefault(i.Ref))))
@@ -1005,9 +1070,12 @@ public sealed class ProposalEvaluator(
         var publishedIds = published.Select(p => p.Id).ToArray();
         var archivedIds = published.Where(p => p.State == RecordStates.Archived).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
         var archival = await requests.ArchivalStatesAsync(archivedIds, cancellationToken);
-        var publishedNames = await db.Set<RecordNameEntity>().AsNoTracking()
+        // Withheld records and hidden names never appear as potential duplicates.
+        var publishedNames = (await db.Set<RecordNameEntity>().AsNoTracking()
             .Where(n => publishedIds.Contains(n.RecordId))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken))
+            .Where(n => !restricted.IsWithheld(n.RecordId) && !restricted.HidesName(n.RecordId, n.NameKey))
+            .ToList();
         var pending = await db.QueryAsync("""
             SELECT n.submission_id, n.ref, n.record_type, n.name
             FROM submission_names n JOIN submissions s ON s.id = n.submission_id
