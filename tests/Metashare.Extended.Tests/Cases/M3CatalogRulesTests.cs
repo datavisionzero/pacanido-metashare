@@ -10,8 +10,8 @@ namespace Metashare.Extended.Tests.Cases;
 
 /// <summary>
 /// External ID claims and share requirements through the real web API (M3-02). Claims are held in PostgreSQL by open
-/// proposals and by published and archived records. Archival has no workflow yet (M3 archival strand), so retention
-/// is shown by setting <c>records.state</c> directly.
+/// proposals and by published and archived records; archival and reactivation run through the real moderation
+/// endpoints, and permanent deletion through the archive retention worker.
 /// </summary>
 public sealed class M3CatalogRulesTests(PostgresFixture postgres)
 {
@@ -58,12 +58,15 @@ public sealed class M3CatalogRulesTests(PostgresFixture postgres)
         Assert.Equal("external_id_taken", taken.Code);
         Assert.Contains(ada, taken.Message, StringComparison.Ordinal);
 
-        // An archived record keeps its claim (state set directly: the archival workflow is another M3 strand).
-        await M2Scenario.ExecuteAsync(share.Database, $"UPDATE records SET state = 'archived' WHERE id = '{ada}'");
+        // A real archival keeps the claim, and so does the reactivation that brings the record back.
+        await world.Admin.ArchiveAsync(ada, "Archived while its sources are checked.");
         var archived = Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors);
         Assert.Equal("external_id_taken", archived.Code);
         Assert.Contains("archived", archived.Message, StringComparison.Ordinal);
         Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}'"));
+        await world.Admin.ReactivateAsync(ada, "The sources confirm the record.");
+        Assert.Equal(1, await ProfileScenario.ClaimCountAsync(share, $"record_id = '{ada}' AND external_id = 'nm0001'"));
+        Assert.Equal("external_id_taken", Assert.Single((await world.Cleo.PreviewAsync(await world.Cleo.CreateDraftAsync(Person("new-1", new { name = "Ada", externalId1 = "nm0001" })))).Errors).Code);
 
         // Withdrawal and rejection release every claim of the submission.
         await world.Cleo.WithdrawAsync(cleos);

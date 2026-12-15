@@ -25,7 +25,8 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
     public async Task ClaimForSubmissionAsync(Guid submissionId, EvaluatedProposal evaluation, CancellationToken cancellationToken)
     {
         var profile = await profiles.GetActiveAsync(cancellationToken);
-        var editIds = evaluation.NormalizedItems.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToArray();
+        // An edit and a reactivation both start from the record's current document, whose IDs the record already holds.
+        var editIds = evaluation.NormalizedItems.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).ToArray();
         var current = await db.Set<Catalog.RecordEntity>().AsNoTracking()
             .Where(r => editIds.Contains(r.Id)).Select(r => new { r.Id, r.Document })
             .ToDictionaryAsync(r => r.Id, r => JsonNode.Parse(r.Document)!.AsObject(), StringComparer.Ordinal, cancellationToken);
@@ -146,7 +147,7 @@ public sealed class ExternalIdClaimService(MetashareDbContext db, TimeProvider c
     private static HashSet<(string Holder, (RecordType, string, string) Key)> ReleasedByProposal(IReadOnlyList<ClaimCandidate> items, ProfileDefinition profile)
     {
         var released = new HashSet<(string, (RecordType, string, string))>();
-        foreach (var item in items.Where(i => i.Action == ProposalAction.Edit && i.Current is not null))
+        foreach (var item in items.Where(i => i.Action.LocksRecord() && i.Current is not null))
         {
             var kept = ExternalIdClaims.Of(item.Type, item.Document, profile).Select(c => c.Key).ToHashSet();
             foreach (var held in ExternalIdClaims.Of(item.Type, item.Current!, profile).Where(c => !kept.Contains(c.Key)))

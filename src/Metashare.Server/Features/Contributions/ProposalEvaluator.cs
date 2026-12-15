@@ -407,7 +407,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
                 {
                     before = RecordDocuments.Deserialize(item.Type, record.Document);
                     currentDocuments[item.Ref] = before;
-                    if (record.Revision != item.BaseRevision)
+                    if (record.Revision != item.BaseRevision && !await RepointedByMergeOnlyAsync(item.Ref, item.BaseRevision, record.Revision, locks, options.Submission, cancellationToken))
                     {
                         errors.Add(new PreviewIssue(BaseRevisionOutdated,
                             "This record changed after the proposal started. Compare it with the latest published record.", item.Ref));
@@ -431,7 +431,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
                 {
                     before = RecordDocuments.Deserialize(item.Type, record.Document);
                     currentDocuments[item.Ref] = before;
-                    if (record.Revision != item.BaseRevision)
+                    if (record.Revision != item.BaseRevision && !await RepointedByMergeOnlyAsync(item.Ref, item.BaseRevision, record.Revision, locks, options.Submission, cancellationToken))
                     {
                         errors.Add(new PreviewIssue(BaseRevisionOutdated,
                             "This archived record changed after the proposal started. Compare it with the latest archived record.", item.Ref));
@@ -555,6 +555,26 @@ public sealed class ProposalEvaluator(MetashareDbContext db, ProfileStore profil
             result.Add(item with { Document = RecordLinks.Deduplicate(item.Type, RecordLinks.Rewrite(item.Type, item.Document, map)) });
         }
         return (result, map);
+    }
+
+    /// <summary>
+    /// Whether every revision after the submission's base revision is a merge revision that only repointed the record's
+    /// links to a surviving record (decision record 0020, proposed decision 4). That holds for a record whose lock this
+    /// submission holds throughout: nothing but a merge can change a locked record, and a merge never touches the
+    /// locked record's own fields. The submission's links to the retired record are rewritten to the survivor like the
+    /// merge did, so its proposed document still applies in full; it is neither outdated nor conflicting.
+    /// </summary>
+    private async Task<bool> RepointedByMergeOnlyAsync(
+        string recordId, int? baseRevision, int currentRevision, IReadOnlyDictionary<string, Guid> locks, Guid? submission, CancellationToken cancellationToken)
+    {
+        if (submission is null || baseRevision is null || baseRevision >= currentRevision || !locks.TryGetValue(recordId, out var owner) || owner != submission)
+        {
+            return false;
+        }
+        var kinds = await db.Set<RecordRevisionEntity>().AsNoTracking()
+            .Where(r => r.RecordId == recordId && r.Revision > baseRevision && r.Revision <= currentRevision)
+            .Select(r => r.Kind).ToListAsync(cancellationToken);
+        return kinds.Count == currentRevision - baseRevision.Value && kinds.All(k => k == RevisionKinds.Merge);
     }
 
     private async Task CheckUniqueNamesAsync(
