@@ -51,12 +51,14 @@ function markLoadedRead(
   data: InfiniteData<NotificationPage, string | null> | undefined,
   matches: (id: string) => boolean,
   now: string,
+  unread: number,
 ): InfiniteData<NotificationPage, string | null> | undefined {
   if (!data) return data;
   return {
     ...data,
     pages: data.pages.map((page) => ({
       ...page,
+      unread,
       items: page.items.map((item) =>
         matches(item.id) && !item.readAt ? { ...item, readAt: now } : item,
       ),
@@ -73,7 +75,7 @@ export function useMarkNotificationRead() {
       const now = new Date().toISOString();
       queryClient.setQueriesData<InfiniteData<NotificationPage, string | null>>(
         { queryKey: [...queryKeys.notifications, 'list'] },
-        (data) => markLoadedRead(data, (item) => item === id, now),
+        (data) => markLoadedRead(data, (item) => item === id, now, count.unread),
       );
     },
   });
@@ -88,7 +90,7 @@ export function useMarkAllNotificationsRead() {
       const now = new Date().toISOString();
       queryClient.setQueriesData<InfiniteData<NotificationPage, string | null>>(
         { queryKey: [...queryKeys.notifications, 'list'] },
-        (data) => markLoadedRead(data, () => true, now),
+        (data) => markLoadedRead(data, () => true, now, count.unread),
       );
     },
   });
