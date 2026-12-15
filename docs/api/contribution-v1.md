@@ -1,0 +1,411 @@
+# Contribution API v1 draft
+
+The Contribution API lets an external editor, such as pacanido or the pacanido Editor, submit catalog work for a member of a Metashare share and follow it through review. The member can continue the same work in the web app at any time. The [OpenAPI 3.1 contract](contribution-v1.openapi.json) defines every operation, schema, and example. This guide explains what a schema cannot: authentication, limits, retries, revisions, partial updates, errors, restrictions, privacy, and status paging. The [worked examples](examples/contribution/) show complete request and response pairs.
+
+**Status.** This is contract **1.0.0-draft.1**. Discovery reports it in `contractVersion`. Incompatible changes are allowed between drafts. Each one is announced under [release notes](#release-notes) and in the Metashare release notes. The contract becomes **1.0.0** once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result ([acceptance case M4-08](../Acceptance-Criteria.md#m4-external-applications)). From then on, an incompatible change needs a new major path such as `contributions/v2/`.
+
+## Contents
+
+- [Getting started](#getting-started)
+- [Separation from the Metadata Source API](#separation-from-the-metadata-source-api)
+- [Authentication and key permissions](#authentication-and-key-permissions)
+- [Daily request limit](#daily-request-limit)
+- [Operation IDs and safe retries](#operation-ids-and-safe-retries)
+- [Proposals](#proposals)
+- [Partial updates: absent, null, and empty](#partial-updates-absent-null-and-empty)
+- [Revisions and concurrent changes](#revisions-and-concurrent-changes)
+- [Drafts, submissions, and the web app](#drafts-submissions-and-the-web-app)
+- [Following submissions](#following-submissions)
+- [Artwork](#artwork)
+- [File versions and matches](#file-versions-and-matches)
+- [Archival, reactivation, and reassignment](#archival-reactivation-and-reassignment)
+- [Account restrictions](#account-restrictions)
+- [When permissions, profile, or requirements change](#when-permissions-profile-or-requirements-change)
+- [Errors](#errors)
+- [Error codes](#error-codes)
+- [Privacy](#privacy)
+- [Not part of this API](#not-part-of-this-api)
+- [Release notes](#release-notes)
+
+## Getting started
+
+Every path in this guide is relative to `https://<share>/api/contributions/v1`. The member creates a personal API key on the **API access** page of the web app and selects the permissions the client needs.
+
+1. **Discover.** `GET /capabilities` returns the contract version, the member's effective rights, the active profile, the fields each record type needs on this share, the review policy, upload limits, and how much unpublished work the member may still hold.
+2. **Prepare.** `GET /records?type=studio&q=Northwind` finds records to link. `GET /records/{id}` returns the current editable record and the `revision` to edit from.
+3. **Preview** (optional). `POST /proposals/preview` shows the comparison, every validation problem, potential duplicates, and whether the work will publish directly or enter review.
+4. **Submit.** `POST /proposals` with an `Idempotency-Key` header. The answer is either `published` with permanent record IDs or `submitted` with a submission ID.
+5. **Follow.** `GET /submissions` once, then `GET /submission-changes?checkpoint=…` from time to time for comments, requests for changes, deadlines, and decisions.
+6. **Correct.** `POST /submissions/{id}/revisions` sends only what changes. Corrections the member made in the web app survive.
+
+```http
+POST /api/contributions/v1/proposals HTTP/1.1
+Host: share.example
+Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
+Content-Type: application/json
+Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000a1
+
+{"items":[
+  {"ref":"new-video","type":"video","action":"create",
+   "document":{"title":"Harbor Lights","studioIds":["new-studio"],
+               "credits":[{"personId":"new-person","role":"Actor"}]}},
+  {"ref":"new-studio","type":"studio","action":"create","document":{"name":"Northwind Pictures"}},
+  {"ref":"new-person","type":"person","action":"create","document":{"name":"Rowan Example"}}
+]}
+```
+
+Examples use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never match the real key format.
+
+## Separation from the Metadata Source API
+
+| | Metadata Source API | Contribution API |
+|---|---|---|
+| Base path | `/api/v1/` | `/api/contributions/v1/` |
+| Discovery | `GET /api/v1/capabilities` | `GET /api/contributions/v1/capabilities` |
+| Contract | pacanido's Metadata Source protocol | This guide and its OpenAPI document |
+| Purpose | Read-only lookup, browsing, search, artwork | The member's own contributions |
+
+Enabling a source, matching a file, importing metadata, and saving local edits in a client never submit anything. A client submits only what the member explicitly chose to share. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
+
+## Authentication and key permissions
+
+Send the key as a bearer token on every request, discovery included: `Authorization: Bearer <key>`. A missing, malformed, unknown, expired, or revoked key returns **401** (`authentication_required` or `invalid_api_key`) with `WWW-Authenticate: Bearer`.
+
+On every request Metashare intersects the key's selected permissions with the owner's **current** role and checks the account's restrictions. A demotion, revocation, or expiry applies to the next request. A promotion never adds permissions to an existing key. Missing rights return **403** `insufficient_scope` with `details.requiredPermissions` and `details.missingPermissions`.
+
+| Key permission | Allows in this API | Lowest role |
+|---|---|---|
+| Read | Discovery and reading published records (`getCapabilities`, `searchRecords`, `getRecord`) | Reader |
+| Confirm | Confirm matches with optional consented details, report incorrect matches, read own reports | Reader |
+| Contribute | Preview and submit proposals, read archived duplicate matches, upload images, add file versions, request archival, reactivation, or reassignment | Contributor |
+| Manage submissions | Drafts, own submissions, status changes, feedback and replies, withdrawal, reuse of unsuccessful work | Contributor |
+| Contribute **and** Manage submissions | Revising a submission, previewing or submitting a draft | Contributor |
+
+Each operation lists its permissions in the contract as `x-metashare-permissions` (`all` of the listed permissions, or `any` one of them), its lowest role as `x-metashare-minimum-role`, and whether it writes as `x-metashare-write`. Discovery and record reads accept any one permission, so every key can learn its own rights.
+
+| Operation | Method and path | Permissions |
+|---|---|---|
+| `getCapabilities` | `GET /capabilities` | any |
+| `searchRecords` | `GET /records` | any |
+| `getRecord` | `GET /records/{recordId}` | any |
+| `getArchivedRecord` | `GET /archived-records/{recordId}` | Contribute |
+| `previewProposal` | `POST /proposals/preview` | Contribute |
+| `submitProposal` | `POST /proposals` | Contribute |
+| `listDrafts`, `getDraft` | `GET /drafts`, `GET /drafts/{draftId}` | Manage submissions |
+| `createDraft`, `updateDraft`, `deleteDraft` | `POST /drafts`, `PATCH` and `DELETE /drafts/{draftId}` | Manage submissions |
+| `previewDraft`, `submitDraft` | `POST /drafts/{draftId}/preview`, `/submit` | Contribute and Manage submissions |
+| `listSubmissions`, `getSubmission` | `GET /submissions`, `GET /submissions/{submissionId}` | Manage submissions |
+| `listSubmissionChanges` | `GET /submission-changes` | Manage submissions |
+| `previewRevision`, `reviseSubmission` | `POST /submissions/{submissionId}/preview`, `/revisions` | Contribute and Manage submissions |
+| `withdrawSubmission` | `POST /submissions/{submissionId}/withdraw` | Manage submissions |
+| `copySubmissionToDraft` | `POST /submissions/{submissionId}/copy-to-draft` | Manage submissions |
+| `listComments`, `addComment` | `GET` and `POST /submissions/{submissionId}/comments` | Manage submissions |
+| `uploadImage`, `deleteImage` | `POST /images`, `DELETE /images/{imageId}` | Contribute |
+| `getImage`, `getImageThumbnail` | `GET /images/{imageId}`, `/thumbnail` | Contribute or Manage submissions |
+| `addVersion` | `POST /videos/{videoId}/versions` | Contribute |
+| `confirmMatch`, `reportMatch` | `POST /videos/{videoId}/versions/{versionId}/confirmations`, `/reports` | Confirm |
+| `listMatchReports`, `getMatchReport` | `GET /match-reports`, `GET /match-reports/{reportId}` | Confirm |
+
+The usual publication rules apply to the owner's work. No personal key, not even a Moderator's or Administrator's, reaches review decisions, moderation, merges, the archive browser, or share administration. Those stay in the web app.
+
+## Daily request limit
+
+Each member has one counter per UTC day, shared by all their keys, applications, and both APIs. The limit comes from the member's current role (10,000 by default for every role). Web sessions never count and stay usable when the allowance is exhausted.
+
+- **What counts.** Every request with a valid key that passes the account checks counts once: discovery, reads, previews, image downloads, writes, retries, replays, failed validation, not-found answers, and conflicts. A 401 never counts. A request refused by an [account restriction](#account-restrictions) is refused before the counter and does not count. A 503 caused by an unreachable database cannot count. A 429 does not count, because the counter never exceeds the limit.
+- **Headers.** Every counted response, and every 429, carries:
+
+| Header | Value |
+|---|---|
+| `Metashare-Daily-Limit` | The limit of the member's current role |
+| `Metashare-Daily-Remaining` | Requests left today after this one |
+| `Metashare-Daily-Reset` | The next reset as an RFC 3339 UTC time, for example `2026-12-16T00:00:00Z` |
+
+- **Exhausted.** **429** `daily_limit_reached` with `Retry-After` in seconds until midnight UTC. Pause background work until `Metashare-Daily-Reset`; checking again would only return 429.
+- **Disabled.** A role limit of 0 returns **403** `api_access_disabled` for every request.
+- **Changes.** A changed limit applies at once to the existing counter. Changing roles or replacing a key keeps the day's usage.
+
+The Metadata Source API uses the same three headers, because the allowance is shared.
+
+## Operation IDs and safe retries
+
+Every write (`x-metashare-write: true`) carries a client-generated operation ID in the `Idempotency-Key` header: 16 to 64 characters of `A-Z`, `a-z`, `0-9`, `-`, and `_`. Use a new UUID per intended change and reuse it for every retry of that change. A write without it is **400** `idempotency_key_required`; a malformed one is **400** `invalid_idempotency_key`. Previews and reads need none.
+
+For **24 hours** after the first successful attempt, Metashare recognizes the combination of member, operation ID, operation (method and route with its path parameters), and payload digest:
+
+- **Same member, same operation ID, same payload.** Metashare rechecks the caller's current permissions and restrictions, then returns the original status and outcome with the original resource IDs, marked `Idempotency-Replayed: true`. No second effect happens. This also holds after key rotation, because receipts belong to the member, not the key. A key without the needed permission gets the usual 403 instead of the replay.
+- **Simultaneous retries.** One attempt acts; the others wait for it and replay its outcome. If it failed, the next one acts.
+- **Same operation ID, different payload or operation.** **409** `idempotency_key_reused`. Nothing happens.
+- **Failures leave no receipt.** A 4xx or 5xx attempt changed nothing, so a retry with the same operation ID runs again. A retry after `merge_conflicts` with resolutions added is a different payload and needs a new operation ID.
+- **After 24 hours** the receipt is gone. Check the current state (`GET /submissions`, `GET /records/{id}`) before trying again.
+- **Each attempt counts** toward the daily limit.
+
+The payload digest is the SHA-256 of the canonical JSON body (members sorted, insignificant whitespace removed), or of the raw bytes for image uploads. The receipt keeps only the member, operation ID, operation, digest, status, resource IDs, and time. It never keeps request bodies, images, or hashes.
+
+## Proposals
+
+A proposal is a list of 1 to 100 items, accepted or refused as a whole. Each item names one record:
+
+| Member | Meaning |
+|---|---|
+| `ref` | The record ID of an existing record, or a temporary reference such as `new-studio` for a new one. Temporary references share the record ID syntax (`^[A-Za-z0-9][A-Za-z0-9._:-]*$`, at most 200 characters) and are unique within the proposal. |
+| `type` | `video`, `person`, `studio`, `category`, `genre`, `tag`, or `source` |
+| `action` | `create`, `edit`, `reactivate`, `archive`, or `reassign` |
+| `document` | The complete new record, only for `create` |
+| `changes` | The changed fields of an existing record, for `edit` and `reactivate` |
+| `baseRevision` | The revision the client started from, required for `edit` and `reactivate` |
+| `versions` | New file versions of a video, or for `reassign` the one reserved OSHash |
+| `removedVersions`, `versionCorrections` | Deleting or correcting published file versions in a video `edit` |
+| `explanation` | Why a flagged new record is not a duplicate, or the reason of an archival or reassignment request |
+
+Any field that links to a record (`studioIds`, `credits[].personId`, `ownerPersonId`, `parentId`, …) accepts a record ID or the `ref` of a new or reactivated record in the same proposal. Publication assigns permanent IDs and returns the mapping in `recordIds`. A link alone never locks, changes, or reactivates the linked record.
+
+Field names follow the pacanido sidecar where it has them. The fields a share offers depend on its active profile, and `GET /capabilities` lists them per type in `recordTypes` with `required`, `requiredBy` (`catalog` or `share`), limits, link targets, external ID systems, and code tables. A field the profile does not offer is rejected with `field_not_enabled`.
+
+**Outcomes.** Submission revalidates everything, even after a preview. A preview token is optional: send `previewToken` only if the client wants the submission refused with `preview_outdated` when the comparison changed. The answer is:
+
+- `published` with `recordIds` when the member may publish directly and nothing requires review, or
+- `submitted` with `submissionId`, `revision`, and the `review` route (`timed_approval` or `manual_decision`, with the reason).
+
+**Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
+
+**Limits.** At most 100 records per proposal, 20 open submissions per member (an Administrator may change this), 50 drafts, and 1 GiB of optimized images in the member's uploads, drafts, and open submissions. Discovery reports the remaining capacity. A refusal is **409** `limit_reached` with `details.limit`, `maximum`, and `usage` and a message that says how to free capacity. Directly published edits and standalone file versions never count as open submissions. Request bodies may be at most 1 MiB (`request_too_large`).
+
+## Partial updates: absent, null, and empty
+
+For an existing record the client sends only what changes. This lets a client that cannot represent a profile field, or that never loaded it, leave the field intact.
+
+| In `changes` | Effect |
+|---|---|
+| Field absent | Unchanged. The latest published value, or the latest value of the proposal, stays. |
+| `null` | Clears the field. Removals are always explicit. |
+| `""` or only spaces | Same as `null` for an optional text field. |
+| `[]` | Clears a list, same as `null`. |
+| A value | Replaces the value. |
+| A list | The complete list the client wants. Metashare compares it item by item with the list at `baseRevision`, so items another contributor added since then stay, and items the client left out are removed. Send a list only when it changes. |
+
+Clearing a field that a share requirement already satisfied fails with `requirement_cleared`; clearing a primary name or title fails with `required`. Hidden content a moderator restricted is never sent to the client and is preserved when the client leaves the field out.
+
+In a `document` for `create`, an absent field and `null` both mean "no value".
+
+**Revisions and draft updates** use the same rule one level up. `items` are matched by `ref`. For an item already in the proposal, the item's `changes` (or `document` for a new record) are applied on top of what it proposes now, and item members such as `versions` or `explanation` follow the absent, `null`, value rule. An item with a new `ref` is added and must be complete. Items not mentioned stay. `removeItems` takes items out explicitly. To return a field of an edited record to its published value, send that value.
+
+**File version corrections** (`versionCorrections`) follow the same rule per version: a present field changes the value, `null` clears it, an absent field stays. Width and height travel together.
+
+## Revisions and concurrent changes
+
+Three numbers guard against overwriting newer work:
+
+| What changes | Number the client sends | Stale number |
+|---|---|---|
+| A published or archived record | `baseRevision` per item (from `GET /records/{id}` or a preview's `currentRevisions`) | Independent changes combine. Conflicts return 409 `merge_conflicts`. |
+| An own open submission | `revision` (from `GET /submissions/{id}`) | Independent changes combine. Conflicts return 409 `stale_revision`. |
+| An own draft | `version` (from `GET /drafts/{id}`) | Always 409 `draft_conflict` with `details.currentVersion`. Read the draft and send the same change again. |
+
+Combining uses the same rules as the web editor: changes to different fields combine, identical changes apply once, and collections such as credits, studios, tags, alternative names, file versions, and gallery images combine item by item. The following need a decision: both sides changed the same field or item differently (`both_changed`), one removed what the other changed (`removed_and_changed`), incompatible orders (`order`), conflicting selections such as the cover (`selection`), and a base revision whose details history no longer holds (`base_unavailable`).
+
+A 409 for a conflict carries `details.conflicts`, each with `ref`, `field`, `item`, `kind`, and the `base`, `proposed`, and `current` values, plus `details.currentRevisions` or `details.currentRevision`. The values come only from the published catalog and the member's own work. To continue, either refresh and rebuild, or send the same proposal again with `resolutions` and a new operation ID:
+
+```json
+{"ref": "exvideo000000002", "field": "publishedOn", "item": null, "choice": "proposed"}
+```
+
+`choice` is `current` (keep the published or latest value), `proposed` (use the client's value), or `correction` with `value`. Unresolved conflicts block the whole proposal, also for members who publish directly.
+
+**Locks.** An open submission locks each published record it edits or reactivates. Another member's lock returns **409** `records_locked` with `details.lockedRecordIds` and nothing about the holder. `GET /records/{id}` shows `lock.locked` and identifies the caller's own lock. Adding a standalone file version, confirming, and reporting work on locked videos.
+
+## Drafts, submissions, and the web app
+
+API submissions and web submissions are the same thing: they enter one review queue and the member can open, correct, revise, or withdraw them in either place.
+
+- **Direct submission** (`POST /proposals`) suits a client that already has complete work. It needs no draft.
+- **Drafts** (`/drafts`) keep incomplete work privately on the server for 30 days after the last content change. Share requirements apply only when the draft is submitted. A draft created through the API appears in the web app's editor and the reverse; the web app's autosave and the API both check the draft `version`. One draft per member and record: when a draft of the member already edits a record, `createDraft` returns 409 `draft_exists` with `details.draftId` and `details.recordIds`, and the client must ask the member before repeating the request with `replaceDraftId`, which discards the old draft as a whole.
+- **Correcting in the web app.** When a reviewer requests changes, the member may revise in the web app or the client. A web revision becomes the submission's next revision (`revisions[].source` is `web`). A client revision afterwards changes only what it names, so the web corrections survive. Revising needs no reply to comments.
+- **After a decision.** A rejected, withdrawn, or closed submission stays readable for 30 days with its feedback. `copySubmissionToDraft` turns it into a new draft; submitting that copy always needs a manual decision.
+
+## Following submissions
+
+`GET /submissions` lists the member's own submissions with status (`pending`, `approved`, `rejected`, `withdrawn`, `closed`), phase (`awaiting_review`, `awaiting_corrections`), revision, deadlines, decision, and the permanent IDs of published records. Its last page returns a `checkpoint`.
+
+`GET /submission-changes?checkpoint=…` returns only the submissions that changed after the checkpoint, each with its latest state and the events since then: `submitted`, `revised`, `published`, `approved`, `rejected`, `changes_requested`, `manual_review_required`, `issues_found`, `correction_reminder`, `withdrawn`, `closed`, `comment_added` (with the comment), and `deleted` (retention removed it; `submission` is then null).
+
+- **Paging.** At most `limit` (1 to 100, default 50) submissions per page. While `next` is present, request `?cursor=<next>`; the cursor carries the checkpoint. Only the last page returns the new `checkpoint`. A submission that changes during a run appears again in the next run.
+- **Expiry.** A checkpoint is valid for **7 days**. It also expires when the share is restored from a backup. An expired checkpoint or cursor returns **410** `checkpoint_expired`; list `/submissions` again and continue from its new checkpoint. A malformed one is **400** `invalid_cursor`.
+- **Polling.** Every call costs one request. Poll no more often than the member needs, for example every 15 minutes while a submission awaits corrections and hourly otherwise, and stop at the daily reset when the allowance is low. There are no webhooks.
+
+Correction deadlines appear in `deadlines.correctionRemindAt` and `correctionCloseAt` once a reviewer requests changes. A reviewer's comments, including comments on a specific record, field, or item, appear with the revision they refer to. Replies go to `POST /submissions/{id}/comments`.
+
+## Artwork
+
+When `uploads.artworkEnabled` is true, a client uploads each image with `POST /images?purpose=video|portrait|logo` as the raw request body (`Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif`, at most 20 MiB). Metashare applies the orientation, removes all metadata including location, and stores a static WebP within the purpose's bounds without cropping or upscaling. `GET /images/{id}` and `/thumbnail` show the optimized result. The upload is private to the member and held for 24 hours until a draft or proposal references its ID in `imageIds`, `coverImageId`, `portraitImageId`, or `logoImageId`. A video holds at most 20 images, the cover included.
+
+Errors: 413 `image_too_large`, 422 `unsupported_image_type` or `image_processing_failed`, 409 `artwork_disabled`, 409 `limit_reached` (image budget), and 503 `storage_unavailable` while object storage is unreachable. Published artwork is delivered by the Metadata Source API, not here.
+
+## File versions and matches
+
+- **Add a version.** `POST /videos/{id}/versions` with an `oshash` (16 lowercase hexadecimal digits; Metashare never converts case) and optional label, `fileSize`, `width` with `height`, and `durationSeconds`. A new hash goes live at once without review, even while the video is locked. A hash already on this video returns 200 `exists` with `nextStep: confirm_match`; a repeated addition is never a confirmation. A hash on another video is `hash_conflict`, a blocked hash `hash_blocked`, a hash reserved for an archived video `hash_reserved` with `nextStep: request_reassignment`, and a full video `version_limit_reached` (100 versions).
+- **Confirm a match.** `POST …/versions/{versionId}/confirmations` only after the member checked the file. `consent` holds one flag per technical detail (`fileSize`, `resolution`, `durationSeconds`). The client must ask the member and may send a value only when its flag is true (`consent_required` otherwise). Each value is published at once only while the field is still empty; `filledFields` says which. The supplier cannot confirm their own match (403 `own_match`). Each member counts once across all clients and keys.
+- **Report an incorrect match.** `POST …/versions/{versionId}/reports` with an explanation and optionally a suggested published video. Repeating it updates the member's open report. Reports never change availability or confidence; a Moderator or Administrator decides in the web app, and `GET /match-reports` shows the outcome and reason.
+- **Versions in proposals.** A new video, an edit, or a reactivation can carry `versions`; they publish together with the proposal. Deleting the last valid version of a video always needs a manual decision and archives the video; the preview marks it with `consequence: archive_last_version_lost`.
+
+## Archival, reactivation, and reassignment
+
+These are proposal items, submitted with `POST /proposals` and followed like any submission. Each always needs a manual decision by a Moderator or Administrator, also for Trusted Contributors.
+
+- **Request archival.** `{"ref": "<recordId>", "type": "…", "action": "archive", "explanation": "…"}` alone in its proposal. The record stays published until approval. Only one archival request per record can be open; `GET /records/{id}` shows `archivalRequest.open`, and a second request gets `archival_request_open` without learning whose the first one is.
+- **Request reactivation.** When a duplicate check reports `archived_record`, `GET /archived-records/{id}` returns the permitted details and the revision. An item `{"ref": "<recordId>", "action": "reactivate", "baseRevision": n}` reactivates it, optionally with `changes` and `versions`, and may be combined with new records and edits. For a video archived after losing its last valid version, `requiresOshash` is true and the item needs a new valid OSHash in `versions` (`oshash_required` otherwise).
+- **Request reassignment** of a reserved OSHash: `{"ref": "<published videoId>", "type": "video", "action": "reassign", "versions": [{"oshash": "…"}], "explanation": "…"}` alone in its proposal. One request per hash can be open (`reassignment_request_open`).
+- **Links to archived records** are reported as `archived_reference` with a `target` that says whether reactivation is available. Include the record for reactivation, choose another, or remove the link.
+
+## Account restrictions
+
+Metashare checks the account on every request. A restriction that leaves read access is listed in discovery's `restrictions`, and its effect shows in `rights.actions[].blockedBy`. Every refused request returns **403** with the restriction's code and `details.restriction`:
+
+```json
+{"code": "acknowledgment_required", "effect": "read_only",
+ "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes.",
+ "resolution": "Open the web app, read the Contribution Guidelines, and acknowledge them. Your API keys keep working afterwards.",
+ "webPath": "/account/acknowledgments"}
+```
+
+| Code | Effect in this API | How the member clears it |
+|---|---|---|
+| `acknowledgment_required` | `read_only` for a read-only acknowledgment: reads work, writes are refused. `no_api_access` for a full restriction. | Acknowledge the document in the web app. Keys work again without replacement. |
+| `two_factor_enrollment_required` | `no_api_access` | Set up two-factor authentication in the web app. |
+| `email_verification_required` | `no_api_access` | Verify the email address in the web app. |
+| `account_suspended` | `no_api_access` | Wait for the end of the suspension or contact an Administrator. Keys that were not revoked work again afterwards. |
+| `share_under_review` | `no_api_access` for every non-Administrator after a restore | Wait until an Administrator reopens the share. Keys revoked by the restore stay invalid; create new ones. |
+| `deletion_pending` | Keys are revoked, so requests get 401 `invalid_api_key` | Cancel the deletion in the web app and create new keys. |
+
+A client shows the message, offers a link to `webPath` on the share, and stops background writes until discovery no longer lists the restriction. Work already queued from a restricted member never publishes automatically while the restriction lasts.
+
+## When permissions, profile, or requirements change
+
+Discovery is a snapshot. Between discovery and submission the following can change, and the server always decides with the current state:
+
+- **Key or role.** A revoked or expired key gets 401. A demotion or a narrower key gets 403 `insufficient_scope`. A demotion to Reader closes the member's open catalog submissions; the change feed reports them as `closed` with `closedReason: demotion`.
+- **Restrictions.** See [account restrictions](#account-restrictions).
+- **Profile.** Every preview, draft, and submission names the `profile` ID and revision it was evaluated under. If an Administrator publishes a new profile revision or switches profiles, fields the new profile no longer offers are reported as `field_not_enabled` or `profile_context_changed`, and deprecated codes as `deprecated_code`. Fetch discovery again, show the member the affected fields, and keep the member's values until they decide.
+- **Requirements.** A tightened requirement makes new records fail with `requirement_missing` at submission, and flags open submissions for manual review with `issues_found` in the change feed. Fetch discovery again before rebuilding forms.
+- **Review policy.** The `review` route in a preview is a forecast. The submission result reports the route actually taken.
+- **Artwork switched off.** Uploads fail with `artwork_disabled`; drafts may keep image changes but cannot be submitted with them.
+
+A client should refresh discovery after any 403, after `field_not_enabled`, `requirement_missing`, or `profile_context_changed`, and at least once per editing session.
+
+## Errors
+
+Every error has one JSON shape:
+
+```json
+{
+  "code": "validation_failed",
+  "message": "Some fields need attention.",
+  "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+  "fields": [
+    {"field": "items[0].document.publishedOn", "ref": "new-video", "code": "requirement_missing",
+     "message": "This share requires a publication date for new videos."}
+  ],
+  "details": {}
+}
+```
+
+- `code` is stable and snake_case. Clients branch on it, never on `message`.
+- `message` is safe English text a client may show the member as is. It says what to do next.
+- `fields` lists **every** actionable problem of the request at once. `field` is the JSON path in the request body (`items[1].document.name`, `versions[0].oshash`), `ref` names the record, and `code` is a field code such as `required`, `requirement_missing`, `requirement_cleared`, `length`, `invalid_type`, `unknown_field`, `field_not_enabled`, `unknown_reference`, `wrong_type`, `self_link`, `archived_reference`, `invalid_oshash`, `oshash_required`, `deprecated_code`, `content_restricted`, `explanation_required`, `duplicate_link`, `too_many_items`, or `consent_required`.
+- `details` carries machine-readable data per code, for example `conflicts`, `currentRevision`, `currentRevisions`, `currentVersion`, `lockedRecordIds`, `draftId`, `limit`, `maximum`, `usage`, `restriction`, `requiredPermissions`, `missingPermissions`, `nextStep`, or `status`.
+
+| Status | Meaning |
+|---|---|
+| 400 | The request is malformed: invalid JSON, a wrong envelope member or type, a bad parameter or cursor, a missing or invalid `Idempotency-Key` |
+| 401 | Missing or invalid credentials |
+| 403 | Insufficient key permissions or role, an account restriction, a role limit of 0, or the member's own match |
+| 404 | The resource does not exist, is not the caller's, or is not visible to members. Metashare never says which |
+| 409 | A conflict with the current state: stale or unresolved revisions, locks, limits, unique names and external IDs, hash ownership, open requests, a reused operation ID |
+| 410 | An expired status checkpoint |
+| 413 | A body over 1 MiB, or an image over 20 MiB |
+| 422 | Validation failed; `fields` lists every problem |
+| 429 | The daily allowance is exhausted |
+| 503 | Temporarily unavailable; retry after `Retry-After` when present |
+
+An unexpected failure is 500 `internal_error` without details. Retry it later with the same operation ID.
+
+## Error codes
+
+| Code | Status | Meaning and next step |
+|---|---|---|
+| `invalid_request` | 400 | The body or a parameter is malformed. Fix the client. |
+| `invalid_cursor` | 400 | The cursor or checkpoint is not one Metashare issued. List again. |
+| `idempotency_key_required` | 400 | A write lacks `Idempotency-Key`. |
+| `invalid_idempotency_key` | 400 | The operation ID does not match `^[A-Za-z0-9_-]{16,64}$`. |
+| `authentication_required` | 401 | No bearer key was sent. |
+| `invalid_api_key` | 401 | The key is unknown, expired, or revoked. The member creates a new key. |
+| `insufficient_scope` | 403 | The key or the current role lacks a permission. `details` names it. |
+| `api_access_disabled` | 403 | The member's role has a daily limit of 0. |
+| `acknowledgment_required` | 403 | A community document needs acknowledgment in the web app. |
+| `two_factor_enrollment_required` | 403 | The role requires two-factor authentication. Set it up in the web app. |
+| `email_verification_required` | 403 | The share requires a verified email address. |
+| `account_suspended` | 403 | The account is suspended. |
+| `share_under_review` | 403 | The share was restored and only Administrators have access until it reopens. |
+| `own_match` | 403 | The member supplied this match and cannot confirm it. |
+| `record_not_found` | 404 | No such published (or, for `getArchivedRecord`, archived) record visible to members. |
+| `draft_not_found` | 404 | No such draft of the caller. |
+| `submission_not_found` | 404 | No such submission of the caller, or retention deleted it. |
+| `image_not_found` | 404 | No such image the caller may see. |
+| `version_not_found` | 404 | The version is not a published version of this video. |
+| `report_not_found` | 404 | No such report of the caller. |
+| `idempotency_key_reused` | 409 | The operation ID was used for a different request in the last 24 hours. Use a new one. |
+| `merge_conflicts` | 409 | A record changed since `baseRevision` and changes conflict. Resolve with `resolutions`. |
+| `stale_revision` | 409 | The submission has a newer revision that conflicts with this change, or `withdraw` was guarded by an old revision. |
+| `draft_conflict` | 409 | The draft has a newer version. Read it and send the change again. |
+| `draft_exists` | 409 | A draft of the member already edits one of the records. Ask, then send `replaceDraftId`. |
+| `records_locked` | 409 | Another open submission holds a record. Retry after its review. |
+| `limit_reached` | 409 | A limit on unpublished work is reached. Free capacity as the message says. |
+| `preview_outdated` | 409 | The comparison changed since the preview whose token was sent. Preview again. |
+| `submission_not_open` | 409 | The submission was already decided, withdrawn, or closed. `details.status` gives the current status. |
+| `submission_not_reusable` | 409 | Only rejected, withdrawn, or closed submissions can be copied into a draft. |
+| `name_taken` | 409 | A published or archived record already has this unique name. Link it, edit it, or request reactivation. |
+| `external_id_taken` | 409 | Another record or pending proposal holds this external ID. |
+| `hash_conflict` | 409 | The OSHash belongs to another video. Report the match if it is wrong. |
+| `hash_reserved` | 409 | The OSHash is reserved for an archived video. Request reassignment. |
+| `hash_blocked` | 409 | A moderator blocked the OSHash as a known collision. |
+| `version_limit_reached` | 409 | The video would exceed 100 file versions. |
+| `archival_request_open` | 409 | An archival request for the record is already open. |
+| `reassignment_request_open` | 409 | A reassignment request for the OSHash is already open. |
+| `artwork_disabled` | 409 | The share does not accept artwork now. |
+| `image_in_use` | 409 | A draft or submission still references the image. |
+| `checkpoint_expired` | 410 | The status checkpoint or cursor expired. List `/submissions` again. |
+| `request_too_large` | 413 | The JSON body exceeds 1 MiB. |
+| `image_too_large` | 413 | The image exceeds 20 MiB. |
+| `validation_failed` | 422 | See `fields` for every problem. |
+| `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
+| `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |
+| `image_processing_failed` | 422 | The image could not be decoded or optimized. |
+| `daily_limit_reached` | 429 | Wait until `Metashare-Daily-Reset`. |
+| `service_unavailable` | 503 | Retry later. |
+| `storage_unavailable` | 503 | Object storage is unreachable. Records stay available; retry the upload later. |
+
+Some conflicts found by a preview appear as issues in the 200 preview body (for example `name_taken`, `external_id_taken` with a `holder`, `hash_reserved`, `archival_request_open`) and as 409 or 422 at submission when they still apply.
+
+## Privacy
+
+- **Limited disclosure.** Send only the records, fields, artwork, and optional hashes the member chose to share. Never send local paths, file names, video bytes, library identifiers, playback data, or private ratings. Use share record IDs for existing records.
+- **Hashes.** This API never looks up a hash. An OSHash sent with a version, confirmation, or reassignment request becomes part of the member's contribution. A refused hash is not stored, logged, or kept in an operation receipt.
+- **Other members' work.** Responses never disclose another member's drafts, pending proposals, comments, or artwork. A conflict with another member's pending work names only its kind and the next step (`pending_submission`, `retry_after_review`, `holder.kind: pending_proposal`, `records_locked` without a holder). Reports never name other reporters.
+- **Restricted content.** Content a moderator hid is never returned, also not in conflicts, duplicates, or errors. A withheld record behaves as if it did not exist (`record_not_found`, `unknown_reference`).
+- **Secrets.** Keys never appear in URLs, responses, or errors. Send them only in the `Authorization` header.
+
+## Not part of this API
+
+- Review decisions, Request Changes, Require Manual Review, presence, and the review queue
+- Moderation: hash report decisions, blocks, cleanup after misuse, direct archival and reactivation, archived corrections, merges, content restrictions
+- Administration: members, roles, invitations, settings, requirements, profile editing, branding, storage
+- Content reports on records, fields, images, and member profiles (web app only)
+- API key management, account settings, document acknowledgment, two-factor setup
+- Bulk import, offline catalog copies, webhooks, and a catalog change feed
+- Multi-tab draft merging (`merge`, `resolve` in the web app's private API); clients send `resolutions` with a preview or submission instead
+
+## Release notes
+
+| Contract | Metashare | Changes |
+|---|---|---|
+| 1.0.0-draft.1 | Unreleased | First draft. |

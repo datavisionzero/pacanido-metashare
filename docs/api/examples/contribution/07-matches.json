@@ -1,0 +1,251 @@
+{
+  "title": "File versions, confirmations, reports, and reassignment",
+  "description": "A repeated addition is not a confirmation, technical details need consent per value, and a reserved hash leads to a reassignment request.",
+  "exchanges": [
+    {
+      "name": "Add a first file version to a published video",
+      "operationId": "addVersion",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a1"
+        },
+        "body": {
+          "oshash": "a1b2c3d4e5f60718",
+          "label": "1080p",
+          "width": 1920,
+          "height": 1080,
+          "durationSeconds": 1834.5
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "added",
+          "version": {
+            "id": "exver00001",
+            "oshash": "a1b2c3d4e5f60718",
+            "label": "1080p",
+            "fileSize": null,
+            "width": 1920,
+            "height": 1080,
+            "durationSeconds": 1834.5,
+            "confirmations": 0,
+            "confidence": "probable",
+            "addedAt": "2026-12-15T14:00:00Z",
+            "suppliedByYou": true,
+            "confirmedByYou": false
+          }
+        }
+      }
+    },
+    {
+      "name": "Another member adds the same file",
+      "operationId": "addVersion",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_OTHER_MEMBER_KEY",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a2"
+        },
+        "body": {
+          "oshash": "a1b2c3d4e5f60718"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "exists",
+          "version": {
+            "id": "exver00001",
+            "oshash": "a1b2c3d4e5f60718",
+            "label": "1080p",
+            "fileSize": null,
+            "width": 1920,
+            "height": 1080,
+            "durationSeconds": 1834.5,
+            "confirmations": 0,
+            "confidence": "probable",
+            "addedAt": "2026-12-15T14:00:00Z",
+            "suppliedByYou": false,
+            "confirmedByYou": false
+          },
+          "nextStep": "confirm_match"
+        }
+      }
+    },
+    {
+      "name": "That member confirms with consent to share only the duration",
+      "note": "The duration was already known, so nothing is filled. A confirmation never overwrites a value.",
+      "operationId": "confirmMatch",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions/exver00001/confirmations",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_OTHER_MEMBER_KEY",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a3"
+        },
+        "body": {
+          "consent": {
+            "fileSize": false,
+            "resolution": false,
+            "durationSeconds": true
+          },
+          "durationSeconds": 1834.5
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "confirmed",
+          "filledFields": [],
+          "version": {
+            "id": "exver00001",
+            "oshash": "a1b2c3d4e5f60718",
+            "label": "1080p",
+            "fileSize": null,
+            "width": 1920,
+            "height": 1080,
+            "durationSeconds": 1834.5,
+            "confirmations": 1,
+            "confidence": "exact",
+            "addedAt": "2026-12-15T14:00:00Z",
+            "suppliedByYou": false,
+            "confirmedByYou": true
+          }
+        }
+      }
+    },
+    {
+      "name": "A reserved hash of an archived video",
+      "operationId": "addVersion",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a5"
+        },
+        "body": {
+          "oshash": "0f1e2d3c4b5a6978"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "code": "hash_reserved",
+          "message": "This OSHash is reserved for an archived video. You can request its reassignment to this video.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "nextStep": "request_reassignment",
+            "oshash": "0f1e2d3c4b5a6978"
+          }
+        }
+      }
+    },
+    {
+      "name": "Request the reassignment",
+      "operationId": "submitProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a6"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "exvideo000000001",
+              "type": "video",
+              "action": "reassign",
+              "versions": [
+                {
+                  "oshash": "0f1e2d3c4b5a6978"
+                }
+              ],
+              "explanation": "The archived video was a mislabeled copy of this one."
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "outcome": "submitted",
+          "submissionId": "3f0c2a8e-0000-4000-8000-000000000002",
+          "revision": 1,
+          "status": "pending",
+          "phase": "awaiting_review",
+          "review": {
+            "route": "manual_decision",
+            "reason": "action_requires_decision",
+            "noEligibleReviewer": false
+          }
+        }
+      }
+    },
+    {
+      "name": "Report an incorrect match",
+      "operationId": "reportMatch",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions/exver00001/reports",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_OTHER_MEMBER_KEY",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a7"
+        },
+        "body": {
+          "explanation": "The file is the trailer, not the feature.",
+          "suggestedVideoId": "exvideo000000002"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Metashare-Daily-Limit": "10000",
+          "Metashare-Daily-Remaining": "9990",
+          "Metashare-Daily-Reset": "2026-12-16T00:00:00Z"
+        },
+        "body": {
+          "id": "5c3f8b40-0000-4000-8000-000000000001",
+          "outcome": "created"
+        }
+      }
+    }
+  ]
+}

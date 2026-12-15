@@ -15,6 +15,7 @@ Metashare is a self-hosted community catalog for video metadata. Members contrib
 | [Acceptance criteria](docs/Acceptance-Criteria.md) | Scenarios, expected outcomes, and verification methods |
 | [Decision records](docs/decisions/README.md) | Engineering choices, open product questions, and their reasons |
 | [Verification records](docs/verification/README.md) | Evidence for each acceptance case by milestone |
+| [Contribution API guide](docs/api/contribution-v1.md) | Integration guide for external editors, with the [OpenAPI contract](docs/api/contribution-v1.openapi.json) 1.0.0-draft.1 and [worked examples](docs/api/examples/contribution/) |
 
 ### Starting an implementation session
 
