@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { ArrowLeft, UserX } from 'lucide-react';
+import { ArrowLeft, Eraser, UserX } from 'lucide-react';
 import {
   isApiError,
   useChangeRole,
@@ -24,6 +24,7 @@ import {
 } from '../../../components';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { securityErrorMessage } from '../../account/security/securityMessages';
+import { matchCleanupPath } from '../../hashes/hashPaths';
 import { IdentityActionDialog } from './IdentityActionDialog';
 import { roleChangeConsequences, statusLabel, suspensionText } from './memberLabels';
 import { SuspendDialog } from './SuspendDialog';
@@ -88,6 +89,9 @@ function MemberDetails({ member }: { member: MemberDetail }) {
             {self && <Badge>You</Badge>}
           </div>
         </div>
+        <ButtonLink to={matchCleanupPath(member.username)} variant="secondary" icon={<Eraser />}>
+          Matches and confirmations
+        </ButtonLink>
       </div>
 
       <section className="section" aria-labelledby="member-facts-heading">

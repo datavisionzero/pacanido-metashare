@@ -9,6 +9,15 @@ export const queryKeys = {
   record: (id: string) => ['records', id] as const,
   records: ['records'] as const,
   recordSearch: (type: string, q: string) => ['record-search', type, q] as const,
+  // OSHash matches. Keys hold IDs and usernames only, never an OSHash.
+  ownMatchReports: ['match-reports'] as const,
+  reviewMatchReports: ['review', 'match-reports'] as const,
+  reviewMatchReport: (associationId: number) => ['review', 'match-reports', associationId] as const,
+  hashBlocks: ['review', 'hash-blocks'] as const,
+  hashBlockList: (includeLifted: boolean) => ['review', 'hash-blocks', includeLifted] as const,
+  hashContributions: ['review', 'hash-contributions'] as const,
+  hashContributionList: (username: string, since: string | null) =>
+    ['review', 'hash-contributions', username, since] as const,
   contributionLimits: ['contributions', 'limits'] as const,
   drafts: ['contributions', 'drafts'] as const,
   draft: (id: string) => ['contributions', 'drafts', id] as const,

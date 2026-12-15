@@ -5,6 +5,14 @@ import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/for
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { VersionSummary } from './VersionList';
 
+// Refusals about the hash or the video as a whole, shown above the buttons with the server's explanation.
+const WHOLE_FORM_CODES: ReadonlySet<string> = new Set([
+  'hash_conflict',
+  'hash_blocked',
+  'hash_reserved',
+  'version_limit_reached',
+]);
+
 const FIELD_IDS = {
   oshash: 'version-oshash',
   label: 'version-label',
@@ -39,13 +47,21 @@ interface AddVersionDialogProps {
   recordId: string;
   title: string;
   onClose: () => void;
+  /** Opens Confirm match for a version whose OSHash was already known. */
+  onConfirmExisting?: (version: FileVersion) => void;
 }
 
 /**
  * Adds a file version by OSHash. The version is published at once and the video's metadata stays
  * unchanged. The hash stays in this dialog's memory and is forgotten when it closes.
  */
-export function AddVersionDialog({ open, recordId, title, onClose }: AddVersionDialogProps) {
+export function AddVersionDialog({
+  open,
+  recordId,
+  title,
+  onClose,
+  onConfirmExisting,
+}: AddVersionDialogProps) {
   const add = useAddVersion(recordId);
   const toast = useToast();
   const [values, setValues] = useState<Values>(EMPTY);
@@ -109,7 +125,7 @@ export function AddVersionDialog({ open, recordId, title, onClose }: AddVersionD
         close();
       },
       onError: (error) => {
-        if (isApiError(error) && ['hash_conflict', 'version_limit_reached'].includes(error.code)) {
+        if (isApiError(error) && WHOLE_FORM_CODES.has(error.code)) {
           setFormError(error.message);
           return;
         }
@@ -130,14 +146,29 @@ export function AddVersionDialog({ open, recordId, title, onClose }: AddVersionD
         onClose={close}
         title="Already known — nothing was added"
         footer={
-          <Button variant="primary" onClick={close} data-autofocus>
-            Done
-          </Button>
+          <>
+            <Button variant={onConfirmExisting ? 'secondary' : 'primary'} onClick={close}>
+              Done
+            </Button>
+            {onConfirmExisting && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const version = existing;
+                  close();
+                  onConfirmExisting(version);
+                }}
+                data-autofocus
+              >
+                Confirm match
+              </Button>
+            )}
+          </>
         }
       >
         <p className="dialog-text">
           This OSHash already belongs to a version of <strong>{title}</strong>. The catalog stays
-          unchanged.
+          unchanged. If you checked the file yourself, you can confirm the match instead.
         </p>
         <div className="version">
           <VersionSummary version={existing} />

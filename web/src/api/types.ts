@@ -310,6 +310,8 @@ export interface ProposalItem {
   document: RecordDocument;
   /** New file versions of a video, published together with the proposal. */
   versions?: ProposedVersionInput[];
+  /** IDs of published versions an edit of a video deletes. */
+  removedVersions?: string[];
   /** Why a flagged new record is not a duplicate of a published one. */
   explanation?: string;
 }
@@ -408,9 +410,17 @@ export interface FieldChange {
 }
 
 export interface ProposedVersionView extends ProposedVersionInput {
-  /** `new`, or `already_live` when the identical match is already published on this video. */
-  status: 'new' | 'already_live';
+  /**
+   * `new`, `already_live` when the identical match is already published on this video, or `remove` for a published
+   * version the edit deletes.
+   */
+  status: 'new' | 'already_live' | 'remove';
+  /** The published version a `remove` entry deletes. */
+  versionId?: string | null;
 }
+
+/** What a proposal does beyond its field changes: the edit removes the video's last valid version. */
+export type ProposalConsequence = 'archive_last_version_lost';
 
 export interface ComparedRecord {
   ref: string;
@@ -420,6 +430,8 @@ export interface ComparedRecord {
   title: string;
   changes: FieldChange[];
   versions?: ProposedVersionView[] | null;
+  /** A final consequence of publication, such as archiving a video that loses its last valid version. */
+  consequence?: ProposalConsequence | null;
 }
 
 export interface PreviewMessage {

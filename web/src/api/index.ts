@@ -15,3 +15,5 @@ export type * from './membershipTypes';
 export * from './security';
 export * from './securityHooks';
 export type * from './securityTypes';
+export * from './hashModeration';
+export type * from './hashModerationTypes';

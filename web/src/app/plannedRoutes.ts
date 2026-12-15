@@ -20,27 +20,9 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     minRole: 'reader',
   },
   {
-    path: 'review/hash-reports/*',
-    title: 'Hash reports',
-    purpose: 'Resolve reports of incorrect file matches.',
-    minRole: 'moderator',
-  },
-  {
     path: 'review/content-reports/*',
     title: 'Content reports',
     purpose: 'Resolve reports about catalog content.',
-    minRole: 'moderator',
-  },
-  {
-    path: 'review/blocked-hashes/*',
-    title: 'Blocked hashes',
-    purpose: 'Manage OSHashes that cannot be matched.',
-    minRole: 'moderator',
-  },
-  {
-    path: 'review/match-cleanup/*',
-    title: 'Match cleanup',
-    purpose: "Clean up a member's matches after misuse.",
     minRole: 'moderator',
   },
   {

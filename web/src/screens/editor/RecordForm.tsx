@@ -21,6 +21,7 @@ import {
 } from '../../lib/recordSchema';
 import { LinkPicker, type ProposedOption } from './LinkPicker';
 import { fieldId, sectionId } from './fieldIds';
+import { RemovedVersions } from './RemovedVersions';
 import type { NameOf } from './useProposalNames';
 
 export interface RecordFormProps {
@@ -508,6 +509,7 @@ function VersionsSection({
         Optional. Add a version for each file you have. The file stays on your device; only its
         OSHash is sent.
       </p>
+      <RemovedVersions item={item} onChange={onChange} error={errors.removedVersions} />
       {versions.map((version, index) => {
         const hashId = fieldId(item.ref, `versions-${index}-oshash`);
         const hashError =

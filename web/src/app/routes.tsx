@@ -37,6 +37,11 @@ import { SecondFactorPage } from '../screens/signin/SecondFactorPage';
 import { NotAvailableYet } from '../screens/NotAvailableYet';
 import { NotFoundPage } from '../screens/NotFoundPage';
 import { NotificationsPage } from '../screens/notifications/NotificationsPage';
+import { HashBlocksPage } from '../screens/hashes/HashBlocksPage';
+import { MatchCleanupPage } from '../screens/hashes/MatchCleanupPage';
+import { MatchReportPage } from '../screens/hashes/MatchReportPage';
+import { MatchReportsPage } from '../screens/hashes/MatchReportsPage';
+import { OwnMatchReportPage, OwnMatchReportsPage } from '../screens/hashes/OwnMatchReports';
 import { RecordPage } from '../screens/record/RecordPage';
 import { ReviewQueuePage } from '../screens/review/ReviewQueuePage';
 import { ReviewSubmissionPage } from '../screens/review/ReviewSubmissionPage';
@@ -172,6 +177,13 @@ export function SignedInRoutes() {
             </RequireRole>
           }
         />
+        {/* OSHash matches: the member's own reports (every role can report) and their review. */}
+        <Route path="contributions/match-reports" element={<OwnMatchReportsPage />} />
+        <Route path="contributions/match-reports/:reportId" element={<OwnMatchReportPage />} />
+        <Route path="review/hash-reports" element={moderator(<MatchReportsPage />)} />
+        <Route path="review/hash-reports/:associationId" element={moderator(<MatchReportPage />)} />
+        <Route path="review/blocked-hashes" element={moderator(<HashBlocksPage />)} />
+        <Route path="review/match-cleanup" element={moderator(<MatchCleanupPage />)} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path={API_ACCESS_PATH.slice(1)} element={<ApiAccessPage />} />
         {/* Membership: account, help and community documents, and administration. */}
@@ -215,6 +227,10 @@ function contributor(element: ReactNode) {
 /** A Contributor screen that makes changes: paused while an acknowledgment is pending. */
 function editor(element: ReactNode) {
   return contributor(<RequireWriteAccess>{element}</RequireWriteAccess>);
+}
+
+function moderator(element: ReactNode) {
+  return <RequireRole role="moderator">{element}</RequireRole>;
 }
 
 function administrator(element: ReactNode) {

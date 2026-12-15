@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ComparedRecord } from '../../api';
-import { Badge, Comparison, type ComparisonRecord } from '../../components';
+import { Badge, Comparison, Notice, type ComparisonRecord } from '../../components';
 import { fieldLabel } from '../../lib/records';
 import { technicalDetails } from '../../lib/records';
 import { toComparisonRecords } from './comparisonData';
@@ -26,7 +26,14 @@ export function ProposalComparison({
   return (
     <Comparison
       records={toComparisonRecords(records, link, (record) =>
-        record.versions && record.versions.length > 0 ? <ProposedVersions record={record} /> : null,
+        (record.versions && record.versions.length > 0) || record.consequence ? (
+          <>
+            {record.consequence === 'archive_last_version_lost' && (
+              <ArchivalConsequence record={record} />
+            )}
+            {record.versions && record.versions.length > 0 && <ProposedVersions record={record} />}
+          </>
+        ) : null,
       )}
       fieldLabel={fieldLabel}
       formatValue={(field, value) => describeValue(field, value, nameOf)}
@@ -41,20 +48,33 @@ export function ProposalComparison({
   );
 }
 
-/** The file versions a proposal adds to a video and what publication does with each. */
+/** The final consequence of an edit that removes the video's last valid version. */
+function ArchivalConsequence({ record }: { record: ComparedRecord }) {
+  return (
+    <Notice tone="danger" title="This video will be archived">
+      The edit removes the last valid version of “{record.title}”. Publishing it archives the video,
+      so it leaves the catalog and its OSHash no longer resolves. A Moderator or Administrator must
+      decide this change.
+    </Notice>
+  );
+}
+
+/** The file versions a proposal adds to or deletes from a video and what publication does with each. */
 function ProposedVersions({ record }: { record: ComparedRecord }) {
   return (
     <div className="proposed-versions">
       <h4>File versions</h4>
       <ul>
         {record.versions?.map((version) => (
-          <li key={version.oshash}>
+          <li key={`${version.status}-${version.versionId ?? version.oshash}`}>
             <code className="hash">{version.oshash}</code>
             {version.label && <span>{version.label}</span>}
             {technicalDetails(version).length > 0 && (
               <span className="text-meta">{technicalDetails(version).join(' · ')}</span>
             )}
-            {version.status === 'already_live' ? (
+            {version.status === 'remove' ? (
+              <Badge tone="danger">Deleted from this video</Badge>
+            ) : version.status === 'already_live' ? (
               <Badge>Already published on this video</Badge>
             ) : (
               <Badge tone="success">New version</Badge>

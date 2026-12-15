@@ -1,0 +1,96 @@
+import { Link } from 'react-router';
+import { Flag } from 'lucide-react';
+import { useReportedMatches, type ReportedMatchItem } from '../../api';
+import { useDocumentTitle } from '../../app/useSession';
+import {
+  Badge,
+  EmptyState,
+  LoadingState,
+  ServiceFailureState,
+  Table,
+  type Column,
+} from '../../components';
+import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
+import { hashReportPath } from './hashPaths';
+import './Hashes.css';
+
+/** Review → Hash reports: every reported match with open reports. Several reports on one match form one item. */
+export function MatchReportsPage() {
+  useDocumentTitle('Hash reports');
+  const queue = useReportedMatches();
+  const items = queue.data?.items ?? [];
+
+  const columns: Column<ReportedMatchItem>[] = [
+    {
+      key: 'match',
+      header: 'Reported match',
+      rowHeader: true,
+      render: (item) => (
+        <span className="queue-match">
+          <Link to={hashReportPath(item.associationId)}>{item.video.title}</Link>
+          <span className="text-meta">
+            {item.label?.trim() || 'Unlabeled version'}
+            {item.video.state !== 'published' && ' · Video archived'}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: 'reports',
+      header: 'Open reports',
+      align: 'end',
+      render: (item) => <Badge tone="warning">{formatCount(item.openReports, 'report')}</Badge>,
+    },
+    {
+      key: 'confirmations',
+      header: 'Confirmations',
+      align: 'end',
+      hideOnPhone: true,
+      render: (item) => item.confirmations.toLocaleString('en-US'),
+    },
+    {
+      key: 'reported',
+      header: 'First reported',
+      hideOnPhone: true,
+      render: (item) => (
+        <span className="queue-deadline">
+          <span>{formatRelative(item.firstReportedAt)}</span>
+          <span className="text-meta">{formatDateTime(item.firstReportedAt)}</span>
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="page">
+      <div className="page-heading">
+        <h1>Hash reports</h1>
+        <p>
+          Members reported these OSHash matches as wrong. The matches stay available until you
+          decide. One decision resolves every report on a match.
+        </p>
+      </div>
+      {queue.isPending ? (
+        <LoadingState label="Loading the reported matches" rows={3} />
+      ) : queue.isError ? (
+        <ServiceFailureState
+          compact
+          error={queue.error}
+          onRetry={() => void queue.refetch()}
+          retrying={queue.isFetching}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Flag />} title="No reported matches">
+          <p>When members report an incorrect match, it appears here with their explanations.</p>
+        </EmptyState>
+      ) : (
+        <Table
+          caption="Reported matches waiting for a decision"
+          columns={columns}
+          rows={items}
+          rowKey={(item) => String(item.associationId)}
+        />
+      )}
+    </div>
+  );
+}

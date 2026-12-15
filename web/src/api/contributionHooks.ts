@@ -1,13 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { looksLikeOshash } from '../lib/oshash';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
 import type { Draft, MergeResolution, ProposalItem, RecordType } from './types';
 
 // ---- Linking and limits ----
 
-/** Published records of a type for a link picker. An empty query asks nothing. */
+/**
+ * Published records of a type for a link picker. An empty query asks nothing, and neither does a complete OSHash: it
+ * would put the hash into a request URL.
+ */
 export function useRecordSearch(type: RecordType, q: string) {
-  const query = q.trim();
+  const trimmed = q.trim();
+  const query = looksLikeOshash(trimmed) ? '' : trimmed;
   return useQuery({
     queryKey: queryKeys.recordSearch(type, query),
     queryFn: ({ signal }) => api.searchRecords(type, query, 10, signal),

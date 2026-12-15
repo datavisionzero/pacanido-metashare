@@ -19,6 +19,26 @@ export const paths = {
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
   recordSearch: `${web}/records/search`,
   recordVersions: (id: string) => `${web}/records/${encodeURIComponent(id)}/versions`,
+  // OSHash matches: confirmations, reports, their review, hash blocks, and the cleanup after misuse. Only IDs and
+  // usernames go into these paths; an OSHash never does.
+  versionConfirm: (videoId: string, versionId: string) =>
+    `${web}/records/${encodeURIComponent(videoId)}/versions/${encodeURIComponent(versionId)}/confirm`,
+  versionReports: (videoId: string, versionId: string) =>
+    `${web}/records/${encodeURIComponent(videoId)}/versions/${encodeURIComponent(versionId)}/reports`,
+  ownMatchReports: `${web}/match-reports`,
+  ownMatchReport: (id: string) => `${web}/match-reports/${encodeURIComponent(id)}`,
+  reviewMatchReports: `${web}/review/match-reports`,
+  reviewMatchReport: (associationId: number) => `${web}/review/match-reports/${associationId}`,
+  reviewMatchReportDecide: (associationId: number) =>
+    `${web}/review/match-reports/${associationId}/decide`,
+  reviewHashBlocks: `${web}/review/hash-blocks`,
+  reviewHashBlockLift: (id: number) => `${web}/review/hash-blocks/${id}/lift`,
+  reviewHashContributions: (username: string) =>
+    `${web}/review/members/${encodeURIComponent(username)}/hash-contributions`,
+  reviewHashContributionsPreview: (username: string) =>
+    `${web}/review/members/${encodeURIComponent(username)}/hash-contributions/preview`,
+  reviewHashContributionsRemove: (username: string) =>
+    `${web}/review/members/${encodeURIComponent(username)}/hash-contributions/remove`,
   contributionLimits: `${web}/contributions/limits`,
   drafts: `${web}/contributions/drafts`,
   draft: (id: string) => `${web}/contributions/drafts/${encodeURIComponent(id)}`,
