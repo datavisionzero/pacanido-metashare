@@ -75,6 +75,16 @@ public static class ArchiveScenario
     public static async Task<ErrorDto> ExpectAsync(Task<HttpResponseMessage> request, HttpStatusCode status) =>
         await M2Scenario.ExpectErrorAsync(await request, status);
 
+    /// <summary>Advances the fake clock and signs the members in again, as sessions expire over long periods.</summary>
+    public static async Task AdvanceAsync(this TestShare share, TimeSpan period, params MemberClient[] members)
+    {
+        share.Clock.Advance(period);
+        foreach (var member in members)
+        {
+            await member.SignInAsync(member.Username);
+        }
+    }
+
     private static JsonNode JsonNodeOf(object value) =>
         value as JsonNode ?? System.Text.Json.JsonSerializer.SerializeToNode(value, MemberClient.Json)!;
 }

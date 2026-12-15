@@ -55,6 +55,9 @@ public sealed class ArchiveRetentionHandler(
     /// <summary>How often a deferred deletion is checked again.</summary>
     public static readonly TimeSpan DeferralRecheckInterval = TimeSpan.FromHours(1);
 
+    /// <summary>How soon a record that another transaction holds is checked again.</summary>
+    public static readonly TimeSpan BusyRecheckInterval = TimeSpan.FromMinutes(1);
+
     public const string ReleasedReason = "Archive retention deleted the archived video.";
 
     public string Kind => ArchiveService.RetentionDeletionKind;
@@ -63,13 +66,24 @@ public sealed class ArchiveRetentionHandler(
     {
         var now = clock.GetUtcNow();
         var recordId = action.SubjectId;
-        // The record row first: a reactivation, a new request, or a competing cleanup serializes on it.
+        // The record row next: a reactivation, a new request, or a competing cleanup serializes on it. The runner
+        // already holds this action's row, and an approved reactivation holds the record row while it cancels this
+        // action, so waiting here could deadlock. A busy record is checked again shortly instead.
         var record = await db.Set<RecordEntity>()
-            .FromSql($"SELECT * FROM records WHERE id = {recordId} FOR UPDATE")
+            .FromSql($"SELECT * FROM records WHERE id = {recordId} FOR UPDATE SKIP LOCKED")
             .SingleOrDefaultAsync(cancellationToken);
+        if (record is null)
+        {
+            if (!await db.Set<RecordEntity>().AnyAsync(r => r.Id == recordId, cancellationToken))
+            {
+                return ScheduledActionOutcome.Obsolete;
+            }
+            action.DueAt = now + BusyRecheckInterval;
+            return ScheduledActionOutcome.Postponed;
+        }
         var archival = await db.Set<RecordArchivalEntity>().AsNoTracking()
             .SingleOrDefaultAsync(a => a.Id == action.SubjectRevision && a.RecordId == recordId, cancellationToken);
-        if (record is null || archival is null || archival.EndedAt is not null || record.State != RecordStates.Archived)
+        if (archival is null || archival.EndedAt is not null || record.State != RecordStates.Archived)
         {
             return ScheduledActionOutcome.Obsolete;
         }
