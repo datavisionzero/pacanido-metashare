@@ -67,7 +67,8 @@ export function SecondFactorPage() {
           { replace: true, state: signInNoticeState(EXPIRED_NOTICE) },
         );
       },
-      Math.max(0, wait),
+      // setTimeout overflows past about 24.8 days and would fire at once.
+      Math.min(Math.max(0, wait), 2_147_483_647),
     );
     return () => window.clearTimeout(timer);
   }, [expiresAt, navigate, queryClient]);
