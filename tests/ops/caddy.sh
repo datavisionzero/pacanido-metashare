@@ -92,6 +92,25 @@ scenario_caddy() {
   capture bootstrap-pending share_https "$(share_url /api/web/bootstrap)"
   expect_json bootstrap-pending '.setup == "pending"' "bootstrap over HTTPS reports setup pending"
 
+  step "Published API documentation over HTTPS without sign-in (decision record 0024)"
+  local doc type
+  for doc in integration-guide.md metadata-source.md contribution-v1.md contribution-v1.openapi.json examples/contribution/01-m4-08-workflow.json; do
+    [[ -f "$REPO_ROOT/docs/api/$doc" ]] || fail "docs/api/$doc is missing from the checkout"
+    case "$doc" in
+      *.md) type="text/plain; charset=utf-8" ;;
+      *) type="application/json" ;;
+    esac
+    capture api-doc share_https -o "$OUT_DIR/api-doc.body" -w '%{http_code} %{content_type}' "$(share_url "/api-docs/$doc")"
+    if [[ $RC -eq 0 && "$(out api-doc)" == "200 $type"* ]] && cmp -s "$OUT_DIR/api-doc.body" "$REPO_ROOT/docs/api/$doc"; then
+      pass "/api-docs/$doc is served unchanged as $type before sign-in"
+    else
+      fail "/api-docs/$doc answered '$(out api-doc)' or differs from docs/api/$doc"
+    fi
+  done
+  capture api-doc-contract share_https "$(share_url /api-docs/contribution-v1.openapi.json)"
+  expect_json api-doc-contract '.openapi == "3.1.0" and .info.version == "1.0.0-draft.1"' \
+    "the served Contribution API contract is OpenAPI 3.1 at 1.0.0-draft.1"
+
   step "Invalid setup code before setup (M1-07)"
   local admin_password="$WORK/caddy-admin-password"
   write_secret "$admin_password" "$(random_secret 16)"

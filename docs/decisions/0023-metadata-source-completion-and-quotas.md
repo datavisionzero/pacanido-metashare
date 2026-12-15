@@ -46,7 +46,7 @@ Anything else is `404 artwork_not_found`. The server streams the stored WebP and
 
 - Settings `api.daily_limit.<role>` for reader, contributor, trusted_contributor, moderator, and administrator. Each defaults to 10,000 and ranges from 0 to 10,000,000. They appear in the group **API access** of the share settings.
 - Table `api_request_allowance` (migration `202612151700_api_request_allowance.sql`) has one row per member: `member_id`, `day`, `requests`. A single statement counts a request atomically. It inserts the row, resets it on a new UTC day, or increments it while it is below the limit, and returns nothing once the limit is reached. Two keys in parallel can never exceed the limit, because PostgreSQL serializes the upsert on the member row. The table is in `BackupTables.Included`. The member deletion handler removes the row, and the M2-07 schema test classifies `member_id` as removed.
-- `DailyApiAllowance` is an `IApiRequestCheck` and runs in the API key filter after authentication. It therefore applies to the Source API and the Contribution API route groups without change. The test probe on the Contribution group shows this before contribution endpoints exist. Web routes never pass through it. `GET /api/web/account/api-usage` reports limit, used, remaining, and reset time to the member.
+- `DailyApiAllowance` is an `IApiRequestCheck` and runs in the API key filter after authentication. It therefore applies to the Source API and the Contribution API route groups without change. `M4DailyLimitTests` shows this with real Contribution API reads, a write, and its idempotent replay counted against the same member counter as source requests. Web routes never pass through it. `GET /api/web/account/api-usage` reports limit, used, remaining, and reset time to the member.
 - Every authenticated request counts once, whatever its outcome. A request without a valid key does not count. A request refused because the role's limit is zero (`403 api_access_disabled`) or the allowance is used up (`429 daily_limit_reached`) does not count either.
 - Responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (Unix seconds of the next midnight UTC). A 429 adds `Retry-After` with the seconds until midnight UTC. pacanido honours a `Retry-After` of up to 24 hours.
 
@@ -80,7 +80,7 @@ The pinned OpenAPI contract, its shared schema, the protocol guide, the Signal f
 
 ## Client dependencies
 
-These depend on pacanido, not on the share. The share's side is demonstrated by the extended tests named in [M4-source.rows.md](../verification/M4-source.rows.md). The client side was observed with the real pinned client: pacanido 0.1.0-rc.29, commit `daa6dab`, built unmodified from that commit. The suite is `scripts/extended-tests.sh client`, and the evidence with the observed outputs is in [M4-client.rows.md](../verification/M4-client.rows.md) (M4-11 to M4-13).
+These depend on pacanido, not on the share. The share's side is demonstrated by the extended tests named in the [M4 verification record](../verification/M4.md). The client side was observed with the real pinned client: pacanido 0.1.0-rc.29, commit `daa6dab`, built unmodified from that commit. The suite is `scripts/extended-tests.sh client`, and the evidence with the observed outputs is in the [M4 verification record](../verification/M4.md#client-observations) (M4-11 to M4-13).
 
 | Dependency | Share side | Client side at 0.1.0-rc.29 (observed) |
 |---|---|---|

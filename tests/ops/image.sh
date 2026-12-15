@@ -42,6 +42,16 @@ scenario_image() {
   capture webroot docker run --rm --entrypoint sh "$IMAGE" -c 'test -f /app/wwwroot/index.html && ls /app/wwwroot/assets | grep -c "\.js$"'
   if [[ $RC -eq 0 && "$(out webroot)" -ge 1 ]]; then pass "the built web app is the web root (/app/wwwroot)"; else fail "web app missing in /app/wwwroot"; fi
 
+  # Decision record 0024: the release image carries docs/api/ unchanged as the web root's api-docs/ folder.
+  capture api-docs-files docker run --rm --volume "$REPO_ROOT/docs/api:/expected:ro" --entrypoint sh "$IMAGE" -c \
+    'cd /expected && find . -type f -exec cksum {} + | sort >/tmp/expected && cd /app/wwwroot/api-docs \
+      && find . -type f -exec cksum {} + | sort >/tmp/served && cmp -s /tmp/expected /tmp/served && wc -l </tmp/served'
+  if [[ $RC -eq 0 && "$(out api-docs-files)" -ge 10 ]]; then
+    pass "the image carries docs/api/ unchanged in /app/wwwroot/api-docs ($(out api-docs-files) files)"
+  else
+    fail "the API documentation in /app/wwwroot/api-docs differs from docs/api/ (exit $RC)"
+  fi
+
   capture testhost-files docker run --rm --entrypoint sh "$IMAGE" -c 'find / -xdev -iname "*testhost*" 2>/dev/null | head -5'
   expect_eq "$(out testhost-files)" "" "the release image contains no fixture host"
 

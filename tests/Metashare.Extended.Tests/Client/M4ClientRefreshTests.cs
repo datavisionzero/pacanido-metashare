@@ -9,7 +9,7 @@ namespace Metashare.Extended.Tests.Client;
 /// imported videos, the share's current data is checked on its own, then what the client does with it: scheduled
 /// rechecks, an explicit re-lookup (handover), a locally edited and locked video, an edit without a lock, an ambiguous
 /// (probable) match, a missing match, a match reassigned to another video, and a merged person.
-/// Run with <c>scripts/extended-tests.sh client</c>. Evidence: docs/verification/M4-client.rows.md.
+/// Run with <c>scripts/extended-tests.sh client</c>. Evidence: docs/verification/M4.md (Client observations).
 /// </summary>
 [Trait("Suite", "client")]
 [Collection(ClientCollection.Name)]

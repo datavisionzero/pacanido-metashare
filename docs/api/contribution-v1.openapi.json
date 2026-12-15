@@ -7189,11 +7189,13 @@
           },
           "status": {
             "type": "string",
+            "description": "new: a version this proposal adds. already_live: the hash went live on this video meanwhile and is reused. remove: a version this proposal removes. correct: a correction of a version's details. reassign: the reserved OSHash a reassignment request moves to this video.",
             "enum": [
               "new",
               "already_live",
               "remove",
-              "correct"
+              "correct",
+              "reassign"
             ]
           },
           "versionId": {

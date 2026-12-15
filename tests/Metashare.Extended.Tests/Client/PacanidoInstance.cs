@@ -27,6 +27,9 @@ public sealed class PacanidoInstance : IAsyncDisposable
     /// <summary>The first loopback port of the range the client suite uses for pacanido instances and the share's proxy.</summary>
     public const string PortVariable = "METASHARE_TEST_CLIENT_PORT";
 
+    /// <summary>The run ID that <c>scripts/extended-tests.sh client</c> sets, so its cleanup removes only its own containers.</summary>
+    public const string RunVariable = "METASHARE_TEST_CLIENT_RUN";
+
     public const string Version = "0.1.0-rc.29";
     public const string Commit = "daa6daba603aa6730abb2e0ded95e8aec8b38c1e";
 
@@ -72,8 +75,10 @@ public sealed class PacanidoInstance : IAsyncDisposable
         SetMode(media, 0b111_101_101);
         var name = "metashare-client-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(5));
         var password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+        var run = Environment.GetEnvironmentVariable(RunVariable);
         var (code, output) = await DockerAsync(
             ["run", "--detach", "--name", name, "--network", "host", "--label", "metashare.test=client",
+             "--label", "metashare.test.run=" + (string.IsNullOrEmpty(run) ? "manual" : run),
              "--tmpfs", "/data:mode=1777", "--volume", $"{media}:/media:ro",
              "--env", "PACANIDO_ADMIN_PASSWORD", "--env", "PACANIDO_PLUGIN_PATHS=", "--env", "PACANIDO_SAFE_MODE=0",
              // .NET connects through dual-mode IPv6 sockets, which the loopback bridge of OrbStack and Docker Desktop

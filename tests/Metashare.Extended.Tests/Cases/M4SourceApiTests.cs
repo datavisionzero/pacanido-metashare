@@ -93,6 +93,17 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         Assert.Null((await SourceApi.CatalogAsync(api, new { collection = "videos", limit = 1 })).Items[0]["previewImages"]);
         await admin.SetArtworkAsync(true);
 
+        // Archived artwork: an image kept for an archived record or an old revision gives no access through this endpoint.
+        var replacement = (await admin.UploadAsync(TestImages.Jpeg(640, 480))).Id;
+        var videoRecord = await admin.JsonAsync($"/api/web/records/{ids["v"]}");
+        await admin.PublishDirectlyAsync(M2Scenario.Edit(ids["v"], "video", Revision(videoRecord), new { title = "Signal study", imageIds = new[] { replacement } }));
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync($"v1/artwork/{cover}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+        await admin.ArchiveAsync(ids["v"], "Withdrawn by the studio.");
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+        await admin.ReactivateAsync(ids["v"]);
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+
         // Every operation, discovery and artwork included, needs a valid key with Read.
         var confirmOnly = (await contributor.CreateApiKeyAsync("Confirmations", "confirm")).Secret;
         foreach (var (key, expected) in new[] { ((string?)null, HttpStatusCode.Unauthorized), ("not-a-key", HttpStatusCode.Unauthorized), (confirmOnly, HttpStatusCode.Forbidden) })
@@ -288,6 +299,26 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         Assert.Equal([more["d"], "signal"], (await PageThroughAsync(api, "catalog", new JsonObject { ["collection"] = "videos", ["filters"] = day })).Select(ItemId));
         Assert.Equal(["signal"], (await PageThroughAsync(api, "search", new JsonObject { ["collection"] = "videos", ["query"] = "Signal study", ["filters"] = day.DeepClone() })).Select(ItemId).Take(1));
         Assert.Equal(["relay"], (await PageThroughAsync(api, "catalog", new JsonObject { ["collection"] = "videos", ["filters"] = new JsonObject { ["publishedFrom"] = "2026-03-01" } })).Select(ItemId));
+
+        // Across pages: one item per page, the cursor carries the filter, and the filter applies before paging, so the
+        // undated video and the videos outside the range never take a page.
+        var range = new JsonObject { ["publishedFrom"] = "2026-02-28", ["publishedTo"] = "2026-03-14" };
+        var filtered = await SourceApi.CatalogAsync(api, new { collection = "videos", limit = 1, filters = range });
+        Assert.NotNull(filtered.NextCursor);
+        Assert.Equal([more["d"], "signal", "relay"],
+            (await PageThroughAsync(api, "catalog", new JsonObject { ["collection"] = "videos", ["filters"] = range.DeepClone() }, limit: 1)).Select(ItemId));
+        Assert.Equal([more["d"], "signal"],
+            (await PageThroughAsync(api, "catalog", new JsonObject { ["collection"] = "videos", ["filters"] = new JsonObject { ["publishedTo"] = "2026-02-28" } }, limit: 1)).Select(ItemId));
+        Assert.Equal(new[] { "signal", more["d"] }.Order(StringComparer.Ordinal),
+            (await PageThroughAsync(api, "search", new JsonObject { ["collection"] = "videos", ["query"] = "signal", ["filters"] = day.DeepClone() }, limit: 1))
+                .Select(ItemId).Order(StringComparer.Ordinal));
+
+        // Search reaches every collection: an exact ID search returns that record and nothing else.
+        foreach (var collection in SevenCollections)
+        {
+            var any = (await PageThroughAsync(api, "catalog", new JsonObject { ["collection"] = collection }))[0];
+            Assert.Equal([ItemId(any)], (await PageThroughAsync(api, "search", new JsonObject { ["collection"] = collection, ["query"] = ItemId(any) })).Select(ItemId));
+        }
         var firstPage = await SourceApi.CatalogAsync(api, new { collection = "videos", limit = 1 });
         foreach (var invalid in new[]
         {
@@ -463,20 +494,20 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         return links;
     }
 
-    private static async Task<List<JsonObject>> PageThroughAsync(HttpClient api, string operation, JsonObject selection)
+    private static async Task<List<JsonObject>> PageThroughAsync(HttpClient api, string operation, JsonObject selection, int limit = 2)
     {
         var items = new List<JsonObject>();
         string? cursor = null;
         do
         {
             var body = selection.DeepClone().AsObject();
-            body["limit"] = 2;
+            body["limit"] = limit;
             if (cursor is not null)
             {
                 body["cursor"] = cursor;
             }
             var page = await MemberClient.Read<SourcePageDto>(await api.PostAsJsonAsync($"v1/{operation}", body));
-            Assert.True(page.Items.Count <= 2);
+            Assert.True(page.Items.Count <= limit);
             items.AddRange(page.Items);
             cursor = page.NextCursor;
         }

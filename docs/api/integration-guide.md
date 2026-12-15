@@ -106,8 +106,8 @@ Clients send only what the member chose to share: OSHashes for lookups, and the 
 
 ## Client limitations
 
-These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tracks them.
+These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tracks them, and the [Metadata Source API guide](metadata-source.md#what-pacanido-does-and-does-not-do-today) lists what pacanido does and does not do today.
 
-- **Rechecks.** pacanido asks about each file once and again only on request or at its recheck interval. Choose a weekly recheck, so a file version added later is found within a week.
-- **Large batches.** When matched documents are large, a batch can mark items `retry`. pacanido makes three attempts per item and then reports a failure. Run the lookup again for those files; they are never marked unknown.
-- **Used-up allowance.** pacanido stops a connection after five consecutive fully failed lookup requests. After a 429, resume the connection in pacanido once the allowance resets.
+- **Rechecks.** pacanido's recheck asks again only about files without a match. Choose a weekly recheck, so a file version added later is found within a week. Imported videos are refreshed only when looked up again; lock a video you edited locally before you do that.
+- **Large batches.** When matched documents are large, a batch can mark items `retry`. pacanido makes three attempts per item and then reports a failure. Run Recheck for those files; they are never marked unknown.
+- **Used-up allowance.** After a 429, pacanido waits until the `Retry-After` time and then continues. If the limit is raised sooner, refresh the source in pacanido.

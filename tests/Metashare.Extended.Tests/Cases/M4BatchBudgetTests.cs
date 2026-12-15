@@ -19,6 +19,7 @@ public sealed class M4BatchBudgetTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M4-12")]
+    [Trait("Case", "M4-07")]
     public async Task A_batch_of_large_matches_stays_within_8_MiB_and_defers_the_rest_for_retry()
     {
         await using var share = await TestShare.StartAsync(postgres);
@@ -97,5 +98,40 @@ public sealed class M4BatchBudgetTests(PostgresFixture postgres)
         Assert.Equal(Videos, completed.Count);
         Assert.InRange(rounds, Videos / 4, Videos / 2);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(single), completed[0]));
+
+        // M4-07, the 2 MiB page limit: catalog and search pages hold only complete records, so a page of these videos
+        // ends after one record with a cursor, and the cursor continues with the next video.
+        foreach (var operation in new[] { "catalog", "search" })
+        {
+            string? cursor = null;
+            var seen = new List<string>();
+            for (var page = 0; page < 3; page++)
+            {
+                var request = new JsonObject { ["collection"] = "videos", ["limit"] = 10 };
+                if (operation == "search")
+                {
+                    request["query"] = "Ensemble recording";
+                }
+                if (cursor is not null)
+                {
+                    request["cursor"] = cursor;
+                }
+                using var response = await api.PostAsJsonAsync($"v1/{operation}", request);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var bytes = await response.Content.ReadAsByteArrayAsync();
+                Assert.True(bytes.Length <= 2 * 1024 * 1024, $"A {operation} page answered {bytes.Length} bytes.");
+                var body = JsonNode.Parse(bytes)!;
+                var items = body["items"]!.AsArray();
+                Assert.Single(items);
+                Assert.Equal(People, items[0]!["people"]!.AsArray().Count);
+                seen.Add(items[0]!["video"]!["id"]!.GetValue<string>());
+                cursor = body["nextCursor"]!.GetValue<string>();
+            }
+            Assert.Equal(3, seen.Distinct().Count());
+            if (operation == "catalog")
+            {
+                Assert.Equal(videos.Take(3), seen);
+            }
+        }
     }
 }
