@@ -154,8 +154,10 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             return new Dictionary<string, JsonObject>();
         }
+        // Only live associations of published videos match: a blocked hash and a hash reserved for an archived video miss.
         var rows = await db.Set<HashAssociationEntity>().AsNoTracking()
             .Where(a => a.Algorithm == OsHash.Algorithm && a.State == AssociationStates.Live && hashes.Contains(a.Hash))
+            .Where(a => !db.Set<HashModeration.HashBlockEntity>().Any(b => b.Algorithm == a.Algorithm && b.Hash == a.Hash && b.LiftedAt == null))
             .Join(db.Set<VideoVersionEntity>().Where(v => v.State == VersionStates.Published),
                 a => new { a.VideoId, a.VersionId }, v => new { v.VideoId, VersionId = v.Id }, (a, v) => new { a, v })
             .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published && r.Type == "video"),
@@ -166,15 +168,17 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
             return new Dictionary<string, JsonObject>();
         }
         var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
+        var counts = await queries.ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
         // A live hash is unique, so TryAdd never skips a row; unlike ToDictionary it cannot name a hash in an exception.
         var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
+            var live = new LiveVersion(row.v, row.a, counts.GetValueOrDefault(row.a.Id));
             found.TryAdd(row.a.Hash, SourceDocuments.Match(
                 row.r.Id,
                 (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, row.r.Document),
-                CatalogQueries.Published(new LiveVersion(row.v, row.a)),
-                CatalogQueries.ConfidenceOf(row.a, minimum)));
+                CatalogQueries.Published(live),
+                CatalogQueries.ConfidenceOf(live, minimum)));
         }
         return found;
     }

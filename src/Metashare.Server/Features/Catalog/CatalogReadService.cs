@@ -159,8 +159,8 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         live.Version.Width,
         live.Version.Height,
         live.Version.DurationSeconds,
-        live.Association.ConfirmationCount,
-        CatalogQueries.ConfidenceOf(live.Association, minimumConfirmations).ToWire(),
+        live.Confirmations,
+        CatalogQueries.ConfidenceOf(live, minimumConfirmations).ToWire(),
         live.Version.CreatedAt);
 
     public static MetashareException RecordNotFound() => MetashareException.NotFound("record_not_found", "This record does not exist or is not published.");

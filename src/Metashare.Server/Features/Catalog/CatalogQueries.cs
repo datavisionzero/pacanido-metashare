@@ -10,8 +10,8 @@ using static Metashare.Server.Data.RawSql;
 
 namespace Metashare.Server.Features.Catalog;
 
-/// <summary>A live file version with its association, for catalog pages and lookups.</summary>
-public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEntity Association);
+/// <summary>A live file version with its association and the confirmations that count, for catalog pages and lookups.</summary>
+public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEntity Association, int Confirmations = 0);
 
 /// <summary>
 /// Read queries over the published catalog shared by the web app and the Metadata Source API. Drafts and pending
@@ -107,16 +107,31 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
             .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live),
                 v => new { v.VideoId, VersionId = v.Id }, a => new { a.VideoId, a.VersionId }, (v, a) => new { v, a })
             .ToListAsync(cancellationToken);
+        var counts = await ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
         return rows
             .OrderBy(r => r.v.CreatedAt).ThenBy(r => r.v.Id, StringComparer.Ordinal)
-            .ToLookup(r => r.v.VideoId, r => new LiveVersion(r.v, r.a), StringComparer.Ordinal);
+            .ToLookup(r => r.v.VideoId, r => new LiveVersion(r.v, r.a, counts.GetValueOrDefault(r.a.Id)), StringComparer.Ordinal);
+    }
+
+    /// <summary>The confirmations that count per association: given by another member and not removed.</summary>
+    public async Task<Dictionary<long, int>> ConfirmationCountsAsync(IReadOnlyCollection<long> associationIds, CancellationToken cancellationToken)
+    {
+        if (associationIds.Count == 0)
+        {
+            return [];
+        }
+        var ids = associationIds.Distinct().ToArray();
+        return await db.Set<HashModeration.HashConfirmationEntity>().AsNoTracking()
+            .Where(c => ids.Contains(c.AssociationId) && c.RemovedAt == null)
+            .GroupBy(c => c.AssociationId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
     }
 
     public async Task<int> MinimumConfirmationsAsync(CancellationToken cancellationToken) =>
         (await settings.GetAsync(cancellationToken)).Get(ShareSettings.MinimumConfirmations);
 
-    public static MatchConfidence ConfidenceOf(HashAssociationEntity association, int minimumConfirmations) =>
-        MatchConfidenceRules.For(association.SupplierRole, association.ConfirmationCount, minimumConfirmations);
+    public static MatchConfidence ConfidenceOf(LiveVersion live, int minimumConfirmations) =>
+        MatchConfidenceRules.For(live.Association.SupplierRole, live.Confirmations, minimumConfirmations);
 
     public static PublishedVersion Published(LiveVersion live) => new(live.Version.Id, live.Association.Hash, live.Version.Label);
 

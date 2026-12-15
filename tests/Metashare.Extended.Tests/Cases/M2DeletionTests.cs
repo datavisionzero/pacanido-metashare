@@ -15,8 +15,9 @@ namespace Metashare.Extended.Tests.Cases;
 /// M2-07 through the account endpoints and the scheduled deletion: the default 14-day grace period and zero days,
 /// cancellation that restores eligible access without reviving keys or closed submissions, and final deletion that
 /// removes personal data, notifications, private drafts, and unsuccessful work from every table that references the
-/// member, while published work and OSHash associations stay and the history shows Deleted User. Private
-/// administrative messages (M5) and anonymous hash confirmations (M3) are recorded as remaining work.
+/// member, while published work and OSHash associations stay and the history shows Deleted User. The member's hash
+/// confirmations keep counting without the link to the account (M3-06). Private administrative messages (M5) are
+/// recorded as remaining work.
 /// </summary>
 public sealed class M2DeletionTests(PostgresFixture postgres)
 {
@@ -272,6 +273,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M2-07")]
+    [Trait("Case", "M3-06")]
     public async Task Final_deletion_removes_every_personal_row_and_keeps_published_work_and_hash_associations()
     {
         var mail = new RecordingEmailTransport();
@@ -296,6 +298,12 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         var videoId = await CatalogScenario.PublishVideoAsync(zeph, admin, "Harbor Lights");
         var (versionStatus, _, _) = await zeph.AddVersionAsync(videoId, new { oshash = PacanidoFixture.KnownOsHash });
         Assert.Equal(HttpStatusCode.Created, versionStatus);
+        // The leaving member confirms another member's match, and another member confirms theirs.
+        var pierId = await CatalogScenario.PublishVideoAsync(cleo, admin, "Quiet Pier");
+        var (_, pierVersion, _) = await admin.AddVersionAsync(pierId, new { oshash = PacanidoFixture.NewUnknownOsHash() });
+        await zeph.PostAsync<JsonObject>($"/api/web/records/{pierId}/versions/{pierVersion!.Version.Id}/confirm", new { });
+        var harborVersion = (await admin.GetAsync<RecordDetailDto>($"/api/web/records/{videoId}")).Versions!.Single().Id;
+        await cleo.PostAsync<JsonObject>($"/api/web/records/{videoId}/versions/{harborVersion}/confirm", new { });
         var key = await zeph.CreateApiKeyAsync("Library");
         Assert.Equal(IntegrationScenario.AllOk, await share.SourceApiAsync(key.Secret));
         var open = await zeph.SubmitForReviewAsync(M2Scenario.Edit(videoId, "video", 1, new { title = "Harbour Lights" }));
@@ -331,7 +339,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         await maya.ApproveAsync(mayaReviewed, 1);
 
         var hashBefore = await DatabaseSnapshot.TakeAsync(share.Database,
-            "SELECT video_id || '|' || version_id || '|' || state || '|' || supplier_role || '|' || confirmation_count FROM hash_associations ORDER BY id");
+            "SELECT video_id || '|' || version_id || '|' || state || '|' || supplier_role || '|' || (SELECT count(*) FROM hash_confirmations c WHERE c.association_id = hash_associations.id AND c.removed_at IS NULL) FROM hash_associations ORDER BY id");
         Assert.NotEmpty(await IntegrationScenario.StoredNoticesAsync(share, zephId));
         // The scan below finds personal data where it exists.
         Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM members t WHERE t::text ILIKE '%{LeavingDisplayName}%'"));
@@ -371,8 +379,11 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         Assert.Equal(("Harbor Lights", "Deleted User"), (record.Document["title"]!.GetValue<string>(), record.Attribution.Author!.Username));
         Assert.Equal(HttpStatusCode.OK, (await SourceApi.LookupAsync(share.NewApiClient((await admin.CreateApiKeyAsync("Check")).Secret), PacanidoFixture.KnownOsHash)).Status);
         Assert.Equal(hashBefore, await DatabaseSnapshot.TakeAsync(share.Database,
-            "SELECT video_id || '|' || version_id || '|' || state || '|' || supplier_role || '|' || confirmation_count FROM hash_associations ORDER BY id"));
-        Assert.Equal(0L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM hash_associations WHERE supplied_by IS NOT NULL"));
+            "SELECT video_id || '|' || version_id || '|' || state || '|' || supplier_role || '|' || (SELECT count(*) FROM hash_confirmations c WHERE c.association_id = hash_associations.id AND c.removed_at IS NULL) FROM hash_associations ORDER BY id"));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM hash_associations WHERE supplied_by = '{zephId}'"));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, "SELECT count(*) FROM hash_confirmations WHERE member_id IS NULL AND removed_at IS NULL"));
+        var pier = await admin.GetAsync<RecordDetailDto>($"/api/web/records/{pierId}");
+        Assert.Equal(1, pier.Versions!.Single().Confirmations);
         Assert.Equal(zephId.ToString(), await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT created_by::text FROM video_versions WHERE video_id = '{videoId}'"));
         var marbleId = await DatabaseSnapshot.ScalarAsync<string>(share.Database, "SELECT id FROM records WHERE document->>'title' = 'Marble staircase'");
         var marble = (await admin.GetAsync<RecordDetailDto>($"/api/web/records/{marbleId}")).Attribution;
@@ -459,6 +470,15 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["record_revisions.reviewer_id"] = Treatment.Tombstone,
         ["video_versions.created_by"] = Treatment.Tombstone,
         ["hash_associations.supplied_by"] = Treatment.Cleared,
+        ["hash_associations.ended_by"] = Treatment.Tombstone,
+        ["hash_confirmations.member_id"] = Treatment.Cleared,
+        ["hash_confirmations.removed_by"] = Treatment.Tombstone,
+        ["hash_reports.reporter_id"] = Treatment.Cleared,
+        ["hash_reports.decided_by"] = Treatment.Tombstone,
+        ["hash_blocks.blocked_by"] = Treatment.Tombstone,
+        ["hash_blocks.lifted_by"] = Treatment.Tombstone,
+        ["record_archivals.archived_by"] = Treatment.Tombstone,
+        ["record_archivals.ended_by"] = Treatment.Tombstone,
         ["drafts.author_id"] = Treatment.Removed,
         ["draft_records.author_id"] = Treatment.Removed,
         ["submissions.author_id"] = Treatment.Tombstone,
@@ -480,6 +500,8 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "drafts.source_submission_id",
         "draft_records.draft_id",
         "email_verifications.id",
+        "hash_reports.id",
+        "record_archivals.submission_id",
         "account_codes.id",
         "invitations.id",
         "notifications.id",

@@ -30,7 +30,8 @@ public sealed class ReviewService(
     SubmissionCloser closer,
     ReviewPolicyService policy,
     SubmissionTimers timers,
-    INotifier notifier)
+    INotifier notifier,
+    OpenSubmissionRecheck recheck)
 {
     public const string OwnSubmission = "own_submission";
     public const string AwaitingCorrections = "awaiting_corrections";
@@ -44,9 +45,46 @@ public sealed class ReviewService(
         await guard.LockAsync(actor, [Permission.ReviewSubmissions], cancellationToken);
         var submission = await LockForDecisionAsync(actor.MemberId, id, revision, cancellationToken);
         RequirePhase(submission, SubmissionPhases.AwaitingReview);
-        var result = await ApproveLockedAsync(submission, RevisionKinds.Manual, actor.MemberId, trimmedComment, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+        await transaction.CreateSavepointAsync("approval", cancellationToken);
+        try
+        {
+            var result = await ApproveLockedAsync(submission, RevisionKinds.Manual, actor.MemberId, trimmedComment, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch (MetashareException ex) when (ex.Code == ConsequenceChanged)
+        {
+            // Nothing is published. The new consequence is stored with the submission, so the next decision is a fresh
+            // one made with it in view.
+            await transaction.RollbackToSavepointAsync("approval", cancellationToken);
+            db.ChangeTracker.Clear();
+            var reloaded = await closer.LockAsync(id, cancellationToken) ?? throw SubmissionViews.NotFound();
+            await recheck.FlagAsync(reloaded, [ConsequenceIssue((IReadOnlyList<string>)ex.Details!["archivedRecordIds"]!)], cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    public const string ConsequenceChanged = "consequence_changed";
+
+    /// <summary>The finding that records the current consequence of a submission after it changed under review.</summary>
+    public static ReviewIssue ConsequenceIssue(IReadOnlyList<string> archivedRecordIds) =>
+        new(ConsequenceChanged, archivedRecordIds.Count > 0
+            ? "Approving this submission now archives videos that lose their last valid file version. Review the consequence and decide again."
+            : "Approving this submission no longer archives any video. Review the consequence and decide again.", RecordIds: archivedRecordIds);
+
+    /// <summary>
+    /// The archivals a reviewer has seen for the current revision: the latest recorded consequence, else the stored
+    /// comparison of the revision.
+    /// </summary>
+    private static IReadOnlyList<string> ExpectedArchivals(SubmissionEntity submission, SubmissionViews views)
+    {
+        if (OpenSubmissionRecheck.ViewOf(submission)?.Issues.LastOrDefault(i => i.Code == ConsequenceChanged) is { } issue)
+        {
+            return [.. (issue.RecordIds ?? []).Order(StringComparer.Ordinal)];
+        }
+        return [.. views.StoredComparison(submission)
+            .Where(r => r.Consequence == ProposalConsequences.ArchiveLastVersionLost).Select(r => r.Ref).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>
@@ -59,11 +97,23 @@ public sealed class ReviewService(
         RequireTransaction();
         var now = clock.GetUtcNow();
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
+        var expected = ExpectedArchivals(submission, views);
         var ids = await publication.PublishAsync(
             views.Proposal(submission),
             ProposalOutcomes.SubmitForReview,
             new PublicationAttribution(kind, submission.AuthorId, reviewerId, submission.Id, submission.CurrentRevision, submission.AuthorRole),
-            null,
+            evaluation =>
+            {
+                // The archival consequence is rechecked at publication; a changed consequence needs a fresh decision.
+                if (!evaluation.ArchivedRefs.SequenceEqual(expected, StringComparer.Ordinal))
+                {
+                    throw new MetashareException(ErrorKind.Conflict, ConsequenceChanged,
+                        "The consequence of approving this submission changed since it was reviewed. Review which videos will be archived and decide again.")
+                    {
+                        Details = new Dictionary<string, object?> { ["archivedRecordIds"] = evaluation.ArchivedRefs },
+                    };
+                }
+            },
             cancellationToken);
         submission.Status = SubmissionStatuses.Approved;
         submission.DecidedAt = now;

@@ -82,10 +82,29 @@ public static class ReviewActionKinds
     };
 
     /// <summary>
+    /// The kinds a Moderator or Administrator decides by carrying out the change themselves: their own new proposal
+    /// that removes the last valid version is that decision. Queued work still needs another reviewer.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DecidedByModeratorAuthor = new HashSet<string>(StringComparer.Ordinal)
+    {
+        LossOfLastValidVersion,
+    };
+
+    /// <summary>
     /// Whether an action kind always needs a manual decision. Only catalog edits follow the review settings; an unknown
     /// kind needs a decision too, which is the safe default for kinds added later.
     /// </summary>
     public static bool RequiresManualDecision(string kind) => !string.Equals(kind, CatalogEdit, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether an action kind still needs a decision by someone other than the author: a Moderator or Administrator
+    /// carrying out their own new proposal decides the kinds in <see cref="DecidedByModeratorAuthor"/> themselves.
+    /// </summary>
+    public static bool RequiresDecisionFor(string kind, Role authorRole, ReviewSubject subject) =>
+        RequiresManualDecision(kind)
+        && !(subject == ReviewSubject.NewProposal
+            && RolePermissions.Has(authorRole, Permission.ModerateCatalog)
+            && DecidedByModeratorAuthor.Contains(kind));
 }
 
 /// <summary>The inputs of <see cref="ReviewPolicy.Decide"/>, all read from current state inside the deciding transaction.</summary>
@@ -143,7 +162,7 @@ public static class ReviewPolicy
 {
     public static ReviewRoute Decide(ReviewPolicyInput input)
     {
-        if (input.ActionKinds is { Count: > 0 } kinds && kinds.Any(ReviewActionKinds.RequiresManualDecision))
+        if (input.ActionKinds is { Count: > 0 } kinds && kinds.Any(k => ReviewActionKinds.RequiresDecisionFor(k, input.AuthorRole, input.Subject)))
         {
             return Manual(ReviewReasons.ActionRequiresDecision);
         }

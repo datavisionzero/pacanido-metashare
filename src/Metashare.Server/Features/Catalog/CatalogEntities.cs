@@ -7,6 +7,9 @@ namespace Metashare.Server.Features.Catalog;
 public static class RecordStates
 {
     public const string Published = "published";
+
+    /// <summary>Removed from the published catalog, search, and the Metadata Source API; see <c>ArchiveService</c>.</summary>
+    public const string Archived = "archived";
 }
 
 public static class RevisionKinds
@@ -94,6 +97,9 @@ public sealed class RecordLinkEntity
 public static class VersionStates
 {
     public const string Published = "published";
+
+    /// <summary>The version's OSHash association ended, so the version no longer counts or appears.</summary>
+    public const string Removed = "removed";
 }
 
 public sealed class VideoVersionEntity
@@ -121,7 +127,18 @@ public sealed class VideoVersionEntity
 
 public static class AssociationStates
 {
+    /// <summary>Answers lookups while the video is published and reserves the hash while it is archived.</summary>
     public const string Live = "live";
+
+    public const string Removed = "removed";
+}
+
+/// <summary>How an association ended: removed (a report decision, a deleted version, cleanup), reassigned, or blocked.</summary>
+public static class AssociationEndKinds
+{
+    public const string Removed = "removed";
+    public const string Reassigned = "reassigned";
+    public const string Blocked = "blocked";
 }
 
 public sealed class HashAssociationEntity
@@ -142,11 +159,18 @@ public sealed class HashAssociationEntity
 
     public Role SupplierRole { get; set; }
 
-    public int ConfirmationCount { get; set; }
-
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? EndedAt { get; set; }
+
+    /// <summary>The Moderator, Administrator, or author whose decision ended the association.</summary>
+    public Guid? EndedBy { get; set; }
+
+    /// <summary>One of <see cref="AssociationEndKinds"/> once the association ended.</summary>
+    public string? EndedKind { get; set; }
+
+    /// <summary>The reviewer's written reason, when the association ended through a moderation decision.</summary>
+    public string? EndedReason { get; set; }
 }
 
 internal sealed class CatalogEntityConfiguration :

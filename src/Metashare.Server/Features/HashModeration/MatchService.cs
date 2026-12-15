@@ -1,0 +1,199 @@
+using System.Text.Json.Serialization;
+using Metashare.Core.Access;
+using Metashare.Core.Accounts;
+using Metashare.Core.Catalog;
+using Metashare.Core.Errors;
+using Metashare.Core.Members;
+using Metashare.Server.Data;
+using Metashare.Server.Features.Catalog;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metashare.Server.Features.HashModeration;
+
+/// <summary>
+/// A confirmation. <c>shareTechnicalDetails</c> records the member's explicit consent to transmit the optional file
+/// size, resolution (width and height together), and duration; without it no value may be sent.
+/// </summary>
+public sealed record ConfirmMatchRequest(bool? ShareTechnicalDetails, long? FileSize, int? Width, int? Height, double? DurationSeconds);
+
+/// <summary>
+/// <c>confirmed</c> for a new confirmation or <c>already_confirmed</c> when the member's confirmation already counts;
+/// <c>filledFields</c> names the technical details that were empty and are now published.
+/// </summary>
+public sealed record ConfirmMatchResult(string Outcome, IReadOnlyList<string> FilledFields, VersionView Version);
+
+public sealed record ReportMatchRequest(string? Explanation, string? SuggestedVideoId);
+
+/// <summary><c>created</c> for a new report, <c>updated</c> when the member's open report on this match changed.</summary>
+public sealed record ReportMatchResult(Guid Id, string Outcome);
+
+/// <summary>A member's own report with its outcome and the reviewer's reason, without other reporters.</summary>
+public sealed record OwnReportView(
+    Guid Id,
+    string VideoId,
+    string VersionId,
+    string Oshash,
+    string Explanation,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedVideoId,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? DecidedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DecisionReason);
+
+public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
+
+/// <summary>
+/// Confirm Match and Report Incorrect Match for any signed-in member with the Confirm permission, shared by the web app
+/// and the future Contribution API. A confirmation applies to the live association between the OSHash, the version,
+/// and the published video. The supplier cannot confirm their own match, and each other member counts at most once
+/// across all clients and keys: the member row lock serializes a member's own requests, and a partial unique index
+/// decides any race. Consented technical details are validated and each one is published only while its field is
+/// still empty, checked by a conditional update at write time, so concurrent confirmations never overwrite a value.
+/// Lookups never confirm. A report is one open report per member and association; repeating it updates the
+/// explanation and suggestion. Pending reports change neither availability nor confidence.
+/// </summary>
+public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries)
+{
+    public const string OwnMatch = "own_match";
+    public const string MatchNotFound = "match_not_found";
+
+    public async Task<ConfirmMatchResult> ConfirmAsync(Actor actor, string videoId, string versionId, ConfirmMatchRequest request, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.ConfirmMatches);
+        ValidateDetails(request);
+        var consent = request.ShareTechnicalDetails == true;
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, [Permission.ConfirmMatches], cancellationToken);
+        // FOR SHARE: a decision that ends the association waits for this confirmation or makes it fail.
+        var association = await LockLiveAsync(videoId, versionId, cancellationToken);
+        if (association.SuppliedBy == actor.MemberId)
+        {
+            throw new MetashareException(ErrorKind.Forbidden, OwnMatch,
+                "You supplied this match, so you cannot confirm it. Other members who checked the file can confirm it.");
+        }
+        var inserted = await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO hash_confirmations (association_id, member_id, confirmed_at) VALUES ({association.Id}, {actor.MemberId}, {now})
+            ON CONFLICT (association_id, member_id) WHERE removed_at IS NULL AND member_id IS NOT NULL DO NOTHING
+            """, cancellationToken);
+
+        var filled = new List<string>();
+        if (consent)
+        {
+            if (request.FileSize is { } size && await db.Database.ExecuteSqlAsync(
+                $"UPDATE video_versions SET file_size = {size} WHERE video_id = {videoId} AND id = {versionId} AND file_size IS NULL", cancellationToken) > 0)
+            {
+                filled.Add("fileSize");
+            }
+            if (request.Width is { } width && request.Height is { } height && await db.Database.ExecuteSqlAsync(
+                $"UPDATE video_versions SET width = {width}, height = {height} WHERE video_id = {videoId} AND id = {versionId} AND width IS NULL AND height IS NULL",
+                cancellationToken) > 0)
+            {
+                filled.Add("resolution");
+            }
+            if (request.DurationSeconds is { } duration && await db.Database.ExecuteSqlAsync(
+                $"UPDATE video_versions SET duration_seconds = {duration} WHERE video_id = {videoId} AND id = {versionId} AND duration_seconds IS NULL", cancellationToken) > 0)
+            {
+                filled.Add("durationSeconds");
+            }
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return new ConfirmMatchResult(inserted > 0 ? "confirmed" : "already_confirmed", filled, await ViewAsync(videoId, versionId, cancellationToken));
+    }
+
+    public async Task<ReportMatchResult> ReportAsync(Actor actor, string videoId, string versionId, ReportMatchRequest request, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.ConfirmMatches);
+        var explanation = request.Explanation?.Trim() ?? "";
+        var errors = new FieldErrors();
+        if (explanation.Length == 0)
+        {
+            errors.Add("explanation", "required", "Explain why this OSHash identifies the wrong video or version.");
+        }
+        else if (AccountRules.CountCharacters(explanation) > CatalogLimits.ExplanationMaxLength)
+        {
+            errors.Add("explanation", "length", $"Use at most {CatalogLimits.ExplanationMaxLength:N0} characters for the explanation.");
+        }
+        var suggestion = string.IsNullOrWhiteSpace(request.SuggestedVideoId) ? null : request.SuggestedVideoId.Trim();
+        errors.ThrowIfAny();
+        if (suggestion is not null && !await db.Set<RecordEntity>().AnyAsync(r => r.Id == suggestion && r.Type == "video" && r.State == RecordStates.Published, cancellationToken))
+        {
+            throw MetashareException.Validation([new FieldError("suggestedVideoId", "record_not_found", "Suggest a published video, or leave the suggestion empty.")]);
+        }
+
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await guard.LockAsync(actor, [Permission.ConfirmMatches], cancellationToken);
+        var association = await LockLiveAsync(videoId, versionId, cancellationToken);
+        var id = Guid.CreateVersion7(now);
+        var rows = await db.QueryAsync("""
+            INSERT INTO hash_reports (id, association_id, reporter_id, explanation, suggested_video_id, status, created_at, updated_at)
+            VALUES (@id, @association, @reporter, @explanation, @suggestion, 'open', @now, @now)
+            ON CONFLICT (association_id, reporter_id) WHERE status = 'open' AND reporter_id IS NOT NULL
+            DO UPDATE SET explanation = excluded.explanation, suggested_video_id = excluded.suggested_video_id, updated_at = excluded.updated_at
+            RETURNING id, (xmax = 0) AS inserted
+            """, r => (Id: r.GetGuid(0), Inserted: r.GetBoolean(1)), cancellationToken,
+            RawSql.Param("id", id), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
+            RawSql.Param("explanation", explanation), RawSql.Param("suggestion", NpgsqlTypes.NpgsqlDbType.Text, suggestion), RawSql.Param("now", now));
+        await transaction.CommitAsync(cancellationToken);
+        return new ReportMatchResult(rows[0].Id, rows[0].Inserted ? "created" : "updated");
+    }
+
+    /// <summary>The member's own reports, newest first, with outcome and reason once decided.</summary>
+    public async Task<OwnReportList> ListOwnReportsAsync(Actor actor, CancellationToken cancellationToken)
+    {
+        actor.Require(Permission.ConfirmMatches);
+        var rows = await db.Set<HashReportEntity>().AsNoTracking()
+            .Where(r => r.ReporterId == actor.MemberId)
+            .Join(db.Set<HashAssociationEntity>(), r => r.AssociationId, a => a.Id, (r, a) => new { r, a })
+            .OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
+            .Take(500)
+            .ToListAsync(cancellationToken);
+        return new OwnReportList([.. rows.Select(x => new OwnReportView(
+            x.r.Id, x.a.VideoId, x.a.VersionId, x.a.Hash, x.r.Explanation, x.r.SuggestedVideoId, x.r.Status, x.r.CreatedAt, x.r.UpdatedAt, x.r.DecidedAt, x.r.DecisionReason))]);
+    }
+
+    public async Task<OwnReportView> GetOwnReportAsync(Actor actor, Guid id, CancellationToken cancellationToken) =>
+        (await ListOwnReportsAsync(actor, cancellationToken)).Items.SingleOrDefault(r => r.Id == id)
+        ?? throw MetashareException.NotFound("report_not_found", "This report does not exist.");
+
+    private async Task<HashAssociationEntity> LockLiveAsync(string videoId, string versionId, CancellationToken cancellationToken)
+    {
+        var association = await db.Set<HashAssociationEntity>()
+            .FromSql($"""
+                SELECT a.* FROM hash_associations a JOIN records r ON r.id = a.video_id
+                WHERE a.video_id = {videoId} AND a.version_id = {versionId} AND a.state = 'live' AND r.state = 'published'
+                FOR SHARE OF a
+                """)
+            .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return association ?? throw MetashareException.NotFound(MatchNotFound, "This file version has no published match. It may have been removed or archived.");
+    }
+
+    private async Task<VersionView> ViewAsync(string videoId, string versionId, CancellationToken cancellationToken)
+    {
+        var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
+        var live = (await queries.LoadVersionsAsync([videoId], cancellationToken))[videoId].Single(v => v.Version.Id == versionId);
+        return CatalogReadService.VersionViewOf(live, minimum);
+    }
+
+    private static void ValidateDetails(ConfirmMatchRequest request)
+    {
+        var errors = new FieldErrors();
+        var anyDetail = request.FileSize is not null || request.Width is not null || request.Height is not null || request.DurationSeconds is not null;
+        if (anyDetail && request.ShareTechnicalDetails != true)
+        {
+            errors.Add("shareTechnicalDetails", "consent_required",
+                "Technical details are sent only with the member's explicit consent. Confirm without them, or confirm that you want to share them.");
+        }
+        if ((request.Width is null) != (request.Height is null))
+        {
+            errors.Add(request.Width is null ? "width" : "height", "required", "Enter the resolution as width and height together.");
+        }
+        foreach (var issue in VersionRules.ValidateDetails(request.FileSize, request.Width, request.Height, request.DurationSeconds))
+        {
+            errors.Add(issue.Field!, issue.Code, issue.Message);
+        }
+        errors.ThrowIfAny();
+    }
+}

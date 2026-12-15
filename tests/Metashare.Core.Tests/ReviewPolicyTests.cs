@@ -100,7 +100,6 @@ public sealed class ReviewPolicyTests
     [InlineData(ReviewActionKinds.Archival)]
     [InlineData(ReviewActionKinds.Reactivation)]
     [InlineData(ReviewActionKinds.Reassignment)]
-    [InlineData(ReviewActionKinds.LossOfLastValidVersion)]
     [InlineData("a_kind_added_later")]
     public void Actions_that_always_need_a_decision_win_over_every_setting(string kind)
     {

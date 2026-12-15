@@ -16,6 +16,7 @@ public enum ProposalAction
 /// reference such as <c>new-1</c> for a new record. The document is kept as supplied until validation.
 /// <paramref name="Versions"/> are new file versions of a video, published together with the proposal, and
 /// <paramref name="Explanation"/> is the author's reason why a flagged new record is not a duplicate.
+/// <paramref name="RemovedVersions"/> lists the IDs of published versions an edit of a video deletes.
 /// </summary>
 public sealed record ProposalItem(
     string Ref,
@@ -24,7 +25,8 @@ public sealed record ProposalItem(
     int? BaseRevision,
     JsonObject Document,
     JsonArray? Versions = null,
-    string? Explanation = null)
+    string? Explanation = null,
+    JsonArray? RemovedVersions = null)
 {
     /// <summary>The proposal-level members next to the document, in the shape <see cref="MergeSchema.ProposalItem"/> merges.</summary>
     public JsonObject Extras()
@@ -33,6 +35,10 @@ public sealed record ProposalItem(
         if (Versions is { Count: > 0 })
         {
             extras["versions"] = Versions.DeepClone();
+        }
+        if (RemovedVersions is { Count: > 0 })
+        {
+            extras["removedVersions"] = RemovedVersions.DeepClone();
         }
         if (!string.IsNullOrEmpty(Explanation))
         {
@@ -49,6 +55,7 @@ public sealed record ProposalItem(
     public ProposalItem WithExtras(JsonObject extras) => this with
     {
         Versions = extras["versions"] is JsonArray versions ? versions.DeepClone().AsArray() : null,
+        RemovedVersions = extras["removedVersions"] is JsonArray { Count: > 0 } removed ? removed.DeepClone().AsArray() : null,
         Explanation = extras["explanation"] is JsonValue text && text.TryGetValue<string>(out var value) ? value : null,
         BaseRevision = extras["baseRevision"] is JsonValue number && number.TryGetValue<int>(out var revision) ? revision : null,
     };
@@ -65,7 +72,8 @@ public sealed record ProposalItemInput(
     int? BaseRevision,
     JsonObject? Document,
     JsonArray? Versions = null,
-    string? Explanation = null);
+    string? Explanation = null,
+    JsonArray? RemovedVersions = null);
 
 /// <summary>
 /// Structural rules for proposals in drafts and submissions: item count, references, types, actions, and base
@@ -166,11 +174,35 @@ public static partial class Proposals
                     valid = false;
                 }
             }
+            if (input.RemovedVersions is { Count: > 0 } removed)
+            {
+                if (type != RecordType.Video || action != ProposalAction.Edit)
+                {
+                    errors.Add($"{path}.removedVersions", "not_allowed", "Only an edit of a published video can delete its file versions.");
+                    valid = false;
+                }
+                else if (removed.Count > CatalogLimits.MaxVersionsPerVideo)
+                {
+                    errors.Add($"{path}.removedVersions", "too_many_items", $"A video has at most {CatalogLimits.MaxVersionsPerVideo} file versions.");
+                    valid = false;
+                }
+                else if (removed.Any(v => v is not JsonValue value || !value.TryGetValue<string>(out var id) || !IsValidRef(id)))
+                {
+                    errors.Add($"{path}.removedVersions", "invalid_type", "List the IDs of the file versions to delete.");
+                    valid = false;
+                }
+                else if (removed.Select(v => v!.GetValue<string>()).Distinct(StringComparer.Ordinal).Count() != removed.Count)
+                {
+                    errors.Add($"{path}.removedVersions", "duplicate_version", "List each file version only once.");
+                    valid = false;
+                }
+            }
             if (valid)
             {
                 result.Add(new ProposalItem(reference!, type, action, input.BaseRevision, (JsonObject)(input.Document?.DeepClone() ?? new JsonObject()),
                     input.Versions is { Count: > 0 } list ? list.DeepClone().AsArray() : null,
-                    string.IsNullOrWhiteSpace(input.Explanation) ? null : input.Explanation));
+                    string.IsNullOrWhiteSpace(input.Explanation) ? null : input.Explanation,
+                    input.RemovedVersions is { Count: > 0 } removedList ? removedList.DeepClone().AsArray() : null));
             }
         }
         errors.ThrowIfAny();
@@ -203,6 +235,10 @@ public static partial class Proposals
         {
             node["explanation"] = explanation;
         }
+        if (item.RemovedVersions is { Count: > 0 } removed)
+        {
+            node["removedVersions"] = removed.DeepClone();
+        }
         return node;
     }
 
@@ -222,7 +258,8 @@ public static partial class Proposals
                     o["baseRevision"]?.GetValue<int>(),
                     o["document"]?.AsObject().DeepClone().AsObject() ?? [],
                     o["versions"]?.AsArray().DeepClone().AsArray(),
-                    o["explanation"]?.GetValue<string>());
+                    o["explanation"]?.GetValue<string>(),
+                    o["removedVersions"]?.AsArray().DeepClone().AsArray());
             }),
         ];
     }

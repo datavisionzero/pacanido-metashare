@@ -49,12 +49,13 @@ public sealed class MergeSchema
     public static MergeSchema ForRecord(RecordType type) => RecordSchemas[type];
 
     /// <summary>
-    /// The proposal-level members of an item next to its document: the file versions keyed by OSHash, the duplicate
-    /// explanation, and the base revision. A version correction can never change its OSHash.
+    /// The proposal-level members of an item next to its document: the file versions keyed by OSHash, the IDs of
+    /// deleted versions, the duplicate explanation, and the base revision. A version correction can never change its OSHash.
     /// </summary>
     public static MergeSchema ProposalItem { get; } = new(
     [
         new MergeField("versions", MergeFieldKind.Collection, Key: n => Text(n["oshash"]), CheckCorrection: CheckVersionCorrection),
+        new MergeField("removedVersions", MergeFieldKind.Collection, Key: Text),
         new MergeField("explanation", MergeFieldKind.Scalar),
         new MergeField("baseRevision", MergeFieldKind.Scalar),
     ]);
