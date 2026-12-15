@@ -65,7 +65,11 @@ export function SignedInRoutes() {
           <Route key={id} path={`${id}/:id`} element={<RecordPage />} />
         ))}
         {COLLECTIONS.map(({ id }) => (
-          <Route key={`${id}-edit`} path={`${id}/:id/edit`} element={contributor(<EditRecordPage />)} />
+          <Route
+            key={`${id}-edit`}
+            path={`${id}/:id/edit`}
+            element={contributor(<EditRecordPage />)}
+          />
         ))}
         <Route path="add" element={contributor(<AddPage />)} />
         <Route path="add/:type" element={contributor(<AddRecordPage />)} />

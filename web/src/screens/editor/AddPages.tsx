@@ -13,12 +13,7 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
-import {
-  useRecordSearch,
-  useVideoList,
-  type ProposalItem,
-  type RecordType,
-} from '../../api';
+import { useRecordSearch, useVideoList, type ProposalItem, type RecordType } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, EmptyState, LoadingState, Notice } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
@@ -129,7 +124,13 @@ function AddRecord({ type }: { type: RecordType }) {
 // The smallest page size the catalog list accepts.
 const SEARCH_PAGE_SIZE = 25;
 
-function ExistingSearch({ type, onCreate }: { type: RecordType; onCreate: (text: string) => void }) {
+function ExistingSearch({
+  type,
+  onCreate,
+}: {
+  type: RecordType;
+  onCreate: (text: string) => void;
+}) {
   const id = useId();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -184,7 +185,12 @@ function ExistingSearch({ type, onCreate }: { type: RecordType; onCreate: (text:
 
   return (
     <div className="stack">
-      <form role="search" className="add-search" onSubmit={submit} aria-label={`Existing ${singular} records`}>
+      <form
+        role="search"
+        className="add-search"
+        onSubmit={submit}
+        aria-label={`Existing ${singular} records`}
+      >
         <label htmlFor={id} className="field-label">
           {label}
         </label>
@@ -202,8 +208,8 @@ function ExistingSearch({ type, onCreate }: { type: RecordType; onCreate: (text:
         </div>
         {hashLike && (
           <p className="field-hint" role="status">
-            That looks like an OSHash. Search by {label.toLowerCase()} here. You can add file versions
-            on the published video.
+            That looks like an OSHash. Search by {label.toLowerCase()} here. You can add file
+            versions on the published video.
           </p>
         )}
       </form>
@@ -253,7 +259,11 @@ function ExistingSearch({ type, onCreate }: { type: RecordType; onCreate: (text:
       )}
 
       <div className="add-create">
-        <Button variant="primary" icon={<Plus />} onClick={() => onCreate(hashLike ? '' : text.trim())}>
+        <Button
+          variant="primary"
+          icon={<Plus />}
+          onClick={() => onCreate(hashLike ? '' : text.trim())}
+        >
           {searching ? `None of these, create a new ${singular}` : `Create a new ${singular}`}
         </Button>
       </div>

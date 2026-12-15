@@ -56,8 +56,7 @@ export function LinkPicker({
   const lowered = text.trim().toLowerCase();
   const proposedMatches = typing
     ? proposed.filter(
-        (option) =>
-          !exclude.includes(option.ref) && option.name.toLowerCase().includes(lowered),
+        (option) => !exclude.includes(option.ref) && option.name.toLowerCase().includes(lowered),
       )
     : [];
   const published: LinkCandidate[] =
@@ -79,11 +78,14 @@ export function LinkPicker({
     if (event.key !== 'Enter') return;
     event.preventDefault();
     if (!settled) return;
-    const only = proposedMatches.length === 1 && published.length === 0
-      ? { id: proposedMatches[0]!.ref, name: proposedMatches[0]!.name }
-      : published.length === 1 && proposedMatches.length === 0
-        ? { id: published[0]!.id, name: published[0]!.name }
-        : null;
+    const [firstProposed] = proposedMatches;
+    const [firstPublished] = published;
+    const only =
+      firstProposed && proposedMatches.length === 1 && published.length === 0
+        ? { id: firstProposed.ref, name: firstProposed.name }
+        : firstPublished && published.length === 1 && proposedMatches.length === 0
+          ? { id: firstPublished.id, name: firstPublished.name }
+          : null;
     if (only) choose(only.id, only.name);
     else if (total > 1) setHint(`Several records match. Choose the ${singular} you mean.`);
   };
@@ -152,7 +154,9 @@ export function LinkPicker({
             </ul>
           )}
           {settled && total === 0 && !search.isError && (
-            <p className="text-meta">No {singular} matches “{text.trim()}”.</p>
+            <p className="text-meta">
+              No {singular} matches “{text.trim()}”.
+            </p>
           )}
           {onPropose && settled && (
             <button

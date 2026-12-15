@@ -137,8 +137,7 @@ export const api = {
     apiRequest<SubmitResult>('POST', paths.submissionRevise(id), {
       body: { revision, items, previewToken },
     }),
-  withdrawSubmission: (id: string) =>
-    apiRequest<Submission>('POST', paths.submissionWithdraw(id)),
+  withdrawSubmission: (id: string) => apiRequest<Submission>('POST', paths.submissionWithdraw(id)),
 
   getReviewQueue: (signal?: AbortSignal) =>
     apiRequest<ReviewQueue>('GET', paths.reviewSubmissions, { signal }),

@@ -3,19 +3,8 @@ import type { MergeConflict, MergeResolution, ResolutionChoice } from '../../api
 import { Button, Notice, TextField } from '../../components';
 import { fieldLabel } from '../../lib/records';
 import { acceptsCorrection, describeItem, describeValue, type NameLookup } from './values';
+import { conflictId, conflictKey, type ConflictLabels } from './conflicts';
 import './ConflictResolver.css';
-
-/** The stable element id of one conflict, so summaries can link to it. */
-export function conflictId(prefix: string, conflict: Pick<MergeConflict, 'ref' | 'field' | 'item'>) {
-  return `${prefix}-${conflict.ref}-${conflict.field ?? 'record'}-${conflict.item ?? ''}`.replace(
-    /[^A-Za-z0-9_-]/g,
-    '-',
-  );
-}
-
-export function conflictKey(conflict: Pick<MergeConflict, 'ref' | 'field' | 'item'>): string {
-  return `${conflict.ref}|${conflict.field ?? ''}|${conflict.item ?? ''}`;
-}
 
 const KIND_TEXT: Record<MergeConflict['kind'], string> = {
   both_changed: 'Changed on both sides',
@@ -23,31 +12,6 @@ const KIND_TEXT: Record<MergeConflict['kind'], string> = {
   order: 'Reordered differently',
   selection: 'Different choices',
   base_unavailable: 'The starting version is no longer available',
-};
-
-export interface ConflictLabels {
-  /** The heading of the other side, for example "Published" or "Saved elsewhere". */
-  current: string;
-  /** The choice that keeps the other side, for example "Keep published". */
-  keepCurrent: string;
-  /** The heading of the author's side. */
-  draft: string;
-  /** The choice that keeps the author's value. */
-  useDraft: string;
-}
-
-export const CATALOG_LABELS: ConflictLabels = {
-  current: 'Published',
-  keepCurrent: 'Keep published',
-  draft: 'Your draft',
-  useDraft: 'Use mine',
-};
-
-export const TAB_LABELS: ConflictLabels = {
-  current: 'Saved elsewhere',
-  keepCurrent: 'Keep the saved version',
-  draft: 'In this tab',
-  useDraft: 'Use mine',
 };
 
 export interface RecordName {
@@ -156,11 +120,19 @@ export function ConflictResolver({
               <dl className="conflict-values">
                 <div>
                   <dt>{labels.current}</dt>
-                  <dd>{describeValue(conflict.field, conflict.current, nameOf) || <span className="text-muted">No value</span>}</dd>
+                  <dd>
+                    {describeValue(conflict.field, conflict.current, nameOf) || (
+                      <span className="text-muted">No value</span>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>{labels.draft}</dt>
-                  <dd>{describeValue(conflict.field, conflict.draft, nameOf) || <span className="text-muted">No value</span>}</dd>
+                  <dd>
+                    {describeValue(conflict.field, conflict.draft, nameOf) || (
+                      <span className="text-muted">No value</span>
+                    )}
+                  </dd>
                 </div>
               </dl>
               <fieldset className="conflict-choices">

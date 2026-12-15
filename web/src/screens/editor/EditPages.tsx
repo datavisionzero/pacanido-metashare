@@ -30,6 +30,8 @@ import { clearHandoff, peekHandoff } from './editorHandoff';
 interface FocusState {
   focusRef?: string;
   focusField?: string;
+  /** The element id of a conflict to show, when the preview links to it. */
+  focusConflict?: string;
 }
 
 /**
@@ -200,6 +202,15 @@ export function DraftEditorPage() {
   }, [draftId]);
   const state = location.state as FocusState | null;
   useDocumentTitle('Draft');
+  const ready = draft.isSuccess;
+  const focusConflict = state?.focusConflict;
+  useEffect(() => {
+    if (!ready || !focusConflict) return;
+    const target =
+      document.getElementById(focusConflict) ?? document.getElementById('catalog-changes');
+    target?.focus();
+    if (typeof target?.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+  }, [ready, focusConflict]);
 
   if (draft.isPending) return <LoadingState label="Loading the draft" />;
   if (draft.isError) {

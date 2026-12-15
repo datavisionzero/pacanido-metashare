@@ -7,17 +7,13 @@ import { formatDateTime } from '../../lib/format';
 import { itemTitle, stableStringify } from '../../lib/proposal';
 import { draftPath, fieldLabel, typeLabel } from '../../lib/records';
 import { primaryField } from '../../lib/recordSchema';
-import {
-  CATALOG_LABELS,
-  ConflictResolver,
-  TAB_LABELS,
-  type RecordName,
-} from '../contributions/ConflictResolver';
+import { ConflictResolver, type RecordName } from '../contributions/ConflictResolver';
+import { CATALOG_LABELS, TAB_LABELS } from '../contributions/conflicts';
 import { LimitNotice } from '../contributions/LimitNotice';
 import { describeValue } from '../contributions/values';
 import { handOff } from './editorHandoff';
 import { ProposalEditor } from './ProposalEditor';
-import { fieldId } from './RecordForm';
+import { fieldId } from './fieldIds';
 import { useDraftSession, type SavedDraftState } from './useDraftSession';
 import { useProposalNames } from './useProposalNames';
 import type { SaveStatus } from './useAutosave';
@@ -144,18 +140,28 @@ export function DraftEditor({ draft, items, mainRef, catalogChanges, focus }: Dr
                   )
                 }
               >
-                Each record can be in only one of your drafts. Continue in that draft, or discard
-                it under My contributions.
+                Each record can be in only one of your drafts. Continue in that draft, or discard it
+                under My contributions.
                 {session.otherDraft.records.length > 0 && (
-                  <> It contains {session.otherDraft.records.map((record) => record.title).join(', ')}.</>
+                  <>
+                    {' '}
+                    It contains{' '}
+                    {session.otherDraft.records.map((record) => record.title).join(', ')}.
+                  </>
                 )}
               </Notice>
             )}
             {session.tabConflict && (
               <section className="stack" aria-labelledby="tab-conflict-heading">
-                <Notice tone="warning" title="This draft changed in another tab or on another device">
+                <Notice
+                  tone="warning"
+                  title="This draft changed in another tab or on another device"
+                >
                   Autosave is paused and your changes here are kept. Independent changes were
-                  combined. Decide the {session.tabConflict.conflicts.length === 1 ? 'conflict' : `${session.tabConflict.conflicts.length} conflicts`}{' '}
+                  combined. Decide the{' '}
+                  {session.tabConflict.conflicts.length === 1
+                    ? 'conflict'
+                    : `${session.tabConflict.conflicts.length} conflicts`}{' '}
                   below to continue.
                 </Notice>
                 <h2 id="tab-conflict-heading" className="visually-hidden">
@@ -259,10 +265,23 @@ interface CatalogChangesProps {
  * What changed in the published catalog since the draft started: values carried over into the
  * draft automatically, and conflicts the author decides.
  */
-function CatalogChanges({ changes, items, recordOf, nameOf, pending, error, onApply }: CatalogChangesProps) {
+function CatalogChanges({
+  changes,
+  items,
+  recordOf,
+  nameOf,
+  pending,
+  error,
+  onApply,
+}: CatalogChangesProps) {
   const conflicts = changes.flatMap((change) => change.conflicts);
   return (
-    <section className="catalog-changes stack" id="catalog-changes" aria-labelledby="catalog-changes-heading">
+    <section
+      className="catalog-changes stack"
+      id="catalog-changes"
+      tabIndex={-1}
+      aria-labelledby="catalog-changes-heading"
+    >
       <Notice
         tone={conflicts.length > 0 ? 'warning' : 'info'}
         title="The catalog changed since this draft started"

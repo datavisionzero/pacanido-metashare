@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, CircleCheck, FileQuestion, Send, Upload } from 'lucide-react';
 import {
   isApiError,
   useDraft,
   usePreview,
+  useSaveDraft,
   useSubmitDraft,
+  type ApiError,
   type Preview,
-  type PreviewMessage,
+  type ProposalItem,
   type RecordType,
   type SubmitResult,
 } from '../../api';
@@ -20,9 +22,12 @@ import {
   Notice,
   ServiceFailureState,
 } from '../../components';
-import { recordPath } from '../../lib/records';
-import { draftPath } from '../../lib/records';
-import { ProposalComparison } from './comparison';
+import { normalizeItems, rewriteLinks } from '../../lib/proposal';
+import { draftPath, recordPath, submissionPath } from '../../lib/records';
+import { conflictId } from './conflicts';
+import { explanationProblem } from './duplicates';
+import { LimitNotice } from './LimitNotice';
+import { PreviewBody } from './PreviewBody';
 import './Contributions.css';
 
 const OUTCOME = {
@@ -31,23 +36,28 @@ const OUTCOME = {
     icon: <Send />,
     title: 'Nothing is published yet',
     explanation:
-      'A Moderator or Administrator reviews the proposal first. Until then the catalog stays unchanged and only you and reviewers can see it.',
+      'A Moderator or Administrator reviews the whole proposal and decides all its records together. Until then the catalog stays unchanged and only you and reviewers can see it.',
   },
   publish_now: {
     label: 'Publish now',
     icon: <Upload />,
     title: 'This publishes without review',
     explanation:
-      'The changes go live at once for every member and for connected libraries on their next update.',
+      'All records of this proposal go live together at once for every member and for connected libraries on their next update.',
   },
 } as const;
 
-// Preview errors about the published record rather than a field. The editor cannot fix them.
-const RECORD_ISSUES = new Set(['record_locked', 'base_revision_outdated', 'record_not_found']);
+type Problem = { tone: 'warning' | 'danger'; text: ReactNode } | { limit: ApiError };
+
+/** The explanations stored in the draft, by reference. */
+function explanationsOf(items: readonly ProposalItem[]): Record<string, string> {
+  return Object.fromEntries(items.map((item) => [item.ref, item.explanation ?? '']));
+}
 
 /**
  * The required preview before a proposal is submitted or published. It always shows a fresh
- * comparison for the saved draft version, so any edit in the editor requires a new preview.
+ * comparison for the saved draft version, so any edit, including an explanation, requires a new
+ * preview before confirmation.
  */
 export function PreviewPage() {
   const { draftId = '' } = useParams();
@@ -55,15 +65,16 @@ export function PreviewPage() {
   const draft = useDraft(draftId);
   const preview = usePreview(draftId, draft.data?.version);
   const submit = useSubmitDraft();
+  const save = useSaveDraft();
   const [result, setResult] = useState<SubmitResult | null>(null);
-  const [problem, setProblem] = useState<{ tone: 'warning' | 'danger'; text: string } | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [types, setTypes] = useState<Record<string, RecordType>>({});
+  const [edited, setEdited] = useState<Record<string, string>>({});
+  const [showErrors, setShowErrors] = useState(false);
 
   if (result) return <SubmitSuccess result={result} types={types} />;
 
-  if (draft.isPending) {
-    return <LoadingState label="Preparing the preview" />;
-  }
+  if (draft.isPending) return <LoadingState label="Preparing the preview" />;
   if (draft.isError) {
     if (isApiError(draft.error) && draft.error.status === 404) {
       return (
@@ -127,9 +138,75 @@ export function PreviewPage() {
   }
 
   const data: Preview = preview.data;
+  const items = draft.data.items;
   const version = draft.data.version;
+  const mainRef = items[0]?.ref;
   const outcome = OUTCOME[data.outcome];
-  const canConfirm = Boolean(data.previewToken) && data.errors.length === 0;
+  const stored = explanationsOf(items);
+  const explanations = { ...stored, ...edited };
+  const explanationsChanged = Object.entries(edited).some(
+    ([ref, text]) => (stored[ref] ?? '') !== text,
+  );
+  const flags = data.duplicates ?? [];
+  const missing = flags.some((flag) => explanationProblem(flag, explanations[flag.ref]) !== null);
+  const canConfirm = Boolean(data.previewToken) && data.errors.length === 0 && !explanationsChanged;
+
+  /** Saves a changed proposal; the new draft version brings a fresh preview. */
+  const saveItems = (next: ProposalItem[], done: string) => {
+    setProblem(null);
+    save.mutate(
+      { draftId, version, items: normalizeItems(next) },
+      {
+        onSuccess: () => {
+          setEdited({});
+          setShowErrors(false);
+          setProblem({
+            tone: 'warning',
+            text: `${done} Check the updated preview before you confirm.`,
+          });
+        },
+        onError: (error) => {
+          if (isApiError(error) && error.code === 'draft_conflict') {
+            setProblem({
+              tone: 'warning',
+              text: 'The draft changed elsewhere. The latest version is shown; enter your changes again.',
+            });
+            void draft.refetch();
+          } else {
+            setProblem({
+              tone: 'danger',
+              text: isApiError(error) ? error.message : 'The draft could not be saved.',
+            });
+          }
+        },
+      },
+    );
+  };
+
+  const saveExplanations = () => {
+    if (missing) {
+      setShowErrors(true);
+      return;
+    }
+    saveItems(
+      items.map((item) => {
+        const text = explanations[item.ref];
+        return text === undefined ? item : { ...item, explanation: text };
+      }),
+      'Your explanations were saved.',
+    );
+  };
+
+  const useExisting = (ref: string, recordId: string, name: string) => {
+    saveItems(
+      rewriteLinks(
+        items.filter((item) => item.ref !== ref),
+        ref,
+        recordId,
+      ),
+      `The proposal now links to the published record ${name}.`,
+    );
+  };
 
   const confirm = () => {
     if (!data.previewToken) return;
@@ -146,7 +223,9 @@ export function PreviewPage() {
             setProblem({ tone: 'danger', text: 'The proposal could not be sent. Try again.' });
             return;
           }
-          if (error.code === 'preview_outdated') {
+          if (error.code === 'limit_reached') {
+            setProblem({ limit: error });
+          } else if (error.code === 'preview_outdated') {
             setProblem({
               tone: 'warning',
               text: 'The draft or the published catalog changed since this preview. Nothing was sent. Check the updated preview below and confirm again.',
@@ -155,19 +234,7 @@ export function PreviewPage() {
           } else if (error.code === 'records_locked') {
             setProblem({
               tone: 'warning',
-              text: `${error.message} Your draft is kept. You can submit it once the other submission is decided.`,
-            });
-            void preview.refetch();
-          } else if (error.code === 'base_revision_outdated') {
-            setProblem({
-              tone: 'warning',
-              text: `${error.message} Your draft is kept until you discard it.`,
-            });
-            void preview.refetch();
-          } else if (error.code === 'name_taken') {
-            setProblem({
-              tone: 'danger',
-              text: `${error.message} Choose a different name in the editor.`,
+              text: `${error.message} Nothing was sent and your draft is kept. You can submit it once the other submission is decided.`,
             });
             void preview.refetch();
           } else if (error.code === 'draft_not_found') {
@@ -175,37 +242,12 @@ export function PreviewPage() {
               tone: 'warning',
               text: 'This draft was already submitted or discarded, for example in another tab. Check My contributions.',
             });
-          } else if (error.code === 'validation_failed') {
-            setProblem({
-              tone: 'danger',
-              text: 'Some values need attention. The preview below shows what to fix.',
-            });
-            void preview.refetch();
           } else {
             setProblem({ tone: 'danger', text: `${error.message} Your draft is kept.` });
+            void preview.refetch();
           }
         },
       },
-    );
-  };
-
-  const fieldLink = (message: PreviewMessage) => {
-    if (RECORD_ISSUES.has(message.code)) {
-      const record = data.records.find((entry) => entry.ref === message.ref);
-      return (
-        <>
-          {record ? <strong>{record.title}: </strong> : null}
-          {message.message}{' '}
-          {record?.action === 'edit' && (
-            <Link to={recordPath(record.type, record.ref)}>Open the published record</Link>
-          )}
-        </>
-      );
-    }
-    return (
-      <Link to={draftPath(draftId)} state={{ focusField: message.field ?? undefined }}>
-        {message.message}
-      </Link>
     );
   };
 
@@ -217,42 +259,60 @@ export function PreviewPage() {
       </Link>
       <div className="page-heading">
         <h1>Preview changes</h1>
-        <p>Check every affected record before you confirm.</p>
+        <p>Check every affected record before you confirm. They are decided together.</p>
       </div>
 
-      {data.errors.length > 0 && (
-        <div className="error-summary" role="alert">
-          <h2>Fix these before you continue</h2>
-          <ul>
-            {data.errors.map((message, index) => (
-              <li key={`${message.code}-${index}`}>{fieldLink(message)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {data.warnings.length > 0 && (
-        <Notice tone="warning" title="Check before you continue">
-          <ul className="message-list">
-            {data.warnings.map((message, index) => (
-              <li key={`${message.code}-${index}`}>{message.message}</li>
-            ))}
-          </ul>
-        </Notice>
-      )}
-
-      <ProposalComparison
-        records={data.records}
-        link={(record) =>
-          record.action === 'edit' ? (
-            <Link to={recordPath(record.type, record.ref)}>Open the published record</Link>
-          ) : null
-        }
+      <PreviewBody
+        preview={data}
+        items={items}
+        mainRef={mainRef}
+        editorLink={(message, text) => (
+          <Link
+            to={draftPath(draftId)}
+            state={{ focusRef: message.ref ?? undefined, focusField: message.field ?? undefined }}
+          >
+            {text}
+          </Link>
+        )}
+        conflictLink={(conflict, text) => (
+          <Link
+            to={draftPath(draftId)}
+            state={{ focusConflict: conflictId('catalog-conflict', conflict) }}
+          >
+            {text}
+          </Link>
+        )}
+        explanations={explanations}
+        onExplanationChange={(ref, text) => setEdited((current) => ({ ...current, [ref]: text }))}
+        onUseExisting={useExisting}
+        showExplanationErrors={showErrors}
       />
 
-      {problem && <Notice tone={problem.tone}>{problem.text}</Notice>}
+      {problem &&
+        ('limit' in problem ? (
+          <LimitNotice error={problem.limit} />
+        ) : (
+          <Notice tone={problem.tone}>{problem.text}</Notice>
+        ))}
 
       <div className="decision-bar">
-        {canConfirm ? (
+        {explanationsChanged ||
+        data.errors.some((error) => error.code === 'explanation_required') ? (
+          <>
+            <p>
+              Save your explanations to get a fresh preview. Any change needs a new preview before
+              you confirm.
+            </p>
+            <div className="row">
+              <ButtonLink to={draftPath(draftId)} variant="secondary">
+                Back to the editor
+              </ButtonLink>
+              <Button variant="primary" onClick={saveExplanations} loading={save.isPending}>
+                Save explanations and preview again
+              </Button>
+            </div>
+          </>
+        ) : canConfirm ? (
           <>
             <div className="decision-consequence">
               <strong>{outcome.title}</strong>
@@ -274,7 +334,7 @@ export function PreviewPage() {
           </>
         ) : (
           <>
-            <p>Fix the problems above in the editor, then preview again.</p>
+            <p>Fix the problems above, then preview again. Nothing has been sent.</p>
             <ButtonLink to={draftPath(draftId)} variant="primary">
               Back to the editor
             </ButtonLink>
@@ -285,38 +345,42 @@ export function PreviewPage() {
   );
 }
 
-function SubmitSuccess({
+export function SubmitSuccess({
   result,
   types,
 }: {
   result: SubmitResult;
   types: Record<string, RecordType>;
 }) {
-  useDocumentTitle(result.outcome === 'submitted' ? 'Submitted for review' : 'Published');
-  if (result.outcome === 'submitted') {
+  useDocumentTitle(
+    result.outcome === 'published'
+      ? 'Published'
+      : result.outcome === 'revised'
+        ? 'Revision submitted'
+        : 'Submitted for review',
+  );
+  if (result.outcome === 'submitted' || result.outcome === 'revised') {
     return (
       <div className="page page-narrow">
         <EmptyState
           icon={<CircleCheck />}
           headingLevel={1}
-          title="Submitted for review"
+          title={result.outcome === 'revised' ? 'Revision submitted' : 'Submitted for review'}
           actions={
             <>
-              <ButtonLink
-                to={`/contributions/submissions/${encodeURIComponent(result.submissionId)}`}
-                variant="primary"
-              >
+              <ButtonLink to={submissionPath(result.submissionId)} variant="primary">
                 View the submission
               </ButtonLink>
-              <ButtonLink to="/contributions" variant="secondary">
+              <ButtonLink to="/contributions?tab=pending" variant="secondary">
                 My contributions
               </ButtonLink>
             </>
           }
         >
           <p>
-            A Moderator or Administrator reviews it next. The catalog stays unchanged until it is
-            approved. You find its status under My contributions → Pending.
+            A Moderator or Administrator reviews it next and decides all its records together. The
+            catalog stays unchanged until it is approved. You find its status under My contributions
+            → Pending.
           </p>
         </EmptyState>
       </div>

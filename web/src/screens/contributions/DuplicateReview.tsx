@@ -4,6 +4,7 @@ import type { DuplicateFlag, DuplicateMatch } from '../../api';
 import { Badge, Button, TextArea } from '../../components';
 import { recordPath, reviewPath, typeLabel } from '../../lib/records';
 import { EXPLANATION_MAX } from '../../lib/recordSchema';
+import { duplicateId, explanationId, explanationLength, explanationProblem } from './duplicates';
 import './DuplicateReview.css';
 
 const STRENGTH: Record<DuplicateMatch['strength'], string> = {
@@ -11,30 +12,6 @@ const STRENGTH: Record<DuplicateMatch['strength'], string> = {
   normalized: 'Same name, different spelling',
   similar: 'Similar name',
 };
-
-export function duplicateId(ref: string): string {
-  return `duplicate-${ref}`.replace(/[^A-Za-z0-9_-]/g, '-');
-}
-
-export function explanationId(ref: string): string {
-  return `explanation-${ref}`.replace(/[^A-Za-z0-9_-]/g, '-');
-}
-
-/** Characters as the server counts them, after trimming surrounding whitespace. */
-export function explanationLength(text: string): number {
-  return [...text.trim()].length;
-}
-
-/** The explanation problem of one flag, or null when nothing is missing. */
-export function explanationProblem(flag: DuplicateFlag, text: string | undefined): string | null {
-  if (!flag.explanationRequired) return null;
-  const value = text ?? '';
-  if (!value.trim()) return 'Explain why this record is distinct, or use the existing record.';
-  if (explanationLength(value) > EXPLANATION_MAX) {
-    return `Use at most ${EXPLANATION_MAX.toLocaleString('en-US')} characters.`;
-  }
-  return null;
-}
 
 interface AuthorProps {
   mode: 'author';
@@ -52,6 +29,36 @@ interface AuthorProps {
 interface ReviewerProps {
   mode: 'reviewer';
   flags: readonly DuplicateFlag[];
+}
+
+function MatchActions({
+  author,
+  flag,
+  recordId,
+  name,
+}: {
+  author: AuthorProps;
+  flag: DuplicateFlag;
+  recordId: string;
+  name: string;
+}) {
+  const { onUseExisting } = author;
+  return (
+    <span className="duplicate-actions">
+      {onUseExisting && flag.ref !== author.mainRef && (
+        <Button
+          size="small"
+          variant="secondary"
+          onClick={() => onUseExisting(flag.ref, recordId, name)}
+        >
+          Link to it instead
+        </Button>
+      )}
+      <Link to={`${recordPath(flag.type, recordId)}/edit`} className="small-link">
+        Edit it instead
+      </Link>
+    </span>
+  );
 }
 
 /**
@@ -89,7 +96,10 @@ export function DuplicateReview(props: AuthorProps | ReviewerProps) {
               <span className="text-meta">New {singular}</span>
             </div>
             {published.length > 0 && (
-              <ul className="duplicate-matches" aria-label={`Published records like ${flag.proposedName}`}>
+              <ul
+                className="duplicate-matches"
+                aria-label={`Published records like ${flag.proposedName}`}
+              >
                 {published.map((match) => (
                   <li key={match.recordId} className="duplicate-match">
                     <span className="duplicate-match-name">
@@ -109,22 +119,12 @@ export function DuplicateReview(props: AuthorProps | ReviewerProps) {
                       </span>
                     </span>
                     {author && match.recordId && (
-                      <span className="duplicate-actions">
-                        {author.onUseExisting && flag.ref !== author.mainRef && (
-                          <Button
-                            size="small"
-                            variant="secondary"
-                            onClick={() =>
-                              author.onUseExisting?.(flag.ref, match.recordId!, match.name ?? '')
-                            }
-                          >
-                            Link to it instead
-                          </Button>
-                        )}
-                        <Link to={`${recordPath(flag.type, match.recordId)}/edit`} className="small-link">
-                          Edit it instead
-                        </Link>
-                      </span>
+                      <MatchActions
+                        author={author}
+                        flag={flag}
+                        recordId={match.recordId}
+                        name={match.name ?? ''}
+                      />
                     )}
                   </li>
                 ))}

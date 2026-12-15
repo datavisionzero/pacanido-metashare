@@ -20,16 +20,8 @@ import {
   type FieldSpec,
 } from '../../lib/recordSchema';
 import { LinkPicker, type ProposedOption } from './LinkPicker';
+import { fieldId, sectionId } from './fieldIds';
 import type { NameOf } from './useProposalNames';
-
-/** The id of the control that edits a field of a record, for labels, focus, and error links. */
-export function fieldId(ref: string, field: string): string {
-  return `f-${ref}-${field}`.replace(/[^A-Za-z0-9_-]/g, '-');
-}
-
-export function sectionId(ref: string, group: string): string {
-  return `s-${ref}-${group}`.replace(/[^A-Za-z0-9_-]/g, '-');
-}
 
 export interface RecordFormProps {
   item: ProposalItem;
@@ -87,7 +79,12 @@ export function RecordForm({
 
   const body = shown.map((group) => {
     const fields = fieldsOf(item.type).filter((field) => field.group === group);
-    if (!sections) return <div key={group} className="record-form-group">{fields.map(renderField)}</div>;
+    if (!sections)
+      return (
+        <div key={group} className="record-form-group">
+          {fields.map(renderField)}
+        </div>
+      );
     return (
       <section
         key={group}
@@ -244,7 +241,11 @@ function NameListField({ field, item, error, onValue, id }: FieldControlProps & 
               value={value}
               autoComplete="off"
               onChange={(event) =>
-                onValue(values.map((entry, position) => (position === index ? event.target.value : entry)))
+                onValue(
+                  values.map((entry, position) =>
+                    position === index ? event.target.value : entry,
+                  ),
+                )
               }
             />
             <IconButton
@@ -275,7 +276,11 @@ function NameListField({ field, item, error, onValue, id }: FieldControlProps & 
 }
 
 /** The records of `type` proposed in the same proposal, as link choices. */
-function proposedOf(items: readonly ProposalItem[], type: RecordType, self: string): ProposedOption[] {
+function proposedOf(
+  items: readonly ProposalItem[],
+  type: RecordType,
+  self: string,
+): ProposedOption[] {
   return items
     .filter((entry) => entry.type === type && entry.ref !== self)
     .map((entry) => ({ ref: entry.ref, name: itemTitle(entry) || 'Untitled' }));
@@ -327,7 +332,7 @@ function ReferenceField({
   onEditLinked,
   id,
 }: FieldControlProps & { id: string }) {
-  const target = field.target!;
+  const target = field.target ?? 'video';
   const single = field.kind === 'reference';
   const values = single
     ? textValue(item.document, field.name)
@@ -411,7 +416,8 @@ function CreditsField({
                         onRemove={() =>
                           onValue(
                             credits.filter(
-                              (entry) => !(entry.personId === credit.personId && entry.role === role),
+                              (entry) =>
+                                !(entry.personId === credit.personId && entry.role === role),
                             ),
                           )
                         }
@@ -464,8 +470,6 @@ const VERSION_NUMBERS = [
   ['durationSeconds', 'Duration in seconds'],
 ] as const;
 
-type VersionNumber = (typeof VERSION_NUMBERS)[number][0];
-
 /** Optional file versions proposed with a video. Each needs exactly one OSHash. */
 function VersionsSection({
   item,
@@ -491,11 +495,11 @@ function VersionsSection({
     setVersions(
       versions.map((version, position) => {
         if (position !== index) return version;
-        const next: ProposedVersionInput = { ...version, ...patch };
-        for (const key of Object.keys(patch) as (keyof ProposedVersionInput)[]) {
-          if (next[key] === undefined || next[key] === '') delete next[key];
-        }
-        return next;
+        return Object.fromEntries(
+          Object.entries({ ...version, ...patch } as Record<string, unknown>).filter(
+            ([, value]) => value !== undefined && value !== '',
+          ),
+        ) as unknown as ProposedVersionInput;
       }),
     );
   const content = (
@@ -540,7 +544,7 @@ function VersionsSection({
                   label={label}
                   optional
                   inputMode="numeric"
-                  value={version[key as VersionNumber]?.toString() ?? ''}
+                  value={version[key]?.toString() ?? ''}
                   error={errors[`versions[${index}].${key}`]}
                   onChange={(event) => {
                     const raw = event.target.value.trim();

@@ -13,7 +13,8 @@ import { fieldLabel, recordPath, typeLabel } from '../../lib/records';
 import { ProposalComparison } from './comparison';
 import { comparisonNames } from './comparisonData';
 import { ConflictSummary, type RecordName } from './ConflictResolver';
-import { DuplicateReview, duplicateId, explanationId } from './DuplicateReview';
+import { DuplicateReview } from './DuplicateReview';
+import { duplicateId, explanationId } from './duplicates';
 import './DuplicateReview.css';
 
 // Preview errors about a whole record rather than a field. The editor cannot fix them directly.

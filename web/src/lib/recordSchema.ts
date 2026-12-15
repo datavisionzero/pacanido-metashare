@@ -4,14 +4,7 @@ import type { RecordDocument, RecordType } from '../api';
 // server validates every value; the editor uses this to lay out forms, comparisons, and conflicts.
 
 export type FieldKind =
-  | 'name'
-  | 'text'
-  | 'date'
-  | 'url'
-  | 'nameList'
-  | 'reference'
-  | 'referenceList'
-  | 'credits';
+  'name' | 'text' | 'date' | 'url' | 'nameList' | 'reference' | 'referenceList' | 'credits';
 
 /** Groups of fields by purpose. The editor shows them as sections with jump links. */
 export type FieldGroup = 'basics' | 'names' | 'people' | 'classification' | 'source' | 'links';
@@ -203,7 +196,9 @@ export function textValue(document: RecordDocument, field: string): string {
 
 export function listValue(document: RecordDocument, field: string): string[] {
   const value = document[field];
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
 }
 
 export function creditsValue(document: RecordDocument): Credit[] {

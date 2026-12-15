@@ -22,7 +22,12 @@ function describeObject(value: Record<string, unknown>, nameOf: NameLookup): str
     return `${nameFor(value.personId, nameOf)} (${value.role})`;
   }
   if (typeof value.oshash === 'string') {
-    const details = [value.label, value.width && value.height ? `${String(value.width)}×${String(value.height)}` : null]
+    const details = [
+      value.label,
+      typeof value.width === 'number' && typeof value.height === 'number'
+        ? `${value.width.toString()}×${value.height.toString()}`
+        : null,
+    ]
       .filter((entry) => typeof entry === 'string' && entry)
       .join(' · ');
     return details ? `${value.oshash} · ${details}` : value.oshash;
@@ -39,7 +44,11 @@ function describeObject(value: Record<string, unknown>, nameOf: NameLookup): str
  * Formats a document value for comparisons and conflicts: dates as calendar dates, links to other
  * records by name, credits with their role, and lists joined.
  */
-export function describeValue(field: string | null | undefined, value: unknown, nameOf: NameLookup): string {
+export function describeValue(
+  field: string | null | undefined,
+  value: unknown,
+  nameOf: NameLookup,
+): string {
   if (value === null || value === undefined || value === '') return '';
   const kind = field ? fieldKind(field) : undefined;
   if (typeof value === 'string') {
@@ -56,14 +65,20 @@ export function describeValue(field: string | null | undefined, value: unknown, 
       .join(', ');
   }
   if (typeof value === 'object') return describeObject(value as Record<string, unknown>, nameOf);
-  return String(value);
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return value.toString();
+  return '';
 }
 
 /**
  * Names the item of a collection conflict or change: a credit key such as "Actor:abc" becomes
  * "Actor: Name", a linked record its name, and an ordered group its role.
  */
-export function describeItem(field: string | null | undefined, key: string | null | undefined, nameOf: NameLookup): string {
+export function describeItem(
+  field: string | null | undefined,
+  key: string | null | undefined,
+  nameOf: NameLookup,
+): string {
   if (!key) return '';
   const kind = field ? fieldKind(field) : undefined;
   if (kind === 'credits') {
@@ -77,7 +92,10 @@ export function describeItem(field: string | null | undefined, key: string | nul
 }
 
 /** Whether a conflict can take a typed correction: single text values and name list items. */
-export function acceptsCorrection(field: string | null | undefined, item: string | null | undefined): boolean {
+export function acceptsCorrection(
+  field: string | null | undefined,
+  item: string | null | undefined,
+): boolean {
   if (!field) return false;
   const kind = fieldKind(field);
   if (field === 'explanation') return true;

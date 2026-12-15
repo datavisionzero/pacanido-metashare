@@ -55,17 +55,19 @@ export function useAutosave({
   const saveRef = useRef(save);
   const dirtyRef = useRef(dirty);
   const pausedRef = useRef(paused);
+  const contentRef = useRef(content);
   useEffect(() => {
     saveRef.current = save;
     dirtyRef.current = dirty;
     pausedRef.current = paused;
+    contentRef.current = content;
   });
 
-  const run = useCallback((): Promise<boolean> => {
+  const run = useCallback(function runSave(): Promise<boolean> {
     if (inFlight.current) {
       // Save again once the current request is done, with whatever the content is by then.
       queued.current = true;
-      return inFlight.current.then(() => run());
+      return inFlight.current.then(() => runSave());
     }
     queued.current = false;
     setSaving(true);
@@ -88,11 +90,6 @@ export function useAutosave({
     });
     return request;
   }, []);
-
-  const contentRef = useRef(content);
-  useEffect(() => {
-    contentRef.current = content;
-  });
 
   // Restart the timer on every change while there is something to save.
   useEffect(() => {

@@ -6,7 +6,11 @@ import { typeLabel } from '../../lib/records';
 import { describeValue, type NameLookup } from './values';
 
 /** Formats a document value for the comparison. Unknown shapes still show readable text. */
-export function formatFieldValue(field: string, value: unknown, nameOf: NameLookup = () => null): string {
+export function formatFieldValue(
+  field: string,
+  value: unknown,
+  nameOf: NameLookup = () => null,
+): string {
   return describeValue(field, value, nameOf);
 }
 

@@ -57,10 +57,10 @@ export function setField(
   field: string,
   value: unknown,
 ): RecordDocument {
-  const next = { ...document };
-  if (isEmpty(value) && field !== primaryField(type)) delete next[field];
-  else next[field] = value;
-  return next;
+  if (isEmpty(value) && field !== primaryField(type)) {
+    return Object.fromEntries(Object.entries(document).filter(([key]) => key !== field));
+  }
+  return { ...document, [field]: value };
 }
 
 export function itemTitle(item: Pick<ProposalItem, 'type' | 'document'>): string {
@@ -72,8 +72,7 @@ export function hasContent(item: ProposalItem): boolean {
   return (
     Object.values(item.document).some(
       (value) => !isEmpty(value) && !(typeof value === 'string' && value.trim() === ''),
-    ) ||
-    (item.versions?.length ?? 0) > 0
+    ) || (item.versions?.length ?? 0) > 0
   );
 }
 
@@ -106,11 +105,12 @@ export function rewriteLinks(
         document = setField(item.type, document, field.name, to ?? '');
         changed = true;
       } else if (field.kind === 'referenceList') {
-        const value = document[field.name];
-        if (Array.isArray(value) && value.includes(from)) {
+        const value: unknown = document[field.name];
+        if (Array.isArray(value) && (value as unknown[]).includes(from)) {
+          const ids = value as unknown[];
           const next = to
-            ? [...new Set(value.map((id) => (id === from ? to : id)))]
-            : value.filter((id) => id !== from);
+            ? [...new Set(ids.map((id) => (id === from ? to : id)))]
+            : ids.filter((id) => id !== from);
           document = setField(item.type, document, field.name, next);
           changed = true;
         }

@@ -1,18 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { PenLine, Trash2 } from 'lucide-react';
-import {
-  api,
-  isApiError,
-  useDrafts,
-  type ProposalItem,
-  type RecordType,
-} from '../../api';
+import { api, isApiError, useDrafts, type ProposalItem, type RecordType } from '../../api';
 import { Badge, Button, ConfirmDialog, Dialog, Notice } from '../../components';
 import { itemTitle, nextRef, removeItem, replaceItem } from '../../lib/proposal';
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
 import { groupLabel, groupsOf, primaryField } from '../../lib/recordSchema';
-import { RecordForm, fieldId, sectionId } from './RecordForm';
+import { fieldId, sectionId } from './fieldIds';
+import { RecordForm } from './RecordForm';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';
@@ -64,19 +59,19 @@ export function ProposalEditor({
 }: ProposalEditorProps) {
   const { nameOf, remember } = useProposalNames(items);
   const drafts = useDrafts();
-  const [open, setOpen] = useState<OpenRecord | null>(null);
+  const main = items.find((item) => item.ref === mainRef) ?? items[0];
+  // A focus target in a linked record opens that record's dialog right away.
+  const [open, setOpen] = useState<OpenRecord | null>(() => {
+    const target = focus?.ref ? items.find((item) => item.ref === focus.ref) : undefined;
+    return target && target.ref !== main?.ref ? { item: target, added: true } : null;
+  });
   const [removing, setRemoving] = useState<ProposalItem | null>(null);
   const [linkProblem, setLinkProblem] = useState<ReactNode>(null);
-  const main = items.find((item) => item.ref === mainRef) ?? items[0];
 
   useEffect(() => {
     if (!focus?.ref && !focus?.field) return;
     const target = items.find((item) => item.ref === focus.ref) ?? main;
-    if (!target) return;
-    if (target.ref !== main?.ref) {
-      setOpen({ item: target, added: true });
-      return;
-    }
+    if (!target || target.ref !== main?.ref) return;
     const field = focus.field ?? primaryField(target.type);
     const element = document.getElementById(fieldId(target.ref, field));
     element?.focus();
@@ -317,7 +312,9 @@ function LinkedRecordDialog({
 }: LinkedRecordDialogProps) {
   const [pending, setPending] = useState(open.item);
   const [nameError, setNameError] = useState<string | null>(null);
-  const current = open.added ? (items.find((item) => item.ref === open.item.ref) ?? pending) : pending;
+  const current = open.added
+    ? (items.find((item) => item.ref === open.item.ref) ?? pending)
+    : pending;
   const singular = typeLabel(current.type).toLowerCase();
   const isNew = current.action === 'create';
   const title = open.added
