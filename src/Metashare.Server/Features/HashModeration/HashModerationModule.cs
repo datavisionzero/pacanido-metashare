@@ -1,0 +1,57 @@
+using Metashare.Server.Features.Access;
+using Metashare.Server.Hosting;
+
+namespace Metashare.Server.Features.HashModeration;
+
+/// <summary>
+/// Web endpoints for confirming and reporting OSHash matches, the review of reported matches and hash blocks, and the
+/// cleanup after misuse (decision record 0016). The services hold every rule, so the Contribution API can reuse them.
+/// </summary>
+public sealed class HashModerationModule : IFeatureModule
+{
+    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<HashGuard>();
+        services.AddScoped<AssociationLifecycle>();
+        services.AddScoped<MatchService>();
+        services.AddScoped<HashReviewService>();
+        services.AddScoped<MisuseCleanupService>();
+    }
+
+    public void MapEndpoints(MetashareRoutes routes)
+    {
+        var versions = routes.Web.MapGroup("/records/{videoId}/versions/{versionId}");
+        versions.MapPost("/confirm", (string videoId, string versionId, ConfirmMatchRequest request, RequestActor current, MatchService service, CancellationToken ct) =>
+            service.ConfirmAsync(current.Require(), videoId, versionId, request, ct));
+        versions.MapPost("/reports", async (string videoId, string versionId, ReportMatchRequest request, RequestActor current, MatchService service, CancellationToken ct) =>
+        {
+            var result = await service.ReportAsync(current.Require(), videoId, versionId, request, ct);
+            return Results.Json(result, statusCode: result.Outcome == "created" ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        });
+
+        var own = routes.Web.MapGroup("/match-reports");
+        own.MapGet("", (RequestActor current, MatchService service, CancellationToken ct) => service.ListOwnReportsAsync(current.Require(), ct));
+        own.MapGet("/{id:guid}", (Guid id, RequestActor current, MatchService service, CancellationToken ct) => service.GetOwnReportAsync(current.Require(), id, ct));
+
+        var reports = routes.Web.MapGroup("/review/match-reports");
+        reports.MapGet("", (RequestActor current, HashReviewService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
+        reports.MapGet("/{associationId:long}", (long associationId, RequestActor current, HashReviewService service, CancellationToken ct) =>
+            service.GetAsync(current.Require(), associationId, ct));
+        reports.MapPost("/{associationId:long}/decide", (long associationId, DecideReportsRequest request, RequestActor current, HashReviewService service, CancellationToken ct) =>
+            service.DecideAsync(current.Require(), associationId, request, ct));
+
+        var blocks = routes.Web.MapGroup("/review/hash-blocks");
+        blocks.MapGet("", (bool? includeLifted, RequestActor current, HashReviewService service, CancellationToken ct) =>
+            service.ListBlocksAsync(current.Require(), includeLifted ?? false, ct));
+        blocks.MapPost("/{id:long}/lift", (long id, LiftBlockRequest request, RequestActor current, HashReviewService service, CancellationToken ct) =>
+            service.LiftAsync(current.Require(), id, request, ct));
+
+        var cleanup = routes.Web.MapGroup("/review/members/{username}/hash-contributions");
+        cleanup.MapGet("", (string username, DateTimeOffset? since, RequestActor current, MisuseCleanupService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), username, since, ct));
+        cleanup.MapPost("/preview", (string username, CleanupSelection request, RequestActor current, MisuseCleanupService service, CancellationToken ct) =>
+            service.PreviewAsync(current.Require(), username, request, ct));
+        cleanup.MapPost("/remove", (string username, CleanupRemoveRequest request, RequestActor current, MisuseCleanupService service, CancellationToken ct) =>
+            service.RemoveAsync(current.Require(), username, request, ct));
+    }
+}

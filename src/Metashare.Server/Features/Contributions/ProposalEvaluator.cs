@@ -22,10 +22,31 @@ public sealed record PreviewIssue(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null);
 
-/// <summary>A proposed file version and what publication will do with it: <c>new</c>, or <c>already_live</c> on this video.</summary>
-public sealed record ProposedVersionView(string Oshash, string? Label, long? FileSize, int? Width, int? Height, double? DurationSeconds, string Status);
+/// <summary>
+/// A file version of the proposal and what publication will do with it: <c>new</c>, <c>already_live</c> on this video,
+/// or <c>remove</c> for a published version the edit deletes (with its <c>versionId</c>).
+/// </summary>
+public sealed record ProposedVersionView(
+    string Oshash,
+    string? Label,
+    long? FileSize,
+    int? Width,
+    int? Height,
+    double? DurationSeconds,
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionId = null);
 
-/// <summary>One record of a comparison. <c>label</c> is <c>New</c> or <c>Edit</c>.</summary>
+/// <summary>What a proposal does beyond its field changes.</summary>
+public static class ProposalConsequences
+{
+    /// <summary>The edit removes the video's last valid version, so publication archives the video in the same transaction.</summary>
+    public const string ArchiveLastVersionLost = "archive_last_version_lost";
+}
+
+/// <summary>
+/// One record of a comparison. <c>label</c> is <c>New</c> or <c>Edit</c>. <c>consequence</c> names a final consequence
+/// such as <see cref="ProposalConsequences.ArchiveLastVersionLost"/>.
+/// </summary>
 public sealed record PreviewRecord(
     string Ref,
     string Type,
@@ -33,7 +54,8 @@ public sealed record PreviewRecord(
     string Label,
     string Title,
     IReadOnlyList<FieldChange> Changes,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ProposedVersionView>? Versions = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ProposedVersionView>? Versions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Consequence = null);
 
 /// <summary>
 /// A potential duplicate. For a published match <c>recordId</c>, <c>name</c> (its primary name), and
@@ -116,6 +138,15 @@ public sealed record EvaluatedProposal(
     /// <summary>Whether any flagged record carries a potential duplicate.</summary>
     public bool HasPotentialDuplicates => Duplicates.Count > 0;
 
+    /// <summary>The record IDs that publication would archive because they lose their last valid version.</summary>
+    public IReadOnlyList<string> ArchivedRefs =>
+        [.. Records.Where(r => r.Consequence == ProposalConsequences.ArchiveLastVersionLost).Select(r => r.Ref).Order(StringComparer.Ordinal)];
+
+    /// <summary>The kinds of action the proposal performs, for the review policy.</summary>
+    public IReadOnlyCollection<string> ActionKinds => ArchivedRefs.Count > 0
+        ? [ReviewActionKinds.CatalogEdit, ReviewActionKinds.LossOfLastValidVersion]
+        : [ReviewActionKinds.CatalogEdit];
+
     /// <summary>A digest of the outcome, comparison, duplicates, and conflicts. A preview token is valid only while it stays the same.</summary>
     public string ComparisonDigest()
     {
@@ -150,11 +181,16 @@ public sealed record EvaluatedProposal(
                 Details = new Dictionary<string, object?> { ["conflicts"] = Conflicts },
             };
         }
-        var hashes = Errors.Where(e => e.Code == ProposalEvaluator.HashConflict).ToList();
+        var hashes = Errors.Where(e => e.Code is ProposalEvaluator.HashConflict or HashModeration.HashGuard.Blocked or HashModeration.HashGuard.Reserved).ToList();
         if (hashes.Count > 0)
         {
-            throw new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict,
-                "An OSHash of this proposal already belongs to another video. The published match stays unchanged.")
+            var code = hashes[0].Code;
+            throw new MetashareException(ErrorKind.Conflict, code, code switch
+            {
+                HashModeration.HashGuard.Blocked => "An OSHash of this proposal is blocked as a known collision. It cannot be assigned while the block is active.",
+                HashModeration.HashGuard.Reserved => "An OSHash of this proposal is reserved for a file version of an archived video.",
+                _ => "An OSHash of this proposal already belongs to another video. The published match stays unchanged.",
+            })
             {
                 Details = new Dictionary<string, object?> { ["refs"] = hashes.Select(h => h.Ref).Distinct().ToList() },
             };
@@ -307,7 +343,7 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
             }
             var document = validated[item.Ref].Document;
             var changes = RecordComparison.Compare(before, document);
-            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 })
+            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 } && item.RemovedVersions is not { Count: > 0 })
             {
                 errors.Add(new PreviewIssue("no_changes", "This edit changes nothing. Change a field or remove the record from the proposal.", item.Ref));
             }
@@ -328,8 +364,10 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         await CheckUniqueNamesAsync(normalized, validated, editIds, errors, cancellationToken);
 
         // 6. File versions: hash rules and the first published match.
-        var versionViews = await CheckVersionsAsync(normalized, errors, cancellationToken);
-        records = [.. records.Select(r => versionViews.TryGetValue(r.Ref, out var v) ? r with { Versions = v } : r)];
+        var (versionViews, archived) = await CheckVersionsAsync(normalized, errors, cancellationToken);
+        records = [.. records.Select(r => versionViews.TryGetValue(r.Ref, out var v)
+            ? r with { Versions = v, Consequence = archived.Contains(r.Ref) ? ProposalConsequences.ArchiveLastVersionLost : null }
+            : r)];
 
         // 7. Potential duplicates against published records and other pending submissions.
         var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, cancellationToken);
@@ -384,10 +422,18 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
         }
     }
 
-    private async Task<Dictionary<string, IReadOnlyList<ProposedVersionView>>> CheckVersionsAsync(
+    /// <summary>
+    /// Checks new and deleted file versions: hash rules, duplicates within the proposal, the first published match,
+    /// blocks, reservations for archived videos, deleted versions that must be published versions of the edited video,
+    /// and the limit of versions per video after the whole operation. Returns the version views per record and the
+    /// edited videos that would lose their last valid version (a valid replacement in the same proposal keeps a video
+    /// published, and a video that never had a version stays published).
+    /// </summary>
+    private async Task<(Dictionary<string, IReadOnlyList<ProposedVersionView>> Views, IReadOnlySet<string> Archived)> CheckVersionsAsync(
         List<ProposalItem> items, List<PreviewIssue> errors, CancellationToken cancellationToken)
     {
         var result = new Dictionary<string, IReadOnlyList<ProposedVersionView>>(StringComparer.Ordinal);
+        var archived = new HashSet<string>(StringComparer.Ordinal);
         var parsed = new List<(ProposalItem Item, int Index, ProposedVersion Version)>();
         foreach (var item in items.Where(i => i.Versions is { Count: > 0 }))
         {
@@ -408,32 +454,64 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                 errors.Add(new PreviewIssue("duplicate_hash", "This OSHash appears more than once in the proposal. A file belongs to one version.", item.Ref, $"versions[{index}].oshash"));
             }
         }
-        if (parsed.Count == 0)
+        var removing = items.Where(i => i.Action == ProposalAction.Edit && i.Type == RecordType.Video && i.RemovedVersions is { Count: > 0 }).ToList();
+        if (parsed.Count == 0 && removing.Count == 0)
         {
-            return result;
+            return (result, archived);
         }
+
         var hashes = parsed.Select(p => p.Version.Oshash).Distinct().ToArray();
         var live = await db.Set<HashAssociationEntity>().AsNoTracking()
             .Where(a => a.Algorithm == OsHash.Algorithm && hashes.Contains(a.Hash) && a.State == AssociationStates.Live)
-            .ToDictionaryAsync(a => a.Hash, a => a.VideoId, StringComparer.Ordinal, cancellationToken);
-        var videoIds = items.Where(i => i.Action == ProposalAction.Edit && i.Versions is { Count: > 0 }).Select(i => i.Ref).ToArray();
-        var counts = await db.Set<VideoVersionEntity>().AsNoTracking()
+            .ToDictionaryAsync(a => a.Hash, a => (a.VideoId, a.VersionId), StringComparer.Ordinal, cancellationToken);
+        var ownerIds = live.Values.Select(v => v.VideoId).Distinct().ToArray();
+        var archivedOwners = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => ownerIds.Contains(r.Id) && r.State == RecordStates.Archived).Select(r => r.Id).ToListAsync(cancellationToken);
+        var blocked = await db.Set<HashModeration.HashBlockEntity>().AsNoTracking()
+            .Where(b => b.Algorithm == OsHash.Algorithm && b.LiftedAt == null && hashes.Contains(b.Hash))
+            .Select(b => b.Hash).ToListAsync(cancellationToken);
+        var videoIds = items.Where(i => i.Action == ProposalAction.Edit && (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }))
+            .Select(i => i.Ref).ToArray();
+        // Published versions of the edited videos with their live hashes. They are the valid versions of each video.
+        var published = await db.Set<VideoVersionEntity>().AsNoTracking()
             .Where(v => videoIds.Contains(v.VideoId) && v.State == VersionStates.Published)
-            .GroupBy(v => v.VideoId).Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Key, g => g.Count, StringComparer.Ordinal, cancellationToken);
-        foreach (var byItem in parsed.GroupBy(p => p.Item.Ref, StringComparer.Ordinal))
+            .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live),
+                v => new { v.VideoId, VersionId = v.Id }, a => new { a.VideoId, a.VersionId }, (v, a) => new { v, a.Hash })
+            .ToListAsync(cancellationToken);
+        var publishedByVideo = published.GroupBy(p => p.v.VideoId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(p => p.v.Id, p => (p.v, p.Hash), StringComparer.Ordinal), StringComparer.Ordinal);
+
+        foreach (var item in items.Where(i => (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }) && i.Type == RecordType.Video))
         {
             var views = new List<ProposedVersionView>();
+            var current = publishedByVideo.GetValueOrDefault(item.Ref) ?? [];
+            var removedIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < (item.RemovedVersions?.Count ?? 0); i++)
+            {
+                var id = item.RemovedVersions![i]!.GetValue<string>();
+                if (item.Action != ProposalAction.Edit || !current.TryGetValue(id, out var existing))
+                {
+                    errors.Add(new PreviewIssue("version_not_found", "This file version is not a published version of the video.", item.Ref, $"removedVersions[{i}]"));
+                    continue;
+                }
+                removedIds.Add(id);
+                views.Add(new ProposedVersionView(existing.Hash, existing.v.Label, existing.v.FileSize, existing.v.Width, existing.v.Height, existing.v.DurationSeconds, "remove", id));
+            }
             var added = 0;
-            foreach (var (item, index, version) in byItem)
+            foreach (var (_, index, version) in parsed.Where(p => p.Item.Ref == item.Ref))
             {
                 var status = "new";
-                if (live.TryGetValue(version.Oshash, out var videoId))
+                if (live.TryGetValue(version.Oshash, out var owner) && !(owner.VideoId == item.Ref && removedIds.Contains(owner.VersionId)))
                 {
-                    if (item.Action == ProposalAction.Edit && videoId == item.Ref)
+                    if (item.Action == ProposalAction.Edit && owner.VideoId == item.Ref)
                     {
                         // First published match wins: the identical association is reused without a new version.
                         status = "already_live";
+                    }
+                    else if (archivedOwners.Contains(owner.VideoId))
+                    {
+                        errors.Add(new PreviewIssue(HashModeration.HashGuard.Reserved,
+                            "This OSHash is reserved for a file version of an archived video. A Moderator or Administrator can move it with a reassignment.", item.Ref, $"versions[{index}].oshash"));
                     }
                     else
                     {
@@ -441,19 +519,28 @@ public sealed class ProposalEvaluator(MetashareDbContext db)
                             "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.", item.Ref, $"versions[{index}].oshash"));
                     }
                 }
+                else if (blocked.Contains(version.Oshash))
+                {
+                    errors.Add(new PreviewIssue(HashModeration.HashGuard.Blocked,
+                        "A Moderator blocked this OSHash as a known collision. It cannot be assigned while the block is active.", item.Ref, $"versions[{index}].oshash"));
+                }
                 if (status == "new")
                 {
                     added++;
                 }
                 views.Add(new ProposedVersionView(version.Oshash, version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds, status));
             }
-            if (counts.GetValueOrDefault(byItem.Key) + added > CatalogLimits.MaxVersionsPerVideo)
+            if (!VersionLimit.Fits(current.Count, added, removedIds.Count))
             {
-                errors.Add(new PreviewIssue("version_limit_reached", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.", byItem.Key, "versions"));
+                errors.Add(new PreviewIssue("version_limit_reached", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.", item.Ref, "versions"));
             }
-            result[byItem.Key] = views;
+            if (item.Action == ProposalAction.Edit && current.Count > 0 && current.Count - removedIds.Count + added == 0)
+            {
+                archived.Add(item.Ref);
+            }
+            result[item.Ref] = views;
         }
-        return result;
+        return (result, archived);
     }
 
     /// <summary>The names an item introduces: all names of a new record, and new or renamed names of an edit.</summary>

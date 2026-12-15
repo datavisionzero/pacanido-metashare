@@ -34,6 +34,19 @@ public sealed record ProposedVersion(string Oshash, string? Label, long? FileSiz
     }
 }
 
+/// <summary>The limit of published file versions per video, shared by every operation that adds versions.</summary>
+public static class VersionLimit
+{
+    public const int Maximum = CatalogLimits.MaxVersionsPerVideo;
+
+    /// <summary>
+    /// Whether an operation leaves a video within the limit: <paramref name="published"/> versions now, plus the
+    /// versions it adds, minus those it removes in the same operation. Confirming an existing match adds nothing and
+    /// always fits.
+    /// </summary>
+    public static bool Fits(int published, int added, int removed = 0) => published - removed + added <= Maximum;
+}
+
 /// <summary>
 /// Validation of file versions, shared by standalone additions and versions inside proposals: exactly one valid
 /// OSHash (16 lowercase hexadecimal digits, never converted), a label of at most 100 characters, and optional
@@ -66,9 +79,25 @@ public static class VersionRules
         {
             issues.Add(new DocumentIssue("length", $"Use at most {CatalogLimits.VersionLabelMaxLength:D} characters for the version label.", "label"));
         }
+        issues.AddRange(ValidateDetails(fileSize, width, height, durationSeconds));
+        return (new ProposedVersion(hash ?? "", trimmed, fileSize, width, height, durationSeconds), issues);
+    }
+
+    /// <summary>
+    /// Checks the optional technical details of a version: a positive file size of at least the OSHash minimum, a
+    /// positive width and height, and a positive finite duration. Shared by new versions and confirmations.
+    /// </summary>
+    public static IReadOnlyList<DocumentIssue> ValidateDetails(long? fileSize, int? width, int? height, double? durationSeconds)
+    {
+        var issues = new List<DocumentIssue>();
         if (fileSize is { } size && size is < 1 or > MaxFileSize)
         {
             issues.Add(new DocumentIssue("out_of_range", "Enter the file size as a positive number of bytes.", "fileSize"));
+        }
+        else if (fileSize is { } small && small < OsHash.MinimumFileSize)
+        {
+            issues.Add(new DocumentIssue("file_too_small",
+                $"An OSHash needs a file of at least {OsHash.MinimumFileSize:N0} bytes. Check the file size.", "fileSize"));
         }
         if (width is { } w && w is < 1 or > MaxDimension)
         {
@@ -82,7 +111,7 @@ public static class VersionRules
         {
             issues.Add(new DocumentIssue("out_of_range", "Enter the duration as a positive number of seconds.", "durationSeconds"));
         }
-        return (new ProposedVersion(hash ?? "", trimmed, fileSize, width, height, durationSeconds), issues);
+        return issues;
     }
 
     /// <summary>Checks a version object of a proposal. Field paths are relative to the version.</summary>

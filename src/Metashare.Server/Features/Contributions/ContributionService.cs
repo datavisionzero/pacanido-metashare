@@ -139,10 +139,7 @@ public sealed class ContributionService(
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
         var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft)), cancellationToken);
-        if (route.Kind != ReviewRouteKind.PublishDirectly)
-        {
-            route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses, evaluation.HasPotentialDuplicates));
-        }
+        (route, evaluation) = FinalRoute(route, evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
             : null;
@@ -156,10 +153,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), null, cancellationToken);
-        if (route.Kind != ReviewRouteKind.PublishDirectly)
-        {
-            route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, false, evaluation.HasPotentialDuplicates));
-        }
+        (route, evaluation) = FinalRoute(route, evaluation, actor.Role, snapshot, reusesWork: false);
         return await WithRouteAsync(ViewOf(evaluation, null), route, actor.MemberId, cancellationToken);
     }
 
@@ -198,7 +192,8 @@ public sealed class ContributionService(
             ? TokenProtector.Protect(RevisionPayload(submission.Id, submission.CurrentRevision, actor.MemberId, evaluation.ComparisonDigest()))
             : null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(
-            submission, actor.Role, await settings.GetAsync(cancellationToken), authorRestricted: false, evaluation.HasPotentialDuplicates));
+            submission, actor.Role, await settings.GetAsync(cancellationToken), authorRestricted: false, evaluation.HasPotentialDuplicates,
+            actionKinds: evaluation.ActionKinds));
         return await WithRouteAsync(ViewOf(evaluation, token), route, actor.MemberId, cancellationToken);
     }
 
@@ -261,7 +256,8 @@ public sealed class ContributionService(
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submission.Id).ExecuteDeleteAsync(cancellationToken);
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
         await locks.SetAsync(submission.Id, editIds, cancellationToken);
-        var route = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates));
+        var route = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(
+            submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates, actionKinds: evaluation.ActionKinds));
         await policy.ApplyAcceptedRouteAsync(submission, route, cancellationToken);
         await policy.NotifyReviewersAsync(submission, revised: true, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -370,12 +366,26 @@ public sealed class ContributionService(
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
         var items = views.Proposal(submission).Select(i => new ProposalItemInput(
             i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
-            i.Versions?.DeepClone().AsArray(), i.Explanation)).ToList();
+            i.Versions?.DeepClone().AsArray(), i.Explanation, i.RemovedVersions?.DeepClone().AsArray())).ToList();
         return await drafts.CreateCopyAsync(actor, items, submission.Id, cancellationToken);
     }
 
     private static string OutcomeOf(ReviewRoute route) =>
         route.Kind == ReviewRouteKind.PublishDirectly ? ProposalOutcomes.PublishNow : ProposalOutcomes.SubmitForReview;
+
+    /// <summary>
+    /// The route of a new proposal after its evaluation: potential duplicates can rule out the timer, and actions that
+    /// need a decision, such as removing a video's last valid version, can rule out direct publication. The
+    /// evaluation's outcome follows the final route, so the preview digest matches what submission will do.
+    /// </summary>
+    private static (ReviewRoute Route, EvaluatedProposal Evaluation) FinalRoute(
+        ReviewRoute route, EvaluatedProposal evaluation, Role role, ShareSettingsSnapshot snapshot, bool reusesWork)
+    {
+        var final = route.Kind != ReviewRouteKind.PublishDirectly || evaluation.ActionKinds.Count > 1
+            ? ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(role, snapshot, reusesWork, evaluation.HasPotentialDuplicates, evaluation.ActionKinds))
+            : route;
+        return (final, evaluation with { Outcome = OutcomeOf(final) });
+    }
 
     /// <summary>Adds the route and, when a manual decision has nobody to make it, a warning that offers to keep a draft.</summary>
     private async Task<PreviewView> WithRouteAsync(PreviewView view, ReviewRoute route, Guid authorId, CancellationToken cancellationToken)
@@ -417,6 +427,16 @@ public sealed class ContributionService(
                 throw PreviewOutdated();
             }
             await timers.CancelAsync(SubmissionTimers.Subject(draft.Id), [SubmissionTimers.DraftReminder, SubmissionTimers.DraftDeletion], cancellationToken);
+        }
+
+        if (outcome == ProposalOutcomes.PublishNow && items.Any(i => i.RemovedVersions is { Count: > 0 }))
+        {
+            // Deleting versions can remove a video's last valid version, which only a Moderator or Administrator may
+            // carry out directly. Evaluate under the row locks first; anyone else's proposal goes to manual review.
+            await locks.LockRowsAsync(EditIds(items), cancellationToken);
+            var early = await evaluator.EvaluateAsync(items, outcome, options, cancellationToken);
+            route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(current.Role, snapshot, reuses, early.HasPotentialDuplicates, early.ActionKinds));
+            outcome = OutcomeOf(route);
         }
 
         if (outcome == ProposalOutcomes.PublishNow)
@@ -475,7 +495,8 @@ public sealed class ContributionService(
         // All locks are acquired together or not at all. The record rows are locked above, so a competing submission
         // waits and then sees these locks; the primary key on record_locks is the last line of defense.
         await locks.SetAsync(submission.Id, editIds, cancellationToken);
-        var queued = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates));
+        var queued = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(
+            submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates, actionKinds: evaluation.ActionKinds));
         await policy.ApplyAcceptedRouteAsync(submission, queued, cancellationToken);
         await policy.NotifyReviewersAsync(submission, revised: false, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

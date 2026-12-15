@@ -30,7 +30,11 @@ public sealed class HomeService(MetashareDbContext db, TimeProvider clock, Catal
             .Select(g => new { Type = g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Type, g => g.Count, cancellationToken);
         int Count(RecordType type) => counts.GetValueOrDefault(type.ToWire());
-        var versions = await db.Set<HashAssociationEntity>().CountAsync(a => a.State == AssociationStates.Live, cancellationToken);
+        // Hashes of archived videos stay reserved but are no longer part of the published catalog.
+        var versions = await db.Set<HashAssociationEntity>()
+            .Where(a => a.State == AssociationStates.Live)
+            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published), a => a.VideoId, r => r.Id, (a, _) => a)
+            .CountAsync(cancellationToken);
         var members = await db.Set<MemberEntity>().CountAsync(m => m.Status == MemberStatus.Active, cancellationToken);
 
         var recent = await db.Set<RecordEntity>().AsNoTracking()

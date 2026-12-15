@@ -15,12 +15,15 @@ public sealed record AddVersionRequest(string? Oshash, string? Label, long? File
 public sealed record AddVersionResult(string Outcome, VersionView Version);
 
 /// <summary>
-/// Standalone file versions. A Contributor or above adds a version with a new, valid OSHash to a published video. It
-/// goes live at once under the same video ID, also while the video is locked by an open submission, and never changes
-/// the video's metadata revision. The video row lock serializes additions per video for the version limit; the
-/// unique index on live hashes guarantees one association per OSHash across concurrent additions.
+/// Standalone file versions. A Contributor or above adds a version with a new, valid, unblocked OSHash to a published
+/// video. It goes live at once under the same video ID, also while the video is locked by an open submission, and
+/// never changes the video's metadata revision. The video row lock serializes additions per video for the version
+/// limit; the hash lock serializes the addition with blocks of the same hash; the unique index on live hashes
+/// guarantees one association per OSHash across concurrent additions. A hash reserved for an archived video is
+/// refused with <c>hash_reserved</c>.
 /// </summary>
-public sealed class VersionService(MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck)
+public sealed class VersionService(
+    MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck, HashModeration.HashGuard hashes)
 {
     public const int VersionIdLength = 10;
 
@@ -54,12 +57,18 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
         {
             throw CatalogReadService.RecordNotFound();
         }
+        await hashes.LockAsync([input.Oshash!], cancellationToken);
+        // An existing match stays confirmable at the limit: repeating it returns the version before any count check.
         if (await ExistingAsync(videoId, input.Oshash!, minimum, cancellationToken) is { } existing)
         {
             return existing;
         }
+        if ((await hashes.BlockedAmongAsync([input.Oshash!], cancellationToken)).Count > 0)
+        {
+            throw HashModeration.HashGuard.BlockedError();
+        }
         var count = await db.Set<VideoVersionEntity>().CountAsync(v => v.VideoId == videoId && v.State == VersionStates.Published, cancellationToken);
-        if (count >= CatalogLimits.MaxVersionsPerVideo)
+        if (!VersionLimit.Fits(count, 1))
         {
             throw new MetashareException(ErrorKind.Conflict, "version_limit_reached",
                 $"This video already has {CatalogLimits.MaxVersionsPerVideo} file versions, the most a video can have.")
@@ -92,7 +101,6 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
             State = AssociationStates.Live,
             SuppliedBy = actor.MemberId,
             SupplierRole = current.Role,
-            ConfirmationCount = 0,
             CreatedAt = now,
         };
         db.Add(association);
@@ -114,11 +122,13 @@ public sealed class VersionService(MetashareDbContext db, TimeProvider clock, Ca
         }
         if (association.VideoId != videoId)
         {
-            throw HashConflict();
+            var owner = await db.Set<RecordEntity>().AsNoTracking().Where(r => r.Id == association.VideoId).Select(r => r.State).SingleAsync(cancellationToken);
+            throw owner == RecordStates.Archived ? HashModeration.HashGuard.ReservedError() : HashConflict();
         }
         var version = await db.Set<VideoVersionEntity>().AsNoTracking()
             .SingleAsync(v => v.VideoId == association.VideoId && v.Id == association.VersionId, cancellationToken);
-        return new AddVersionResult("exists", CatalogReadService.VersionViewOf(new LiveVersion(version, association), minimum));
+        var confirmations = (await queries.ConfirmationCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
+        return new AddVersionResult("exists", CatalogReadService.VersionViewOf(new LiveVersion(version, association, confirmations), minimum));
     }
 
     private static AddVersionRequest Validate(AddVersionRequest request)

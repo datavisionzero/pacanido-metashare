@@ -26,6 +26,10 @@ public static class NotificationKinds
     public const string DraftDeletionReminder = "draft_deletion_reminder";
     public const string SubmissionDeletionReminder = "submission_deletion_reminder";
 
+    // For members who reported an incorrect OSHash match.
+    public const string HashReportDecided = "hash_report_decided";
+    public const string HashReportClosed = "hash_report_closed";
+
     // For Moderators and Administrators.
     public const string ReviewSubmitted = "review_submitted";
     public const string ReviewRevised = "review_revised";
@@ -47,6 +51,9 @@ public static class NotificationSubjects
 
     public const string Document = "document";
 
+    /// <summary>The reporter's view of their own report of an incorrect match.</summary>
+    public const string HashReport = "hash_report";
+
     /// <summary>The path in the web app a notification opens, or null when it has no subject.</summary>
     public static string? Link(string? subjectType, string? subjectId) => (subjectType, subjectId) switch
     {
@@ -54,6 +61,7 @@ public static class NotificationSubjects
         (Review, { } id) => $"/review/submissions/{id}",
         (Draft, { } id) => $"/contributions/drafts/{id}",
         (Document, { } id) => $"/documents/{id}",
+        (HashReport, { } id) => $"/contributions/match-reports/{id}",
         _ => null,
     };
 }

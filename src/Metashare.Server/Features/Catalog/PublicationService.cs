@@ -24,13 +24,24 @@ public sealed record PublicationAttribution(
 /// The single write path of the published catalog (decision record 0002). Inside the caller's transaction it locks
 /// the edited record rows, re-evaluates the whole proposal against the latest state, maps temporary references to
 /// new record IDs, writes documents, revisions, and the derived <c>record_names</c> and <c>record_links</c> rows,
-/// publishes proposed file versions (reusing an identical association that went live meanwhile), checks the source
-/// document size of every affected video, and releases the submission's locks. Unique indexes are the last line of
-/// defense.
+/// deletes and publishes file versions (reusing an identical association that went live meanwhile, rechecking hash
+/// blocks under the hash locks), archives a video that lost its last valid version in the same transaction, checks
+/// the source document size of every affected video, and releases the submission's locks. Unique indexes are the last
+/// line of defense.
 /// </summary>
 public sealed class PublicationService(
-    MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, RecordLockService locks, CatalogQueries queries, OpenSubmissionRecheck recheck)
+    MetashareDbContext db,
+    TimeProvider clock,
+    ProposalEvaluator evaluator,
+    RecordLockService locks,
+    CatalogQueries queries,
+    OpenSubmissionRecheck recheck,
+    HashModeration.HashGuard hashes,
+    HashModeration.AssociationLifecycle associations)
 {
+    /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
+    public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
+
     public const int RecordIdLength = 16;
 
     /// <summary>
@@ -129,8 +140,12 @@ public sealed class PublicationService(
                 "A published record of this type already uses one of these names. Names are unique regardless of case.");
         }
 
-        await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
+        var liveBefore = await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
         await CheckSourceSizesAsync(written.Select(w => (w.Record, w.Document, w.Before, w.Item)).ToList(), ids, cancellationToken);
+
+        // A video without any valid version left is archived in this transaction. The evaluation under the row locks
+        // predicted it, and the decision covered it (a Moderator's own direct publication or a manual review).
+        await associations.ArchiveLostAsync(liveBefore, LastVersionRemovedReason, attribution.ReviewerId ?? attribution.AuthorId, attribution.SubmissionId, cancellationToken);
 
         if (attribution.SubmissionId is { } submissionId)
         {
@@ -145,13 +160,42 @@ public sealed class PublicationService(
     }
 
     /// <summary>
-    /// Publishes proposed versions with the proposal. An identical association that went live on the same video in
-    /// the meantime is reused without a new version or confirmation; a hash live elsewhere was rejected by the
-    /// evaluation. The unique index on live hashes decides a race with a standalone addition.
+    /// Deletes and publishes versions with the proposal. Hash locks serialize this with blocks and other assignments;
+    /// a block that became active meanwhile stops the whole publication. Deleted versions end first, so a hash can
+    /// move to a new version in the same proposal. An identical association that went live on the same video in the
+    /// meantime is reused without a new version or confirmation; a hash live elsewhere was rejected by the evaluation,
+    /// and the unique index on live hashes decides a race with a standalone addition. Returns the valid versions per
+    /// edited video before the change, for the archival check.
     /// </summary>
-    private async Task PublishVersionsAsync(EvaluatedProposal evaluation, Dictionary<string, string> ids, PublicationAttribution attribution, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, int>> PublishVersionsAsync(
+        EvaluatedProposal evaluation, Dictionary<string, string> ids, PublicationAttribution attribution, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        foreach (var record in evaluation.Records.Where(r => r.Versions is { Count: > 0 }))
+        var withVersions = evaluation.Records.Where(r => r.Versions is { Count: > 0 }).ToList();
+        if (withVersions.Count == 0)
+        {
+            return [];
+        }
+        var added = withVersions.SelectMany(r => r.Versions!).Where(v => v.Status == "new").Select(v => v.Oshash).ToList();
+        var removed = withVersions.SelectMany(r => r.Versions!).Where(v => v.Status == "remove").Select(v => v.Oshash).ToList();
+        await hashes.LockAsync(added.Concat(removed), cancellationToken);
+        if ((await hashes.BlockedAmongAsync(added, cancellationToken)).Count > 0)
+        {
+            throw new MetashareException(ErrorKind.Conflict, HashModeration.HashGuard.Blocked,
+                "An OSHash of this proposal was blocked as a known collision in the meantime. Nothing was published.");
+        }
+        var edited = withVersions.Where(r => r.Action == ProposalAction.Edit.ToWire()).Select(r => r.Ref).ToArray();
+        var liveBefore = await hashes.LiveCountsAsync(edited, cancellationToken);
+
+        foreach (var record in withVersions.Where(r => r.Versions!.Any(v => v.Status == "remove")))
+        {
+            var versionIds = record.Versions!.Where(v => v.Status == "remove").Select(v => v.VersionId!).ToArray();
+            var ending = await db.Set<HashAssociationEntity>()
+                .Where(a => a.VideoId == record.Ref && versionIds.Contains(a.VersionId) && a.State == AssociationStates.Live)
+                .ToListAsync(cancellationToken);
+            await associations.EndAsync(ending, AssociationEndKinds.Removed, attribution.ReviewerId ?? attribution.AuthorId, null, cancellationToken);
+        }
+
+        foreach (var record in withVersions)
         {
             foreach (var proposed in record.Versions!.Where(v => v.Status == "new"))
             {
@@ -178,7 +222,6 @@ public sealed class PublicationService(
                     State = AssociationStates.Live,
                     SuppliedBy = attribution.AuthorId,
                     SupplierRole = attribution.AuthorRole,
-                    ConfirmationCount = 0,
                     CreatedAt = now,
                 });
             }
@@ -192,6 +235,7 @@ public sealed class PublicationService(
             throw new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict,
                 "An OSHash of this proposal went live on another video in the meantime. The published match stays unchanged.");
         }
+        return liveBefore;
     }
 
     /// <summary>

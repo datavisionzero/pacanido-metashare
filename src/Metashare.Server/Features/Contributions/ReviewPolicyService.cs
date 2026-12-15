@@ -40,7 +40,8 @@ public sealed class ReviewPolicyService(
         LockedSettings.ReadAsync(db, Settings, cancellationToken);
 
     /// <summary>The policy input of a new proposal by <paramref name="authorRole"/>.</summary>
-    public static ReviewPolicyInput NewProposalInput(Role authorRole, ShareSettingsSnapshot settings, bool reusesWork, bool hasDuplicates = false) => new(
+    public static ReviewPolicyInput NewProposalInput(
+        Role authorRole, ShareSettingsSnapshot settings, bool reusesWork, bool hasDuplicates = false, IReadOnlyCollection<string>? actionKinds = null) => new(
         ReviewSubject.NewProposal,
         authorRole,
         settings.Get(ShareSettings.DirectPublicationForTrustedRoles),
@@ -49,10 +50,12 @@ public sealed class ReviewPolicyService(
         HasPotentialDuplicates: hasDuplicates,
         AllowAutomaticApprovalWithDuplicates: settings.Get(ShareSettings.AutomaticApprovalWithDuplicates),
         StickyRequirement: reusesWork ? ReviewReasons.ResubmittedWork : null,
-        ActionKinds: [ReviewActionKinds.CatalogEdit]);
+        ActionKinds: actionKinds ?? [ReviewActionKinds.CatalogEdit]);
 
     /// <summary>The policy input of a queued submission under the current settings and author state.</summary>
-    public static ReviewPolicyInput QueuedInput(SubmissionEntity submission, Role authorRole, ShareSettingsSnapshot settings, bool authorRestricted, bool hasDuplicates, bool hasConflicts = false) => new(
+    public static ReviewPolicyInput QueuedInput(
+        SubmissionEntity submission, Role authorRole, ShareSettingsSnapshot settings, bool authorRestricted, bool hasDuplicates, bool hasConflicts = false,
+        IReadOnlyCollection<string>? actionKinds = null) => new(
         ReviewSubject.QueuedWork,
         authorRole,
         settings.Get(ShareSettings.DirectPublicationForTrustedRoles),
@@ -64,7 +67,7 @@ public sealed class ReviewPolicyService(
         StickyRequirement: submission.ManualReviewRequirement,
         HasUnresolvedConflicts: hasConflicts,
         AuthorRestricted: authorRestricted,
-        ActionKinds: [ReviewActionKinds.CatalogEdit]);
+        ActionKinds: actionKinds ?? [ReviewActionKinds.CatalogEdit]);
 
     /// <summary>
     /// Whether any write check or access restriction currently blocks the member, including an inactive account.

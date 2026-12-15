@@ -100,7 +100,10 @@ public sealed class AutomaticApprovalHandler(
             {
                 return ScheduledActionOutcome.Obsolete;
             }
-            await recheck.FlagAsync(reloaded, [new ReviewIssue(ex.Code, ex.Message)], cancellationToken);
+            var issue = ex.Code == ReviewService.ConsequenceChanged
+                ? ReviewService.ConsequenceIssue((IReadOnlyList<string>)ex.Details!["archivedRecordIds"]!)
+                : new ReviewIssue(ex.Code, ex.Message);
+            await recheck.FlagAsync(reloaded, [issue], cancellationToken);
             return ScheduledActionOutcome.Done;
         }
     }
