@@ -164,7 +164,7 @@ public sealed class WriteGuardAndCatalogTests(PostgresFixture postgres)
         Assert.Equal(("exists", added.Version.Id, 0, "exact"), (repeat!.Outcome, repeat.Version.Id, repeat.Version.Confirmations, repeat.Version.Confidence));
         Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM video_versions"));
         Assert.Equal(1L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM hash_associations"));
-        Assert.Equal(0, await DatabaseSnapshot.ScalarAsync<int>(share.Database, "SELECT confirmation_count FROM hash_associations"));
+        Assert.Equal(0, await DatabaseSnapshot.ScalarAsync<int>(share.Database, "SELECT count(*)::int FROM hash_confirmations WHERE removed_at IS NULL"));
         Assert.Null(repeat.Version.Label);
     }
 
