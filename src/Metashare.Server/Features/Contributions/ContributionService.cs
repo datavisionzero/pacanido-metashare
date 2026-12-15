@@ -372,7 +372,7 @@ public sealed class ContributionService(
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
         var items = views.Proposal(submission).Select(i => new ProposalItemInput(
             i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
-            i.Versions?.DeepClone().AsArray(), i.Explanation, i.RemovedVersions?.DeepClone().AsArray())).ToList();
+            i.Versions?.DeepClone().AsArray(), i.Explanation, i.RemovedVersions?.DeepClone().AsArray(), i.VersionCorrections?.DeepClone().AsArray())).ToList();
         var context = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
             .Where(r => r.SubmissionId == submission.Id && r.Revision == submission.CurrentRevision)
             .Select(r => new { r.ProfileId, r.ProfileRevision }).SingleAsync(cancellationToken);

@@ -64,7 +64,7 @@ public sealed class HistoryTimers(MetashareDbContext db, ScheduledActionSchedule
 }
 
 /// <summary>
-/// Expires one revision: removes its document, publication kind, and submission link, and keeps the record ID, the
+/// Expires one revision: removes its document, publication kind, version changes, and submission link, and keeps the record ID, the
 /// revision number, who made the change, and when. It reads the record row <c>FOR SHARE</c>, so it waits for a
 /// publication in progress and never expires a revision that is current. A restoration holds the revision row
 /// <c>FOR SHARE</c> while it publishes, so the update waits for it. A revision that is still the base of an open
@@ -99,7 +99,7 @@ public sealed class RevisionExpiryHandler(TimeProvider clock) : IScheduledAction
         }
         var updated = await db.Database.ExecuteSqlAsync($"""
             UPDATE record_revisions
-            SET document = NULL, kind = NULL, submission_id = NULL, submission_revision = NULL, expired_at = {now}
+            SET document = NULL, kind = NULL, submission_id = NULL, submission_revision = NULL, version_changes = NULL, expired_at = {now}
             WHERE record_id = {action.SubjectId} AND revision = {revision} AND expired_at IS NULL
             """, cancellationToken);
         return updated == 1 ? ScheduledActionOutcome.Done : ScheduledActionOutcome.Obsolete;

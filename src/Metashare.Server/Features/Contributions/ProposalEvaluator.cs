@@ -27,7 +27,10 @@ public sealed record PreviewIssue(
 
 /// <summary>
 /// A file version of the proposal and what publication will do with it: <c>new</c>, <c>already_live</c> on this video,
-/// or <c>remove</c> for a published version the edit deletes (with its <c>versionId</c>).
+/// <c>remove</c> for a published version the edit deletes, or <c>correct</c> for a published version whose label or
+/// technical details the edit corrects (both with its <c>versionId</c>). For a correction the values are the proposed
+/// ones, <c>published</c> holds the published values, and <c>changedFields</c> names what changes (<c>label</c>,
+/// <c>fileSize</c>, <c>resolution</c>, <c>durationSeconds</c>).
 /// </summary>
 public sealed record ProposedVersionView(
     string Oshash,
@@ -37,7 +40,24 @@ public sealed record ProposedVersionView(
     int? Height,
     double? DurationSeconds,
     string Status,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VersionDetailsView? Published = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? ChangedFields = null);
+
+/// <summary>The published label and technical details of a file version.</summary>
+public sealed record VersionDetailsView(string? Label, long? FileSize, int? Width, int? Height, double? DurationSeconds)
+{
+    public static VersionDetailsView Of(VersionValues values) => new(values.Label, values.FileSize, values.Width, values.Height, values.DurationSeconds);
+}
+
+/// <summary>The statuses of <see cref="ProposedVersionView"/>.</summary>
+public static class ProposedVersionStatuses
+{
+    public const string New = "new";
+    public const string AlreadyLive = "already_live";
+    public const string Remove = "remove";
+    public const string Correct = "correct";
+}
 
 /// <summary>What a proposal does beyond its field changes.</summary>
 public static class ProposalConsequences
@@ -127,8 +147,11 @@ public sealed record EvaluationOptions(
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
 
-/// <summary>The merge of one edited record with the latest published state.</summary>
-public sealed record CatalogMerge(string Ref, int BaseRevision, int CurrentRevision, JsonObject Merged, IReadOnlyList<MergeConflict> Conflicts);
+/// <summary>
+/// The merge of one edited record with the latest published state. <c>Corrections</c> are the item's version
+/// corrections merged with the published versions and rebased on them (null when none remain).
+/// </summary>
+public sealed record CatalogMerge(string Ref, int BaseRevision, int CurrentRevision, JsonObject Merged, IReadOnlyList<MergeConflict> Conflicts, JsonArray? Corrections = null);
 
 /// <summary>
 /// The evaluation of a proposal against the current catalog: the comparison per record, validation errors and
@@ -262,6 +285,8 @@ public sealed class ProposalEvaluator(
     /// <summary>
     /// Merges every edited record whose base revision is outdated with the latest published record. The base is the
     /// draft's comparison data, else the stored revision, else unavailable (every differing value needs a decision).
+    /// Version corrections merge with the published versions whatever the revision, because confirmations and report
+    /// decisions change versions without a new revision of the video.
     /// </summary>
     public async Task<IReadOnlyList<CatalogMerge>> MergeWithCatalogAsync(
         IReadOnlyList<ProposalItem> items, IReadOnlyDictionary<string, DraftBase>? bases, IReadOnlyList<MergeResolution>? resolutions, CancellationToken cancellationToken)
@@ -271,13 +296,29 @@ public sealed class ProposalEvaluator(
         var current = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => ids.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
+        var versions = await VersionValuesAsync(edits.Where(i => i.VersionCorrections is { Count: > 0 }).Select(i => i.Ref).ToArray(), cancellationToken);
         var result = new List<CatalogMerge>();
         foreach (var item in edits)
         {
             var expectedState = item.Action == ProposalAction.Reactivate ? RecordStates.Archived : RecordStates.Published;
             if (!current.TryGetValue(item.Ref, out var record) || record.State != expectedState || record.Type != item.Type.ToWire()
-                || item.BaseRevision is not { } baseRevision || baseRevision == record.Revision)
+                || item.BaseRevision is not { } baseRevision)
             {
+                continue;
+            }
+            var conflicts = new List<MergeConflict>();
+            var corrections = item.VersionCorrections;
+            if (item.VersionCorrections is { Count: > 0 } raw)
+            {
+                corrections = MergeCorrections(item.Ref, raw, versions, resolutions, conflicts);
+            }
+            var correctionsChanged = !JsonNode.DeepEquals(corrections, item.VersionCorrections);
+            if (baseRevision == record.Revision)
+            {
+                if (correctionsChanged || conflicts.Count > 0)
+                {
+                    result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, item.Document, conflicts, corrections));
+                }
                 continue;
             }
             MergeBase mergeBase;
@@ -293,10 +334,56 @@ public sealed class ProposalEvaluator(
                 mergeBase = stored is null ? MergeBase.Unavailable : MergeBase.Full(JsonNode.Parse(stored)!.AsObject());
             }
             var outcome = RecordMerge.Merge(item.Type, item.Ref, mergeBase, item.Document, JsonNode.Parse(record.Document)!.AsObject(), resolutions);
-            result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, outcome.Merged, outcome.Conflicts));
+            result.Add(new CatalogMerge(item.Ref, baseRevision, record.Revision, outcome.Merged, [.. outcome.Conflicts, .. conflicts], corrections));
         }
         return result;
     }
+
+    /// <summary>
+    /// Merges each valid correction with its published version (<see cref="VersionCorrections.Merge"/>). A correction
+    /// that is invalid or names a version the video never had stays as written, for the validation to report.
+    /// Returns the rebased corrections, or null when none remains.
+    /// </summary>
+    private static JsonArray? MergeCorrections(
+        string reference, JsonArray raw, IReadOnlyDictionary<(string VideoId, string VersionId), (bool Published, VersionValues Values)> versions,
+        IReadOnlyList<MergeResolution>? resolutions, List<MergeConflict> conflicts)
+    {
+        var merged = new JsonArray();
+        foreach (var node in raw)
+        {
+            var correction = VersionCorrections.TryParse(node);
+            if (correction is null || !versions.TryGetValue((reference, correction.VersionId), out var version))
+            {
+                merged.Add(node?.DeepClone());
+                continue;
+            }
+            var outcome = VersionCorrections.Merge(reference, correction, version.Published ? version.Values : null, resolutions);
+            conflicts.AddRange(outcome.Conflicts);
+            if (outcome.Correction is { } kept)
+            {
+                merged.Add(kept.ToJson());
+            }
+        }
+        return merged.Count == 0 ? null : merged;
+    }
+
+    /// <summary>
+    /// Every version the videos ever had, with whether it is still a published (valid) version and its current values.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<(string VideoId, string VersionId), (bool Published, VersionValues Values)>> VersionValuesAsync(
+        IReadOnlyCollection<string> videoIds, CancellationToken cancellationToken)
+    {
+        if (videoIds.Count == 0)
+        {
+            return new Dictionary<(string, string), (bool, VersionValues)>();
+        }
+        var ids = videoIds.ToArray();
+        var rows = await db.Set<VideoVersionEntity>().AsNoTracking().Where(v => ids.Contains(v.VideoId)).ToListAsync(cancellationToken);
+        return rows.ToDictionary(v => (v.VideoId, v.Id), v => (v.State == VersionStates.Published, ValuesOf(v)));
+    }
+
+    public static VersionValues ValuesOf(VideoVersionEntity version) =>
+        new(version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds);
 
     public async Task<EvaluatedProposal> EvaluateAsync(
         IReadOnlyList<ProposalItem> input, string outcome, EvaluationOptions? options, CancellationToken cancellationToken)
@@ -325,7 +412,9 @@ public sealed class ProposalEvaluator(
                 ? "The version this edit started from is no longer available. Choose the value to keep."
                 : "This value was also changed in the published catalog. Choose the value to keep.", conflict.Ref, conflict.Field));
         }
-        var items = input.Select(i => merges.TryGetValue(i.Ref, out var m) ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision } : i).ToList();
+        var items = input.Select(i => merges.TryGetValue(i.Ref, out var m)
+            ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision, VersionCorrections = m.Corrections }
+            : i).ToList();
 
         // 2. Validate every document on its own against the active profile. An edit sees the published document, so a
         //    deprecated code the record already holds may stay. Values written under another profile ID are never
@@ -462,7 +551,8 @@ public sealed class ProposalEvaluator(
             }
             var document = validated[item.Ref].Document;
             var changes = RecordComparison.Compare(before, document);
-            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 } && item.RemovedVersions is not { Count: > 0 })
+            if (item.Action == ProposalAction.Edit && before is not null && changes.Count == 0 && item.Versions is not { Count: > 0 } && item.RemovedVersions is not { Count: > 0 }
+                && item.VersionCorrections is not { Count: > 0 })
             {
                 errors.Add(new PreviewIssue("no_changes", "This edit changes nothing. Change a field or remove the record from the proposal.", item.Ref));
             }
@@ -502,7 +592,7 @@ public sealed class ProposalEvaluator(
         await CheckUniqueNamesAsync(normalized, validated, editIds, errors, cancellationToken);
 
         // 6. File versions: hash rules and the first published match.
-        var (versionViews, archived) = await CheckVersionsAsync(normalized, errors, cancellationToken);
+        var (versionViews, archived) = await CheckVersionsAsync(normalized, errors, conflicts, cancellationToken);
         records = [.. records.Select(r => versionViews.TryGetValue(r.Ref, out var v)
             ? r with { Versions = v, Consequence = archived.Contains(r.Ref) ? ProposalConsequences.ArchiveLastVersionLost : null }
             : r)];
@@ -643,14 +733,15 @@ public sealed class ProposalEvaluator(
     }
 
     /// <summary>
-    /// Checks new and deleted file versions: hash rules, duplicates within the proposal, the first published match,
-    /// blocks, reservations for archived videos, deleted versions that must be published versions of the edited video,
-    /// and the limit of versions per video after the whole operation. Returns the version views per record and the
-    /// edited videos that would lose their last valid version (a valid replacement in the same proposal keeps a video
-    /// published, and a video that never had a version stays published).
+    /// Checks new, deleted, and corrected file versions: hash rules, duplicates within the proposal, the first published
+    /// match, blocks, reservations for archived videos, deleted and corrected versions that must be published versions
+    /// of the edited video, the values of corrections, and the limit of versions per video after the whole operation.
+    /// Returns the version views per record and the edited videos that would lose their last valid version (a valid
+    /// replacement in the same proposal keeps a video published, and a video that never had a version stays
+    /// published). A correction of a version that was removed meanwhile is already a merge conflict.
     /// </summary>
     private async Task<(Dictionary<string, IReadOnlyList<ProposedVersionView>> Views, IReadOnlySet<string> Archived)> CheckVersionsAsync(
-        List<ProposalItem> items, List<PreviewIssue> errors, CancellationToken cancellationToken)
+        List<ProposalItem> items, List<PreviewIssue> errors, IReadOnlyList<MergeConflict> conflicts, CancellationToken cancellationToken)
     {
         var result = new Dictionary<string, IReadOnlyList<ProposedVersionView>>(StringComparer.Ordinal);
         var archived = new HashSet<string>(StringComparer.Ordinal);
@@ -674,7 +765,8 @@ public sealed class ProposalEvaluator(
                 errors.Add(new PreviewIssue("duplicate_hash", "This OSHash appears more than once in the proposal. A file belongs to one version.", item.Ref, $"versions[{index}].oshash"));
             }
         }
-        var removing = items.Where(i => i.Action == ProposalAction.Edit && i.Type == RecordType.Video && i.RemovedVersions is { Count: > 0 }).ToList();
+        static bool ChangesPublished(ProposalItem i) => i.RemovedVersions is { Count: > 0 } || i.VersionCorrections is { Count: > 0 };
+        var removing = items.Where(i => i.Action == ProposalAction.Edit && i.Type == RecordType.Video && ChangesPublished(i)).ToList();
         if (parsed.Count == 0 && removing.Count == 0)
         {
             return (result, archived);
@@ -690,7 +782,7 @@ public sealed class ProposalEvaluator(
         var blocked = await db.Set<HashModeration.HashBlockEntity>().AsNoTracking()
             .Where(b => b.Algorithm == OsHash.Algorithm && b.LiftedAt == null && hashes.Contains(b.Hash))
             .Select(b => b.Hash).ToListAsync(cancellationToken);
-        var videoIds = items.Where(i => i.Action.LocksRecord() && (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }))
+        var videoIds = items.Where(i => i.Action.LocksRecord() && (i.Versions is { Count: > 0 } || ChangesPublished(i)))
             .Select(i => i.Ref).ToArray();
         // Published versions of the edited videos with their live hashes. They are the valid versions of each video.
         var published = await db.Set<VideoVersionEntity>().AsNoTracking()
@@ -701,7 +793,9 @@ public sealed class ProposalEvaluator(
         var publishedByVideo = published.GroupBy(p => p.v.VideoId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToDictionary(p => p.v.Id, p => (p.v, p.Hash), StringComparer.Ordinal), StringComparer.Ordinal);
 
-        foreach (var item in items.Where(i => (i.Versions is { Count: > 0 } || i.RemovedVersions is { Count: > 0 }) && i.Type == RecordType.Video))
+        var removedMeanwhile = conflicts.Where(c => c.Field == VersionCorrections.Member && c.Kind == MergeConflictKind.RemovedAndChanged)
+            .Select(c => (c.Ref, Item: c.Item ?? "")).ToHashSet();
+        foreach (var item in items.Where(i => (i.Versions is { Count: > 0 } || ChangesPublished(i)) && i.Type == RecordType.Video))
         {
             var views = new List<ProposedVersionView>();
             var current = publishedByVideo.GetValueOrDefault(item.Ref) ?? [];
@@ -716,6 +810,30 @@ public sealed class ProposalEvaluator(
                 }
                 removedIds.Add(id);
                 views.Add(new ProposedVersionView(existing.Hash, existing.v.Label, existing.v.FileSize, existing.v.Width, existing.v.Height, existing.v.DurationSeconds, "remove", id));
+            }
+            for (var i = 0; i < (item.VersionCorrections?.Count ?? 0); i++)
+            {
+                var path = $"versionCorrections[{i}]";
+                var (correction, issues) = VersionCorrections.Validate(item.VersionCorrections![i] as JsonObject ?? []);
+                errors.AddRange(issues.Select(issue => new PreviewIssue(issue.Code, issue.Message, item.Ref, string.IsNullOrEmpty(issue.Field) ? path : $"{path}.{issue.Field}")));
+                if (correction is null || removedMeanwhile.Contains((item.Ref, correction.VersionId)))
+                {
+                    continue;
+                }
+                if (item.Action != ProposalAction.Edit || !current.TryGetValue(correction.VersionId, out var existing))
+                {
+                    errors.Add(new PreviewIssue("version_not_found", "This file version is not a published version of the video.", item.Ref, $"{path}.versionId"));
+                    continue;
+                }
+                var values = ValuesOf(existing.v);
+                var changed = VersionCorrections.ChangedFields(values, correction);
+                if (changed.Count == 0)
+                {
+                    continue;
+                }
+                var after = VersionCorrections.Apply(values, correction);
+                views.Add(new ProposedVersionView(existing.Hash, after.Label, after.FileSize, after.Width, after.Height, after.DurationSeconds,
+                    ProposedVersionStatuses.Correct, correction.VersionId, VersionDetailsView.Of(values), changed));
             }
             var added = 0;
             foreach (var (_, index, version) in parsed.Where(p => p.Item.Ref == item.Ref))

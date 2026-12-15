@@ -76,7 +76,9 @@ public static class ProposalActions
 /// reference such as <c>new-1</c> for a new record. The document is kept as supplied until validation.
 /// <paramref name="Versions"/> are new file versions of a video, published together with the proposal, and
 /// <paramref name="Explanation"/> is the author's reason why a flagged new record is not a duplicate.
-/// <paramref name="RemovedVersions"/> lists the IDs of published versions an edit of a video deletes.
+/// <paramref name="RemovedVersions"/> lists the IDs of published versions an edit of a video deletes, and
+/// <paramref name="VersionCorrections"/> corrects the label or technical details of published versions
+/// (<see cref="Catalog.VersionCorrections"/>).
 /// </summary>
 public sealed record ProposalItem(
     string Ref,
@@ -86,7 +88,8 @@ public sealed record ProposalItem(
     JsonObject Document,
     JsonArray? Versions = null,
     string? Explanation = null,
-    JsonArray? RemovedVersions = null)
+    JsonArray? RemovedVersions = null,
+    JsonArray? VersionCorrections = null)
 {
     /// <summary>The proposal-level members next to the document, in the shape <see cref="MergeSchema.ProposalItem"/> merges.</summary>
     public JsonObject Extras()
@@ -99,6 +102,10 @@ public sealed record ProposalItem(
         if (RemovedVersions is { Count: > 0 })
         {
             extras["removedVersions"] = RemovedVersions.DeepClone();
+        }
+        if (VersionCorrections is { Count: > 0 })
+        {
+            extras[Catalog.VersionCorrections.Member] = VersionCorrections.DeepClone();
         }
         if (!string.IsNullOrEmpty(Explanation))
         {
@@ -116,6 +123,7 @@ public sealed record ProposalItem(
     {
         Versions = extras["versions"] is JsonArray versions ? versions.DeepClone().AsArray() : null,
         RemovedVersions = extras["removedVersions"] is JsonArray { Count: > 0 } removed ? removed.DeepClone().AsArray() : null,
+        VersionCorrections = extras[Catalog.VersionCorrections.Member] is JsonArray { Count: > 0 } corrected ? corrected.DeepClone().AsArray() : null,
         Explanation = extras["explanation"] is JsonValue text && text.TryGetValue<string>(out var value) ? value : null,
         BaseRevision = extras["baseRevision"] is JsonValue number && number.TryGetValue<int>(out var revision) ? revision : null,
     };
@@ -133,7 +141,8 @@ public sealed record ProposalItemInput(
     JsonObject? Document,
     JsonArray? Versions = null,
     string? Explanation = null,
-    JsonArray? RemovedVersions = null);
+    JsonArray? RemovedVersions = null,
+    JsonArray? VersionCorrections = null);
 
 /// <summary>
 /// Structural rules for proposals in drafts and submissions: item count, references, types, actions, and base
@@ -284,12 +293,42 @@ public static partial class Proposals
                     valid = false;
                 }
             }
+            if (input.VersionCorrections is { Count: > 0 } corrections)
+            {
+                if (type != RecordType.Video || action != ProposalAction.Edit)
+                {
+                    errors.Add($"{path}.versionCorrections", "not_allowed", "Only an edit of a published video can correct its file versions.");
+                    valid = false;
+                }
+                else if (corrections.Count > CatalogLimits.MaxVersionsPerVideo)
+                {
+                    errors.Add($"{path}.versionCorrections", "too_many_items", $"A video has at most {CatalogLimits.MaxVersionsPerVideo} file versions.");
+                    valid = false;
+                }
+                else if (corrections.Any(c => VersionCorrections.VersionIdOf(c) is null))
+                {
+                    errors.Add($"{path}.versionCorrections", "invalid_type", "Enter each correction as an object with the versionId of a published file version.");
+                    valid = false;
+                }
+                else if (corrections.Select(VersionCorrections.VersionIdOf).Distinct(StringComparer.Ordinal).Count() != corrections.Count)
+                {
+                    errors.Add($"{path}.versionCorrections", "duplicate_version", "Correct each file version in one entry.");
+                    valid = false;
+                }
+                else if (input.RemovedVersions is { Count: > 0 } deleting
+                    && corrections.Select(VersionCorrections.VersionIdOf).Intersect(deleting.Select(v => (v as JsonValue)?.TryGetValue<string>(out var id) == true ? id : null), StringComparer.Ordinal).Any())
+                {
+                    errors.Add($"{path}.versionCorrections", "version_removed_and_corrected", "A file version that the edit deletes cannot also be corrected.");
+                    valid = false;
+                }
+            }
             if (valid)
             {
                 result.Add(new ProposalItem(reference!, type, action, input.BaseRevision, (JsonObject)(input.Document?.DeepClone() ?? new JsonObject()),
                     input.Versions is { Count: > 0 } list ? list.DeepClone().AsArray() : null,
                     string.IsNullOrWhiteSpace(input.Explanation) ? null : input.Explanation,
-                    input.RemovedVersions is { Count: > 0 } removedList ? removedList.DeepClone().AsArray() : null));
+                    input.RemovedVersions is { Count: > 0 } removedList ? removedList.DeepClone().AsArray() : null,
+                    input.VersionCorrections is { Count: > 0 } correctionList ? correctionList.DeepClone().AsArray() : null));
             }
         }
         errors.ThrowIfAny();
@@ -326,6 +365,10 @@ public static partial class Proposals
         {
             node["removedVersions"] = removed.DeepClone();
         }
+        if (item.VersionCorrections is { Count: > 0 } corrections)
+        {
+            node[VersionCorrections.Member] = corrections.DeepClone();
+        }
         return node;
     }
 
@@ -346,7 +389,8 @@ public static partial class Proposals
                     o["document"]?.AsObject().DeepClone().AsObject() ?? [],
                     o["versions"]?.AsArray().DeepClone().AsArray(),
                     o["explanation"]?.GetValue<string>(),
-                    o["removedVersions"]?.AsArray().DeepClone().AsArray());
+                    o["removedVersions"]?.AsArray().DeepClone().AsArray(),
+                    o[VersionCorrections.Member]?.AsArray().DeepClone().AsArray());
             }),
         ];
     }

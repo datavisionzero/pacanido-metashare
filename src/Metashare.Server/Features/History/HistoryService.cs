@@ -16,7 +16,8 @@ namespace Metashare.Server.Features.History;
 /// <summary>
 /// One change of a record. <c>detailed</c> is false once the revision expired: the entry then holds only the revision
 /// number, who made the change, and when. <c>kind</c> (<c>direct</c>, <c>manual</c>, <c>automatic</c>, or <c>merge</c>) is
-/// part of the detailed data.
+/// part of the detailed data, and so is <c>versionChanges</c>: the file versions the change added, removed, or
+/// corrected, shown to Moderators and Administrators like revision documents.
 /// </summary>
 public sealed record HistoryEntry(
     int Revision,
@@ -25,7 +26,8 @@ public sealed record HistoryEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRef? Reviewer,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind,
     bool Detailed,
-    bool Current);
+    bool Current,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RevisionVersionChanges? VersionChanges = null);
 
 /// <summary>A merge into this record: the retired ID, who merged it, and when. The reason is shown to Moderators and Administrators.</summary>
 public sealed record HistoryMerge(
@@ -89,7 +91,7 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
             record.Type,
             record.State,
             record.Revision,
-            [.. revisions.Select(r => EntryOf(r, record.Revision, now, names))],
+            [.. revisions.Select(r => EntryOf(r, record.Revision, now, names, moderator))],
             [.. merges.Select(m => new HistoryMerge(m.Id, m.RetiredId, m.MergedAt, Ref(m.MergedBy, names), moderator ? m.Reason : null))],
             mergedInto);
     }
@@ -100,7 +102,7 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
         var record = await LoadAsync(actor, recordId, cancellationToken);
         var stored = await RetainedAsync(record, revision, cancellationToken);
         var names = await NamesAsync([stored.AuthorId, stored.ReviewerId], cancellationToken);
-        return new RevisionView(record.Id, record.Type, EntryOf(stored, record.Revision, clock.GetUtcNow(), names), JsonNode.Parse(stored.Document!)!.AsObject());
+        return new RevisionView(record.Id, record.Type, EntryOf(stored, record.Revision, clock.GetUtcNow(), names, withVersionChanges: true), JsonNode.Parse(stored.Document!)!.AsObject());
     }
 
     /// <summary>Compares two retained revisions; <paramref name="to"/> defaults to the current revision.</summary>
@@ -153,11 +155,12 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock)
         return record;
     }
 
-    private static HistoryEntry EntryOf(RecordRevisionEntity revision, int current, DateTimeOffset now, IReadOnlyDictionary<Guid, string> names)
+    private static HistoryEntry EntryOf(RecordRevisionEntity revision, int current, DateTimeOffset now, IReadOnlyDictionary<Guid, string> names, bool withVersionChanges)
     {
         var detailed = HistoryRetention.IsDetailed(revision, current, now);
         return new HistoryEntry(revision.Revision, revision.PublishedAt, Ref(revision.AuthorId, names), Ref(revision.ReviewerId, names),
-            detailed ? revision.Kind : null, detailed, revision.Revision == current);
+            detailed ? revision.Kind : null, detailed, revision.Revision == current,
+            detailed && withVersionChanges ? VersionChanges.Parse(revision.VersionChanges) : null);
     }
 
     private static MemberRef? Ref(Guid? memberId, IReadOnlyDictionary<Guid, string> names) =>

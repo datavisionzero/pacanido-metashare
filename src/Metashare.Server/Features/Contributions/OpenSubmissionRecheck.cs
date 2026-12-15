@@ -68,6 +68,30 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
     }
 
     /// <summary>
+    /// Rechecks the open submissions whose current revision corrects one of these file versions, after the version
+    /// ended (removal, reassignment, block, cleanup) or a confirmation filled one of its empty details: the correction
+    /// now conflicts with the published state, and the author has to resolve it.
+    /// </summary>
+    public async Task AfterVersionsChangedAsync(IReadOnlyCollection<(string VideoId, string VersionId)> versions, CancellationToken cancellationToken)
+    {
+        if (versions.Count == 0)
+        {
+            return;
+        }
+        var keys = versions.Select(v => $"{v.VideoId}/{v.VersionId}").Distinct(StringComparer.Ordinal).ToArray();
+        var candidates = await db.QueryAsync("""
+            SELECT s.id
+            FROM submissions s
+            JOIN submission_revisions v ON v.submission_id = s.id AND v.revision = s.current_revision
+            WHERE s.status = 'pending' AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(v.proposal -> 'items') AS i,
+                     jsonb_array_elements(CASE WHEN jsonb_typeof(i -> 'versionCorrections') = 'array' THEN i -> 'versionCorrections' ELSE '[]'::jsonb END) AS c
+                WHERE (i ->> 'ref') || '/' || (c ->> 'versionId') = ANY(@keys))
+            """, r => r.GetGuid(0), cancellationToken, RawSql.Param("keys", keys));
+        await RecheckAsync(candidates, cancellationToken);
+    }
+
+    /// <summary>
     /// Rechecks the open submissions whose current revision mentions an archived record, such as a link to it: the
     /// author has to reactivate it in the proposal, choose a replacement, or remove the link.
     /// </summary>

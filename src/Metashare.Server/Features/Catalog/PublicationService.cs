@@ -79,6 +79,9 @@ public sealed class PublicationService(
         // Linked records are locked FOR SHARE in the same order, so none of them can be archived while this
         // publication links to it.
         await locks.LockRowsAsync(editIds, await LinkTargetsAsync(items, cancellationToken), cancellationToken);
+        // Corrected versions are locked after their videos, so a concurrent confirmation cannot fill a field between the
+        // evaluation and the correction, and the evaluation compares with the values that will be overwritten.
+        await LockCorrectedVersionsAsync(items, cancellationToken);
         var locked = await db.Set<RecordEntity>()
             .Where(r => editIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
@@ -131,9 +134,10 @@ public sealed class PublicationService(
         // Derived index rows are rewritten for every written record in the same transaction.
         await db.Set<RecordNameEntity>().Where(n => editIds.Contains(n.RecordId)).ExecuteDeleteAsync(cancellationToken);
         await db.Set<RecordLinkEntity>().Where(l => editIds.Contains(l.RecordId)).ExecuteDeleteAsync(cancellationToken);
+        var revisions = new Dictionary<string, RecordRevisionEntity>(StringComparer.Ordinal);
         foreach (var (record, document, _, _) in written)
         {
-            db.Add(new RecordRevisionEntity
+            db.Add(revisions[record.Id] = new RecordRevisionEntity
             {
                 RecordId = record.Id,
                 Revision = record.Revision,
@@ -179,7 +183,16 @@ public sealed class PublicationService(
         var profile = await profiles.GetActiveAsync(cancellationToken);
         await claims.WriteRecordsAsync(editIds, [.. written.Select(w => (w.Record.Id, w.Document))], profile.Definition, cancellationToken);
 
-        var liveBefore = await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
+        var (liveBefore, added) = await PublishVersionsAsync(evaluation, ids, attribution, now, cancellationToken);
+        // The revision shows what the change did to the video's file versions; the versions themselves keep their own state.
+        foreach (var record in evaluation.Records.Where(r => r.Versions is { Count: > 0 }))
+        {
+            if (VersionChanges.Of(record.Versions!, added.GetValueOrDefault(ids[record.Ref]) ?? []) is { } changes)
+            {
+                revisions[ids[record.Ref]].VersionChanges = changes;
+            }
+        }
+        await db.SaveChangesAsync(cancellationToken);
         await CheckSourceSizesAsync(written.Select(w => (w.Record, w.Document, w.Before, w.Item)).ToList(), ids, cancellationToken);
 
         // Reactivation ends the current archival; the archive history keeps both events.
@@ -225,21 +238,37 @@ public sealed class PublicationService(
         return [.. targets];
     }
 
+    /// <summary>Locks the published version rows that the proposal corrects, in a fixed order.</summary>
+    private async Task LockCorrectedVersionsAsync(IReadOnlyList<ProposalItem> items, CancellationToken cancellationToken)
+    {
+        var keys = items.Where(i => i.Action == ProposalAction.Edit && i.VersionCorrections is { Count: > 0 })
+            .SelectMany(i => i.VersionCorrections!.Select(VersionCorrections.VersionIdOf).OfType<string>().Select(v => $"{i.Ref}/{v}"))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (keys.Length > 0)
+        {
+            await db.QueryAsync("SELECT 1 FROM video_versions WHERE video_id || '/' || id = ANY(@keys) ORDER BY video_id, id FOR UPDATE",
+                r => r.GetInt32(0), cancellationToken, RawSql.Param("keys", keys));
+        }
+    }
+
     /// <summary>
-    /// Deletes and publishes versions with the proposal. Hash locks serialize this with blocks and other assignments;
+    /// Deletes, corrects, and publishes versions with the proposal. Hash locks serialize this with blocks and other assignments;
     /// a block that became active meanwhile stops the whole publication. Deleted versions end first, so a hash can
     /// move to a new version in the same proposal. An identical association that went live on the same video in the
     /// meantime is reused without a new version or confirmation; a hash live elsewhere was rejected by the evaluation,
-    /// and the unique index on live hashes decides a race with a standalone addition. Returns the valid versions per
-    /// edited video before the change, for the archival check.
+    /// and the unique index on live hashes decides a race with a standalone addition. A correction changes only the
+    /// label and technical details of its locked version row, never the association, its supplier, or its
+    /// confirmations. Returns the valid versions per edited video before the change, for the archival check, and the
+    /// IDs of the versions added per video.
     /// </summary>
-    private async Task<Dictionary<string, int>> PublishVersionsAsync(
+    private async Task<(Dictionary<string, int> LiveBefore, Dictionary<string, List<string>> Added)> PublishVersionsAsync(
         EvaluatedProposal evaluation, Dictionary<string, string> ids, PublicationAttribution attribution, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var withVersions = evaluation.Records.Where(r => r.Versions is { Count: > 0 }).ToList();
+        var addedIds = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         if (withVersions.Count == 0)
         {
-            return [];
+            return ([], addedIds);
         }
         var added = withVersions.SelectMany(r => r.Versions!).Where(v => v.Status == "new").Select(v => v.Oshash).ToList();
         var removed = withVersions.SelectMany(r => r.Versions!).Where(v => v.Status == "remove").Select(v => v.Oshash).ToList();
@@ -259,6 +288,26 @@ public sealed class PublicationService(
                 .Where(a => a.VideoId == record.Ref && versionIds.Contains(a.VersionId) && a.State == AssociationStates.Live)
                 .ToListAsync(cancellationToken);
             await associations.EndAsync(ending, AssociationEndKinds.Removed, attribution.ReviewerId ?? attribution.AuthorId, null, cancellationToken);
+        }
+
+        foreach (var record in withVersions)
+        {
+            foreach (var corrected in record.Versions!.Where(v => v.Status == ProposedVersionStatuses.Correct))
+            {
+                var updated = await db.Set<VideoVersionEntity>()
+                    .Where(v => v.VideoId == record.Ref && v.Id == corrected.VersionId && v.State == VersionStates.Published)
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(v => v.Label, corrected.Label)
+                        .SetProperty(v => v.FileSize, corrected.FileSize)
+                        .SetProperty(v => v.Width, corrected.Width)
+                        .SetProperty(v => v.Height, corrected.Height)
+                        .SetProperty(v => v.DurationSeconds, corrected.DurationSeconds), cancellationToken);
+                if (updated != 1)
+                {
+                    // The row is locked and was evaluated as published; this guards against a broken invariant.
+                    throw new InvalidOperationException("A corrected file version is no longer published.");
+                }
+            }
         }
 
         // Versions are saved before their associations: the model has no relationship between them, so EF Core would
@@ -283,6 +332,7 @@ public sealed class PublicationService(
                 };
                 db.Add(version);
                 pending.Add((version, proposed));
+                (addedIds.TryGetValue(version.VideoId, out var list) ? list : addedIds[version.VideoId] = []).Add(version.Id);
             }
         }
         await db.SaveChangesAsync(cancellationToken);
@@ -309,7 +359,7 @@ public sealed class PublicationService(
             throw new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict,
                 "An OSHash of this proposal went live on another video in the meantime. The published match stays unchanged.");
         }
-        return liveBefore;
+        return (liveBefore, addedIds);
     }
 
     /// <summary>
