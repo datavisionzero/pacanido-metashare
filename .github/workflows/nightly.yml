@@ -1,8 +1,9 @@
 # The single workflow that runs the extended suites (scripts/extended-tests.sh): PostgreSQL integration and acceptance
-# tests, the ops suite (release image build, Compose installation over HTTPS, both proxy modes), the pinned pacanido
-# conformance suite against a test share with the Signal fixture, and the client suite: the real pinned pacanido client,
-# built from its pinned commit, against test shares (M4-11 to M4-13). Later milestones add browser and load suites to
-# the same matrix.
+# tests, the browser and end-to-end flows (Playwright with Chromium), the ops suite (release image build, Compose
+# installation over HTTPS, both proxy modes), the pinned pacanido conformance suite against a test share with the
+# Signal fixture, the client suite: the real pinned pacanido client, built from its pinned commit, against test shares
+# (M4-11 to M4-13), and the optional reference provider check against the Bunny Storage test zone, which reports
+# "pending" unless the repository has the test zone's secrets. Later milestones add the load suite to the same matrix.
 #
 # Triggers: the nightly schedule, and a manual start (workflow_dispatch) when a maintainer asks for one. Never on
 # pushes, pull requests, merges, or release tags. Nightly results do not gate merges or releases.
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, ops, conformance, client]
+        suite: [integration, e2e, ops, conformance, client, reference-provider]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -41,15 +42,59 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET (version from global.json)
-        if: matrix.suite == 'integration' || matrix.suite == 'conformance' || matrix.suite == 'client'
+        if: matrix.suite != 'ops'
         uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
+      - name: Set up Node.js (e2e only)
+        if: matrix.suite == 'e2e'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tests/e2e/package-lock.json
+
+      - name: Install the browser suite and Chromium with its system libraries (e2e only)
+        if: matrix.suite == 'e2e'
+        run: |
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix tests/e2e ci --no-audit --no-fund
+          (cd tests/e2e && npx playwright install --with-deps --only-shell chromium)
+
+      # The reference provider check reads the test zone from .secrets/bunny-test.env. Without the repository secrets
+      # no file is written and the suite reports "pending". The values are never printed.
+      - name: Provide the Bunny Storage test zone (reference-provider only)
+        if: matrix.suite == 'reference-provider'
+        env:
+          METASHARE_TEST_S3_ENDPOINT: ${{ secrets.METASHARE_TEST_S3_ENDPOINT }}
+          METASHARE_TEST_S3_REGION: ${{ secrets.METASHARE_TEST_S3_REGION }}
+          METASHARE_TEST_S3_BUCKET: ${{ secrets.METASHARE_TEST_S3_BUCKET }}
+          METASHARE_TEST_S3_ACCESS_KEY: ${{ secrets.METASHARE_TEST_S3_ACCESS_KEY }}
+          METASHARE_TEST_S3_SECRET_KEY: ${{ secrets.METASHARE_TEST_S3_SECRET_KEY }}
+        run: |
+          for name in METASHARE_TEST_S3_ENDPOINT METASHARE_TEST_S3_REGION METASHARE_TEST_S3_BUCKET METASHARE_TEST_S3_ACCESS_KEY METASHARE_TEST_S3_SECRET_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "The test zone secrets are not configured; the reference provider check reports pending."
+              exit 0
+            fi
+          done
+          umask 077
+          mkdir -p .secrets
+          for name in METASHARE_TEST_S3_ENDPOINT METASHARE_TEST_S3_REGION METASHARE_TEST_S3_BUCKET METASHARE_TEST_S3_ACCESS_KEY METASHARE_TEST_S3_SECRET_KEY; do
+            printf '%s=%s\n' "$name" "${!name}"
+          done > .secrets/bunny-test.env
+
       - name: Run the ${{ matrix.suite }} suite
         run: scripts/extended-tests.sh "${{ matrix.suite }}"
+
+      - name: Remove the test zone credentials
+        if: always() && matrix.suite == 'reference-provider'
+        run: rm -rf .secrets
 
       # Test reports and the ops summary contain no credentials: every suite uses throwaway secrets that never reach
       # its output.
