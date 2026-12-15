@@ -1,6 +1,22 @@
 import { Link } from 'react-router';
-import { FilePen, Film, Hourglass, ListChecks, Plus, ScanSearch, UserPlus } from 'lucide-react';
-import { useHome, type HomeSummary, type HomeTotals, type Role } from '../../api';
+import {
+  FilePen,
+  Film,
+  Hourglass,
+  ListChecks,
+  MessageSquareWarning,
+  Plus,
+  ScanSearch,
+  UserPlus,
+} from 'lucide-react';
+import {
+  useHome,
+  useSubmissions,
+  type HomeSummary,
+  type HomeTotals,
+  type Role,
+  type Submission,
+} from '../../api';
 import { hasRole } from '../../app/roles';
 import {
   shareDisplayName,
@@ -9,8 +25,11 @@ import {
   useSignedInMember,
 } from '../../app/useSession';
 import { ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
-import { formatCount } from '../../lib/format';
+import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
+import { submissionPath } from '../../lib/records';
 import { VideoTable } from '../browse/CatalogViews';
+import { awaitingCorrections } from '../review/reviewState';
+import { CommunityStatistics } from './CommunityStatistics';
 import './HomePage.css';
 
 const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
@@ -24,19 +43,11 @@ const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
   'sources',
 ];
 
-const TOTAL_LABELS: Record<keyof HomeTotals, [string, string]> = {
-  videos: ['video', 'videos'],
-  versions: ['file version', 'file versions'],
-  people: ['person', 'people'],
-  studios: ['studio', 'studios'],
-  categories: ['category', 'categories'],
-  genres: ['genre', 'genres'],
-  tags: ['tag', 'tags'],
-  sources: ['source', 'sources'],
-  members: ['member', 'members'],
-};
-
-/** The community dashboard: personal tasks first, then recent videos and compact totals. */
+/**
+ * The community dashboard. Order: the Identify shortcut beside the heading (global search is in
+ * the header), requested corrections with their deadlines, other personal tasks, the empty-share
+ * welcome or recent activity, and the community statistics last.
+ */
 export function HomePage() {
   const share = useShare();
   const member = useSignedInMember();
@@ -60,12 +71,14 @@ export function HomePage() {
     const empty = CATALOG_TOTALS.every((key) => home.data.totals[key] === 0);
     content = (
       <>
+        <CorrectionRequests role={member.role} />
         <PersonalTasks tasks={home.data.tasks} role={member.role} />
         {empty ? (
           <EmptyShareWelcome shareName={shareName} role={member.role} />
         ) : (
-          <CatalogOverview summary={home.data} />
+          <RecentActivity summary={home.data} />
         )}
+        <CommunityStatistics />
       </>
     );
   }
@@ -80,6 +93,61 @@ export function HomePage() {
       </div>
       {content}
     </div>
+  );
+}
+
+/** Submissions a reviewer returned for corrections: the reason, the deadline, and Continue editing. */
+function CorrectionRequests({ role }: { role: Role }) {
+  const contributor = hasRole(role, 'contributor');
+  const submissions = useSubmissions(contributor);
+  const requests = (submissions.data?.items ?? [])
+    .filter((item) => awaitingCorrections(item))
+    .sort((a, b) => (a.correctionCloseAt ?? '').localeCompare(b.correctionCloseAt ?? ''));
+  if (!contributor || requests.length === 0) return null;
+  return (
+    <section className="home-corrections" aria-labelledby="corrections-heading">
+      <h2 id="corrections-heading">
+        <MessageSquareWarning aria-hidden="true" />
+        Changes requested
+      </h2>
+      <ul aria-labelledby="corrections-heading">
+        {requests.map((submission) => (
+          <CorrectionRequest key={submission.id} submission={submission} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function CorrectionRequest({ submission }: { submission: Submission }) {
+  const titles = submission.records.map((record) => record.title).join(', ');
+  const deadline = submission.correctionCloseAt;
+  return (
+    <li className="home-correction">
+      <div className="home-correction-body">
+        <strong>{titles || 'Your submission'}</strong>
+        {submission.changesRequestedReason && (
+          <p className="home-correction-reason">
+            <span className="text-meta">Reason: </span>
+            {submission.changesRequestedReason}
+          </p>
+        )}
+        {deadline && (
+          <p className="text-meta">
+            Due {formatRelative(deadline)} ·{' '}
+            <time dateTime={deadline}>{formatDateTime(deadline)}</time>
+          </p>
+        )}
+      </div>
+      <div className="home-correction-actions">
+        <ButtonLink to={`${submissionPath(submission.id)}/revise`} variant="primary" size="small">
+          Continue editing
+        </ButtonLink>
+        <ButtonLink to={submissionPath(submission.id)} variant="quiet" size="small">
+          Feedback
+        </ButtonLink>
+      </div>
+    </li>
   );
 }
 
@@ -125,35 +193,16 @@ function PersonalTasks({ tasks, role }: { tasks: HomeSummary['tasks']; role: Rol
   );
 }
 
-function CatalogOverview({ summary }: { summary: HomeSummary }) {
-  const totals = [...CATALOG_TOTALS, 'members' as const].filter((key) => summary.totals[key] > 0);
+function RecentActivity({ summary }: { summary: HomeSummary }) {
+  if (summary.recentlyAdded.length === 0) return null;
   return (
-    <>
-      {summary.recentlyAdded.length > 0 && (
-        <section className="section" aria-labelledby="recent-heading">
-          <div className="section-heading">
-            <h2 id="recent-heading">Recently added</h2>
-            <Link to="/browse/videos">Browse all</Link>
-          </div>
-          <VideoTable videos={summary.recentlyAdded} from="/" caption="Recently added videos" />
-        </section>
-      )}
-      <section className="section" aria-labelledby="totals-heading">
-        <h2 id="totals-heading">In this share</h2>
-        <dl className="home-totals">
-          {totals.map((key) => {
-            const [singular, plural] = TOTAL_LABELS[key];
-            const value = summary.totals[key];
-            return (
-              <div key={key}>
-                <dt>{value === 1 ? singular : plural}</dt>
-                <dd>{value.toLocaleString('en')}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      </section>
-    </>
+    <section className="section" aria-labelledby="recent-heading">
+      <div className="section-heading">
+        <h2 id="recent-heading">Recently added</h2>
+        <Link to="/browse/videos">Browse all</Link>
+      </div>
+      <VideoTable videos={summary.recentlyAdded} from="/" caption="Recently added videos" />
+    </section>
   );
 }
 
@@ -171,6 +220,9 @@ function EmptyShareWelcome({ shareName, role }: { shareName: string; role: Role 
             <ButtonLink to="/add/video" variant="primary" icon={<Plus />}>
               Add the first video
             </ButtonLink>
+            <ButtonLink to="/add" variant="secondary">
+              Add another record
+            </ButtonLink>
             {administrator && (
               <ButtonLink to="/admin/invitations" variant="secondary" icon={<UserPlus />}>
                 Invite members
@@ -182,7 +234,10 @@ function EmptyShareWelcome({ shareName, role }: { shareName: string; role: Role 
     >
       <p>Our community builds this catalog together.</p>
       {contributor ? (
-        <p>Start with a title. You can add a file version later.</p>
+        <p>
+          Start with a title. You can add a file version later. People, studios, and other records
+          can come first too.
+        </p>
       ) : (
         <>
           <p>

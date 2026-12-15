@@ -221,7 +221,8 @@ describe('join page', () => {
     expect(await screen.findByText('Contributor')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Join Test Share' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Email/)).toBeInTheDocument();
-    expect(testLocation().hash).toBe('');
+    // The location probe reports after its effect runs, which can trail the render under load.
+    await waitFor(() => expect(testLocation().hash).toBe(''));
     const inspect = calls.find((call) => call.path === '/api/web/invitations/inspect');
     expect(inspect?.body).toEqual({ token: 'secret-token' });
   });
