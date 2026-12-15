@@ -15,6 +15,11 @@ export function signInErrorMessage(error: unknown): { title?: string; text: stri
         title: 'Your account is suspended',
         text: `${error.message} Contact an Administrator of this share if you have questions.`,
       };
+    case 'share_under_review':
+      return {
+        title: 'The share is being reviewed after a restore',
+        text: `${error.message} Try again later; your account and your contributions are unaffected.`,
+      };
     case 'account_inactive':
       return { title: 'This account cannot be used', text: error.message };
     default:

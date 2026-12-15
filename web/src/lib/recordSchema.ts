@@ -16,14 +16,7 @@ export type FieldKind =
 
 /** Groups of fields by purpose. The editor shows them as sections with jump links. */
 export type FieldGroup =
-  | 'basics'
-  | 'names'
-  | 'people'
-  | 'classification'
-  | 'source'
-  | 'links'
-  | 'online'
-  | 'profile';
+  'basics' | 'names' | 'people' | 'classification' | 'source' | 'links' | 'online' | 'profile';
 
 export interface FieldSpec {
   name: string;

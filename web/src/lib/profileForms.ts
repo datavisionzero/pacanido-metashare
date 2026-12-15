@@ -1,12 +1,6 @@
-import type {
-  ActiveProfile,
-  FormFieldView,
-  FormView,
-  ProfileDefinitionJson,
-  RecordType,
-} from '../api';
+import type { ActiveProfile, FormFieldView, FormView, RecordType } from '../api';
 import { characterCount } from './forms';
-import type { FieldSpec } from './recordSchema';
+import { groupsOf, type FieldGroup, type FieldSpec } from './recordSchema';
 
 // How the active profile shapes the editor and the record pages: labels, profile slots, code tables, and the
 // share's additional requirements. The server decides every rule; this only lays out what it reports.
@@ -65,7 +59,10 @@ export function isProfileField(field: Pick<FormFieldView, 'kind'>): boolean {
   return PROFILE_KINDS.has(field.kind);
 }
 
-export function formFor(profile: ActiveProfile | undefined, type: RecordType): FormView | undefined {
+export function formFor(
+  profile: ActiveProfile | undefined,
+  type: RecordType,
+): FormView | undefined {
   return profile?.forms.find((form) => form.recordType === type);
 }
 
@@ -155,7 +152,7 @@ export function describeProfileValue(field: FormFieldView, value: unknown): stri
   return null;
 }
 
-/** An empty definition with the given sections. Used when an editor section is first touched. */
-export function emptyDefinition(): ProfileDefinitionJson {
-  return {};
+/** The field groups of the editor: the schema's groups and, when the profile defines fields, More details. */
+export function editorGroups(type: RecordType, hasProfileFields: boolean): FieldGroup[] {
+  return hasProfileFields ? [...groupsOf(type), 'profile'] : groupsOf(type);
 }

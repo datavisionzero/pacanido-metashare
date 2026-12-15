@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { membershipApi } from './membership';
 import { profileApi } from './profile';
-import type { CatalogRequirementSet, ProfileDraftMode, SaveProfileDraftRequest } from './profileTypes';
+import type {
+  CatalogRequirementSet,
+  ProfileDraftMode,
+  SaveProfileDraftRequest,
+} from './profileTypes';
 
 /** Query keys of the profile features, kept here so the shared key list stays untouched. */
 export const profileKeys = {

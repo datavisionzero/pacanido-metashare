@@ -1,12 +1,18 @@
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, PenLine, Plus, Trash2, X } from 'lucide-react';
-import { useActiveProfile, type ProposalItem, type ProposedVersionInput, type RecordType } from '../../api';
+import {
+  useActiveProfile,
+  type ProposalItem,
+  type ProposedVersionInput,
+  type RecordType,
+} from '../../api';
 import { Badge, Button, FormField, IconButton, TextArea, TextField } from '../../components';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { itemTitle, moveCredit, orderCredits, setField } from '../../lib/proposal';
 import { typeLabel } from '../../lib/records';
 import {
   creditRoleLabel,
+  editorGroups,
   fieldLabel,
   formFor,
   isRequiredByShare,
@@ -19,7 +25,6 @@ import {
   creditsValue,
   fieldsOf,
   groupLabel,
-  groupsOf,
   listValue,
   roleLabel,
   textValue,
@@ -159,11 +164,6 @@ export function RecordForm({
       )}
     </div>
   );
-}
-
-/** The field groups of the editor: the schema's groups and, when the profile defines fields, More details. */
-export function editorGroups(type: RecordType, hasProfileFields: boolean): FieldGroup[] {
-  return hasProfileFields ? [...groupsOf(type), 'profile'] : groupsOf(type);
 }
 
 /** Puts the two dates of a video side by side. */

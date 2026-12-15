@@ -1,22 +1,8 @@
-import type { FormFieldView, ProposalItem, RecordType } from '../../api';
-import { useActiveProfile } from '../../api';
+import type { FormFieldView, ProposalItem } from '../../api';
 import { Select, TextField } from '../../components';
-import {
-  formFor,
-  inputText,
-  limitHint,
-  parseIntegerInput,
-  profileFieldLabel,
-  profileFieldsOf,
-} from '../../lib/profileForms';
+import { inputText, limitHint, parseIntegerInput, profileFieldLabel } from '../../lib/profileForms';
 import { CUSTOM_STRING_MAX, EXTERNAL_ID_MAX } from '../../lib/recordSchema';
 import { fieldId } from './fieldIds';
-
-/** The profile-defined fields of a record type under the active profile. Empty while the profile loads. */
-export function useProfileFields(type: RecordType): FormFieldView[] {
-  const profile = useActiveProfile();
-  return profileFieldsOf(formFor(profile.data, type));
-}
 
 const REQUIRED_HINT = 'Required by this share for new records.';
 

@@ -12,10 +12,10 @@ import {
 import { Badge, Button, ConfirmDialog, Dialog, Notice } from '../../components';
 import { itemTitle, nextRef, removeItem, replaceItem } from '../../lib/proposal';
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
-import { formFor, profileFieldsOf } from '../../lib/profileForms';
+import { editorGroups, formFor, profileFieldsOf } from '../../lib/profileForms';
 import { groupLabel, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
-import { editorGroups, RecordForm } from './RecordForm';
+import { RecordForm } from './RecordForm';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';

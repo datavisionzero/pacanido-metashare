@@ -7,6 +7,7 @@ import { shareDisplayName, useShare, useSignedInMember } from '../useSession';
 import { AccessNotice } from './AccessNotice';
 import { AccountMenu } from './AccountMenu';
 import { Navigation } from './Navigation';
+import { RestoreReviewBanner } from './RestoreReviewBanner';
 import { SearchBox } from './SearchBox';
 import { useUnreadCount } from './useUnreadCount';
 import './AppShell.css';
@@ -78,6 +79,7 @@ export function AppShell() {
       </nav>
 
       <main id="main" className="shell-main" tabIndex={-1}>
+        <RestoreReviewBanner />
         <AccessNotice />
         <Outlet />
       </main>

@@ -55,10 +55,4 @@ export const PLANNED_ROUTES: readonly PlannedRoute[] = [
     purpose: 'Resolve reports about member profiles.',
     minRole: 'administrator',
   },
-  {
-    path: 'admin/metadata-profile/*',
-    title: 'Metadata profile',
-    purpose: 'Edit the active metadata profile and export it to pacanido.',
-    minRole: 'administrator',
-  },
 ];

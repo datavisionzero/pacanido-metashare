@@ -11,6 +11,8 @@ export const ACCESS_CHANGED_CODES: ReadonlySet<string> = new Set([
   'acknowledgment_required',
   'two_factor_enrollment_required',
   'deletion_pending',
+  // A restored share under review ends the sessions of members who are not Administrators.
+  'share_under_review',
 ]);
 
 /** Whether an error asks the app to reload the bootstrap. */
