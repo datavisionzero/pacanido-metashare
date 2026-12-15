@@ -1,5 +1,13 @@
 import { Link } from 'react-router';
-import { ChevronRight, FileText, Mail, ScrollText, Settings, type LucideIcon } from 'lucide-react';
+import {
+  ChevronRight,
+  FileText,
+  HardDrive,
+  Mail,
+  ScrollText,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react';
 import { useDocumentTitle } from '../../app/useSession';
 import './AdminHomePage.css';
 
@@ -18,6 +26,13 @@ const AREAS: readonly Area[] = [
     summary:
       'Registration, email delivery, the public landing page, moderation, and audit retention.',
     icon: Settings,
+  },
+  {
+    to: '/admin/storage',
+    title: 'Storage and artwork',
+    summary:
+      'The object storage connection and its test, catalog artwork, profile pictures, and missing images.',
+    icon: HardDrive,
   },
   {
     to: '/admin/documents',

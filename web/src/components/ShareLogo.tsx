@@ -23,6 +23,8 @@ export function ShareLogo({ share, size = 32, className }: ShareLogoProps) {
       width={size}
       height={size}
       className={className}
+      // An uploaded logo keeps its aspect ratio inside the square.
+      style={{ objectFit: 'contain' }}
       onError={() => setFailed(wanted)}
     />
   );

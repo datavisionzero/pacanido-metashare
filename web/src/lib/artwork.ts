@@ -154,3 +154,20 @@ export function withoutFields(document: RecordDocument, fields: readonly string[
 export function imageLabel(id: string): string {
   return `Image ${id.slice(0, 6)}`;
 }
+
+const BINARY_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+/**
+ * A size of optimized images. Image limits count 1 MB as 1,048,576 bytes (decision record 0017), so the 1 GB budget
+ * reads as "1 GB" and matches the server's messages.
+ */
+export function formatImageBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < BINARY_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || value >= 100 ? 0 : 1;
+  return `${value.toLocaleString('en-US', { maximumFractionDigits: digits })} ${BINARY_UNITS[unit] ?? ''}`;
+}

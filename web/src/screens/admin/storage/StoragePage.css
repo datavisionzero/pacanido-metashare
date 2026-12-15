@@ -1,0 +1,42 @@
+.storage-page {
+  max-width: 880px;
+}
+
+.storage-section {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.storage-section p {
+  margin: 0;
+}
+
+.storage-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--color-text-secondary);
+}
+
+.storage-facts code,
+.storage-missing-list code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.storage-preview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.storage-preview-heading {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.storage-preview-list,
+.storage-missing-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+}

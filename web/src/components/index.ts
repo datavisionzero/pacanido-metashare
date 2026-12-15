@@ -22,3 +22,4 @@ export * from './Toast';
 export * from './toastContext';
 export * from './Markdown';
 export * from './ArtworkImage';
+export * from './ImageFileButton';

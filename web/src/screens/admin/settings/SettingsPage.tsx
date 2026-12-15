@@ -18,6 +18,7 @@ import {
   useToast,
 } from '../../../components';
 import { EmailTestPanel } from './EmailTestPanel';
+import { ShareLogoPanel } from './ShareLogoPanel';
 import { SettingField, type SecretDraft } from './SettingField';
 import {
   consequencesOf,
@@ -66,6 +67,7 @@ const GROUP_INTROS: Record<string, string> = {
   security:
     'Who must use two-factor authentication, and how long members can cancel an account deletion. After a stricter policy, members it newly covers must set up two-factor authentication at their next request before they can continue.',
   audit: 'How long the audit log keeps each entry.',
+  member_profiles: 'What members can show about themselves.',
 };
 
 /** Administration → Share settings, grouped by task as the server groups them. Each group saves on its own. */
@@ -319,6 +321,17 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     registration requires are always readable before joining.
                   </p>
                 )}
+                {group.settings.some(
+                  (setting) =>
+                    setting.key === 'artwork.enabled' ||
+                    setting.key === 'profiles.pictures_enabled',
+                ) && (
+                  <p className="text-meta">
+                    Artwork and profile pictures need a verified object storage connection. See{' '}
+                    <Link to="/admin/storage">Storage and artwork</Link> for the connection test and
+                    what turning artwork off affects.
+                  </p>
+                )}
                 {message && (
                   <Notice tone={message.tone}>
                     <p>{message.text}</p>
@@ -365,6 +378,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 </div>
               </form>
               {group.id === 'email' && <EmailTestPanel status={settings.email} unsaved={dirty} />}
+              {group.id === 'general' && <ShareLogoPanel />}
             </section>
           );
         })}

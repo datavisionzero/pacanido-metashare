@@ -10,6 +10,7 @@ import { DocumentEditorPage } from '../screens/admin/documents/DocumentEditorPag
 import { DocumentsAdminPage } from '../screens/admin/documents/DocumentsAdminPage';
 import { InvitationsPage } from '../screens/admin/InvitationsPage';
 import { SettingsPage } from '../screens/admin/settings/SettingsPage';
+import { StoragePage } from '../screens/admin/storage/StoragePage';
 import { BrowsePage } from '../screens/browse/BrowsePage';
 import { ContributionsPage } from '../screens/contributions/ContributionsPage';
 import { PreviewPage } from '../screens/contributions/PreviewPage';
@@ -197,6 +198,7 @@ export function SignedInRoutes() {
         <Route path="admin/members/:memberId" element={administrator(<MemberDetailPage />)} />
         <Route path="admin/invitations" element={administrator(<InvitationsPage />)} />
         <Route path="admin/settings" element={administrator(<SettingsPage />)} />
+        <Route path="admin/storage" element={administrator(<StoragePage />)} />
         <Route path="admin/documents" element={administrator(<DocumentsAdminPage />)} />
         <Route path="admin/documents/:kind" element={administrator(<DocumentEditorPage />)} />
         <Route path="admin/audit-log" element={administrator(<AuditLogPage />)} />
