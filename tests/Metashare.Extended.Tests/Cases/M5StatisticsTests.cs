@@ -80,8 +80,16 @@ public sealed class M5StatisticsTests(PostgresFixture postgres)
         Assert.True(statistics["published"]!.GetValue<bool>());
         var expected = new Dictionary<string, int>
         {
-            ["videos"] = 2, ["versions"] = 3, ["hashes"] = 3, ["people"] = 1, ["studios"] = 1, ["categories"] = 1,
-            ["genres"] = 1, ["tags"] = 1, ["sources"] = 1, ["members"] = 3,
+            ["videos"] = 2,
+            ["versions"] = 3,
+            ["hashes"] = 3,
+            ["people"] = 1,
+            ["studios"] = 1,
+            ["categories"] = 1,
+            ["genres"] = 1,
+            ["tags"] = 1,
+            ["sources"] = 1,
+            ["members"] = 3,
         };
         foreach (var (key, value) in expected)
         {
