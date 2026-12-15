@@ -47,6 +47,10 @@ public sealed class ImageProcessingTests
     [InlineData(6)]
     [InlineData(8)]
     [InlineData(3)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(7)]
     public void The_exif_orientation_is_applied_before_the_metadata_is_removed(int orientation)
     {
         // The raw image is 800 x 400 with the red half on the left and the green marker top-left.
@@ -75,6 +79,34 @@ public sealed class ImageProcessingTests
                 Assert.True(TestImages.IsBlue(TestImages.PixelAt(image, 200, 200)));
                 Assert.True(TestImages.IsRed(TestImages.PixelAt(image, 600, 200)));
                 Assert.True(TestImages.IsGreen(TestImages.PixelAt(image, 790, 390)));
+                break;
+            case 2:
+                // Mirrored horizontally: red on the right, the marker top-right.
+                Assert.Equal((800, 400), (result.Width, result.Height));
+                Assert.True(TestImages.IsBlue(TestImages.PixelAt(image, 200, 200)));
+                Assert.True(TestImages.IsRed(TestImages.PixelAt(image, 600, 200)));
+                Assert.True(TestImages.IsGreen(TestImages.PixelAt(image, 790, 10)));
+                break;
+            case 4:
+                // Mirrored vertically: red stays on the left, the marker bottom-left.
+                Assert.Equal((800, 400), (result.Width, result.Height));
+                Assert.True(TestImages.IsRed(TestImages.PixelAt(image, 200, 200)));
+                Assert.True(TestImages.IsBlue(TestImages.PixelAt(image, 600, 200)));
+                Assert.True(TestImages.IsGreen(TestImages.PixelAt(image, 10, 390)));
+                break;
+            case 5:
+                // Transposed: the left half is on top and the marker stays top-left.
+                Assert.Equal((400, 800), (result.Width, result.Height));
+                Assert.True(TestImages.IsRed(TestImages.PixelAt(image, 200, 300)));
+                Assert.True(TestImages.IsBlue(TestImages.PixelAt(image, 200, 600)));
+                Assert.True(TestImages.IsGreen(TestImages.PixelAt(image, 10, 10)));
+                break;
+            case 7:
+                // Transversed: the left half is at the bottom and the marker bottom-right.
+                Assert.Equal((400, 800), (result.Width, result.Height));
+                Assert.True(TestImages.IsBlue(TestImages.PixelAt(image, 200, 200)));
+                Assert.True(TestImages.IsRed(TestImages.PixelAt(image, 200, 500)));
+                Assert.True(TestImages.IsGreen(TestImages.PixelAt(image, 390, 790)));
                 break;
         }
         AssertCleanStaticWebp(result.Optimized);
@@ -129,6 +161,82 @@ public sealed class ImageProcessingTests
     }
 
     [Fact]
+    public void An_animated_gif_keeps_its_first_frame_as_static_webp()
+    {
+        var gif = TestImages.AnimatedGif(64, 48, new(0, 0, 64, 48, 1), new(0, 0, 64, 48, 2));
+        Assert.Equal(2, TestImages.FrameCount(gif));
+
+        var result = ImageProcessor.Process(gif, ImageRules.BoundsFor(ImagePurposes.Video), ImageRules.Thumbnail);
+
+        Assert.Equal((64, 48), (result.Width, result.Height));
+        Assert.True(TestImages.IsRed(TestImages.PixelAt(result.Optimized, 32, 24)));
+        Assert.True(TestImages.IsRed(TestImages.PixelAt(result.Thumbnail!, 32, 24)));
+        Assert.True(TestImages.FrameCount(result.Optimized) < 2, "Skia reports no frames or one frame for a static image.");
+        AssertCleanStaticWebp(result.Optimized);
+        AssertCleanStaticWebp(result.Thumbnail!);
+    }
+
+    [Fact]
+    public void An_animated_webp_keeps_its_first_frame_as_static_webp()
+    {
+        var webp = TestImages.AnimatedWebp(64, 48, (0, 0, 64, 48, new SKColor(220, 20, 20)), (0, 0, 64, 48, new SKColor(20, 20, 220)));
+        Assert.Equal(2, TestImages.FrameCount(webp));
+        Assert.Contains("ANMF", TestImages.WebpChunks(webp));
+
+        var result = ImageProcessor.Process(webp, ImageRules.BoundsFor(ImagePurposes.Video), ImageRules.Thumbnail);
+
+        Assert.Equal((64, 48), (result.Width, result.Height));
+        Assert.True(TestImages.IsRed(TestImages.PixelAt(result.Optimized, 32, 24)));
+        Assert.True(TestImages.FrameCount(result.Optimized) < 2, "Skia reports no frames or one frame for a static image.");
+        AssertCleanStaticWebp(result.Optimized);
+        AssertCleanStaticWebp(result.Thumbnail!);
+    }
+
+    [Fact]
+    public void A_first_frame_smaller_than_the_canvas_gives_the_same_transparent_surroundings_every_time()
+    {
+        // The first frame covers only the centre; the second covers everything. Nothing outside the first frame may
+        // depend on memory left over from earlier work, or identical uploads would differ and leak process memory.
+        var gif = TestImages.AnimatedGif(64, 48, new(16, 12, 32, 24, 1), new(0, 0, 64, 48, 2));
+        var webp = TestImages.AnimatedWebp(64, 48, (16, 12, 32, 24, new SKColor(220, 20, 20)), (0, 0, 64, 48, new SKColor(20, 20, 220)));
+        foreach (var input in new[] { gif, webp })
+        {
+            var digests = new HashSet<string>(StringComparer.Ordinal);
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                // Leave noise in freed native memory between attempts.
+                using (var noise = new SKBitmap(new SKImageInfo(64, 48, SKColorType.Rgba8888, SKAlphaType.Premul)))
+                {
+                    noise.Erase(new SKColor(10, 200, 30, 255));
+                }
+                digests.Add(ImageProcessor.Process(input, ImageRules.BoundsFor(ImagePurposes.Video), null).Sha256);
+            }
+            var result = ImageProcessor.Process(input, ImageRules.BoundsFor(ImagePurposes.Video), null);
+            Assert.Single(digests);
+            Assert.Equal((64, 48), (result.Width, result.Height));
+            Assert.True(TestImages.IsRed(TestImages.PixelAt(result.Optimized, 32, 24)));
+            Assert.Equal(0, TestImages.PixelAt(result.Optimized, 2, 2).Alpha);
+            Assert.Equal(0, TestImages.PixelAt(result.Optimized, 61, 45).Alpha);
+        }
+    }
+
+    [Theory]
+    [InlineData(8000, 8000)]
+    [InlineData(30_001, 1)]
+    public void Images_over_the_pixel_or_side_limit_are_rejected_before_decoding(int width, int height)
+    {
+        // A small PNG whose header claims a larger size: the check needs only the header.
+        var png = TestImages.Png(4, 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20), height);
+        var crc = Crc32(png.AsSpan(12, 17));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29), crc);
+
+        var error = Assert.Throws<MetashareException>(() => ImageProcessor.Process(png, ImageRules.BoundsFor(ImagePurposes.Video), null));
+        Assert.Equal("image_dimensions", error.Code);
+    }
+
+    [Fact]
     public void Files_that_are_not_images_are_rejected()
     {
         var error = Assert.Throws<MetashareException>(() =>
@@ -166,6 +274,21 @@ public sealed class ImageProcessingTests
         Assert.Null(ImageKeys.DigestOf($"images/bb/{sha}.webp"));
         Assert.Null(ImageKeys.DigestOf("images/aa/readme.txt"));
         Assert.Null(ImageKeys.DigestOf("metashare-verification/x.txt"));
+    }
+
+    /// <summary>The CRC-32 of a PNG chunk's type and data.</summary>
+    private static uint Crc32(ReadOnlySpan<byte> bytes)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in bytes)
+        {
+            crc ^= b;
+            for (var bit = 0; bit < 8; bit++)
+            {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+        }
+        return ~crc;
     }
 
     /// <summary>A plain RIFF WebP without animation, EXIF, XMP, or ICC chunks, and without the EXIF camera make anywhere.</summary>
