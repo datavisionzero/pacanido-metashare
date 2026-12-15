@@ -11,6 +11,10 @@ import { withQuery } from './paths';
 import { queryKeys } from './queryKeys';
 import type { SubmitResult } from './types';
 import type {
+  ArchivalPreview,
+  ArchivedCorrectionRequest,
+  ArchivedCorrectionResult,
+  ArchivedCorrectionView,
   ArchivalRequestStatus,
   ArchiveDetail,
   ArchiveList,
@@ -47,9 +51,12 @@ export const archivePaths = {
   archivedRecord: (recordId: string) => `${web}/archived-records/${id(recordId)}`,
   archivalRequests: (recordId: string) => `${web}/records/${id(recordId)}/archival-requests`,
   archivalRequest: (recordId: string) => `${web}/records/${id(recordId)}/archival-request`,
+  archivalPreview: (recordId: string) => `${web}/records/${id(recordId)}/archival-preview`,
   reassignmentRequests: `${web}/reassignment-requests`,
   moderateArchive: (recordId: string) => `${web}/moderation/records/${id(recordId)}/archive`,
   moderateReactivate: (recordId: string) => `${web}/moderation/records/${id(recordId)}/reactivate`,
+  archivedCorrection: (recordId: string) =>
+    `${web}/moderation/records/${id(recordId)}/archived-correction`,
   moderateRemoveVersion: (videoId: string, versionId: string) =>
     `${web}/moderation/videos/${id(videoId)}/versions/${id(versionId)}/remove`,
   moderateTransfer: (associationId: number) =>
@@ -71,7 +78,10 @@ export const archiveKeys = {
   archive: ['review', 'archive'] as const,
   archiveList: (query: ArchiveQuery) => ['review', 'archive', 'list', query] as const,
   archiveRecord: (recordId: string) => ['review', 'archive', 'detail', recordId] as const,
+  archivedCorrection: (recordId: string) =>
+    ['review', 'archive', 'detail', recordId, 'correction'] as const,
   archivalRequest: (recordId: string) => ['archival-request', recordId] as const,
+  archivalPreview: (recordId: string) => ['archival-preview', recordId] as const,
   archivedView: (recordId: string) => ['archived-record', recordId] as const,
   history: (recordId: string) => ['history', recordId] as const,
   historyAll: ['history'] as const,
@@ -104,11 +114,19 @@ export const archiveApi = {
     apiRequest<SubmitResult>('POST', archivePaths.archivalRequests(recordId), {
       body: { reason },
     }),
+  getArchivalPreview: (recordId: string, signal?: AbortSignal) =>
+    apiRequest<ArchivalPreview>('GET', archivePaths.archivalPreview(recordId), { signal }),
   getArchivalRequest: (recordId: string, signal?: AbortSignal) =>
     apiRequest<ArchivalRequestStatus>('GET', archivePaths.archivalRequest(recordId), { signal }),
   requestReassignment: (body: ReassignmentRequestInput) =>
     apiRequest<SubmitResult>('POST', archivePaths.reassignmentRequests, { body }),
 
+  getArchivedCorrection: (recordId: string, signal?: AbortSignal) =>
+    apiRequest<ArchivedCorrectionView>('GET', archivePaths.archivedCorrection(recordId), { signal }),
+  correctArchived: (recordId: string, body: ArchivedCorrectionRequest) =>
+    apiRequest<ArchivedCorrectionResult>('POST', archivePaths.archivedCorrection(recordId), {
+      body,
+    }),
   archiveRecord: (recordId: string, reason: string) =>
     apiRequest<ArchiveRecordResult>('POST', archivePaths.moderateArchive(recordId), {
       body: { reason },
@@ -213,6 +231,18 @@ export function useArchivedForContributor(recordId: string | null) {
   });
 }
 
+/** What archiving the record would do now, read fresh each time a dialog opens. Contributors and above. */
+export function useArchivalPreview(recordId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: archiveKeys.archivalPreview(recordId),
+    queryFn: ({ signal }) => archiveApi.getArchivalPreview(recordId, signal),
+    staleTime: 0,
+    gcTime: 0,
+    enabled,
+    retry: false,
+  });
+}
+
 /** Whether an archival request for the record is open. Only for Contributors and above. */
 export function useArchivalRequest(recordId: string, enabled: boolean) {
   return useQuery({
@@ -253,6 +283,29 @@ export function useArchiveRecord(recordId: string) {
   return useMutation({
     mutationFn: (reason: string) => archiveApi.archiveRecord(recordId, reason),
     onSuccess: () => invalidateCatalog(queryClient),
+  });
+}
+
+/** The profile values of an archived record a Moderator can correct or remove. */
+export function useArchivedCorrection(recordId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: archiveKeys.archivedCorrection(recordId),
+    queryFn: ({ signal }) => archiveApi.getArchivedCorrection(recordId, signal),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function useCorrectArchived(recordId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ArchivedCorrectionRequest) => archiveApi.correctArchived(recordId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: archiveKeys.archiveRecord(recordId) });
+      void queryClient.invalidateQueries({ queryKey: archiveKeys.history(recordId) });
+    },
   });
 }
 

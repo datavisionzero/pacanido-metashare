@@ -1,6 +1,14 @@
 import { useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, ArrowRightLeft, FileQuestion, History, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  FileQuestion,
+  History,
+  PenLine,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import {
   isApiError,
   useArchivedRecord,
@@ -36,6 +44,7 @@ import {
   reasonProblem,
   retentionText,
 } from './archiveLabels';
+import { ArchivedCorrectionDialog } from './ArchivedCorrectionDialog';
 import { DocumentFields } from './DocumentFields';
 import { RemoveVersionDialog } from './RemoveVersionDialog';
 import './Archive.css';
@@ -83,6 +92,7 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
   const [reactivating, setReactivating] = useState(false);
   const [transferring, setTransferring] = useState<ReservedVersion | null>(null);
   const [removing, setRemoving] = useState<ReservedVersion | null>(null);
+  const [correcting, setCorrecting] = useState(false);
 
   return (
     <div className="page page-narrow">
@@ -191,7 +201,21 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
       )}
 
       <section className="stack" aria-labelledby="archived-document-heading">
-        <h2 id="archived-document-heading">Archived metadata</h2>
+        <div className="archive-section-heading">
+          <h2 id="archived-document-heading">Archived metadata</h2>
+          <Button
+            size="small"
+            variant="secondary"
+            icon={<PenLine />}
+            onClick={() => setCorrecting(true)}
+          >
+            Correct profile values…
+          </Button>
+        </div>
+        <p className="text-secondary">
+          Correct a mistaken external ID or remove obsolete profile values without reactivating
+          the record, for example before a profile change.
+        </p>
         <DocumentFields type={archival.type} document={data.document} />
       </section>
 
@@ -207,6 +231,13 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
       )}
 
       <ReactivateDialog data={data} open={reactivating} onClose={() => setReactivating(false)} />
+      <ArchivedCorrectionDialog
+        recordId={archival.recordId}
+        type={archival.type}
+        title={title}
+        open={correcting}
+        onClose={() => setCorrecting(false)}
+      />
       <TransferDialog
         videoId={archival.recordId}
         title={title}
