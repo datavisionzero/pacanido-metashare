@@ -41,7 +41,7 @@ Use the following assignment when handing the repository to a development agent.
 | `tests/Metashare.Extended.Tests/` | Extended tests with PostgreSQL and the in-process server. See its [README](tests/Metashare.Extended.Tests/README.md) |
 | `tests/Metashare.TestHost/` | Private fixture host with clock control, never part of the release image ([decision 0006](docs/decisions/0006-test-tiers-and-fixture-host.md)) |
 | `web/` | React web app |
-| `scripts/` | Check, test, development, and reference scripts |
+| `scripts/` | Check, test, development, and reference scripts. `scripts/ci/` holds the release and nightly workflow logic |
 
 ### Fast checks
 
@@ -54,6 +54,7 @@ Use the following assignment when handing the repository to a development agent.
 | Formatting | `dotnet format Metashare.slnx --verify-no-changes` |
 | Unit tests | `dotnet test tests/Metashare.Core.Tests` and `dotnet test tests/Metashare.Server.Tests` |
 | Web app lint, type check, unit tests, formatting | `npm --prefix web run check` |
+| Release tag selection, Compose pin, nightly failure issue logic (`scripts/ci/`) | `node --test 'scripts/ci/test/*.test.mjs'` and Prettier `--check scripts/ci` |
 
 After changing a package version in `Directory.Packages.props`, refresh the lock files with `dotnet restore Metashare.slnx --force-evaluate` and commit the changed `packages.lock.json` files.
 
@@ -90,6 +91,10 @@ The `e2e` suite builds the web app and the fixture host into a temporary directo
 ### Deployment
 
 The [deployment guide](docs/Deployment.md) installs a share with Docker Compose from [deploy/](deploy/): prerequisites, protected inputs, bundled Caddy or an existing reverse proxy, unattended setup, and verification over HTTPS. Build the application image with `docker build -t metashare:local .` (multi-stage: web app, server, small non-root runtime). The `ops` extended suite verifies the guide.
+
+### Releases and CI workflows
+
+[docs/Releases.md](docs/Releases.md) describes the versions and image tags, what a release publishes, how an operator selects a version (exact tag or moving tag, the pinned `compose.yaml`), and how a maintainer starts a release. `ci.yml` runs the fast checks on branch pushes, pull requests, and the merge queue. `release.yml` runs them on a `vX.Y.Z` or `vX.Y.Z-rc.N` tag before it publishes the image and the release. `nightly.yml` alone runs the extended suites and keeps the nightly failure issue. Preview a release locally with `node scripts/ci/release-tags.mjs --tag v0.1.0-rc.2` (image tags) and `scripts/ci/package-deploy.sh 0.1.0-rc.2 ghcr.io/datavisionzero/pacanido-metashare dist` (pinned Compose files, checked with `docker compose config`).
 
 ### Configuration
 

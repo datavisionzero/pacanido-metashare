@@ -7,6 +7,9 @@
 #
 # Triggers: the nightly schedule, and a manual start (workflow_dispatch) when a maintainer asks for one. Never on
 # pushes, pull requests, merges, or release tags. Nightly results do not gate merges or releases.
+#
+# After a scheduled run, the failure-issue job keeps the single nightly failure issue up to date (M6-07). A manual run
+# never touches that issue.
 name: Nightly
 
 on:
@@ -107,7 +110,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # LATER STEP (milestone M6): the nightly failure issue lifecycle. A job that needs `extended`, runs only for the
-  # scheduled event (never for workflow_dispatch), and keeps at most one open issue: the first failed run opens it,
-  # each further failed run adds one comment, and the next fully successful run comments and closes it. It will need
-  # `issues: write` on that job only, and its decision logic will be tested against fixtures before it is added here.
+  # The nightly failure issue lifecycle (decision record 0029). Only scheduled runs reach it; a manual start skips the
+  # job, and scripts/ci/nightly-issue.mjs also returns "none" for any event other than the schedule and for a re-run
+  # (attempt 2 or later), which a person starts. It keeps at most one open issue: the first failed run opens it, each
+  # further failed run adds one comment, a canceled or incomplete run changes nothing, and the next fully successful
+  # run comments and closes it. The report holds the commit, the run link, and the failed suites with their job links
+  # and failed step names, never log lines or the environment.
+  failure-issue:
+    name: Nightly failure issue
+    needs: extended
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # list the jobs of this run
+      contents: read # check out the decision script
+      issues: write # open, comment on, and close the tracking issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      AGGREGATE: ${{ needs.extended.result }}
+      LABEL: nightly-failure
+    defaults:
+      run:
+        shell: bash # -e and -o pipefail
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Decide on the tracking issue
+        id: decide
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | {name, conclusion, html_url, steps: [(.steps // [])[] | {name, conclusion}]}' \
+            > "$RUNNER_TEMP/jobs.ndjson"
+          gh issue list --label "$LABEL" --state open --json number --limit 20 > "$RUNNER_TEMP/issues.json"
+          node scripts/ci/nightly-issue.mjs --event "$GITHUB_EVENT_NAME" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --aggregate "$AGGREGATE" \
+            --jobs "$RUNNER_TEMP/jobs.ndjson" --issues "$RUNNER_TEMP/issues.json" --commit "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --body-file "$RUNNER_TEMP/report.md" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Open, comment on, or close the tracking issue
+        if: steps.decide.outputs.action != 'none'
+        env:
+          ACTION: ${{ steps.decide.outputs.action }}
+          ISSUES: ${{ steps.decide.outputs.issues }}
+          TITLE: ${{ steps.decide.outputs.title }}
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          case "$ACTION" in
+            open)
+              gh label create "$LABEL" --color B60205 --description "Failed scheduled nightly run" --force
+              gh issue create --title "$TITLE" --label "$LABEL" --body-file "$report"
+              ;;
+            comment)
+              for issue in $ISSUES; do gh issue comment "$issue" --body-file "$report"; done
+              ;;
+            close)
+              for issue in $ISSUES; do
+                gh issue comment "$issue" --body-file "$report"
+                gh issue close "$issue" --reason completed
+              done
+              ;;
+            *)
+              echo "Unknown action: $ACTION" >&2
+              exit 1
+              ;;
+          esac

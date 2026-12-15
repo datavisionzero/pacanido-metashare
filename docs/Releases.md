@@ -1,0 +1,99 @@
+# Releases and versions
+
+How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
+
+**Status** — The release workflow has not run on GitHub yet. No release exists, so no image is published on GHCR. Until the first release, build the image locally as the [deployment guide](Deployment.md#building-the-image-locally-from-a-tag) describes.
+
+## Versions and tags
+
+Metashare follows Semantic Versioning with numbered release candidates: `0.1.0-rc.1` and `0.1.0-rc.2` precede the stable release `0.1.0`.
+
+| Where | Form | Example |
+|---|---|---|
+| Git tag | `v` + version | `v0.1.0-rc.2`, `v0.1.0` |
+| Image tag on GHCR | version without `v` | `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` |
+| `metashare version` | version without `v` | `0.1.0-rc.2` |
+
+Only `vX.Y.Z` and `vX.Y.Z-rc.N` start a release. Numbers have no leading zeros and release candidates count from `rc.1`. Any other tag, such as `v0.1.0-beta.1` or `v0.1.0-rc.0`, publishes nothing.
+
+## What a release publishes
+
+| Output | Content |
+|---|---|
+| Application image | `ghcr.io/datavisionzero/pacanido-metashare:<version>` for Linux on AMD64 (`linux/amd64`). ARM64 images may follow later |
+| Moving image tag | `latest` for the newest stable release, `rc` for the newest release candidate (see below) |
+| GitHub release | Named after the tag, with generated release notes. Release candidates are marked as pre-releases |
+| `compose.yaml` | The release's `compose.yaml`, which pins the application image to this exact version |
+| `metashare-deploy-<version>.tar.gz` | The directory `metashare-<version>/` with every deployment file: `compose.yaml`, `compose.caddy.yaml`, `compose.proxy.yaml`, `compose.storage.yaml`, `Caddyfile`, and `example.env` |
+| `SHA256SUMS` | SHA-256 checksums of the two files above |
+
+The release publishes nothing before the fast checks pass on the tagged commit. The extended suites never run for a release; they run only in the nightly workflow, and their results do not gate releases.
+
+## Exact and moving tags
+
+Every image keeps its exact version tag forever. The two moving tags follow the newest version of their group:
+
+- `latest` points to the newest stable release. Release candidates never move it.
+- `rc` points to the newest release candidate. Stable releases never move it.
+
+The release compares full semantic versions within each group (`0.10.0` is newer than `0.9.0`, `rc.10` newer than `rc.9`). A version published after a newer one of the same group gets only its exact tag, so a moving tag never moves backward. Example: after `0.2.0` exists, publishing the patch `0.1.1` adds `0.1.1` but leaves `latest` on `0.2.0`. The GitHub release follows the same rule for its "Latest" mark.
+
+## Selecting a version (operators)
+
+**Pin an exact version in production.** The `compose.yaml` of each release already does: its `app` service defaults to `ghcr.io/datavisionzero/pacanido-metashare:<version>`. Taking the deployment files from a release therefore installs exactly that release. Get them in either way:
+
+- Download `metashare-deploy-<version>.tar.gz` and `SHA256SUMS` from the GitHub release, check them with `sha256sum --check --ignore-missing SHA256SUMS`, and unpack the archive.
+- Or copy `deploy/` from a checkout of the release tag, as in [step 1 of the deployment guide](Deployment.md#1-get-the-deployment-files). The release workflow refuses to publish a tag whose `deploy/compose.yaml` pins any other version, so both ways give the same pin.
+
+To select another version without new deployment files, set `METASHARE_IMAGE` in `.env` to an exact tag, then pull and restart as in [Selecting a version](Deployment.md#selecting-a-version). Check the result with `docker compose exec -T app metashare version`.
+
+**Moving tags are for trying things out.** `METASHARE_IMAGE=ghcr.io/datavisionzero/pacanido-metashare:rc` follows the newest release candidate and `:latest` the newest stable release. With a moving tag, `docker compose pull` can install a newer version, and its migrations, at any time. Do not use moving tags on a share you want to keep.
+
+**Read the release notes first.** A release that changes the PostgreSQL major version says so. The `compose.yaml` of each release also pins the PostgreSQL major version.
+
+## What does not exist
+
+- **No update check and no automatic updates.** Metashare does not look for new releases, notify about them, or install them. The operator or an authorized agent checks the [releases page](https://github.com/datavisionzero/pacanido-metashare/releases), selects a version, and applies it through Docker Compose.
+- **No automatic backup.** Startup applies pending migrations and creates no backup. Run `backup create` and `backup verify` before every update.
+- **No in-place downgrade**, even when the schema did not change. Returning to an earlier release means deploying it and restoring a backup from before the update; everything changed after that backup is lost. Without such a backup there is no rollback. The deployment guide describes the steps under [Updates and rollback](Deployment.md#updates-and-rollback).
+
+## Starting a release (maintainers)
+
+A release needs a maintainer or an agent with explicit authorization to push the tag. Pushing the tag publishes the image and the release; nothing in this repository publishes on its own.
+
+1. Pin the version in `deploy/compose.yaml` and commit it on the branch you release from:
+
+   ```sh
+   node scripts/ci/pin-compose.mjs --pin ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2 deploy/compose.yaml
+   ```
+
+2. Run the fast checks (`scripts/check.sh`) and, optionally, preview what the release will do:
+
+   ```sh
+   node scripts/ci/release-tags.mjs --tag v0.1.0-rc.2 --image ghcr.io/datavisionzero/pacanido-metashare
+   scripts/ci/package-deploy.sh 0.1.0-rc.2 ghcr.io/datavisionzero/pacanido-metashare dist
+   ```
+
+   The first prints the image tags the release will push; the second writes the release files to `dist/` and checks every proxy and storage combination with `docker compose config`.
+
+3. Create and push the annotated tag: `git tag -a v0.1.0-rc.2 -m "Metashare 0.1.0-rc.2"` and `git push origin v0.1.0-rc.2`.
+
+The **Release** workflow (`.github/workflows/release.yml`) then:
+
+1. **Plan.** Rejects a malformed tag, selects the image tags from all release tags of the repository, and checks the pin in `deploy/compose.yaml`.
+2. **Fast checks.** Runs `ci.yml` on the tagged commit.
+3. **Publish.** Packages the pinned Compose files, builds the `linux/amd64` image with `METASHARE_VERSION` set to the version, checks that `metashare version` reports it, pushes the exact tag and then the moving tag, and creates the GitHub release with generated notes and the files above.
+
+Releases run one at a time, so two tags pushed together cannot leave a moving tag on the older version. Re-running a failed release pushes the same tags again and replaces the files of an existing GitHub release. The workflow uses only the workflow token: `contents: write` and `packages: write` for the publish job, read access elsewhere, and no repository secrets. After the first release, check on GitHub that the container package is public, so operators can pull it without signing in.
+
+## Continuous integration
+
+| Workflow | Triggers | Runs |
+|---|---|---|
+| `ci.yml` | Pushes to any branch (including merges), pull requests, the merge queue, and calls from `release.yml` | `scripts/check.sh` (build, formatting, analyzers, unit tests, web checks, and the tests of `scripts/ci`) and the web production build |
+| `release.yml` | Release tags `vX.Y.Z` and `vX.Y.Z-rc.N` only | The plan, `ci.yml`, then publication as above |
+| `nightly.yml` | Its schedule, and a manual start when a maintainer asks | Every extended suite of `scripts/extended-tests.sh`, then the nightly failure issue for scheduled runs |
+
+No workflow other than `nightly.yml` invokes an extended suite; `WorkflowScheduleTests` in `tests/Metashare.Server.Tests` fails if one does.
+
+**Nightly failure issue.** CI keeps at most one open issue with the label `nightly-failure`. The first failed scheduled run opens it. Each further failed scheduled run adds one comment, even if other suites fail. A canceled or incomplete run leaves it as it is. The next fully successful scheduled run posts a closing comment with the tested commit and the run link and closes it; a later failure opens a new issue. A manually started run and a re-run of a scheduled run never open, comment on, or close the issue. Each report names the tested commit, links the run, and lists the failed suites with their job links and failed step names. It is built from those fields alone, never from log lines or the environment, so it contains no secrets, personal data, or lookup hashes. Read the job logs and the uploaded test results for details. Nightly failures never block development, merges, or releases.

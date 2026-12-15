@@ -1,5 +1,10 @@
-# Fast checks on every push (branches and tags) and pull request: locked restore, build with analyzers and warnings as
-# errors, formatting, unit tests, and the web app's lint, type check, unit tests, formatting, and production build.
+# Fast checks: locked restore, build with analyzers and warnings as errors, formatting, unit tests, the web app's lint,
+# type check, unit tests, formatting, and production build, and the tests of the release and nightly scripts.
+#
+# Triggers: pushes to any branch (which includes every merge), pull requests, the merge queue when a repository enables
+# one, and release.yml, which calls this workflow on a release tag before it publishes anything. Release tags therefore
+# run the fast checks once, inside the release; other tags point at commits that were checked when their branch was
+# pushed (decision record 0029).
 #
 # Extended suites (PostgreSQL integration, Docker builds, installation, browser, conformance, load) never run here.
 # They run only in nightly.yml.
@@ -7,7 +12,10 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
+  merge_group:
+  workflow_call:
 
 permissions:
   contents: read
