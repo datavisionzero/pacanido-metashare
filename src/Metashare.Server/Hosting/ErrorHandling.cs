@@ -98,6 +98,13 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         {
             // The client went away; nothing to report.
         }
+        catch (Exception ex) when (ServiceOutage.IsOutage(ex) && !context.RequestAborted.IsCancellationRequested)
+        {
+            // A backing service is down. The trace keeps exception types and frames but no messages, because a message
+            // of a failed statement could carry request data such as a submitted hash.
+            logger.LogWarning(Features.SourceApi.LookupBoundary.Sanitize(ex), "Service unavailable while processing a request: {Failure}", ServiceOutage.Describe(ex));
+            await ErrorResults.WriteAsync(context, ServiceOutage.ToException());
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Unhandled {ExceptionType} while processing a request", ex.GetType().Name);

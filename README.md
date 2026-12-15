@@ -66,12 +66,15 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 | `integration` | `tests/Metashare.Extended.Tests`: PostgreSQL integration and acceptance cases through the real HTTP surfaces and CLI | Available |
 | `e2e` | Browser flows with Playwright and Chromium against a disposable server and PostgreSQL container | Available |
 | `ops` | `tests/ops`: builds the release image and installs disposable shares from `deploy/` over HTTPS in both proxy modes. Scenarios: `image`, `cli`, `caddy`, `proxy` (`scripts/extended-tests.sh ops -- caddy`). Needs Docker, curl, jq, openssl and host ports 18443, 18480, 18490, 18491 | Available |
-| `conformance`, `load` | pacanido conformance, capacity | Planned |
+| `conformance` | The pinned, unmodified pacanido Metadata Source contract test (`tests/metadata-source-contract.py --url`) against an authenticated share with the Signal fixture and artwork. Downloads the pinned files with `scripts/fetch-pacanido-refs.sh` and runs the suite in a `python:3.13-slim` container on the host network, with the dependencies pinned in `tests/conformance/requirements.txt` | Available |
+| `load` | Capacity | Planned |
 | `reference-provider` | Opt-in, never part of the default run or `integration`: put, head, get, replace, list with a prefix, and delete against the Bunny Storage test zone, under one unique prefix, deleting exactly what it created. Reads the zone's connection from `.secrets/bunny-test.env` or, when the checkout has none, `~/.config/pacanido-metashare/bunny-test.env` (`METASHARE_TEST_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`) without printing it, and reports `pending` when neither file exists. Run it with `scripts/extended-tests.sh reference-provider` | Opt-in |
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
 
 The image tests start one RustFS container (`rustfs/rustfs`, S3-compatible) with random throwaway keys and give each test share its own private bucket. It listens on a random host port; set `METASHARE_TEST_S3_PORT` to pin it.
+
+The conformance suite loads the fixture with its fixed record IDs (`signal`, `relay`, …) through the fixture host's record ID source, never through a route of the release server, and reaches the share through a loopback proxy on a random port, because the pacanido suite accepts plain HTTP only on loopback. Set `METASHARE_TEST_CONFORMANCE_PORT` to pin that port. The report, with the API key removed, is written to the test output in `TestResults/extended/conformance/`.
 
 The email delivery tests start a Mailpit container on `127.0.0.1:5210` (SMTP) and `127.0.0.1:5211` (HTTP). Set `METASHARE_TEST_MAILPIT_SMTP_PORT` and `METASHARE_TEST_MAILPIT_HTTP_PORT` if those ports are taken.
 

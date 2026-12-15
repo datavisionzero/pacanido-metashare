@@ -200,20 +200,20 @@ public sealed class M1CatalogWorkflowTests(PostgresFixture postgres)
 
         // The exact current truth behind "the Read key cannot write", for the verification record. The Contribution API
         // scope checks follow in a later milestone.
-        // (a) No write operation exists under /api/v1/: the route table holds only the five read operations of the
+        // (a) No write operation exists under /api/v1/: the route table holds only the six read operations of the
         //     pinned Metadata Source API, whose POST bodies are queries.
         var sourceOperations = share.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1", StringComparison.Ordinal) == true)
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"]).Select(m => $"{m} {e.RoutePattern.RawText}"))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(["GET /api/v1/capabilities", "POST /api/v1/catalog", "POST /api/v1/lookup", "POST /api/v1/lookup/batch", "POST /api/v1/search"], sourceOperations);
+        Assert.Equal(["GET /api/v1/artwork/{id}", "GET /api/v1/capabilities", "POST /api/v1/catalog", "POST /api/v1/lookup", "POST /api/v1/lookup/batch", "POST /api/v1/search"], sourceOperations);
 
         // (b) Unsafe methods on the read routes are refused with 405 or 404 and never executed: nothing is stored.
         var beforeUnsafe = await StateInspection.DumpTablesAsync(share.Database);
-        foreach (var path in new[] { "v1/capabilities", "v1/lookup", "v1/lookup/batch", "v1/catalog", "v1/search" })
+        foreach (var path in new[] { "v1/capabilities", "v1/artwork/image-id", "v1/lookup", "v1/lookup/batch", "v1/catalog", "v1/search" })
         {
-            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, path == "v1/capabilities" ? HttpMethod.Post : HttpMethod.Get })
+            foreach (var method in new[] { HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, path.StartsWith("v1/capabilities", StringComparison.Ordinal) || path.StartsWith("v1/artwork", StringComparison.Ordinal) ? HttpMethod.Post : HttpMethod.Get })
             {
                 using var request = new HttpRequestMessage(method, path);
                 if (method != HttpMethod.Get && method != HttpMethod.Delete)

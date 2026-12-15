@@ -83,6 +83,7 @@ public static class BackupTables
     {
         "account_codes",
         "api_keys",
+        "api_request_allowance",
         "api_usage_daily",
         "audit_log",
         "community_document_revisions",

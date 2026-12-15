@@ -131,6 +131,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/review/content-decisions"] = [$"/api/web/review/content-decisions?recordId={harbor}"],
             ["/api/web/admin/profile-reports/{subjectKey}"] = [$"/api/web/admin/profile-reports/{Uri.EscapeDataString(profileSubject)}"],
             ["/api/web/admin/profile-decisions"] = ["/api/web/admin/profile-decisions?username=carla"],
+            ["/api/v1/artwork/{id}"] = [$"v1/artwork/{cover.Id}", $"v1/artwork/{still.Id}", $"v1/artwork/{shared.Id}", $"v1/artwork/{pictureId}"],
         };
         var gets = routes.Where(r => r.Methods.Contains("GET")).Select(r => r.Pattern).Distinct().Order(StringComparer.Ordinal).ToList();
         var unclassified = gets.Where(p => p.Contains('{', StringComparison.Ordinal) && !parameters.ContainsKey(p)).ToList();
@@ -139,7 +140,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         // The Contribution API (M4) has no endpoints yet; when it gains read endpoints, scan them here with a key.
         Assert.DoesNotContain(routes, r => r.Pattern.StartsWith("/api/contributions/", StringComparison.Ordinal));
         var sourceRoutes = routes.Where(r => r.Pattern.StartsWith("/api/v1/", StringComparison.Ordinal)).Select(r => r.Pattern).Order(StringComparer.Ordinal);
-        Assert.Equal(["/api/v1/capabilities", "/api/v1/catalog", "/api/v1/lookup", "/api/v1/lookup/batch", "/api/v1/search"], sourceRoutes);
+        Assert.Equal(["/api/v1/artwork/{id}", "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/lookup", "/api/v1/lookup/batch", "/api/v1/search"], sourceRoutes);
 
         var webUrls = gets.Where(p => p.StartsWith("/api/web/", StringComparison.Ordinal))
             .SelectMany(p => parameters.TryGetValue(p, out var urls) ? urls : [p]).ToList();
@@ -223,6 +224,13 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         {
             await MemberClient.Expect(batch, HttpStatusCode.OK);
             sourceTexts.Add(await batch.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+        // Artwork: the hidden cover and the hidden profile picture answer 404; the visible gallery images are delivered.
+        foreach (var url in parameters["/api/v1/artwork/{id}"])
+        {
+            using var artwork = await api.GetAsync(url, TestContext.Current.CancellationToken);
+            var hidden = url.EndsWith(cover.Id, StringComparison.Ordinal) || url.EndsWith(pictureId, StringComparison.Ordinal);
+            Assert.True(artwork.StatusCode == (hidden ? HttpStatusCode.NotFound : HttpStatusCode.OK), $"GET {url} returned {(int)artwork.StatusCode}.");
         }
         var sourceText = string.Join("\n", sourceTexts);
         Assert.Contains("Harbor at dawn", sourceText, StringComparison.Ordinal);

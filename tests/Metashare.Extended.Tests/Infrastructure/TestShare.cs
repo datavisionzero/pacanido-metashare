@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using Metashare.Server;
 using Metashare.Server.Cli;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Scheduling;
@@ -66,7 +65,7 @@ public sealed class TestShare : IAsyncDisposable
     /// <summary>The server configuration (keys without the <c>METASHARE_</c> prefix). The CLI uses the same values.</summary>
     public IReadOnlyDictionary<string, string?> Configuration { get; }
 
-    public WebApplicationFactory<Program> Factory => _factory;
+    public WebApplicationFactory<Metashare.Server.Program> Factory => _factory;
 
     public IServiceProvider Services => _factory.Services;
 
@@ -158,7 +157,7 @@ public sealed class TestShare : IAsyncDisposable
 
     private void EnsureStarted() => _ = _factory.Server;
 
-    private sealed class ShareFactory(TestShare share) : WebApplicationFactory<Program>
+    private sealed class ShareFactory(TestShare share) : WebApplicationFactory<Metashare.Server.Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

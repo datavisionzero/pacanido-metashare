@@ -455,6 +455,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         ["sessions.member_id"] = Treatment.Removed,
         ["api_keys.member_id"] = Treatment.Removed,
         ["api_usage_daily.member_id"] = Treatment.Removed,
+        ["api_request_allowance.member_id"] = Treatment.Removed,
         ["account_codes.member_id"] = Treatment.Removed,
         ["account_codes.issued_by"] = Treatment.Tombstone,
         ["email_verifications.member_id"] = Treatment.Removed,
