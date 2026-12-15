@@ -108,8 +108,11 @@ public sealed class M2SuspensionTests(PostgresFixture postgres)
         var queued = await cass.PreviewAndSubmitAsync(await cass.CreateDraftAsync(CatalogScenario.NewVideo("Harbor Lights")));
 
         // Promotion to Trusted Contributor and on to Moderator leaves the queued submission pending.
+        // The clock moves between changes so that the notices and audit entries have a defined order.
         await admin.ChangeRoleAsync(cassId, "trusted_contributor");
+        share.Clock.Advance(TimeSpan.FromMinutes(1));
         await admin.ChangeRoleAsync(cassId, "moderator");
+        share.Clock.Advance(TimeSpan.FromMinutes(1));
         var submission = await cass.GetAsync<SubmissionDto>($"/api/web/contributions/submissions/{queued.SubmissionId}");
         Assert.Equal("pending", submission.Status);
 
