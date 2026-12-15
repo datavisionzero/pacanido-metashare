@@ -163,32 +163,86 @@ public static class BackupScenario
     }
 
     /// <summary>
-    /// Writes a copy of a backup with a changed header and manifest, keeping every table entry. The table checksums stay
-    /// valid, so only the version checks can reject the copy.
+    /// Writes a copy of a backup with a changed header and manifest, keeping every table entry, through the backup
+    /// writer's own sealing. The table checksums and the seal stay valid, so only the version checks can reject the copy.
     /// </summary>
-    public static string Rewrite(string path, string newPath, Func<BackupManifest, BackupManifest> change)
+    public static async Task<string> RewriteAsync(string path, string newPath, Func<BackupManifest, BackupManifest> change)
     {
         var manifest = change(ReadManifest(path));
         var header = new BackupHeader(manifest.Format, manifest.FormatVersion, manifest.MetashareVersion, manifest.CreatedAt, manifest.Schema.Version);
-        using (var source = ZipFile.OpenRead(path))
-        using (var target = ZipFile.Open(newPath, ZipArchiveMode.Create))
+        using var source = ZipFile.OpenRead(path);
+        await using var target = File.Create(newPath);
+        await BackupWriter.WriteArchiveAsync(target, async archive =>
         {
-            WriteJson(target, BackupFormat.HeaderPath, header);
+            await WriteJsonAsync(archive, BackupFormat.HeaderPath, header);
             foreach (var entry in source.Entries.Where(e => e.FullName.StartsWith(BackupFormat.TablePrefix, StringComparison.Ordinal)))
             {
-                using var from = entry.Open();
-                using var to = target.CreateEntry(entry.FullName).Open();
-                from.CopyTo(to);
+                await using var from = await entry.OpenAsync();
+                await using var to = await archive.CreateEntry(entry.FullName).OpenAsync();
+                await from.CopyToAsync(to);
             }
-            WriteJson(target, BackupFormat.ManifestPath, manifest);
-        }
+            await WriteJsonAsync(archive, BackupFormat.ManifestPath, manifest);
+        }, CancellationToken.None);
         return newPath;
     }
 
-    private static void WriteJson<T>(ZipArchive archive, string name, T value)
+    private static async Task WriteJsonAsync<T>(ZipArchive archive, string name, T value)
     {
-        using var stream = archive.CreateEntry(name).Open();
-        JsonSerializer.Serialize(stream, value, BackupFormat.Json);
+        await using var stream = await archive.CreateEntry(name).OpenAsync();
+        await JsonSerializer.SerializeAsync(stream, value, BackupFormat.Json);
+    }
+
+    /// <summary>
+    /// Byte positions of a backup file to damage, named by the structure they belong to: the first and last byte, a
+    /// local header, compressed table data, a data descriptor, the manifest, the central directory, the end record, the
+    /// seal, and the middle of the file, followed by <paramref name="sample"/> positions spread evenly over the whole file.
+    /// The structures are found by reading the file, so the positions follow the format as tables are added.
+    /// </summary>
+    public static IReadOnlyList<(string Structure, int Position)> DamagePositions(byte[] file, int sample)
+    {
+        static ushort U16(byte[] b, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(at));
+        static int U32(byte[] b, int at) => checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(at)));
+        var end = file.Length - BackupSeal.TrailerLength;
+        Assert.Equal(0x06054b50, U32(file, end));
+        var entries = new List<(string Name, int Central, int Local, int Data, int Compressed, bool Descriptor)>();
+        for (int i = 0, at = U32(file, end + 16); i < U16(file, end + 10); i++)
+        {
+            var nameLength = U16(file, at + 28);
+            var name = System.Text.Encoding.UTF8.GetString(file, at + 46, nameLength);
+            var local = U32(file, at + 42);
+            var data = local + 30 + U16(file, local + 26) + U16(file, local + 28);
+            entries.Add((name, at, local, data, U32(file, at + 20), (U16(file, at + 8) & 8) != 0));
+            at += 46 + nameLength + U16(file, at + 30) + U16(file, at + 32);
+        }
+        var largest = entries.Where(e => e.Name.StartsWith(BackupFormat.TablePrefix, StringComparison.Ordinal)).MaxBy(e => e.Compressed);
+        var manifest = entries.Single(e => e.Name == BackupFormat.ManifestPath);
+        var described = entries.First(e => e.Descriptor && e.Compressed > 0);
+        var descriptor = described.Data + described.Compressed + (U32(file, described.Data + described.Compressed) == 0x08074b50 ? 4 : 0);
+        var positions = new List<(string, int)>
+        {
+            ("first byte", 0),
+            ("last byte", file.Length - 1),
+            ("local header of header.json: modification time", 10),
+            ($"local header of {largest.Name}: file name", largest.Local + 30 + 3),
+            ($"local header of {largest.Name}: compressed size", largest.Local + 18),
+            ($"compressed data of {largest.Name}", largest.Data + largest.Compressed / 2),
+            ($"data descriptor of {described.Name}: CRC-32", descriptor),
+            ("compressed data of manifest.json, start", manifest.Data + 1),
+            ("compressed data of manifest.json, middle", manifest.Data + manifest.Compressed / 2),
+            ($"central directory entry of {largest.Name}: CRC-32", largest.Central + 16),
+            ($"central directory entry of {largest.Name}: external attributes", largest.Central + 40),
+            ("central directory entry of manifest.json: modification time", manifest.Central + 12),
+            ("end record: central directory size", end + 12),
+            ("seal: comment text", end + BackupSeal.EndRecordLength + 5),
+            ("seal: checksum", file.Length - BackupSeal.DigestLength + 7),
+            ("middle of the file", file.Length / 2),
+        };
+        for (var i = 0; i < sample; i++)
+        {
+            // An odd step keeps the sample off any fixed alignment of the ZIP structures.
+            positions.Add(($"sample {i + 1} of {sample}", (int)((long)file.Length * i / sample + i * 7 % 13) % file.Length));
+        }
+        return positions;
     }
 
     /// <summary>Copies the browser's cookies into a client of another share, like a browser that kept an old session.</summary>
