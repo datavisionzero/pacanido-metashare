@@ -42,6 +42,16 @@ interface ComparisonProps {
   /** Content shown under a record, for example messages that link back to the editor. */
   renderExtra?: (record: ComparisonRecord) => ReactNode;
   headingLevel?: 2 | 3;
+  /**
+   * Renders a value as more than text, for example images side by side. `other` is the value on the other side.
+   * Return null to fall back to the text of `formatValue`.
+   */
+  renderValue?: (
+    field: string,
+    value: unknown,
+    side: 'before' | 'after',
+    other: unknown,
+  ) => ReactNode | null;
 }
 
 /**
@@ -56,6 +66,7 @@ export function Comparison({
   formatItem,
   renderExtra,
   headingLevel = 2,
+  renderValue,
 }: ComparisonProps) {
   const Heading = `h${headingLevel}` as const;
   return (
@@ -88,31 +99,42 @@ export function Comparison({
                   </tr>
                 </thead>
                 <tbody>
-                  {record.changes.map((change) => (
-                    <tr key={change.field} className={`comparison-row comparison-${change.kind}`}>
-                      <th scope="row">{fieldLabel(change.field)}</th>
-                      <td>
-                        <StatusLabel change={change.kind} />
-                      </td>
-                      {!isNew && (
-                        <td className="comparison-before">
-                          <Value text={formatValue(change.field, change.before)} />
+                  {record.changes.map((change) => {
+                    const before = renderValue?.(
+                      change.field,
+                      change.before,
+                      'before',
+                      change.after,
+                    );
+                    const after = renderValue?.(change.field, change.after, 'after', change.before);
+                    return (
+                      <tr key={change.field} className={`comparison-row comparison-${change.kind}`}>
+                        <th scope="row">{fieldLabel(change.field)}</th>
+                        <td>
+                          <StatusLabel change={change.kind} />
                         </td>
-                      )}
-                      <td className="comparison-after">
-                        {change.items && change.items.length > 0 && !isNew ? (
-                          <ItemChanges
-                            field={change.field}
-                            items={change.items}
-                            formatItem={formatItem}
-                            formatValue={formatValue}
-                          />
-                        ) : (
-                          <Value text={formatValue(change.field, change.after)} />
+                        {!isNew && (
+                          <td className="comparison-before">
+                            {before ?? <Value text={formatValue(change.field, change.before)} />}
+                          </td>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="comparison-after">
+                          {after !== null && after !== undefined ? (
+                            after
+                          ) : change.items && change.items.length > 0 && !isNew ? (
+                            <ItemChanges
+                              field={change.field}
+                              items={change.items}
+                              formatItem={formatItem}
+                              formatValue={formatValue}
+                            />
+                          ) : (
+                            <Value text={formatValue(change.field, change.after)} />
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}

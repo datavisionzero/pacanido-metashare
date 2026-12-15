@@ -145,7 +145,7 @@ function errorFrom(status: number, text: string, retryAfter: string | null): Api
   }
   const seconds = retryAfter && Number.isFinite(Number(retryAfter)) ? Number(retryAfter) : null;
   if (typeof body === 'object' && body !== null) {
-    const candidate = body as Partial<ErrorBody> & { details?: unknown };
+    const candidate = body as Partial<Omit<ErrorBody, 'details'>> & { details?: unknown };
     if (typeof candidate.code === 'string' && typeof candidate.message === 'string') {
       const details =
         typeof candidate.details === 'object' &&
@@ -195,7 +195,8 @@ export function uploadImageFile<T>(
     const token = getCsrfToken();
     if (token) request.setRequestHeader(CSRF_HEADER, token);
     request.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) options.onProgress?.(event.loaded / event.total);
+      if (event.lengthComputable && event.total > 0)
+        options.onProgress?.(event.loaded / event.total);
     };
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
@@ -204,11 +205,19 @@ export function uploadImageFile<T>(
         try {
           resolve((text ? JSON.parse(text) : undefined) as T);
         } catch {
-          reject(new ApiError(request.status, 'unexpected_response', 'The server returned an unexpected response.'));
+          reject(
+            new ApiError(
+              request.status,
+              'unexpected_response',
+              'The server returned an unexpected response.',
+            ),
+          );
         }
         return;
       }
-      reject(errorFrom(request.status, request.responseText, request.getResponseHeader('Retry-After')));
+      reject(
+        errorFrom(request.status, request.responseText, request.getResponseHeader('Retry-After')),
+      );
     };
     request.onerror = () =>
       reject(
@@ -233,15 +242,15 @@ export function uploadImageFile<T>(
 export const imageApi = {
   upload: (purpose: CatalogImagePurpose, file: Blob, options?: UploadOptions) =>
     uploadImageFile<UploadedImage>(imagePaths.upload(purpose), file, options),
-  discard: (id: string) => apiRequest<void>('DELETE', imagePaths.image(id)),
+  discard: (id: string) => apiRequest<undefined>('DELETE', imagePaths.image(id)),
   getProfilePicture: (signal?: AbortSignal) =>
     apiRequest<ProfilePicture>('GET', imagePaths.profilePicture, { signal }),
   setProfilePicture: (file: Blob, options?: UploadOptions) =>
     uploadImageFile<ProfilePicture>(imagePaths.profilePicture, file, { ...options, method: 'PUT' }),
-  removeProfilePicture: () => apiRequest<void>('DELETE', imagePaths.profilePicture),
+  removeProfilePicture: () => apiRequest<undefined>('DELETE', imagePaths.profilePicture),
   setShareLogo: (file: Blob, options?: UploadOptions) =>
     uploadImageFile<ShareLogoInfo>(imagePaths.shareLogo, file, { ...options, method: 'PUT' }),
-  removeShareLogo: () => apiRequest<void>('DELETE', imagePaths.shareLogo),
+  removeShareLogo: () => apiRequest<undefined>('DELETE', imagePaths.shareLogo),
   getStorage: (signal?: AbortSignal) =>
     apiRequest<StorageStatus>('GET', imagePaths.storage, { signal }),
   verifyStorage: () => apiRequest<StorageVerification>('POST', imagePaths.storageVerify),

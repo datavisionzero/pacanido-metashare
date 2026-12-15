@@ -136,17 +136,18 @@ export function withGallery(
   gallery: readonly string[],
   cover?: string | null,
 ): RecordDocument {
-  const next: RecordDocument = { ...document };
+  const next = withoutFields(document, [GALLERY_FIELD, COVER_FIELD]);
   const unique = [...new Set(gallery)];
-  if (unique.length === 0) {
-    delete next[GALLERY_FIELD];
-    delete next[COVER_FIELD];
-    return next;
-  }
+  if (unique.length === 0) return next;
   next[GALLERY_FIELD] = unique;
   const wanted = cover === undefined ? coverOf(document) : cover;
   next[COVER_FIELD] = wanted && unique.includes(wanted) ? wanted : unique[0];
   return next;
+}
+
+/** A copy of the document without the named fields. */
+export function withoutFields(document: RecordDocument, fields: readonly string[]): RecordDocument {
+  return Object.fromEntries(Object.entries(document).filter(([key]) => !fields.includes(key)));
 }
 
 /** A short, readable reference to an image use for text comparisons and conflicts. */

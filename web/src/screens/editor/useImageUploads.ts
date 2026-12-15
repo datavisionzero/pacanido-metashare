@@ -55,8 +55,9 @@ function revoke(url: string | null | undefined) {
 /** A digest of the file's bytes, to flag the same file added twice. Null when the browser cannot compute it. */
 async function digestOf(file: File): Promise<string | null> {
   try {
-    if (!globalThis.crypto?.subtle || typeof file.arrayBuffer !== 'function') return null;
-    const hash = await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    const subtle: SubtleCrypto | undefined = (globalThis.crypto as Crypto | undefined)?.subtle;
+    if (!subtle || typeof file.arrayBuffer !== 'function') return null;
+    const hash = await subtle.digest('SHA-256', await file.arrayBuffer());
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
   } catch {
     return null;
@@ -107,44 +108,47 @@ export function useImageUploads(
   const drop = (key: string) =>
     setUploads((current) => current.filter((entry) => entry.key !== key));
 
-  const pump = useCallback(() => {
-    if (running.current) return;
-    const job = queue.current.shift();
-    if (!job) return;
-    const abort = new AbortController();
-    running.current = { job, abort };
-    const { key } = job.entry;
-    update(key, { status: 'uploading', progress: 0 });
-    imageApi
-      .upload(purpose, job.file, {
-        signal: abort.signal,
-        onProgress: (fraction) => update(key, { progress: fraction }),
-      })
-      .then((image) => {
-        if (job.digest) digests.current.set(image.id, job.digest);
-        drop(key);
-        revoke(job.entry.previewUrl);
-        callback.current(image, job.entry.replaces);
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') {
+  // Runs the waiting uploads one after another. Kept in a ref so it can start the next upload from inside itself.
+  const pumpRef = useRef<() => void>(() => undefined);
+  const pump = useCallback(() => pumpRef.current(), []);
+  useEffect(() => {
+    pumpRef.current = () => {
+      if (running.current) return;
+      const job = queue.current.shift();
+      if (!job) return;
+      const abort = new AbortController();
+      running.current = { job, abort };
+      const { key } = job.entry;
+      update(key, { status: 'uploading', progress: 0 });
+      imageApi
+        .upload(purpose, job.file, {
+          signal: abort.signal,
+          onProgress: (fraction) => update(key, { progress: fraction }),
+        })
+        .then((image) => {
+          if (job.digest) digests.current.set(image.id, job.digest);
           drop(key);
           revoke(job.entry.previewUrl);
-          return;
-        }
-        update(key, {
-          status: 'failed',
-          error: uploadErrorMessage(error),
-          failure: isApiError(error) ? error : null,
+          callback.current(image, job.entry.replaces);
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            drop(key);
+            revoke(job.entry.previewUrl);
+            return;
+          }
+          update(key, {
+            status: 'failed',
+            error: uploadErrorMessage(error),
+            failure: isApiError(error) ? error : null,
+          });
+        })
+        .finally(() => {
+          running.current = null;
+          pumpRef.current();
         });
-      })
-      .finally(() => {
-        running.current = null;
-        pump();
-      });
-    // `update` and `drop` only call the stable state setter.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [purpose]);
+    };
+  });
 
   const add = useCallback(
     async (chosen: readonly File[], options: AddOptions = {}) => {

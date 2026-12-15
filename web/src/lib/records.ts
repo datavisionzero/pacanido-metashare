@@ -71,6 +71,10 @@ const FIELD_LABELS: Record<string, string> = {
   ownerPersonId: 'Owner',
   parentId: 'Parent category',
   explanation: 'Explanation',
+  imageIds: 'Gallery',
+  coverImageId: 'Cover',
+  portraitImageId: 'Portrait',
+  logoImageId: 'Logo',
 };
 
 /** A readable label for a document field such as "publishedOn". */

@@ -1,0 +1,32 @@
+.image-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.image-compare-item {
+  display: grid;
+  gap: var(--space-1);
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+
+.image-compare-added {
+  border-color: var(--color-success);
+}
+
+.image-compare-removed {
+  border-color: var(--color-danger);
+}
+
+.image-compare-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 20px;
+}

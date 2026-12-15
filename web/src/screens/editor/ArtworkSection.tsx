@@ -37,6 +37,7 @@ import {
   moveImage,
   singleImageOf,
   withGallery,
+  withoutFields,
   type ImageFieldSpec,
 } from '../../lib/artwork';
 import { typeLabel } from '../../lib/records';
@@ -168,10 +169,7 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
   const fullMessage = `A video can have at most ${MAX_VIDEO_IMAGES.toString()} images, including the cover. Remove an image or replace one instead.`;
   const addFiles = (files: readonly File[]) =>
     void uploads.add(files, { room, fullMessage, present: gallery });
-  const problems = [
-    ...fieldErrors(errors, GALLERY_FIELD),
-    ...fieldErrors(errors, COVER_FIELD),
-  ];
+  const problems = [...fieldErrors(errors, GALLERY_FIELD), ...fieldErrors(errors, COVER_FIELD)];
   const limitFailure = uploads.uploads.find((entry) => entry.failure?.code === 'limit_reached');
   const id = fieldId(item.ref, GALLERY_FIELD);
 
@@ -243,7 +241,11 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
                 <div className="gallery-tile-actions">
                   <IconButton
                     size="small"
-                    label={isCover ? `Image ${position} is the cover` : `Make image ${position} the cover`}
+                    label={
+                      isCover
+                        ? `Image ${position} is the cover`
+                        : `Make image ${position} the cover`
+                    }
                     icon={<Star />}
                     aria-pressed={isCover}
                     className={isCover ? 'gallery-cover-chosen' : undefined}
@@ -296,7 +298,8 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file && replacing) void uploads.add([file], { replaces: replacing, present: gallery });
+          if (file && replacing)
+            void uploads.add([file], { replaces: replacing, present: gallery });
           setReplacing(null);
         }}
       />
@@ -329,14 +332,20 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
   );
 }
 
-function SingleImageField({ field, item, latest, onChange, errors }: FieldProps & { field: ImageFieldSpec }) {
+function SingleImageField({
+  field,
+  item,
+  latest,
+  onChange,
+  errors,
+}: FieldProps & { field: ImageFieldSpec }) {
   const value = singleImageOf(item.document, field.name);
   const [reusing, setReusing] = useState(false);
   const set = (id: string | null) => {
     const current = latest.current;
-    const document = { ...current.document };
-    if (id) document[field.name] = id;
-    else delete document[field.name];
+    const document = id
+      ? { ...current.document, [field.name]: id }
+      : withoutFields(current.document, [field.name]);
     onChange({ ...current, document });
   };
   const uploads = useImageUploads(field.purpose, (image) => set(image.id));
@@ -622,7 +631,11 @@ function ReuseImagesDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title={type === 'video' ? 'Use published images' : `Use a published ${field === 'logoImageId' ? 'logo' : 'portrait'}`}
+      title={
+        type === 'video'
+          ? 'Use published images'
+          : `Use a published ${field === 'logoImageId' ? 'logo' : 'portrait'}`
+      }
       description={`Choose a published ${typeLabel(type).toLowerCase()} and pick from its images.`}
       size="medium"
     >
@@ -723,7 +736,10 @@ function ReusePicker({
                   onClick={() => toggle(id)}
                   aria-label={`Published image ${(index + 1).toString()}${already ? ', already added' : ''}`}
                 >
-                  <ArtworkImage id={id} ratio={type === 'video' ? 16 / 9 : type === 'person' ? 3 / 4 : 1} />
+                  <ArtworkImage
+                    id={id}
+                    ratio={type === 'video' ? 16 / 9 : type === 'person' ? 3 / 4 : 1}
+                  />
                 </button>
               </li>
             );

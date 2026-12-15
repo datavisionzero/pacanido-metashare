@@ -1,0 +1,109 @@
+/* Artwork on record pages: the cover beside a video's title, the gallery, portraits, logos, and the viewer. */
+
+.record-header-art {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.record-header-art.record-header-portrait {
+  grid-template-columns: 144px minmax(0, 1fr) auto;
+}
+
+.record-cover,
+.record-portrait,
+.record-gallery-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  cursor: zoom-in;
+}
+
+.record-cover:focus-visible,
+.record-portrait:focus-visible,
+.record-gallery-thumb:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.record-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-gallery-cover {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+}
+
+.image-viewer.dialog-large {
+  width: min(1120px, calc(100vw - 32px));
+}
+
+.image-viewer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.image-viewer-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  touch-action: pan-y;
+}
+
+.image-viewer-image {
+  max-height: 74vh;
+  background: var(--color-nav);
+}
+
+/* Phones: the cover spans the width above the title, and the viewer's arrows sit over the image. */
+@media (max-width: 690px) {
+  .record-header-art,
+  .record-header-art.record-header-portrait {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-header-art.record-header-portrait .record-portrait {
+    width: 120px;
+  }
+
+  .record-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .image-viewer-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .image-viewer-nav {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--color-backdrop);
+  }
+
+  .image-viewer-prev {
+    left: var(--space-1);
+  }
+
+  .image-viewer-next {
+    right: var(--space-1);
+  }
+}

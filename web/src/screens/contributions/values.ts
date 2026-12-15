@@ -1,5 +1,6 @@
 import { formatCalendarDate } from '../../lib/format';
 import { RECORD_FIELDS, roleLabel, type FieldKind } from '../../lib/recordSchema';
+import { imageLabel, isImageField } from '../../lib/artwork';
 
 /** Resolves a record ID or proposal reference to a readable name, or null when unknown. */
 export type NameLookup = (id: string) => string | null;
@@ -52,6 +53,7 @@ export function describeValue(
   if (value === null || value === undefined || value === '') return '';
   const kind = field ? fieldKind(field) : undefined;
   if (typeof value === 'string') {
+    if (isImageField(field)) return imageLabel(value);
     if (kind === 'date') return formatCalendarDate(value);
     if (kind === 'reference' || kind === 'referenceList') return nameFor(value, nameOf);
     if (kind === 'credits') return describeItem(field, value, nameOf);
@@ -87,6 +89,7 @@ export function describeItem(
     return roleLabel(key);
   }
   if (kind === 'referenceList') return nameFor(key, nameOf);
+  if (isImageField(field)) return imageLabel(key);
   if (field === 'versions') return `OSHash ${key}`;
   return key;
 }

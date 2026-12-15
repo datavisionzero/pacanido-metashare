@@ -36,6 +36,9 @@ import { AddVersionDialog } from './AddVersionDialog';
 import { ConfirmMatchDialog } from './ConfirmMatchDialog';
 import { ReportMatchDialog } from './ReportMatchDialog';
 import { VersionList } from './VersionList';
+import { RecordPortrait, VideoCover, VideoGallery } from './RecordArtwork';
+import { useGalleryViewer } from './useGalleryViewer';
+import { coverOf, singleImageOf } from '../../lib/artwork';
 import './RecordPage.css';
 
 /** The most published file versions a video can have. Confirming an existing match stays possible at the limit. */
@@ -227,6 +230,8 @@ function VideoRecord({ record }: { record: RecordView }) {
   const sourceId = text(document, 'sourceId');
   const sourceUrl = text(document, 'sourceUrl');
   const alternativeTitles = listValue(document, 'alternativeTitles');
+  const gallery = useGalleryViewer(record);
+  const hasCover = coverOf(document) !== null;
 
   const people: DetailRow[] = CREDIT_ROLES.flatMap((role) => {
     const ids = credits.filter((credit) => credit.role === role).map((credit) => credit.personId);
@@ -280,7 +285,8 @@ function VideoRecord({ record }: { record: RecordView }) {
   return (
     <article className="page record-page">
       <BackToResults />
-      <header className="record-header">
+      <header className={hasCover ? 'record-header record-header-art' : 'record-header'}>
+        <VideoCover record={record} onOpen={gallery.openImage} />
         <div className="record-heading">
           <h1>{title}</h1>
           {(released || studios.length > 0) && (
@@ -310,6 +316,7 @@ function VideoRecord({ record }: { record: RecordView }) {
       <DetailSection id="people-heading" title="People" rows={people} />
       <DetailSection id="classification-heading" title="Classification" rows={classification} />
       <DetailSection id="source-heading" title="Source" rows={source} />
+      <VideoGallery record={record} viewer={gallery} />
       {alternativeTitles.length > 0 && (
         <section className="record-section" aria-labelledby="alternative-titles-heading">
           <h2 id="alternative-titles-heading">Alternative titles</h2>
@@ -403,6 +410,9 @@ function NamedRecord({ record }: { record: RecordView }) {
   const canContribute = hasRole(member.role, 'contributor');
   const description = text(record.document, 'description');
   const alternativeNames = listValue(record.document, 'alternativeNames');
+  const hasPortrait =
+    singleImageOf(record.document, 'portraitImageId') !== null ||
+    singleImageOf(record.document, 'logoImageId') !== null;
   const links: DetailRow[] = fieldsOf(record.type).flatMap((field) => {
     if (field.kind !== 'reference' || !field.target) return [];
     const id = text(record.document, field.name);
@@ -418,7 +428,12 @@ function NamedRecord({ record }: { record: RecordView }) {
   return (
     <article className="page record-page">
       <BackToResults />
-      <header className="record-header">
+      <header
+        className={
+          hasPortrait ? 'record-header record-header-art record-header-portrait' : 'record-header'
+        }
+      >
+        <RecordPortrait record={record} />
         <div className="record-heading">
           <p className="record-type">{typeLabel(record.type)}</p>
           <h1>{title}</h1>

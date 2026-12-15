@@ -5,6 +5,7 @@ import { fieldLabel } from '../../lib/records';
 import { technicalDetails } from '../../lib/records';
 import { toComparisonRecords } from './comparisonData';
 import { describeItem, describeValue, type NameLookup } from './values';
+import { renderImageValue } from './ImageComparison';
 
 interface ProposalComparisonProps {
   records: readonly ComparedRecord[];
@@ -44,6 +45,7 @@ export function ProposalComparison({
       }
       renderExtra={renderExtra}
       headingLevel={headingLevel}
+      renderValue={renderImageValue}
     />
   );
 }

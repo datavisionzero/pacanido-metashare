@@ -81,25 +81,29 @@ export function useRemoveProfilePicture() {
 
 // ---- Share logo ----
 
-function useLogoChange<T>(mutationFn: (input: T) => Promise<unknown>) {
+function useLogoChanged() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn,
-    onSuccess: () => {
-      // The logo keeps its address, so a new revision makes every page load it again.
-      bumpShareLogoRevision();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.auditAll });
-    },
-  });
+  return () => {
+    // The logo keeps its address, so a new revision makes every page load it again.
+    bumpShareLogoRevision();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.auditAll });
+  };
 }
 
 export function useSetShareLogo() {
-  return useLogoChange(({ file, ...options }: { file: Blob } & UploadOptions) =>
-    imageApi.setShareLogo(file, options),
-  );
+  const changed = useLogoChanged();
+  return useMutation({
+    mutationFn: ({ file, ...options }: { file: Blob } & UploadOptions) =>
+      imageApi.setShareLogo(file, options),
+    onSuccess: changed,
+  });
 }
 
 export function useRemoveShareLogo() {
-  return useLogoChange((_: void) => imageApi.removeShareLogo());
+  const changed = useLogoChanged();
+  return useMutation({
+    mutationFn: () => imageApi.removeShareLogo(),
+    onSuccess: changed,
+  });
 }
