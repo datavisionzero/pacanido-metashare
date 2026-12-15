@@ -93,6 +93,17 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         Assert.Null((await SourceApi.CatalogAsync(api, new { collection = "videos", limit = 1 })).Items[0]["previewImages"]);
         await admin.SetArtworkAsync(true);
 
+        // Archived artwork: an image kept for an archived record or an old revision gives no access through this endpoint.
+        var replacement = (await admin.UploadAsync(TestImages.Jpeg(640, 480))).Id;
+        var videoRecord = await admin.JsonAsync($"/api/web/records/{ids["v"]}");
+        await admin.PublishDirectlyAsync(M2Scenario.Edit(ids["v"], "video", Revision(videoRecord), new { title = "Signal study", imageIds = new[] { replacement } }));
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync($"v1/artwork/{cover}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+        await admin.ArchiveAsync(ids["v"], "Withdrawn by the studio.");
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+        await admin.ReactivateAsync(ids["v"]);
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync($"v1/artwork/{replacement}")).StatusCode);
+
         // Every operation, discovery and artwork included, needs a valid key with Read.
         var confirmOnly = (await contributor.CreateApiKeyAsync("Confirmations", "confirm")).Secret;
         foreach (var (key, expected) in new[] { ((string?)null, HttpStatusCode.Unauthorized), ("not-a-key", HttpStatusCode.Unauthorized), (confirmOnly, HttpStatusCode.Forbidden) })
