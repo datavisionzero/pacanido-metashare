@@ -168,6 +168,19 @@ describe('M6-07 nightly failure issue lifecycle', () => {
     assert.deepEqual(tracker.issues, []);
   });
 
+  test('a re-run of a scheduled run is started by hand and changes no issue', () => {
+    const tracker = new FakeTracker();
+    tracker.step(run(1, { failed: ['e2e'] }));
+    assert.deepEqual(tracker.open(), [1]);
+    // "Re-run failed jobs" keeps the schedule event but starts attempt 2: neither its failure nor its success counts.
+    assert.equal(tracker.step({ ...run(1, { failed: ['e2e'] }), attempt: 2 }).action, 'none');
+    assert.equal(tracker.step({ ...run(1), attempt: '2' }).action, 'none');
+    assert.deepEqual(tracker.open(), [1]);
+    assert.equal(tracker.issue(1).comments.length, 0);
+    // The next scheduled run (attempt 1) closes it as usual.
+    assert.equal(tracker.step({ ...run(2), attempt: 1 }).action, 'close');
+  });
+
   test('a canceled or incomplete run never closes the issue, also when the other suites passed', () => {
     const cases = [
       {
@@ -295,7 +308,7 @@ describe('M6-07 nightly failure issue lifecycle', () => {
       writeFileSync(jobsFile, jobs.map((j) => JSON.stringify(j)).join('\n'));
       const issuesFile = join(dir, 'issues.json');
       const body = join(dir, 'body.md');
-      const invoke = (issues, event = 'schedule', aggregate = 'failure') => {
+      const invoke = (issues, event = 'schedule', aggregate = 'failure', attempt = '1') => {
         writeFileSync(issuesFile, JSON.stringify(issues));
         return execFileSync(
           process.execPath,
@@ -303,6 +316,8 @@ describe('M6-07 nightly failure issue lifecycle', () => {
             script,
             '--event',
             event,
+            '--attempt',
+            attempt,
             '--aggregate',
             aggregate,
             '--jobs',
@@ -326,6 +341,7 @@ describe('M6-07 nightly failure issue lifecycle', () => {
       assert.match(readFileSync(body, 'utf8'), /\| ops \| failure \|/);
       assert.match(invoke([{ number: 4 }]), /^action=comment\nissues=4\n/);
       assert.match(invoke([{ number: 4 }], 'workflow_dispatch'), /^action=none\n/);
+      assert.match(invoke([{ number: 4 }], 'schedule', 'success', '2'), /^action=none\n/);
       assert.equal(readFileSync(body, 'utf8'), '');
     } finally {
       rmSync(dir, { recursive: true, force: true });

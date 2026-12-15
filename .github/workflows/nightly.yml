@@ -111,10 +111,11 @@ jobs:
           retention-days: 14
 
   # The nightly failure issue lifecycle (decision record 0029). Only scheduled runs reach it; a manual start skips the
-  # job, and scripts/ci/nightly-issue.mjs also returns "none" for any event other than the schedule. It keeps at most
-  # one open issue: the first failed run opens it, each further failed run adds one comment, a canceled or incomplete
-  # run changes nothing, and the next fully successful run comments and closes it. The report holds the commit, the
-  # run link, and the failed suites with their job links and failed step names, never log lines or the environment.
+  # job, and scripts/ci/nightly-issue.mjs also returns "none" for any event other than the schedule and for a re-run
+  # (attempt 2 or later), which a person starts. It keeps at most one open issue: the first failed run opens it, each
+  # further failed run adds one comment, a canceled or incomplete run changes nothing, and the next fully successful
+  # run comments and closes it. The report holds the commit, the run link, and the failed suites with their job links
+  # and failed step names, never log lines or the environment.
   failure-issue:
     name: Nightly failure issue
     needs: extended
@@ -151,7 +152,8 @@ jobs:
             --jq '.jobs[] | {name, conclusion, html_url, steps: [(.steps // [])[] | {name, conclusion}]}' \
             > "$RUNNER_TEMP/jobs.ndjson"
           gh issue list --label "$LABEL" --state open --json number --limit 20 > "$RUNNER_TEMP/issues.json"
-          node scripts/ci/nightly-issue.mjs --event "$GITHUB_EVENT_NAME" --aggregate "$AGGREGATE" \
+          node scripts/ci/nightly-issue.mjs --event "$GITHUB_EVENT_NAME" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --aggregate "$AGGREGATE" \
             --jobs "$RUNNER_TEMP/jobs.ndjson" --issues "$RUNNER_TEMP/issues.json" --commit "$GITHUB_SHA" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --body-file "$RUNNER_TEMP/report.md" | tee -a "$GITHUB_OUTPUT"

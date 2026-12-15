@@ -153,7 +153,7 @@ public sealed partial class WorkflowScheduleTests
         Assert.Contains("needs: extended", job);
         Assert.Contains("if: always() && github.event_name == 'schedule'", job);
         Assert.Contains("issues: write # open, comment on, and close the tracking issue", job);
-        Assert.Contains("--event \"$GITHUB_EVENT_NAME\" --aggregate \"$AGGREGATE\"", string.Join('\n', job), StringComparison.Ordinal);
+        Assert.Contains("--event \"$GITHUB_EVENT_NAME\" --attempt \"$GITHUB_RUN_ATTEMPT\"", string.Join('\n', job), StringComparison.Ordinal);
         Assert.Equal(1, CountOf(nightly, "issues: write"));
         // The extended suites themselves get no write permission.
         Assert.DoesNotContain(Job(nightly, "extended"), l => l.Contains(": write", StringComparison.Ordinal));

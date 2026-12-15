@@ -4,13 +4,14 @@
 // CI keeps at most one open issue for nightly failures. The first failed scheduled run opens it, each further failed
 // scheduled run adds one comment, and the next fully successful scheduled run posts a closing comment and closes it.
 // Canceled or incomplete runs leave it as it is, and a later failure opens a new issue. A manually started run never
-// opens, comments on, or closes the issue.
+// opens, comments on, or closes the issue, and neither does a re-run of a scheduled run (attempt 2 or later), because a
+// person starts it.
 //
 // The decision is a pure function of the run and the open tracking issues. The nightly workflow collects the inputs
 // with the GitHub CLI, calls this script, and performs the returned action with the workflow's token:
 //
-//   node scripts/ci/nightly-issue.mjs --event schedule --aggregate failure --jobs jobs.json --issues issues.json \
-//     --commit SHA --run-url URL --body-file report.md
+//   node scripts/ci/nightly-issue.mjs --event schedule --attempt 1 --aggregate failure --jobs jobs.json \
+//     --issues issues.json --commit SHA --run-url URL --body-file report.md
 //
 // --jobs holds the run's jobs as the REST API lists them (a JSON array, an object with `jobs`, or one job per line);
 // only the jobs named "Extended suite <name>" count. --issues holds the open tracking issues (`gh issue list --json
@@ -63,16 +64,24 @@ export function classifyRun({ aggregate, jobs }) {
 
 /**
  * Decides what happens to the tracking issue.
- * @param {{event: string, outcome: 'success'|'failure'|'incomplete', openIssues: number[]}} input
+ * @param {{event: string, attempt?: number|string, outcome: 'success'|'failure'|'incomplete',
+ *   openIssues: number[]}} input  attempt is the run attempt; 1 when omitted
  * @returns {{action: 'open'|'comment'|'close'|'none', issues: number[], reason: string}}
  */
-export function decide({ event, outcome, openIssues }) {
+export function decide({ event, attempt = 1, outcome, openIssues }) {
   const open = [
     ...new Set((openIssues ?? []).filter((n) => Number.isSafeInteger(n) && n > 0)),
   ].sort((a, b) => a - b);
   if (event !== 'schedule') {
     const name = /^[a-z_]{1,40}$/.test(event ?? '') ? event : 'unknown';
     return { action: 'none', issues: [], reason: `A ${name} run never changes the nightly issue.` };
+  }
+  if (String(attempt) !== '1') {
+    return {
+      action: 'none',
+      issues: [],
+      reason: 'A re-run of a scheduled run is started by hand and never changes the nightly issue.',
+    };
   }
   switch (outcome) {
     case 'failure':
@@ -157,9 +166,9 @@ export function buildReport({ action, commit, runUrl, suites }) {
 }
 
 /** The whole decision: classification, action, and report. */
-export function planNightlyIssue({ event, aggregate, jobs, openIssues, commit, runUrl }) {
+export function planNightlyIssue({ event, attempt, aggregate, jobs, openIssues, commit, runUrl }) {
   const { outcome, suites } = classifyRun({ aggregate, jobs });
-  const decision = decide({ event, outcome, openIssues });
+  const decision = decide({ event, attempt, outcome, openIssues });
   const body =
     decision.action === 'none'
       ? ''
@@ -219,6 +228,7 @@ function main(argv) {
     const name = argv[i];
     const known = [
       '--event',
+      '--attempt',
       '--aggregate',
       '--jobs',
       '--issues',
@@ -232,7 +242,7 @@ function main(argv) {
     }
     options[name.slice(2)] = argv[i + 1];
   }
-  for (const required of ['event', 'aggregate', 'jobs', 'issues', 'body-file']) {
+  for (const required of ['event', 'attempt', 'aggregate', 'jobs', 'issues', 'body-file']) {
     if (options[required] === undefined) {
       process.stderr.write(`--${required} is required.\n`);
       return 2;
@@ -243,6 +253,7 @@ function main(argv) {
   );
   const plan = planNightlyIssue({
     event: options.event,
+    attempt: options.attempt,
     aggregate: options.aggregate,
     jobs: readJobs(options.jobs),
     openIssues: issues,
