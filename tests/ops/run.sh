@@ -80,7 +80,7 @@ prepare_image
 for scenario in "${scenarios[@]}"; do
   case "$scenario" in
     image) scenario_image ;;
-    cli) scenario_cli ;;
+    cli) scenario_cli; source "$OPS_ROOT/offline.sh"; scenario_offline ;;
     caddy) scenario_caddy ;;
     proxy) scenario_proxy ;;
   esac
