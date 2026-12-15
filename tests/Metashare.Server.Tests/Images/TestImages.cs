@@ -40,16 +40,33 @@ public static class TestImages
         return orientation is { } value ? WithExif(jpeg, value) : jpeg;
     }
 
-    /// <summary>A JPEG whose encoded size exceeds <paramref name="minimumBytes"/>, built from noise that does not compress.</summary>
-    public static byte[] LargeJpeg(long minimumBytes)
+    /// <summary>
+    /// A JPEG of noise, which does not compress, whose encoded size lies between <paramref name="minimumBytes"/> and
+    /// <paramref name="maximumBytes"/>.
+    /// </summary>
+    public static byte[] LargeJpeg(long minimumBytes, long maximumBytes = long.MaxValue)
     {
-        var side = 2048;
+        // Noise at quality 100 takes roughly three bytes per pixel.
+        var side = (int)Math.Sqrt(minimumBytes / 3.5);
         while (true)
         {
+            var bytes = Noise(side);
+            if (bytes.LongLength > maximumBytes)
+            {
+                throw new InvalidOperationException("No noise image fits the requested size range.");
+            }
+            if (bytes.LongLength > minimumBytes)
+            {
+                return bytes;
+            }
+            side += 64;
+        }
+
+        static byte[] Noise(int side)
+        {
             using var bitmap = new SKBitmap(new SKImageInfo(side, side, SKColorType.Rgba8888, SKAlphaType.Opaque));
-            var random = new Random(side);
             var pixels = new byte[side * side * 4];
-            random.NextBytes(pixels);
+            new Random(side).NextBytes(pixels);
             for (var i = 3; i < pixels.Length; i += 4)
             {
                 pixels[i] = 255;
@@ -57,12 +74,7 @@ public static class TestImages
             System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
             using var image = SKImage.FromBitmap(bitmap);
             using var data = image.Encode(SKEncodedImageFormat.Jpeg, 100);
-            var bytes = data.ToArray();
-            if (bytes.LongLength > minimumBytes)
-            {
-                return bytes;
-            }
-            side += 1024;
+            return data.ToArray();
         }
     }
 
