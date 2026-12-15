@@ -64,9 +64,11 @@ export function useSuggestionOptions(text: string): {
     }
     sections.push({ label: collection.label, options });
   }
+  // All results open the first type with matches; Browse then shows the counts of every type in its tabs.
+  const first = suggestions.data?.groups.find((group) => group.total > 0)?.collection ?? 'videos';
   const all: SuggestionOption = {
     id: 'suggestion-all',
-    path: `/browse/videos?q=${encodeURIComponent(current)}`,
+    path: `/browse/${first}?q=${encodeURIComponent(current)}`,
     label: 'Show all results',
     meta: `for “${current}”`,
   };

@@ -32,6 +32,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import {
   isApiError,
   useListPreferences,
+  useSuggestions,
   useNamedList,
   useSaveListPreferences,
   useVideoList,
@@ -267,7 +268,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
         </div>
       </div>
 
-      <CollectionTabs current={collection} count={countLabel} />
+      <CollectionTabs current={collection} count={countLabel} q={q} />
 
       <div className="browse-toolbar">
         <ListSearch
@@ -554,8 +555,31 @@ function ResultsState<T>({
   );
 }
 
-function CollectionTabs({ current, count }: { current: CollectionInfo; count: string }) {
+/**
+ * The record types of Browse. While searching, each tab keeps the search text and shows how many records of that
+ * type match, so one search covers every type.
+ */
+function CollectionTabs({
+  current,
+  count,
+  q,
+}: {
+  current: CollectionInfo;
+  count: string;
+  q: string;
+}) {
   const inMore = MORE_COLLECTIONS.some((collection) => collection.id === current.id);
+  const suggestions = useSuggestions(q);
+  const totals = new Map(
+    (q ? (suggestions.data?.groups ?? []) : []).map((group) => [group.collection, group.total]),
+  );
+  const matches = (id: CatalogCollection) =>
+    q && suggestions.data ? (totals.get(id) ?? 0) : undefined;
+  const pathOf = (id: CatalogCollection) => browsePath(id, q ? { q } : {});
+  const moreMatches = MORE_COLLECTIONS.reduce(
+    (sum, collection) => sum + (matches(collection.id) ?? 0),
+    0,
+  );
   return (
     <div className="browse-tabs">
       <nav aria-label="Record types">
@@ -563,12 +587,13 @@ function CollectionTabs({ current, count }: { current: CollectionInfo; count: st
           {PRIMARY_COLLECTIONS.map((collection) => (
             <li key={collection.id}>
               <NavLink
-                to={`/browse/${collection.id}`}
+                to={pathOf(collection.id)}
                 className={({ isActive }) =>
                   isActive ? 'browse-tab browse-tab-current' : 'browse-tab'
                 }
               >
                 {collection.label}
+                <TabCount value={matches(collection.id)} />
               </NavLink>
             </li>
           ))}
@@ -580,14 +605,18 @@ function CollectionTabs({ current, count }: { current: CollectionInfo; count: st
               trigger={
                 <>
                   {inMore ? current.label : 'More'}
+                  <TabCount value={inMore ? matches(current.id) : q ? moreMatches : undefined} />
                   <ChevronDown aria-hidden="true" />
                 </>
               }
-              items={MORE_COLLECTIONS.map((collection) => ({
-                key: collection.id,
-                label: collection.label,
-                to: `/browse/${collection.id}`,
-              }))}
+              items={MORE_COLLECTIONS.map((collection) => {
+                const total = matches(collection.id);
+                return {
+                  key: collection.id,
+                  label: total === undefined ? collection.label : `${collection.label} (${total})`,
+                  to: pathOf(collection.id),
+                };
+              })}
             />
           </li>
         </ul>
@@ -598,6 +627,18 @@ function CollectionTabs({ current, count }: { current: CollectionInfo; count: st
         </p>
       )}
     </div>
+  );
+}
+
+/** The number of matches of one record type while searching. */
+function TabCount({ value }: { value: number | undefined }) {
+  if (value === undefined) return null;
+  return (
+    <span className="browse-tab-count">
+      <span className="visually-hidden">, </span>
+      {value.toLocaleString('en')}
+      <span className="visually-hidden"> {value === 1 ? 'match' : 'matches'}</span>
+    </span>
   );
 }
 

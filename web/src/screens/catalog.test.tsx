@@ -233,6 +233,27 @@ describe('browse', () => {
     );
   });
 
+  it('shows how many records of each type match while searching', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+      'GET /api/web/search/suggestions': json(200, {
+        groups: [
+          { collection: 'videos', total: 1, items: [] },
+          { collection: 'people', total: 3, items: [] },
+          { collection: 'tags', total: 2, items: [] },
+        ],
+      }),
+    });
+    renderApp('/browse/videos?q=harbor');
+    const tabs = await screen.findByRole('navigation', { name: 'Record types' });
+    const people = await within(tabs).findByRole('link', { name: /^People/ });
+    await waitFor(() => expect(people).toHaveTextContent(/3\s*matches/));
+    expect(people).toHaveAttribute('href', '/browse/people?q=harbor');
+    expect(within(tabs).getByRole('link', { name: /^Studios/ })).toHaveTextContent(/0\s*matches/);
+    expect(within(tabs).getByRole('button', { name: 'More record types' })).toHaveTextContent('2');
+  });
+
   it('opens Browse → Videos with the header search text', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),

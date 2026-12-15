@@ -11,7 +11,7 @@ import { FACETS, browsePath } from '../browse/filters';
 const SHOWN = 12;
 
 /**
- * The published videos that link a person, studio, or classification, newest first. The list is the catalog's
+ * The published videos that link a person, studio, or classification, by release date. The list is the catalog's
  * own filtered list, so it shows only what the member may see and "Show all" opens the same filter in Browse.
  */
 export function LinkedVideos({ record }: { record: RecordView }) {
