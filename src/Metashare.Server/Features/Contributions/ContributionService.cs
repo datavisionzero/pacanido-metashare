@@ -118,7 +118,8 @@ public sealed class ContributionService(
     IDataProtectionProvider dataProtection,
     ReviewPolicyService policy,
     SubmissionTimers timers,
-    ExternalIdClaimService claims)
+    ExternalIdClaimService claims,
+    Archive.RequestClaims requestClaims)
 {
     public const string NoEligibleReviewer = "no_eligible_reviewer";
 
@@ -141,7 +142,7 @@ public sealed class ContributionService(
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
         var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), ProfileContext: draft.ProfileId), cancellationToken);
-        (route, evaluation) = FinalRoute(route, evaluation, actor.Role, snapshot, reuses);
+        (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
             : null;
@@ -155,7 +156,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), null, cancellationToken);
-        (route, evaluation) = FinalRoute(route, evaluation, actor.Role, snapshot, reusesWork: false);
+        (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reusesWork: false);
         return await WithRouteAsync(ViewOf(evaluation, null), route, actor.MemberId, cancellationToken);
     }
 
@@ -259,6 +260,7 @@ public sealed class ContributionService(
         await closer.ClaimNamesAsync(submission.Id, evaluation, await CurrentDocumentsAsync(editIds, cancellationToken), cancellationToken);
         await claims.ClaimForSubmissionAsync(submission.Id, evaluation, cancellationToken);
         await locks.SetAsync(submission.Id, editIds, cancellationToken);
+        await requestClaims.SetAsync(submission.Id, evaluation.NormalizedItems, cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(
             submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates, actionKinds: evaluation.ActionKinds));
         await policy.ApplyAcceptedRouteAsync(submission, route, cancellationToken);
@@ -382,15 +384,14 @@ public sealed class ContributionService(
 
     /// <summary>
     /// The route of a new proposal after its evaluation: potential duplicates can rule out the timer, and actions that
-    /// need a decision, such as removing a video's last valid version, can rule out direct publication. The
+    /// need a decision, such as removing a video's last valid version, a reactivation, or an archival or reassignment
+    /// request, rule out direct publication. The
     /// evaluation's outcome follows the final route, so the preview digest matches what submission will do.
     /// </summary>
     private static (ReviewRoute Route, EvaluatedProposal Evaluation) FinalRoute(
-        ReviewRoute route, EvaluatedProposal evaluation, Role role, ShareSettingsSnapshot snapshot, bool reusesWork)
+        EvaluatedProposal evaluation, Role role, ShareSettingsSnapshot snapshot, bool reusesWork)
     {
-        var final = route.Kind != ReviewRouteKind.PublishDirectly || evaluation.ActionKinds.Count > 1
-            ? ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(role, snapshot, reusesWork, evaluation.HasPotentialDuplicates, evaluation.ActionKinds))
-            : route;
+        var final = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(role, snapshot, reusesWork, evaluation.HasPotentialDuplicates, evaluation.ActionKinds));
         return (final, evaluation with { Outcome = OutcomeOf(final) });
     }
 
@@ -421,7 +422,8 @@ public sealed class ContributionService(
         var (current, member) = await guard.LockAsync(actor, Permissions, cancellationToken);
         var snapshot = await policy.ReadSettingsAsync(cancellationToken);
         var reuses = draft?.SourceSubmissionId is not null;
-        var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(current.Role, snapshot, reuses));
+        // Reactivations, archival requests, and reassignment requests always need a manual decision, whatever the role.
+        var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(current.Role, snapshot, reuses, actionKinds: ReviewActionKinds.ForItems(items)));
         var outcome = OutcomeOf(route);
         if (draft is not null)
         {
@@ -504,6 +506,8 @@ public sealed class ContributionService(
         // All locks are acquired together or not at all. The record rows are locked above, so a competing submission
         // waits and then sees these locks; the primary key on record_locks is the last line of defense.
         await locks.SetAsync(submission.Id, editIds, cancellationToken);
+        // One open archival request per record and one open reassignment request per reserved OSHash.
+        await requestClaims.SetAsync(submission.Id, evaluation.NormalizedItems, cancellationToken);
         var queued = ReviewPolicy.Decide(ReviewPolicyService.QueuedInput(
             submission, current.Role, snapshot, authorRestricted: false, evaluation.HasPotentialDuplicates, actionKinds: evaluation.ActionKinds));
         await policy.ApplyAcceptedRouteAsync(submission, queued, cancellationToken);
@@ -525,8 +529,9 @@ public sealed class ContributionService(
         ProfileRevision = evaluation.ProfileRevision,
     };
 
+    /// <summary>The records a submission locks: those it edits or reactivates. Archival and reassignment requests lock nothing.</summary>
     private static string[] EditIds(IReadOnlyList<ProposalItem> items) =>
-        [.. items.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        [.. items.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     private async Task<Dictionary<string, RecordDocument>> CurrentDocumentsAsync(string[] ids, CancellationToken cancellationToken) =>
         (await db.Set<RecordEntity>().AsNoTracking().Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken))

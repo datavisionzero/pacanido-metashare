@@ -14,6 +14,9 @@ namespace Metashare.Extended.Tests.Foundation;
 /// </summary>
 public sealed class ArchiveServiceTests(PostgresFixture postgres)
 {
+    // Distinct titles: archived records take part in duplicate checks, so similar ones would need an explanation.
+    private static readonly string[] Titles = ["Granite harbor", "Velvet orchard", "Copper meadow", "Silent quarry", "Amber tundra"];
+
     private static async Task<ArchivalResult> ArchiveAsync(TestShare share, string recordId, Guid actingMemberId, string reason = "A duplicate of another video.")
     {
         await using var scope = share.Services.CreateAsyncScope();
@@ -80,7 +83,7 @@ public sealed class ArchiveServiceTests(PostgresFixture postgres)
         var world = await M2World.CreateAsync(share);
         for (var round = 0; round < 5; round++)
         {
-            var id = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = $"Contested {round}" })))["a"];
+            var id = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("a", "video", new { title = Titles[round] })))["a"];
             var outcomes = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
             {
                 try

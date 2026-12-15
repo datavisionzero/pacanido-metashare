@@ -69,7 +69,7 @@ public sealed class SubmissionViews
         [
             .. Proposal(submission).Select(i => new ProposalRecordSummary(
                 i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.Label,
-                i.Action == ProposalAction.Edit ? i.Ref : published.GetValueOrDefault(i.Ref))),
+                i.Action.NamesExistingRecord() ? i.Ref : published.GetValueOrDefault(i.Ref))),
         ];
     }
 

@@ -9,6 +9,66 @@ public enum ProposalAction
 {
     Create,
     Edit,
+
+    /// <summary>A request to archive one published record (decision record 0019). It stands alone in its proposal.</summary>
+    Archive,
+
+    /// <summary>Republishes an archived record under its original ID, optionally with changes and new file versions.</summary>
+    Reactivate,
+
+    /// <summary>A request to move a reserved OSHash of an archived video to a published video. It stands alone.</summary>
+    Reassign,
+}
+
+/// <summary>Properties of the proposal actions that several services share.</summary>
+public static class ProposalActions
+{
+    /// <summary>The actions that name an existing record by its ID rather than a temporary reference.</summary>
+    public static bool NamesExistingRecord(this ProposalAction action) => action != ProposalAction.Create;
+
+    /// <summary>The actions whose submission locks the record: edits and reactivations.</summary>
+    public static bool LocksRecord(this ProposalAction action) => action is ProposalAction.Edit or ProposalAction.Reactivate;
+
+    /// <summary>The actions that write the record's document at publication: new records, edits, and reactivations.</summary>
+    public static bool WritesDocument(this ProposalAction action) => action is ProposalAction.Create or ProposalAction.Edit or ProposalAction.Reactivate;
+
+    /// <summary>Archival and reassignment requests: single-record requests that change no document and lock nothing.</summary>
+    public static bool IsStandaloneRequest(this ProposalAction action) => action is ProposalAction.Archive or ProposalAction.Reassign;
+
+    public static bool TryParse(string? value, out ProposalAction action)
+    {
+        switch (value)
+        {
+            case "create":
+                action = ProposalAction.Create;
+                return true;
+            case "edit":
+                action = ProposalAction.Edit;
+                return true;
+            case "archive":
+                action = ProposalAction.Archive;
+                return true;
+            case "reactivate":
+                action = ProposalAction.Reactivate;
+                return true;
+            case "reassign":
+                action = ProposalAction.Reassign;
+                return true;
+            default:
+                action = default;
+                return false;
+        }
+    }
+
+    /// <summary>The label of a record in previews and the review queue: New, Edit, Reactivate, Archive, or Reassign.</summary>
+    public static string Label(this ProposalAction action) => action switch
+    {
+        ProposalAction.Create => "New",
+        ProposalAction.Edit => "Edit",
+        ProposalAction.Reactivate => "Reactivate",
+        ProposalAction.Archive => "Archive",
+        _ => "Reassign",
+    };
 }
 
 /// <summary>
@@ -83,7 +143,14 @@ public static partial class Proposals
 {
     public const int RefMaxLength = 200;
 
-    public static string ToWire(this ProposalAction action) => action == ProposalAction.Create ? "create" : "edit";
+    public static string ToWire(this ProposalAction action) => action switch
+    {
+        ProposalAction.Create => "create",
+        ProposalAction.Edit => "edit",
+        ProposalAction.Archive => "archive",
+        ProposalAction.Reactivate => "reactivate",
+        _ => "reassign",
+    };
 
     /// <summary>Whether a value can be a record ID or proposal reference.</summary>
     public static bool IsValidRef(string? value) => value is { Length: > 0 and <= RefMaxLength } && RefPattern().IsMatch(value);
@@ -131,30 +198,50 @@ public static partial class Proposals
                 errors.Add($"{path}.type", "invalid_type", "Choose video, person, studio, category, genre, tag, or source.");
                 valid = false;
             }
-            ProposalAction action;
-            switch (input.Action)
+            if (!ProposalActions.TryParse(input.Action, out var action))
             {
-                case "create":
-                    action = ProposalAction.Create;
-                    if (input.BaseRevision is not null)
-                    {
-                        errors.Add($"{path}.baseRevision", "not_allowed", "A new record has no base revision.");
-                        valid = false;
-                    }
-                    break;
-                case "edit":
-                    action = ProposalAction.Edit;
-                    if (input.BaseRevision is not { } revision || revision < 1)
-                    {
-                        errors.Add($"{path}.baseRevision", "required", "An edit needs the revision it started from.");
-                        valid = false;
-                    }
-                    break;
-                default:
-                    action = default;
-                    errors.Add($"{path}.action", "invalid_action", "Choose create or edit.");
+                errors.Add($"{path}.action", "invalid_action", "Choose create, edit, reactivate, archive, or reassign.");
+                valid = false;
+            }
+            else if (action is ProposalAction.Create or ProposalAction.Archive or ProposalAction.Reassign)
+            {
+                if (input.BaseRevision is not null)
+                {
+                    errors.Add($"{path}.baseRevision", "not_allowed", action == ProposalAction.Create
+                        ? "A new record has no base revision."
+                        : "An archival or reassignment request has no base revision.");
                     valid = false;
-                    break;
+                }
+            }
+            else if (input.BaseRevision is not { } revision || revision < 1)
+            {
+                errors.Add($"{path}.baseRevision", "required", action == ProposalAction.Edit
+                    ? "An edit needs the revision it started from."
+                    : "A reactivation needs the revision of the archived record it started from.");
+                valid = false;
+            }
+            if (action.IsStandaloneRequest() && input.Document is { Count: > 0 })
+            {
+                errors.Add($"{path}.document", "not_allowed", "An archival or reassignment request changes no fields. Leave the document empty.");
+                valid = false;
+            }
+            if (action == ProposalAction.Reassign)
+            {
+                if (type != RecordType.Video)
+                {
+                    errors.Add($"{path}.type", "invalid_type", "A reassignment request names the published video that should receive the OSHash.");
+                    valid = false;
+                }
+                else if (input.Versions is not { Count: 1 })
+                {
+                    errors.Add($"{path}.versions", "required", "Name exactly one reserved OSHash to reassign.");
+                    valid = false;
+                }
+            }
+            if (action == ProposalAction.Archive && input.Versions is { Count: > 0 })
+            {
+                errors.Add($"{path}.versions", "not_allowed", "An archival request adds no file versions.");
+                valid = false;
             }
             if (input.Versions is { Count: > 0 } versions)
             {
@@ -254,7 +341,7 @@ public static partial class Proposals
                 return new ProposalItem(
                     o["ref"]!.GetValue<string>(),
                     RecordTypes.Parse(o["type"]!.GetValue<string>()),
-                    o["action"]!.GetValue<string>() == "create" ? ProposalAction.Create : ProposalAction.Edit,
+                    ProposalActions.TryParse(o["action"]!.GetValue<string>(), out var action) ? action : throw new JsonException("Unknown proposal action."),
                     o["baseRevision"]?.GetValue<int>(),
                     o["document"]?.AsObject().DeepClone().AsObject() ?? [],
                     o["versions"]?.AsArray().DeepClone().AsArray(),

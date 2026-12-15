@@ -506,6 +506,8 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         "email_verifications.id",
         "hash_reports.id",
         "record_archivals.submission_id",
+        "record_archivals.ended_submission_id",
+        "request_claims.submission_id",
         "account_codes.id",
         "invitations.id",
         "notifications.id",

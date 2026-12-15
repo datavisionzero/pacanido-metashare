@@ -67,6 +67,22 @@ public sealed class OpenSubmissionRecheck(MetashareDbContext db, TimeProvider cl
         await RecheckAsync(candidates, cancellationToken);
     }
 
+    /// <summary>
+    /// Rechecks the open submissions whose current revision mentions an archived record, such as a link to it: the
+    /// author has to reactivate it in the proposal, choose a replacement, or remove the link.
+    /// </summary>
+    public async Task AfterArchivalAsync(string recordId, Guid? causingSubmission, CancellationToken cancellationToken)
+    {
+        var needle = $"\"{recordId}\"";
+        var candidates = await db.QueryAsync("""
+            SELECT s.id
+            FROM submissions s
+            JOIN submission_revisions v ON v.submission_id = s.id AND v.revision = s.current_revision
+            WHERE s.status = 'pending' AND strpos(v.proposal::text, @needle) > 0
+            """, r => r.GetGuid(0), cancellationToken, RawSql.Param("needle", needle));
+        await RecheckAsync(candidates.Where(id => id != causingSubmission), cancellationToken);
+    }
+
     /// <summary>Rechecks every open submission, for changes that may affect any of them, such as new requirements.</summary>
     public async Task RecheckAllOpenAsync(CancellationToken cancellationToken)
     {

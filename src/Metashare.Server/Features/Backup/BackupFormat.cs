@@ -109,6 +109,7 @@ public static class BackupTables
         "record_names",
         "record_revisions",
         "records",
+        "request_claims",
         "review_queue_preferences",
         "scheduled_actions",
         "setup_state",

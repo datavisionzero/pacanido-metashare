@@ -49,12 +49,12 @@ public sealed class RelatedRecordTests
         {
             ["publishedtag00000"] = new(RecordType.Tag, KnownRecord.Published),
             ["publishedsource00"] = new(RecordType.Source, KnownRecord.Published),
-            ["archivedcat000000"] = new(RecordType.Category, "archived"),
+            ["archivedcat000000"] = new(RecordType.Category, KnownRecord.Archived),
         };
         var issues = ReferenceRules.Check(items, catalog);
         Assert.Equal(
         [
-            ("new-child", "parentId", ReferenceRules.UnavailableReference),
+            ("new-child", "parentId", ReferenceRules.ArchivedReference),
             ("new-studio", "ownerPersonId", ReferenceRules.SelfLink),
             ("new-video", "credits[0].personId", ReferenceRules.UnknownReference),
             ("new-video", "studioIds[1]", ReferenceRules.WrongType),

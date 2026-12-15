@@ -63,7 +63,23 @@ public sealed class ReviewService(
             await transaction.CommitAsync(cancellationToken);
             throw;
         }
+        catch (MetashareException ex) when (ex.Code == CloseReasons.RequestObsolete)
+        {
+            // An archival or reassignment request that can no longer apply closes, and its author learns why.
+            await transaction.RollbackToSavepointAsync("approval", cancellationToken);
+            db.ChangeTracker.Clear();
+            if (await closer.CloseAsync(id, SubmissionStatuses.Closed, CloseReasons.RequestObsolete, null, null, cancellationToken))
+            {
+                notifier.Notify(submission.AuthorId, NotificationKinds.SubmissionClosed, NotificationSubjects.Submission, SubmissionTimers.Subject(id),
+                    new { revision = submission.CurrentRevision, reason = CloseReasons.RequestObsolete, recordId = ex.Details?.GetValueOrDefault("recordId") });
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+            throw;
+        }
     }
+
+    public const string ManualDecisionRequired = "manual_decision_required";
 
     public const string ConsequenceChanged = "consequence_changed";
 
@@ -97,6 +113,11 @@ public sealed class ReviewService(
         RequireTransaction();
         var now = clock.GetUtcNow();
         var views = await SubmissionViews.LoadAsync(db, [submission], cancellationToken);
+        if (kind != RevisionKinds.Manual && ReviewActionKinds.ForItems(views.Proposal(submission)).Any(ReviewActionKinds.RequiresManualDecision))
+        {
+            // Reactivations and archival and reassignment requests never pass on a timer, whatever the settings say.
+            throw new MetashareException(ErrorKind.Conflict, ManualDecisionRequired, "This submission needs a manual decision by a Moderator or Administrator.");
+        }
         var expected = ExpectedArchivals(submission, views);
         var ids = await publication.PublishAsync(
             views.Proposal(submission),

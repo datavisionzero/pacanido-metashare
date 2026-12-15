@@ -24,6 +24,33 @@ public sealed class RecordLockService(MetashareDbContext db, TimeProvider clock)
     }
 
     /// <summary>
+    /// Locks <paramref name="updateIds"/> <c>FOR UPDATE</c> and <paramref name="shareIds"/> <c>FOR SHARE</c>, one row at a
+    /// time in one global ID order, so a publication that links to a record serializes with its archival (which locks
+    /// it <c>FOR UPDATE</c>) and concurrent writers still cannot deadlock. A record in both sets is locked for update.
+    /// </summary>
+    public async Task LockRowsAsync(IEnumerable<string> updateIds, IEnumerable<string> shareIds, CancellationToken cancellationToken)
+    {
+        var update = updateIds.ToHashSet(StringComparer.Ordinal);
+        var share = shareIds.Where(id => !update.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        if (share.Count == 0)
+        {
+            await LockRowsAsync(update, cancellationToken);
+            return;
+        }
+        foreach (var id in update.Concat(share).Order(StringComparer.Ordinal))
+        {
+            if (update.Contains(id))
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT id FROM records WHERE id = {id} FOR UPDATE", cancellationToken);
+            }
+            else
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT id FROM records WHERE id = {id} FOR SHARE", cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
     /// Makes the submission hold exactly <paramref name="recordIds"/>: releases locks it no longer needs and acquires
     /// the new ones. Throws <c>records_locked</c> with the blocked record IDs, never naming the other submission.
     /// </summary>

@@ -106,6 +106,9 @@ public static partial class ShareSettings
         AutomaticApprovalWithDuplicates,
         CorrectionReminderHours,
         CorrectionCloseHours,
+
+        // Archive retention (ShareSettings.Archive.cs)
+        ArchiveRetentionDays,
     ];
 
     public static ShareSetting? Find(string key) => All.FirstOrDefault(s => s.Key == key);

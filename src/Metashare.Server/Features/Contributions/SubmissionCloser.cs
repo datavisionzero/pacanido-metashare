@@ -12,6 +12,9 @@ public static class CloseReasons
     public const string Suspension = "suspension";
     public const string Demotion = "demotion";
     public const string Archival = "archival";
+
+    /// <summary>A reassignment request whose reserved OSHash or target video changed, so it can no longer apply.</summary>
+    public const string RequestObsolete = "request_obsolete";
     public const string CorrectionDeadline = "correction_deadline";
     public const string ReviewerClosure = "reviewer_closure";
     public const string Deletion = "account_deletion";
@@ -99,13 +102,14 @@ public sealed class SubmissionCloser(MetashareDbContext db, TimeProvider clock, 
     }
 
     /// <summary>
-    /// Releases locks, name claims, and external ID claims and cancels scheduled actions, for every way a submission
+    /// Releases locks, name claims, external ID claims, and request claims and cancels scheduled actions, for every way a submission
     /// leaves the open state. Claims are deleted by submission ID, so a repeated release never touches another holder.
     /// </summary>
     public async Task ReleaseAsync(Guid submissionId, CancellationToken cancellationToken)
     {
         await locks.ReleaseAsync(submissionId, cancellationToken);
         await claims.ReleaseSubmissionAsync(submissionId, cancellationToken);
+        await db.Set<Archive.RequestClaimEntity>().Where(c => c.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<SubmissionNameEntity>().Where(n => n.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         await db.Set<ReviewPresenceEntity>().Where(p => p.SubmissionId == submissionId).ExecuteDeleteAsync(cancellationToken);
         await timers.CancelByPrefixAsync(SubjectId(submissionId), ScheduledKindPrefix, cancellationToken);
