@@ -92,7 +92,9 @@ public sealed class ReferenceProviderTests
             {
                 listed.Add(item.Key);
             }
-            Assert.True(listed.Order().SequenceEqual(created.Order()), "list: the prefix listing differs from the created objects.");
+            // Counts only: the listing may hold keys the check did not create, and those are never printed.
+            Assert.True(listed.Order().SequenceEqual(created.Order()),
+                $"list: {listed.Count} keys listed, {created.Count} created, {created.Count(c => !listed.Contains(c))} created keys missing.");
 
             step = "anonymous_read";
             var anonymous = await storage.AnonymousReadStatusAsync(prefix + "a.txt", CancellationToken.None);

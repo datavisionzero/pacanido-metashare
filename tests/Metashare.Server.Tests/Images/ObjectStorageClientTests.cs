@@ -107,5 +107,60 @@ public sealed class ObjectStorageClientTests
         Assert.DoesNotContain("secret", error.Message.Replace("SECRET", "", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Listings_skip_folder_markers_and_follow_continuation_tokens()
+    {
+        var pages = new Queue<string>([
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <IsTruncated>true</IsTruncated><NextContinuationToken>page-2</NextContinuationToken>
+              <Contents><Key>check/</Key><Size>0</Size></Contents>
+              <Contents><Key>check/a.txt</Key><Size>5</Size><ETag>"a"</ETag></Contents>
+              <Contents><Key>check/nested/</Key><Size>0</Size></Contents>
+            </ListBucketResult>
+            """,
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <IsTruncated>false</IsTruncated>
+              <Contents><Key>check/nested/b.txt</Key><Size>7</Size></Contents>
+            </ListBucketResult>
+            """,
+        ]);
+        var queries = new List<string>();
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            queries.Add(request.RequestUri!.Query);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(pages.Dequeue()) };
+        }));
+        var options = ObjectStorageOptions.Load(Configuration(new()
+        {
+            ["S3_ENDPOINT"] = "https://storage.example.test",
+            ["S3_REGION"] = "de",
+            ["S3_BUCKET"] = "metashare-images",
+            ["S3_ACCESS_KEY"] = "access",
+            ["S3_SECRET_KEY"] = "secret",
+        }))!;
+        var storage = new S3ObjectStorage(options, http, new ObjectStorageHealth(TimeProvider.System));
+
+        var listed = new List<StoredObjectInfo>();
+        await foreach (var item in storage.ListAsync("check/", CancellationToken.None))
+        {
+            listed.Add(item);
+        }
+
+        Assert.Equal(["check/a.txt", "check/nested/b.txt"], listed.Select(i => i.Key));
+        Assert.Equal([5L, 7L], listed.Select(i => i.Size));
+        Assert.Equal(2, queries.Count);
+        Assert.Contains("continuation-token=page-2", queries[1], StringComparison.Ordinal);
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+
     private static IConfiguration Configuration(Dictionary<string, string?> values) => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 }

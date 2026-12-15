@@ -180,7 +180,9 @@ public sealed class S3ObjectStorage(ObjectStorageOptions options, HttpClient htt
             foreach (var entry in root.Elements().Where(e => e.Name.LocalName == "Contents"))
             {
                 var key = Child(entry, "Key") ?? "";
-                if (!key.StartsWith(options.Prefix, StringComparison.Ordinal))
+                // Some providers list folder markers ("images/ab/") as entries. Metashare never writes keys ending in a
+                // slash, so they are not objects to read, count, or sweep.
+                if (!key.StartsWith(options.Prefix, StringComparison.Ordinal) || key.EndsWith('/'))
                 {
                     continue;
                 }

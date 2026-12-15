@@ -113,6 +113,22 @@ public sealed class ImageProcessingTests
     }
 
     [Fact]
+    public void Gif_inputs_become_static_webp()
+    {
+        // A 1 × 1 GIF89a whose only pixel uses palette entry 0, red.
+        byte[] gif =
+        [
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x21, 0xF9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+            0x02, 0x02, 0x44, 0x01, 0x00, 0x3B,
+        ];
+        var result = ImageProcessor.Process(gif, ImageRules.BoundsFor(ImagePurposes.Video), ImageRules.Thumbnail);
+        Assert.Equal((1, 1), (result.Width, result.Height));
+        Assert.True(TestImages.IsRed(TestImages.PixelAt(result.Optimized, 0, 0)));
+        Assert.DoesNotContain("ANIM", TestImages.WebpChunks(result.Optimized));
+    }
+
+    [Fact]
     public void Files_that_are_not_images_are_rejected()
     {
         var error = Assert.Throws<MetashareException>(() =>
