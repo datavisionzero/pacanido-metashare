@@ -73,10 +73,11 @@ public sealed class ImageProcessor
             throw Rejected("unsupported_image_type", "This image format is not supported. Upload a JPEG, PNG, WebP, or GIF image.");
         }
         var (rawWidth, rawHeight) = (codec.Info.Width, codec.Info.Height);
-        if (rawWidth < 1 || rawHeight < 1 || rawWidth > MaxDimension || rawHeight > MaxDimension
-            || (long)rawWidth * rawHeight > (format == SKEncodedImageFormat.Jpeg ? MaxJpegPixels : MaxDecodedPixels))
+        var maxPixels = format == SKEncodedImageFormat.Jpeg ? MaxJpegPixels : MaxDecodedPixels;
+        if (rawWidth < 1 || rawHeight < 1 || rawWidth > MaxDimension || rawHeight > MaxDimension || (long)rawWidth * rawHeight > maxPixels)
         {
-            throw Rejected("image_dimensions", $"This image is too large to process. Use at most {MaxDecodedPixels / 1_000_000} megapixels.");
+            throw Rejected("image_dimensions",
+                $"This image is too large to process. Use at most {maxPixels / 1_000_000} megapixels and {MaxDimension} pixels per side.");
         }
 
         var origin = codec.EncodedOrigin;

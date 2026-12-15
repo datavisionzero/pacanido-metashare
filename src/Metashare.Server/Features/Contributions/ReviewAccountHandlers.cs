@@ -52,7 +52,7 @@ public sealed class ReviewLifecycleHandler(
     {
         if (!RolePermissions.Has(newRole, Permission.ContributeChanges))
         {
-            // Demotion to Reader. Hash reports of the member stay open (later milestone: reports are not submissions).
+            // Demotion to Reader. Hash reports are not submissions: they stay open and are still decided (decision 0016).
             await CloseOpenAsync(memberId, CloseReasons.Demotion, cancellationToken);
             return;
         }

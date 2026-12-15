@@ -234,6 +234,7 @@ public sealed class ImageProcessingTests
 
         var error = Assert.Throws<MetashareException>(() => ImageProcessor.Process(png, ImageRules.BoundsFor(ImagePurposes.Video), null));
         Assert.Equal("image_dimensions", error.Code);
+        Assert.Equal("This image is too large to process. Use at most 60 megapixels and 30000 pixels per side.", error.Message);
     }
 
     [Fact]
