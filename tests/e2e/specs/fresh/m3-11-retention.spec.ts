@@ -58,13 +58,17 @@ test("M3-11 the retention setting sets the deadline in the archive, and cleanup 
 
   await advanceClock(share, 31 * 24 * 3600);
   await runScheduledActions(share);
+  // Sessions expire across the 31 days, so the Administrator signs in again.
+  await admin.dispose();
+  admin = await share.api("admin");
+  const later = await share.page(browser, "admin");
 
-  await page.goto(`/review/archive/${expiringId}`);
+  await later.goto(`/review/archive/${expiringId}`);
   await expect(
-    page.getByRole("heading", { name: "This record is not in the archive" }),
+    later.getByRole("heading", { name: "This record is not in the archive" }),
   ).toBeVisible();
   expect(await recordStatus(admin, expiringId)).toBe(404);
-  await page.goto("/review/archive");
-  await expect(archiveRow(page, kept)).toContainText("Kept indefinitely");
-  await expect(archiveRow(page, expiring)).toHaveCount(0);
+  await later.goto("/review/archive");
+  await expect(archiveRow(later, kept)).toContainText("Kept indefinitely");
+  await expect(archiveRow(later, expiring)).toHaveCount(0);
 });

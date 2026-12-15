@@ -251,3 +251,10 @@
     width: 100%;
   }
 }
+
+/* A long record name in the merge button wraps instead of widening the page on phones. */
+.merge-confirm .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}

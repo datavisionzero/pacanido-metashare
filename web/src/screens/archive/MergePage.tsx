@@ -309,7 +309,7 @@ function Merge({ first, duplicateId }: { first: RecordView; duplicateId: string 
             </Notice>
           )}
 
-          <form className="stack" noValidate onSubmit={submit}>
+          <form className="stack merge-confirm" noValidate onSubmit={submit}>
             <TextArea
               id="merge-reason"
               label="Reason"
