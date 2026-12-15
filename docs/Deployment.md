@@ -80,10 +80,7 @@ The commands below use exactly these example values. Replace them with your own 
 
 ## 1. Get the deployment files
 
-<!-- Link target docs/releases.md: the release instructions written by the release automation strand (decision record
-0029). Reconcile the two links to it in this guide when that strand merges. -->
-
-Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
+Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](Releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
 
 ```sh
 git clone --depth 1 --branch v0.1.0-rc.1 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
@@ -566,7 +563,7 @@ If object storage is unreachable at that moment, the check retries every hour.
 
 ## Updates
 
-Metashare never checks for updates or installs them on its own. You choose a release, apply it with Docker Compose, and confirm the result. The [release instructions](releases.md) explain the version numbers, the moving tags, and the pinned deployment files of each release.
+Metashare never checks for updates or installs them on its own. You choose a release, apply it with Docker Compose, and confirm the result. The [release instructions](Releases.md) explain the version numbers, the moving tags, and the pinned deployment files of each release.
 
 **Before every update, back up.** Run [Create and verify](#create-and-verify) and keep `backup.json` and the file. The update itself makes **no** backup, and without one there is no way back: Metashare has no in-place downgrade.
 
