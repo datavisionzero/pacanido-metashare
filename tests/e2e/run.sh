@@ -3,7 +3,9 @@
 # a step fails or the run is interrupted:
 #
 #   1. builds the web app and the private fixture host (tests/Metashare.TestHost) into a temporary directory,
-#   2. starts PostgreSQL in a uniquely named container on a free local port,
+#   2. starts PostgreSQL and an S3-compatible storage container (RustFS) in uniquely named containers on free local
+#      ports; the storage gets throwaway keys generated for this run, and specs that need images give their share a
+#      private bucket of its own (support/freshShare.ts),
 #   3. starts the fixture host on a free port with a known setup code read from a file,
 #   4. runs the specs against it with Chromium.
 #
@@ -34,7 +36,9 @@ if [[ "${1:-}" == "--serve" ]]; then
 fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/metashare-e2e.XXXXXX")"
-container="metashare-e2e-pg-$(basename "$work" | tr -dc 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')"
+run_id="$(basename "$work" | tr -dc 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')"
+container="metashare-e2e-pg-$run_id"
+storage_container="metashare-e2e-s3-$run_id"
 server_pid=""
 
 cleanup() {
@@ -44,6 +48,7 @@ cleanup() {
     wait "$server_pid" 2>/dev/null || true
   fi
   docker rm -f "$container" >/dev/null 2>&1 || true
+  docker rm -f "$storage_container" >/dev/null 2>&1 || true
   if [[ $status -ne 0 && -f "$work/server.log" ]]; then
     echo "--- Last server log lines ---" >&2
     tail -n 40 "$work/server.log" >&2 || true
@@ -81,7 +86,7 @@ free_port() {
 }
 
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker is not reachable. The browser suite starts PostgreSQL in a container." >&2
+  echo "Docker is not reachable. The browser suite starts PostgreSQL and object storage in containers." >&2
   exit 3
 fi
 
@@ -123,8 +128,23 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
+# ---- Object storage ----
+# RustFS, as in the extended tests (decision record 0017). The keys exist only for this run and only in files of the
+# temporary directory; they are passed to the container through its environment and to the shares by file.
+storage_image="rustfs/rustfs:1.0.4"
+s3_port="$(free_port "$pg_port")"
+(umask 077 && printf 'e2e%s' "$(openssl rand -hex 8)" >"$work/s3-access-key" && openssl rand -hex 20 | tr -d '\n' >"$work/s3-secret-key")
+echo "==> Starting object storage ($storage_container on 127.0.0.1:$s3_port)"
+docker run -d --rm --name "$storage_container" \
+  -e RUSTFS_ACCESS_KEY="$(cat "$work/s3-access-key")" -e RUSTFS_SECRET_KEY="$(cat "$work/s3-secret-key")" \
+  -p "127.0.0.1:${s3_port}:9000" "$storage_image" /data >/dev/null
+for _ in $(seq 1 60); do
+  if curl -fsS "http://127.0.0.1:${s3_port}/health" >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+
 # ---- Server ----
-http_port="$(free_port "$pg_port")"
+http_port="$(free_port "$pg_port" "$s3_port")"
 base_url="http://127.0.0.1:${http_port}"
 setup_code_file="$work/setup-code"
 (umask 077 && openssl rand -hex 12 >"$setup_code_file")
@@ -169,7 +189,11 @@ export E2E_PG_PORT="$pg_port"
 (umask 077 && printf '%s' "$db_password" >"$work/db-password")
 export E2E_PG_PASSWORD_FILE="$work/db-password"
 export E2E_PORT_RANGE="$range"
-export E2E_RESERVED_PORTS="$pg_port $http_port"
+export E2E_RESERVED_PORTS="$pg_port $http_port $s3_port"
+export E2E_S3_ENDPOINT="http://127.0.0.1:${s3_port}"
+export E2E_S3_REGION="us-east-1"
+export E2E_S3_ACCESS_KEY_FILE="$work/s3-access-key"
+export E2E_S3_SECRET_KEY_FILE="$work/s3-secret-key"
 
 if [[ $serve -eq 1 ]]; then
   echo "Serving $base_url. The setup code is in $setup_code_file. Press Ctrl+C to stop."
