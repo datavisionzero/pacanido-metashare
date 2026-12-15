@@ -396,6 +396,15 @@ export class FreshShare {
   }
 
   /**
+   * Deletes an image use from the database, the state that only a direct deletion reaches: retained revisions keep
+   * their images referenced, so the web app never removes a use that a revision still shows.
+   */
+  async deleteImageUse(id: string): Promise<void> {
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Not an image use ID.");
+    await psql(this.database, `DELETE FROM image_uses WHERE id = '${id}';`);
+  }
+
+  /**
    * Puts the share into the review state that `backup restore` leaves behind and restarts the server on the same port,
    * as the operator does after a restore: only Administrators can sign in until one reopens the share. The
    * review state records the kept keys (one when kept, none when revoked) and the administration log gets the restore
