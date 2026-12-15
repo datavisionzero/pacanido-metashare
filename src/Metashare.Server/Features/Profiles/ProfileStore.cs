@@ -36,7 +36,7 @@ public sealed record ActiveProfile(string Id, string Name, string? Description, 
 }
 
 /// <summary>The rules a proposal is evaluated against: the active profile and the share's requirements for new records.</summary>
-public sealed record CatalogRules(ActiveProfile Profile, CatalogRequirements Requirements);
+public sealed record CatalogRules(ActiveProfile Profile, CatalogRequirements Requirements, bool ArtworkEnabled = true);
 
 /// <summary>Reads the active profile and the share's catalog requirements. Reads see the caller's transaction.</summary>
 public sealed class ProfileStore(MetashareDbContext db, ShareSettingsStore settings)
@@ -48,7 +48,7 @@ public sealed class ProfileStore(MetashareDbContext db, ShareSettingsStore setti
     {
         var snapshot = await settings.GetAsync(cancellationToken);
         var profile = await LoadAsync(snapshot.Get(ShareSettings.ActiveProfileId), cancellationToken);
-        return new CatalogRules(profile, CatalogRequirements.FromJson(snapshot.Get(ShareSettings.CatalogRequirements)));
+        return new CatalogRules(profile, CatalogRequirements.FromJson(snapshot.Get(ShareSettings.CatalogRequirements)), snapshot.Get(ShareSettings.ArtworkEnabled));
     }
 
     /// <summary>A stored profile by ID, or Standard when the ID names the built-in profile or no row exists yet.</summary>

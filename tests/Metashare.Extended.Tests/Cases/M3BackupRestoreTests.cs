@@ -119,12 +119,12 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         }
 
         // The snapshot taken under load is consistent: it loads with every constraint checked, and each table holds
-        // exactly the rows the manifest counted, plus the restore's own audit entry.
+        // exactly the rows the manifest counted, plus the restore's own audit entry and its image check.
         var busyTarget = await postgres.CreateDatabaseAsync();
         await BackupScenario.RestoreAsync(busyTarget, busyPath);
         var busyManifest = BackupScenario.ReadManifest(busyPath);
         var counts = await BackupScenario.CountsAsync(busyTarget, busyManifest.Tables.Select(t => t.Table));
-        Assert.All(busyManifest.Tables, t => Assert.Equal((t.Table, t.Rows + (t.Table == "audit_log" ? 1 : 0)), (t.Table, counts[t.Table])));
+        Assert.All(busyManifest.Tables, t => Assert.Equal((t.Table, t.Rows + (t.Table is "audit_log" or "scheduled_actions" ? 1 : 0)), (t.Table, counts[t.Table])));
 
         // A quiet backup restores into a fresh environment exactly: every included table is identical, apart from the
         // revocation of keys, the review state, and the restore's own audit entry.
@@ -143,7 +143,7 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var sessionsInBackup = BackupScenario.ReadManifest(path).ExcludedTables.Single(e => e.Table == "sessions").Rows;
         Assert.True(sessionsInBackup >= 4);
         Assert.Equal(sessionsInBackup, restored["sessionsEnded"]!.GetValue<long>());
-        Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
+        Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(target, "SELECT count(*) FROM sessions"));
 

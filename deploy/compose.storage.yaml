@@ -1,0 +1,27 @@
+# pacanido Metashare: optional object storage for member images (artwork and profile pictures).
+# Add it to COMPOSE_FILE after the proxy file, for example:
+#
+#   COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.storage.yaml
+#
+# The bucket must be private and S3-compatible (Bunny Storage is the reference provider). Endpoint, region, and bucket
+# come from .env; the access key and secret key are protected files in METASHARE_SECRETS_DIR. Images never touch the
+# server's disk. docs/Deployment.md explains every input.
+
+services:
+  app:
+    environment:
+      METASHARE_S3_ENDPOINT: ${METASHARE_S3_ENDPOINT:?Set METASHARE_S3_ENDPOINT in .env, or remove compose.storage.yaml from COMPOSE_FILE}
+      METASHARE_S3_REGION: ${METASHARE_S3_REGION:?Set METASHARE_S3_REGION in .env}
+      METASHARE_S3_BUCKET: ${METASHARE_S3_BUCKET:?Set METASHARE_S3_BUCKET in .env}
+      METASHARE_S3_PATH_STYLE: ${METASHARE_S3_PATH_STYLE:-true}
+      METASHARE_S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      METASHARE_S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+    secrets:
+      - s3_access_key
+      - s3_secret_key
+
+secrets:
+  s3_access_key:
+    file: ${METASHARE_SECRETS_DIR:-./secrets}/s3_access_key
+  s3_secret_key:
+    file: ${METASHARE_SECRETS_DIR:-./secrets}/s3_secret_key

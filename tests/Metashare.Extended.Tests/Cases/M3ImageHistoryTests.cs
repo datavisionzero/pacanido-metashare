@@ -1,0 +1,211 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Metashare.Extended.Tests.Infrastructure;
+using Metashare.Testing;
+
+namespace Metashare.Extended.Tests.Cases;
+
+/// <summary>
+/// Images across record history with the storage container: merging published duplicates with overlapping galleries
+/// within the 20-image limit as the reviewer chooses (M3-13), restoring a revision whose artwork a reviewer hid (M3-12),
+/// and archive retention releasing the images of a deleted record while images other records use stay (M3-11).
+/// </summary>
+public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageFixture storage)
+{
+    private const string Merges = "/api/web/review/merges";
+
+    private static string History(string id) => $"/api/web/records/{id}/history";
+
+    private static Task<JsonObject> PreviewMergeAsync(MemberClient member, string survivorId, string retiredId, object? choices = null) =>
+        member.PostAsync<JsonObject>($"{Merges}/preview", new { survivorId, retiredId, choices });
+
+    private static async Task<JsonObject> MergeAsync(MemberClient member, string survivorId, string retiredId, object? choices = null)
+    {
+        var preview = await PreviewMergeAsync(member, survivorId, retiredId, choices);
+        Assert.True(preview["previewToken"] is not null, preview.ToJsonString());
+        return await M2Scenario.ReadCreatedAsync<JsonObject>(await member.SendAsync(HttpMethod.Post, Merges, new
+        {
+            survivorId,
+            retiredId,
+            choices,
+            reason = "Both records describe the same work.",
+            previewToken = preview["previewToken"]!.GetValue<string>(),
+        }));
+    }
+
+    private static Task<string?> DocumentFieldAsync(TestShare share, string recordId, string field) =>
+        DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT document->>'{field}' FROM records WHERE id = '{recordId}'");
+
+    private static async Task<string[]> GalleryAsync(TestShare share, string recordId) =>
+        [.. JsonNode.Parse((await DocumentFieldAsync(share, recordId, "imageIds"))!)!.AsArray().Select(i => i!.GetValue<string>())];
+
+    private static Task<string?> FileOfAsync(TestShare share, string imageId) =>
+        DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT file_sha256 FROM image_uses WHERE id = '{imageId}'");
+
+    [Fact]
+    [Trait("Case", "M3-13")]
+    public async Task Merging_videos_with_overlapping_galleries_keeps_the_chosen_images_within_the_limit_and_moves_hidden_uses_hidden()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var moderator = await share.AddModeratorAsync(world.Admin, "mona");
+        var uploaded = new List<string>();
+        for (var i = 0; i < 24; i++)
+        {
+            uploaded.Add((await world.Admin.UploadAsync(TestImages.Png(320 + i, 180))).Id);
+        }
+        // a shows images 0 to 11, b shows 8 to 23: four overlap, and together they hold 24, more than the 20 allowed.
+        var ids = await world.Admin.PublishDirectlyAsync(
+            ImageScenario.VideoWithImages("Harbour at dawn", "a", [.. uploaded.Take(12)], uploaded[0]),
+            ImageScenario.VideoWithImages("The harbour at dawn", "b", [.. uploaded.Skip(8)], uploaded[20]));
+        var (a, b) = (ids["a"], ids["b"]);
+        await moderator.SetVisibilityAsync(uploaded[22], hidden: true);
+
+        // Without choices the merge needs the cover and the images to keep.
+        var open = await PreviewMergeAsync(moderator, a, b);
+        Assert.Null(open["previewToken"]);
+        var unresolved = open["unresolved"]!.AsArray().Select(i => (i!["code"]!.GetValue<string>(), i["field"]!.GetValue<string>())).ToList();
+        Assert.Contains(("keep_required", "choices.keep.imageIds"), unresolved);
+        Assert.Contains(("choice_required", "choices.fields.coverImageId"), unresolved);
+        var gallery = open["fields"]!.AsArray().Single(f => f!["field"]!.GetValue<string>() == "imageIds")!;
+        Assert.Equal((24, 20), (gallery["result"]!.AsArray().Count, gallery["maxItems"]!.GetValue<int>()));
+
+        // Too many kept images are refused; 20 chosen images, including the hidden one and b's cover, merge.
+        var tooMany = await PreviewMergeAsync(moderator, a, b, new { fields = new { coverImageId = "retired" }, keep = new { imageIds = uploaded } });
+        Assert.Contains(tooMany["unresolved"]!.AsArray(), i => i!["code"]!.GetValue<string>() == "invalid_choice");
+        string[] kept = [.. uploaded.Take(16), .. uploaded.Skip(20)];
+        var choices = new { fields = new { coverImageId = "retired" }, keep = new { imageIds = kept } };
+        await MergeAsync(moderator, a, b, choices);
+
+        Assert.Equal(kept, await GalleryAsync(share, a));
+        Assert.Equal(uploaded[20], await DocumentFieldAsync(share, a, "coverImageId"));
+        var read = await world.Reader.RecordAsync(a);
+        Assert.Equal(uploaded[20], read["coverImageId"]!.GetValue<string>());
+        Assert.Equal(19, read["imageIds"]!.AsArray().Count);
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(uploaded[20]));
+        Assert.Equal(HttpStatusCode.NotFound, await world.Reader.ImageStatusAsync(uploaded[22]));
+        Assert.True((await moderator.SetVisibilityAsync(uploaded[22], hidden: false, reason: null))["hidden"]!.GetValue<bool>() is false);
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(uploaded[22]));
+
+        // The retired record no longer holds artwork; the images it alone showed stay only in its retained history.
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE holder_kind = 'record' AND record_id = '{b}'"));
+        Assert.Equal(20L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE holder_kind = 'record' AND record_id = '{a}'"));
+        foreach (var dropped in uploaded.Skip(16).Take(4))
+        {
+            Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE use_id = '{dropped}' AND holder_kind = 'record'"));
+            Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE use_id = '{dropped}' AND holder_kind = 'revision' AND record_id = '{b}'"));
+        }
+        await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-13")]
+    public async Task A_merge_carries_the_retired_records_logo_even_while_artwork_is_turned_off()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var moderator = await share.AddModeratorAsync(world.Admin, "mona");
+        var logo = await world.Carla.UploadAsync(TestImages.Png(400, 200), "logo");
+        var submitted = await world.Carla.SubmitForReviewAsync(M2Scenario.Create("s", "studio", new { name = "Gull Island Films", logoImageId = logo.Id }));
+        var retired = (await world.Admin.ApproveAsync(submitted, 1)).RecordIds!["s"];
+        var survivor = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("s", "studio", new { name = "Gull Island" })))["s"];
+        await world.Admin.SetArtworkAsync(false);
+
+        // The moderator never uploaded the logo, and artwork is off: the merge only moves what the records already show.
+        await MergeAsync(moderator, survivor, retired);
+        Assert.Equal(logo.Id, await DocumentFieldAsync(share, survivor, "logoImageId"));
+        Assert.Null((await world.Reader.RecordAsync(survivor))["logoImageId"]);
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE holder_kind = 'record' AND record_id = '{retired}'"));
+
+        await world.Admin.SetArtworkAsync(true);
+        Assert.Equal(logo.Id, (await world.Reader.RecordAsync(survivor))["logoImageId"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(logo.Id));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-12")]
+    public async Task A_revision_whose_artwork_a_reviewer_hid_cannot_be_restored_and_earlier_artwork_returns_once_visible()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var moderator = await share.AddModeratorAsync(world.Admin, "mona");
+        var (first, second) = (await world.Carla.UploadAsync(TestImages.Jpeg(1280, 720)), await world.Carla.UploadAsync(TestImages.Jpeg(1024, 576)));
+        var id = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Night ferry", first.Id, second.Id);
+        // Revision 2 drops the first image, which then no published record shows.
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(id, "video", 1, new { title = "Night ferry", imageIds = new[] { second.Id } }));
+        await moderator.SetVisibilityAsync(first.Id, hidden: true);
+
+        var blocked = await moderator.PostAsync<JsonObject>($"{History(id)}/1/restore/preview", new { });
+        Assert.Null(blocked["previewToken"]);
+        Assert.Contains(blocked["obstacles"]!.AsArray(), o => o!["code"]!.GetValue<string>() == "image_hidden" && o["field"]!.GetValue<string>() == "coverImageId");
+        Assert.Contains(blocked["obstacles"]!.AsArray(), o => o!["code"]!.GetValue<string>() == "image_hidden" && o["field"]!.GetValue<string>() == "imageIds");
+        using (var refused = await moderator.SendAsync(HttpMethod.Post, $"{History(id)}/1/restore", new { currentRevision = 2, previewToken = "none" }))
+        {
+            Assert.Equal("restoration_blocked", (await MemberClient.ReadError(refused, HttpStatusCode.Conflict)).Code);
+        }
+        Assert.Equal([second.Id], await GalleryAsync(share, id));
+
+        // A token from before the image was hidden does not lift the restriction either: the check runs again at commit.
+        await moderator.SetVisibilityAsync(first.Id, hidden: false, reason: null);
+        var preview = await moderator.PostAsync<JsonObject>($"{History(id)}/1/restore/preview", new { });
+        Assert.Empty(preview["obstacles"]!.AsArray());
+        Assert.Empty(preview["proposal"]!["errors"]!.AsArray());
+        await moderator.SetVisibilityAsync(first.Id, hidden: true);
+        using (var stale = await moderator.SendAsync(HttpMethod.Post, $"{History(id)}/1/restore",
+            new { currentRevision = 2, previewToken = preview["previewToken"]!.GetValue<string>() }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        }
+        Assert.Equal([second.Id], await GalleryAsync(share, id));
+
+        // Visible again, the earlier artwork returns with the restoration, although the moderator never uploaded it.
+        await moderator.SetVisibilityAsync(first.Id, hidden: false, reason: null);
+        var again = await moderator.PostAsync<JsonObject>($"{History(id)}/1/restore/preview", new { });
+        var restored = await M2Scenario.ReadCreatedAsync<SubmitResultDto>(await moderator.SendAsync(HttpMethod.Post, $"{History(id)}/1/restore",
+            new { currentRevision = 2, previewToken = again["previewToken"]!.GetValue<string>() }));
+        Assert.Equal("published", restored.Outcome);
+        Assert.Equal([first.Id, second.Id], await GalleryAsync(share, id));
+        Assert.Equal(first.Id, (await world.Reader.RecordAsync(id))["coverImageId"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(first.Id));
+    }
+
+    [Fact]
+    [Trait("Case", "M3-11")]
+    public async Task Archive_retention_releases_the_images_of_a_deleted_record_and_keeps_images_other_records_use()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var (own, shared) = (await world.Carla.UploadAsync(TestImages.Jpeg(1280, 720)), await world.Carla.UploadAsync(TestImages.Jpeg(800, 600)));
+        var doomed = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Low tide", own.Id, shared.Id);
+        var staying = (await world.Admin.PublishDirectlyAsync(ImageScenario.VideoWithImages("High tide", "w", [shared.Id])))["w"];
+        var (ownFile, sharedFile) = ((await FileOfAsync(share, own.Id))!, (await FileOfAsync(share, shared.Id))!);
+
+        await world.Admin.SetRetentionDaysAsync(30);
+        await world.Admin.ArchiveAsync(doomed);
+        Assert.Equal(HttpStatusCode.NotFound, await world.Reader.ImageStatusAsync(own.Id));
+        // Retention deletes the record after 30 days; the approval's detailed data expires at the same time.
+        await share.AdvanceAsync(TimeSpan.FromDays(31), world.Admin, world.Carla, world.Reader);
+        await share.RunDueActionsAsync();
+        await share.AdvanceAsync(TimeSpan.FromHours(2), world.Admin, world.Carla, world.Reader);
+        await share.RunDueActionsAsync();
+        Assert.Equal("deleted", await HashScenario.RecordStateAsync(share, doomed));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE use_id = '{own.Id}'"));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_files WHERE sha256 = '{ownFile}' AND unreferenced_since IS NOT NULL"));
+        Assert.Equal(1L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_files WHERE sha256 = '{sharedFile}' AND unreferenced_since IS NULL"));
+        // The file waits the full deletion delay, which also covers restores of recent backups.
+        Assert.Contains(await images.StoredKeysAsync(), k => k.Contains(ownFile, StringComparison.Ordinal));
+
+        await share.AdvanceAsync(TimeSpan.FromDays(31), world.Admin, world.Carla, world.Reader);
+        await share.RunDueActionsAsync();
+        var keys = await images.StoredKeysAsync();
+        Assert.DoesNotContain(keys, k => k.Contains(ownFile, StringComparison.Ordinal));
+        Assert.Contains(keys, k => k.Contains(sharedFile, StringComparison.Ordinal));
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_files WHERE sha256 = '{ownFile}'"));
+        Assert.Equal(shared.Id, (await world.Reader.RecordAsync(staying))["coverImageId"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(shared.Id));
+    }
+}

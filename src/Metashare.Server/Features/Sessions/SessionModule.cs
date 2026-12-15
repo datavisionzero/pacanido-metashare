@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Metashare.Core.Settings;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Settings;
 using Metashare.Server.Features.Setup;
 using Metashare.Server.Hosting;
@@ -14,7 +15,8 @@ public sealed record ShareView(
     string Registration,
     string EmailPolicy,
     bool ArtworkEnabled,
-    bool EmailRecoveryAvailable);
+    bool EmailRecoveryAvailable,
+    bool ProfilePicturesAvailable = false);
 
 /// <summary>
 /// The web app's starting point. <paramref name="Landing"/> holds what signed-out visitors may see;
@@ -60,17 +62,19 @@ public sealed class SessionModule : IFeatureModule
     }
 
     private static async Task<BootstrapView> GetBootstrapAsync(
-        RequestActor current, ShareSettingsStore settings, SetupService setup, LandingService landing, CancellationToken cancellationToken)
+        RequestActor current, ShareSettingsStore settings, SetupService setup, LandingService landing, ShareLogoService logo,
+        ObjectStorageConfiguration storage, CancellationToken cancellationToken)
     {
         var snapshot = await settings.GetAsync(cancellationToken);
         var status = await setup.GetStatusAsync(cancellationToken);
         var share = new ShareView(
             snapshot.Get(ShareSettings.ShareName),
-            HasLogo: false,
+            HasLogo: await logo.ExistsAsync(cancellationToken),
             Wire(snapshot.Get(ShareSettings.Registration)),
             Wire(snapshot.Get(ShareSettings.EmailPolicy)),
             snapshot.Get(ShareSettings.ArtworkEnabled),
-            ShareSettings.EmailRecoveryAvailable(snapshot));
+            ShareSettings.EmailRecoveryAvailable(snapshot),
+            storage.IsConfigured && snapshot.Get(ShareSettings.ProfilePicturesEnabled));
         SessionView? session = null;
         if (current is { Actor: { } actor, Session: { } webSession })
         {

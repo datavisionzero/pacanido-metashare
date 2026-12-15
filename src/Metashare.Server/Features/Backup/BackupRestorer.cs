@@ -95,6 +95,13 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
 
         var order = await SchemaCatalog.OrderByDependenciesAsync(connection, transaction, [.. manifest.Tables.Select(t => t.Table)], cancellationToken);
         var parts = manifest.Tables.ToDictionary(t => t.Table, StringComparer.Ordinal);
+        // The backup holds every row as it was, including rows that triggers derive from other tables (such as the
+        // image references of record documents). User triggers stay off while loading, so a derived row is never
+        // written twice; foreign keys and checks still apply.
+        foreach (var table in order)
+        {
+            await BackupWriter.ExecuteAsync(connection, transaction, $"ALTER TABLE public.{BackupFormat.Quote(table)} DISABLE TRIGGER USER", cancellationToken);
+        }
         foreach (var table in order)
         {
             var part = parts[table];
@@ -113,6 +120,11 @@ public sealed class BackupRestorer(MetashareOptions options, TimeProvider clock,
             {
                 await copy.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
+        }
+
+        foreach (var table in order)
+        {
+            await BackupWriter.ExecuteAsync(connection, transaction, $"ALTER TABLE public.{BackupFormat.Quote(table)} ENABLE TRIGGER USER", cancellationToken);
         }
 
         foreach (var sequence in manifest.Sequences)

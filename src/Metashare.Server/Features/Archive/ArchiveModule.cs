@@ -25,8 +25,7 @@ public sealed class ArchiveModule : IFeatureModule
         services.AddScoped<ArchiveQueries>();
         services.AddScoped<ArchiveRequestService>();
         services.AddScoped<IScheduledActionHandler, ArchiveRetentionHandler>();
-        // The image storage feature replaces this registration with its own implementation.
-        services.AddScoped<IArchivedRecordReferences, NoArchivedRecordReferences>();
+        // IArchivedRecordReferences is registered by the image feature (ImagesModule).
         services.AddSingleton(new SettingsGroup("archive", "Archive", 58, [ShareSettings.ArchiveRetentionDays]));
     }
 
