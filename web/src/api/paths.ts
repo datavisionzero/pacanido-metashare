@@ -50,6 +50,31 @@ export const paths = {
   adminSettings: `${web}/admin/settings`,
   adminSettingsEmailTest: `${web}/admin/settings/email/test`,
   adminAudit: `${web}/admin/audit`,
+
+  // Account security: the second sign-in step, password recovery, 2FA, deletion, and member management.
+  sessionSecondFactor: `${web}/session/second-factor`,
+  accountSecurity: `${web}/account/security`,
+  accountPassword: `${web}/account/password`,
+  accountDisplayName: `${web}/account/display-name`,
+  accountRecoveryCodes: `${web}/account/recovery-codes`,
+  twoFactorEnrollment: `${web}/account/two-factor/enrollment`,
+  twoFactorEnrollmentVerify: `${web}/account/two-factor/enrollment/verify`,
+  twoFactorDisable: `${web}/account/two-factor/disable`,
+  twoFactorBackupCodes: `${web}/account/two-factor/backup-codes`,
+  accountDeletion: `${web}/account/deletion`,
+  accountDeletionCancel: `${web}/account/deletion/cancel`,
+  recoveryEmail: `${web}/password-recovery/email`,
+  recoveryEmailReset: `${web}/password-recovery/email/reset`,
+  recoveryCode: `${web}/password-recovery/code`,
+  adminMembers: `${web}/admin/members`,
+  adminMember: (id: string) => `${web}/admin/members/${encodeURIComponent(id)}`,
+  adminMemberRole: (id: string) => `${web}/admin/members/${encodeURIComponent(id)}/role`,
+  adminMemberSuspension: (id: string) =>
+    `${web}/admin/members/${encodeURIComponent(id)}/suspension`,
+  adminMemberRecoveryCode: (id: string) =>
+    `${web}/admin/members/${encodeURIComponent(id)}/recovery-code`,
+  adminMemberTwoFactorReset: (id: string) =>
+    `${web}/admin/members/${encodeURIComponent(id)}/two-factor/reset`,
 } as const;
 
 /** Appends the defined, non-empty parameters as a query string. */

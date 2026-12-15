@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { KeyRound } from 'lucide-react';
-import { useAccount, useResendVerification, type Account } from '../../api';
+import { useAccount, useChangeDisplayName, useResendVerification, type Account } from '../../api';
 import { API_ACCESS_PATH } from '../../app/navigation';
 import { roleLabel } from '../../app/roles';
 import { useDocumentTitle } from '../../app/useSession';
@@ -11,14 +11,19 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  TextField,
+  useToast,
 } from '../../components';
 import { EmailChangeForm } from './EmailChangeForm';
+import { DeletionSection } from './security/DeletionSection';
+import { SecuritySections } from './security/SecuritySections';
+import { fieldMessage, securityErrorMessage } from './security/securityMessages';
 import { resendErrorMessage, verificationSentMessage } from './emailMessages';
 import './AccountPage.css';
 
 /**
- * The member's own account. Each topic is its own section, so sign-in security (password, recovery codes, two-step
- * verification) and account deletion can join as sections of their own.
+ * The member's own account: profile, email address, sign-in security (password, two-factor authentication, recovery
+ * codes), API access, and account deletion, each in its own section.
  */
 export function AccountPage() {
   useDocumentTitle('Account');
@@ -41,6 +46,7 @@ export function AccountPage() {
         <>
           <ProfileSection account={account.data} />
           <EmailSection account={account.data} />
+          <SecuritySections />
           <section className="section" aria-labelledby="account-api-heading">
             <h2 id="account-api-heading">API access</h2>
             <p className="text-secondary">
@@ -52,6 +58,7 @@ export function AccountPage() {
               </ButtonLink>
             </div>
           </section>
+          <DeletionSection />
         </>
       )}
     </div>
@@ -59,6 +66,7 @@ export function AccountPage() {
 }
 
 function ProfileSection({ account }: { account: Account }) {
+  const [editing, setEditing] = useState(false);
   return (
     <section className="section" aria-labelledby="account-profile-heading">
       <h2 id="account-profile-heading">Profile</h2>
@@ -69,7 +77,20 @@ function ProfileSection({ account }: { account: Account }) {
         </div>
         <div>
           <dt>Display name</dt>
-          <dd>{account.displayName?.trim() || <span className="text-muted">None</span>}</dd>
+          <dd className="account-email">
+            {editing ? (
+              <DisplayNameForm account={account} onDone={() => setEditing(false)} />
+            ) : (
+              <>
+                <span>
+                  {account.displayName?.trim() || <span className="text-muted">None</span>}
+                </span>
+                <Button variant="quiet" size="small" onClick={() => setEditing(true)}>
+                  Change
+                </Button>
+              </>
+            )}
+          </dd>
         </div>
         <div>
           <dt>Role</dt>
@@ -77,6 +98,53 @@ function ProfileSection({ account }: { account: Account }) {
         </div>
       </dl>
     </section>
+  );
+}
+
+function DisplayNameForm({ account, onDone }: { account: Account; onDone: () => void }) {
+  const change = useChangeDisplayName();
+  const toast = useToast();
+  const [value, setValue] = useState(account.displayName ?? '');
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    const name = value.trim();
+    change.mutate(name || null, {
+      onSuccess: () => {
+        toast.show({
+          message: name ? 'Your display name was saved.' : 'Your display name was removed.',
+          tone: 'success',
+        });
+        onDone();
+      },
+    });
+  };
+
+  const error = fieldMessage(change.error, 'displayName');
+  return (
+    <form noValidate onSubmit={submit} className="display-name-form">
+      <TextField
+        id="account-display-name"
+        label="Display name"
+        optional
+        hint="Shown to other members instead of your username. Leave it empty to remove it."
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        error={error}
+        autoComplete="nickname"
+      />
+      {change.isError && !error && (
+        <Notice tone="danger">{securityErrorMessage(change.error)}</Notice>
+      )}
+      <div className="row">
+        <Button type="submit" variant="primary" size="small" loading={change.isPending}>
+          Save
+        </Button>
+        <Button variant="quiet" size="small" onClick={onDone} disabled={change.isPending}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 

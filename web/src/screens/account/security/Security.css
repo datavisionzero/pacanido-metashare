@@ -1,0 +1,129 @@
+/* Account security: forms, one-time codes, the QR code, and the step pages that reuse them. */
+
+.security-form,
+.reauth-form {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 460px;
+}
+
+.reauth-form {
+  max-width: none;
+}
+
+.code-input input {
+  max-width: 220px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+}
+
+.security-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.one-time-codes {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 560px;
+  padding: 20px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+
+.one-time-codes h3 {
+  font-size: var(--font-size-section);
+}
+
+.one-time-code-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  background: var(--color-input);
+  list-style: none;
+  counter-reset: code;
+}
+
+.one-time-code-list li {
+  display: flex;
+  gap: var(--space-2);
+  counter-increment: code;
+}
+
+.one-time-code-list li::before {
+  content: counter(code) '.';
+  min-width: 2.2ch;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.one-time-code-list code {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
+.enrollment-steps {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.enrollment-steps > li {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 460px;
+}
+
+.enrollment-steps > li::marker {
+  color: var(--color-text-secondary);
+  font-weight: 650;
+}
+
+.qr-code {
+  display: block;
+  border-radius: var(--radius);
+}
+
+.security-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.deletion-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+.deletion-columns h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-title);
+}
+
+@media (max-width: 690px) {
+  .one-time-code-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deletion-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

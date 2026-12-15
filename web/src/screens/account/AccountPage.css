@@ -32,6 +32,12 @@
   max-width: 460px;
 }
 
+.display-name-form {
+  display: grid;
+  gap: var(--space-3);
+  width: min(100%, 420px);
+}
+
 .email-change-form {
   display: grid;
   gap: var(--space-4);

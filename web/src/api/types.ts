@@ -2,6 +2,7 @@
 // keep these in sync with the backend contract. All names are camelCase.
 
 import type { AccessState, AcknowledgedDocumentInput, Landing } from './membershipTypes';
+import type { NextStep, SignInStep } from './securityTypes';
 
 export type Role = 'reader' | 'contributor' | 'trusted_contributor' | 'moderator' | 'administrator';
 
@@ -39,6 +40,10 @@ export interface Bootstrap {
   landing?: Landing;
   /** What limits the signed-in member, or null when signed out. */
   access?: AccessState | null;
+  /** The step the browser must complete next, or null. */
+  nextStep?: NextStep | null;
+  /** A sign-in waiting for the second factor. Set with nextStep two_factor_code while session is null. */
+  signIn?: SignInStep | null;
 }
 
 export interface SetupRequest {

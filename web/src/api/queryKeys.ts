@@ -27,4 +27,11 @@ export const queryKeys = {
   adminSettings: ['admin', 'settings'] as const,
   audit: (filter: object) => ['admin', 'audit', filter] as const,
   auditAll: ['admin', 'audit'] as const,
+
+  // Account security
+  accountSecurity: ['account', 'security'] as const,
+  accountDeletion: ['account', 'deletion'] as const,
+  members: ['admin', 'members'] as const,
+  memberList: (query: object) => ['admin', 'members', 'list', query] as const,
+  member: (id: string) => ['admin', 'members', 'detail', id] as const,
 };

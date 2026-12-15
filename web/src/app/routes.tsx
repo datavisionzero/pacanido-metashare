@@ -24,7 +24,15 @@ import { HomePage } from '../screens/home/HomePage';
 import { JoinPage } from '../screens/join/JoinPage';
 import { useFragmentToken } from '../screens/join/useFragmentToken';
 import { AcknowledgmentStepPage } from '../screens/limited/AcknowledgmentStepPage';
+import { DeletionPendingPage } from '../screens/limited/DeletionPendingPage';
+import { EnrollmentStepPage } from '../screens/limited/EnrollmentStepPage';
+import { UnknownStepPage } from '../screens/limited/UnknownStepPage';
 import { VerificationStepPage } from '../screens/limited/VerificationStepPage';
+import { MemberDetailPage } from '../screens/admin/members/MemberDetailPage';
+import { MembersPage } from '../screens/admin/members/MembersPage';
+import { ForgotPasswordPage } from '../screens/recovery/ForgotPasswordPage';
+import { ResetPasswordPage } from '../screens/recovery/ResetPasswordPage';
+import { SecondFactorPage } from '../screens/signin/SecondFactorPage';
 import { NotAvailableYet } from '../screens/NotAvailableYet';
 import { NotFoundPage } from '../screens/NotFoundPage';
 import { RecordPage } from '../screens/record/RecordPage';
@@ -35,6 +43,7 @@ import { SignInPage } from '../screens/signin/SignInPage';
 import { VerifyEmailPage } from '../screens/verify/VerifyEmailPage';
 import { COLLECTIONS } from '../lib/records';
 import { ACCOUNT_PATH, API_ACCESS_PATH } from './navigation';
+import type { SessionStep } from './nextStep';
 import { PLANNED_ROUTES } from './plannedRoutes';
 import { RequireRole } from './RequireRole';
 import { RequireWriteAccess } from './RequireWriteAccess';
@@ -53,8 +62,8 @@ export function SetupRoutes() {
 
 /**
  * Signed out: the landing page with the sign-in form renders in place of any requested path, so the
- * same path opens after sign-in. Registration, email verification, and the public community
- * documents have their own routes.
+ * same path opens after sign-in. Registration, email verification, password recovery, and the public
+ * community documents have their own routes.
  */
 export function SignedOutRoutes() {
   return (
@@ -62,6 +71,8 @@ export function SignedOutRoutes() {
       <Route path="/join" element={<JoinPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage frame="public" />} />
       <Route path="/help/documents/:kind" element={<PublicDocumentPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/setup" element={<Navigate to="/" replace />} />
       <Route path="*" element={<SignInPage />} />
     </Routes>
@@ -69,32 +80,56 @@ export function SignedOutRoutes() {
 }
 
 /**
- * A limited session: the member is signed in but must verify an email address or acknowledge
- * documents first. Every other path shows that step; the verification link keeps working.
+ * The password was accepted and the second factor is missing: the second step renders in place of any requested
+ * path, so the same path opens once the sign-in is complete. The emailed reset link keeps working.
  */
-export function LimitedRoutes({ reason }: { reason: string }) {
+export function SecondFactorRoutes() {
+  return (
+    <Routes>
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="*" element={<SecondFactorPage />} />
+    </Routes>
+  );
+}
+
+/**
+ * A limited session: the member is signed in but must complete one step first, such as setting up two-factor
+ * authentication, verifying an email address, acknowledging documents, or deciding about a pending deletion. Every
+ * other path shows that step; the verification and reset links keep working.
+ */
+export function LimitedRoutes({ step }: { step: Exclude<SessionStep, 'two_factor_code'> }) {
   return (
     <Routes>
       <Route path="/verify-email" element={<VerifyEmailPage frame="limited" />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/setup" element={<Navigate to="/" replace />} />
-      <Route
-        path="*"
-        element={
-          reason === 'email_verification_required' ? (
-            <VerificationStepPage />
-          ) : (
-            <AcknowledgmentStepPage />
-          )
-        }
-      />
+      <Route path="*" element={<LimitedStep step={step} />} />
     </Routes>
   );
+}
+
+function LimitedStep({ step }: { step: Exclude<SessionStep, 'two_factor_code'> }) {
+  switch (step) {
+    case 'two_factor_enrollment':
+      return <EnrollmentStepPage />;
+    case 'email_verification':
+      return <VerificationStepPage />;
+    case 'acknowledgment':
+      return <AcknowledgmentStepPage />;
+    case 'deletion_pending':
+      return <DeletionPendingPage />;
+    default:
+      return <UnknownStepPage />;
+  }
 }
 
 /** Signed in: the app shell with every destination. */
 export function SignedInRoutes() {
   return (
     <Routes>
+      {/* An emailed reset link opened in a signed-in browser; the reset ends this session too. */}
+      <Route path="reset-password" element={<ResetPasswordPage />} />
+      <Route path="forgot-password" element={<Navigate to="/account" replace />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         <Route path="search" element={<SearchRedirect />} />
@@ -137,6 +172,8 @@ export function SignedInRoutes() {
         <Route path="help/acknowledgments" element={<PendingAcknowledgmentsPage />} />
         <Route path="help/documents/:kind" element={<HelpDocumentPage />} />
         <Route path="admin" element={administrator(<AdminHomePage />)} />
+        <Route path="admin/members" element={administrator(<MembersPage />)} />
+        <Route path="admin/members/:memberId" element={administrator(<MemberDetailPage />)} />
         <Route path="admin/invitations" element={administrator(<InvitationsPage />)} />
         <Route path="admin/settings" element={administrator(<SettingsPage />)} />
         <Route path="admin/documents" element={administrator(<DocumentsAdminPage />)} />
