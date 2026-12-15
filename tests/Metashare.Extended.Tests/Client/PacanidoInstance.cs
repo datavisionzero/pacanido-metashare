@@ -100,17 +100,21 @@ public sealed class PacanidoInstance : IAsyncDisposable
     public async Task<string> ServerVersionAsync() => (await CallAsync(HttpMethod.Get, "api/discovery"))!["version"]!.GetValue<string>();
 
     /// <summary>Calls pacanido's HTTP API. Fails unless the status is <paramref name="expect"/> or, without it, a success.</summary>
-    public async Task<JsonNode?> CallAsync(HttpMethod method, string path, object? body = null, HttpStatusCode? expect = null)
+    public async Task<JsonNode?> CallAsync(HttpMethod method, string path, object? body = null, HttpStatusCode? expect = null, string? ifMatch = null)
     {
-        var (status, text) = await SendAsync(method, path, body);
+        var (status, text) = await SendAsync(method, path, body, ifMatch);
         Assert.True(expect is null ? (int)status < 300 : status == expect,
             $"pacanido {method} {path} answered {(int)status}: {Shorten(text)}");
         return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
     }
 
-    public async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null)
+    public async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, path.TrimStart('/'));
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
         if (_token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
