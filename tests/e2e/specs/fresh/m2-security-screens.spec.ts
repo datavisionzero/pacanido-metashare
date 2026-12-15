@@ -125,7 +125,8 @@ test("Sign-in, the second step, and recovery fit at 390 px", async ({
   await expect(
     phone.getByRole("heading", { name: "Reset your password", level: 1 }),
   ).toBeVisible();
-  await shoot(phone, "forgot-password-phone", 390);
-  await phone.getByRole("tab", { name: "Recovery code" }).click();
+  // This share cannot send email, so the page offers the recovery code form directly, without tabs.
+  await expect(phone.getByRole("tab")).toHaveCount(0);
+  await expect(phone.getByLabel("Recovery code")).toBeVisible();
   await shoot(phone, "recovery-code-phone", 390);
 });
