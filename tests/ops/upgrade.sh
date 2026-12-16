@@ -2,11 +2,16 @@
 # Updates, failed migrations, rollback, and the PostgreSQL major move (acceptance case M6-04). Sourced by run.sh; the
 # extended suite `upgrade` runs the scenarios `upgrade` and `pgmajor`.
 #
-# No release exists yet, so the earlier release is built honestly from an earlier commit of this repository
-# (OPS_UPGRADE_FROM, by default the M4 milestone commit): its release image from `git archive` of that commit, and its
-# deployment files from the same commit. The failed migration needs nothing in any image: the suite creates, directly in
-# PostgreSQL, the table that the last pending migration of the update creates, so that real migration fails the way a
-# conflicting object left by an operator would make it fail. See decision record 0030.
+# No release exists yet, so earlier releases are built honestly from earlier commits of this repository: the release
+# image from `git archive` of the commit, and the deployment files from the same commit. Two commits stand in, because
+# no single commit both leaves migrations pending and writes sealed backups (decision record 0030):
+# - OPS_UPGRADE_FROM, by default the M4 milestone commit, for the update, the failed migration, the refused downgrade, and
+#   the rollback. Its backups predate the seal: the current build refuses them as damaged, and only it restores them.
+# - OPS_SEALED_FROM, by default the commit that introduced the seal, for the PostgreSQL major move, in which the current
+#   build verifies and restores a backup of an earlier release. Only the scenario pgmajor builds it.
+# The failed migration needs nothing in any image: the suite creates, directly in PostgreSQL, the table that the last
+# pending migration of the update creates, so that real migration fails the way a conflicting object left by an operator
+# would make it fail.
 
 # The migration advisory lock of MigrationRunner.AdvisoryLockKey (0x4D534D4947520001).
 MIGRATION_LOCK_KEY=5571882141111943169
@@ -15,45 +20,71 @@ psql_q() { dc exec -T postgres psql -U metashare -d metashare -v ON_ERROR_STOP=1
 
 migration_count() { psql_q "SELECT count(*) FROM schema_migrations"; }
 
-prepare_old_release() {
-  step "Build the earlier release from commit $UPGRADE_FROM"
-  if ! git -C "$REPO_ROOT" cat-file -e "$UPGRADE_FROM^{commit}" 2>/dev/null; then
-    capture fetch-old git -C "$REPO_ROOT" fetch --no-tags --depth 1 origin "$UPGRADE_FROM"
-    [[ $RC -eq 0 ]] || fail "commit $UPGRADE_FROM is not in the checkout and could not be fetched: $(head -c 400 "$OUT_DIR/fetch-old.err")"
+# Builds the release image and extracts the deployment files of an earlier commit, the stand-in for an earlier release.
+# Sets REL_COMMIT, REL_VERSION, REL_IMAGE, REL_DEPLOY, REL_MIGRATIONS (count), and REL_PENDING (the checkout's migrations
+# that the commit lacks, one per line). Fails when the commit has a migration that the checkout lacks.
+build_release_from() { # <commit> <name>
+  local commit=$1 name=$2
+  step "Build the earlier release '$name' from commit $commit"
+  if ! git -C "$REPO_ROOT" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    capture "fetch-$name" git -C "$REPO_ROOT" fetch --no-tags --depth 1 origin "$commit"
+    [[ $RC -eq 0 ]] || fail "commit $commit is not in the checkout and could not be fetched: $(head -c 400 "$OUT_DIR/fetch-$name.err")"
   fi
-  OLD_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short=7 "$UPGRADE_FROM^{commit}")
-  OLD_VERSION="0.0.0-old.$OLD_COMMIT"
-  OLD_IMAGE="metashare-ops-old:$RUN_ID"
-  LAST_CAPTURE=build-old
-  if ! git -C "$REPO_ROOT" archive --format=tar "$OLD_COMMIT" |
-    docker build --target release --build-arg "METASHARE_VERSION=$OLD_VERSION" -t "$OLD_IMAGE" - >"$OUT_DIR/build-old.out" 2>&1; then
-    tail -n 60 "$OUT_DIR/build-old.out" >&2
-    fail "building the release image of commit $OLD_COMMIT failed"
+  REL_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short=7 "$commit^{commit}")
+  REL_VERSION="0.0.0-old.$REL_COMMIT"
+  REL_IMAGE="metashare-ops-$name:$RUN_ID"
+  LAST_CAPTURE="build-$name"
+  if ! git -C "$REPO_ROOT" archive --format=tar "$REL_COMMIT" |
+    docker build --target release --build-arg "METASHARE_VERSION=$REL_VERSION" -t "$REL_IMAGE" - >"$OUT_DIR/build-$name.out" 2>&1; then
+    tail -n 60 "$OUT_DIR/build-$name.out" >&2
+    fail "building the release image of commit $REL_COMMIT failed"
   fi
-  IMAGES_TO_REMOVE+=("$OLD_IMAGE")
-  capture old-version docker run --rm "$OLD_IMAGE" version
-  expect_eq "$(out old-version)" "$OLD_VERSION" "the earlier release ($OLD_COMMIT) builds from git archive and reports version $OLD_VERSION"
-  OLD_DEPLOY="$WORK/old-deploy"
-  mkdir -p "$OLD_DEPLOY"
-  git -C "$REPO_ROOT" archive --format=tar "$OLD_COMMIT" deploy | tar -x -C "$OLD_DEPLOY" --strip-components=1
-  [[ -f "$OLD_DEPLOY/compose.yaml" ]] || fail "commit $OLD_COMMIT has no deploy/compose.yaml"
+  IMAGES_TO_REMOVE+=("$REL_IMAGE")
+  capture "$name-version" docker run --rm "$REL_IMAGE" version
+  expect_eq "$(out "$name-version")" "$REL_VERSION" "the earlier release ($REL_COMMIT) builds from git archive and reports version $REL_VERSION"
+  REL_DEPLOY="$WORK/$name-deploy"
+  mkdir -p "$REL_DEPLOY"
+  git -C "$REPO_ROOT" archive --format=tar "$REL_COMMIT" deploy | tar -x -C "$REL_DEPLOY" --strip-components=1
+  [[ -f "$REL_DEPLOY/compose.yaml" ]] || fail "commit $REL_COMMIT has no deploy/compose.yaml"
   pass "the deployment files come from the same commit"
 
-  local old_list="$WORK/old-migrations" new_list="$WORK/new-migrations"
-  git -C "$REPO_ROOT" ls-tree --name-only "$OLD_COMMIT" src/Metashare.Server/Data/Migrations/ | sed -n 's|.*/||; /\.sql$/p' | sort >"$old_list"
+  local old_list="$WORK/$name-migrations" new_list="$WORK/new-migrations"
+  git -C "$REPO_ROOT" ls-tree --name-only "$REL_COMMIT" src/Metashare.Server/Data/Migrations/ | sed -n 's|.*/||; /\.sql$/p' | sort >"$old_list"
   (cd "$REPO_ROOT/src/Metashare.Server/Data/Migrations" && ls ./*.sql | sed 's|^\./||' | sort) >"$new_list"
-  OLD_MIGRATIONS=$(wc -l <"$old_list" | tr -d ' ')
+  REL_MIGRATIONS=$(wc -l <"$old_list" | tr -d ' ')
   NEW_MIGRATIONS=$(wc -l <"$new_list" | tr -d ' ')
-  PENDING_MIGRATIONS=$(comm -13 "$old_list" "$new_list")
+  REL_PENDING=$(comm -13 "$old_list" "$new_list")
+  if comm -23 "$old_list" "$new_list" | grep -q .; then fail "the checkout lacks migrations of commit $REL_COMMIT"; fi
+}
+
+# The earlier release for the update itself (OPS_UPGRADE_FROM): it must leave migrations pending, so the update can fail
+# in one of them and can be held before readiness. Its backups predate the seal, so only it can read them.
+prepare_old_release() {
+  build_release_from "$UPGRADE_FROM" old
+  OLD_COMMIT=$REL_COMMIT OLD_VERSION=$REL_VERSION OLD_IMAGE=$REL_IMAGE OLD_DEPLOY=$REL_DEPLOY
+  OLD_MIGRATIONS=$REL_MIGRATIONS PENDING_MIGRATIONS=$REL_PENDING
   local pending_count
   pending_count=$(printf '%s\n' "$PENDING_MIGRATIONS" | grep -c . || true)
-  if comm -23 "$old_list" "$new_list" | grep -q .; then fail "the checkout lacks migrations of commit $OLD_COMMIT"; fi
   ((pending_count >= 2)) || fail "the update from $OLD_COMMIT must apply at least two migrations (found $pending_count); choose an earlier OPS_UPGRADE_FROM"
   pass "the update applies $pending_count migrations ($OLD_MIGRATIONS to $NEW_MIGRATIONS)"
   FAILING_MIGRATION=$(printf '%s\n' "$PENDING_MIGRATIONS" | tail -n 1)
   CONFLICT_TABLE=$(sed -n 's/^CREATE TABLE \([a-z_][a-z0-9_]*\).*/\1/p' "$REPO_ROOT/src/Metashare.Server/Data/Migrations/$FAILING_MIGRATION" | head -n 1)
   [[ -n "$CONFLICT_TABLE" ]] || fail "the last pending migration $FAILING_MIGRATION creates no table the suite can pre-empt"
   pass "the failing update will stop at $FAILING_MIGRATION, which creates table $CONFLICT_TABLE"
+}
+
+# The earlier release whose backups the current build must read (OPS_SEALED_FROM): the first commit that writes sealed
+# backups (decision record 0018). It may have no migrations pending; the restore then applies none.
+prepare_sealed_release() {
+  build_release_from "$SEALED_FROM" sealed
+  SEALED_COMMIT=$REL_COMMIT SEALED_VERSION=$REL_VERSION SEALED_IMAGE=$REL_IMAGE SEALED_DEPLOY=$REL_DEPLOY
+  SEALED_MIGRATIONS=$REL_MIGRATIONS SEALED_PENDING=$REL_PENDING
+  if git -C "$REPO_ROOT" cat-file -e "$SEALED_COMMIT:src/Metashare.Server/Features/Backup/BackupSeal.cs" 2>/dev/null; then
+    pass "commit $SEALED_COMMIT writes sealed backups"
+  else
+    fail "commit $SEALED_COMMIT predates the backup seal; choose a later OPS_SEALED_FROM"
+  fi
+  pass "a restore from it applies $(printf '%s\n' "$SEALED_PENDING" | grep -c . || true) migrations ($SEALED_MIGRATIONS to $NEW_MIGRATIONS)"
 }
 
 # Installs a share in Caddy mode through the guide's blocks with the given deployment files and image, and sets it up.
@@ -233,11 +264,35 @@ scenario_upgrade() {
   [[ -s "$CURRENT_SHARE/backup.json" ]] || fail "backup.json is missing"
   expect_json up-backup ".intact and .restorable" "the earlier release verifies its own backup as intact and restorable"
   cp "$CURRENT_SHARE/backup.json" "$WORK/upgrade-backup-old.json"
-  # The new release reads the same file directly, before anything is updated.
-  capture new-verifies-old docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" -v "$CURRENT_SHARE/backups:/data/backups:ro" \
-    "$IMAGE" backup verify "$(jq -r .file "$CURRENT_SHARE/backup.json")" --json
-  expect_rc 0 "the new release accepts the older backup"
-  expect_json new-verifies-old '.restorable and (.pendingMigrations | length) > 0' "and lists the migrations a restore would apply"
+
+  # Backups of builds before the seal are not an older format: the current build reports them as damaged (decision
+  # records 0018 and 0030). Only the earlier release itself restores them, as the rollback below does.
+  step "Boundary: the current build refuses the unsealed backup of $OLD_COMMIT and changes nothing"
+  local unsealed
+  unsealed=$(jq -r .file "$CURRENT_SHARE/backup.json")
+  capture new-verifies-unsealed docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" -v "$CURRENT_SHARE/backups:/data/backups:ro" \
+    "$IMAGE" backup verify "$unsealed" --json
+  expect_rc 8 "backup verify of the current build reports the unsealed backup as damaged"
+  expect_json new-verifies-unsealed '.error.code == "backup_damaged"' "the error code is backup_damaged"
+  capture unsealed-stop dc stop app
+  expect_rc 0 "docker compose stop app (the restore needs a stopped share)"
+  local unsealed_sql="$WORK/unsealed-digest.sql" unsealed_before="$WORK/unsealed-digest-before" unsealed_after="$WORK/unsealed-digest-after"
+  digest_statements "$unsealed_sql"
+  digest_run "$unsealed_sql" "$unsealed_before"
+  local unsealed_sha
+  unsealed_sha=$(jq -r .sha256 "$CURRENT_SHARE/backup.json")
+  capture new-restores-unsealed env METASHARE_IMAGE="$IMAGE" bash -c 'cd "$1" && shift && docker compose "$@"' _ "$CURRENT_SHARE" \
+    run --rm --no-deps -T app backup restore "$unsealed" --replace-existing --json
+  expect_rc 8 "backup restore of the current build refuses the unsealed backup as damaged"
+  expect_json new-restores-unsealed '.error.code == "backup_damaged"' "the error code is backup_damaged"
+  digest_run "$unsealed_sql" "$unsealed_after"
+  compare_digests "$unsealed_before" "$unsealed_after" "" "the refused restore changed no table"
+  expect_eq "$(migration_count)" "$OLD_MIGRATIONS" "the schema is still the earlier release's"
+  capture unsealed-sha docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" --entrypoint sha256sum \
+    -v "$CURRENT_SHARE/backups:/data/backups:ro" "$IMAGE" "$unsealed"
+  expect_eq "$(out unsealed-sha | cut -d' ' -f1)" "$unsealed_sha" "the backup file is unchanged"
+  capture unsealed-start dc start app
+  wait_for_cli_status 0 180 "the earlier release runs again"
   local listing_before="$WORK/upgrade-backups-before"
   backup_listing >"$listing_before"
 
@@ -414,16 +469,21 @@ scenario_upgrade() {
   expect_rc 0 "docker compose down --volumes"
 }
 
+# The move crosses releases, as it does for an operator: an earlier release that pinned PostgreSQL 17 writes the backup,
+# and the current build, which pins PostgreSQL 18, verifies and restores it. The earlier release writes sealed backups.
 scenario_pgmajor() {
-  step "PostgreSQL major: an earlier release pinned PostgreSQL 17"
+  prepare_sealed_release
+  step "PostgreSQL major: an earlier release ($SEALED_VERSION) pinned PostgreSQL 17"
   local deploy17="$WORK/pg17-deploy"
   mkdir -p "$deploy17"
-  cp -R "$REPO_ROOT/deploy/." "$deploy17/"
+  cp -R "$SEALED_DEPLOY/." "$deploy17/"
   local pins
   pins=$(grep -c 'image: postgres:18-alpine' "$deploy17/compose.yaml" || true)
   expect_eq "$pins" "1" "compose.yaml pins exactly one PostgreSQL image, postgres:18-alpine"
   sed -i.orig 's|image: postgres:18-alpine|image: postgres:17-alpine|' "$deploy17/compose.yaml" && rm -f "$deploy17/compose.yaml.orig"
-  upgrade_install pgmajor "$deploy17" "$IMAGE" "$PGMAJOR_HTTP_PORT" "$PGMAJOR_HTTPS_PORT"
+  upgrade_install pgmajor "$deploy17" "$SEALED_IMAGE" "$PGMAJOR_HTTP_PORT" "$PGMAJOR_HTTPS_PORT"
+  capture pg-old-version cli version
+  expect_eq "$(out pg-old-version)" "$SEALED_VERSION" "the share runs the earlier release"
   capture pg-version-17 psql_q "SHOW server_version_num"
   if [[ "$(out pg-version-17)" == 17* ]]; then pass "the share runs on PostgreSQL $(out pg-version-17)"; else fail "server version: $(out pg-version-17)"; fi
 
@@ -431,14 +491,25 @@ scenario_pgmajor() {
   populate_share pg
   local data=$POP_DIR
   guide_run pg-backup backup
-  expect_rc 0 "block 'backup' creates and verifies the backup"
+  expect_rc 0 "block 'backup' creates and verifies the backup with the earlier release"
+  local pending_count
+  pending_count=$(printf '%s\n' "$SEALED_PENDING" | grep -c . || true)
+  capture new-verifies-sealed docker run --rm --label "org.pacanido.metashare.ops-run=$RUN_ID" -v "$CURRENT_SHARE/backups:/data/backups:ro" \
+    "$IMAGE" backup verify "$(jq -r .file "$CURRENT_SHARE/backup.json")" --sha256 "$(jq -r .sha256 "$CURRENT_SHARE/backup.json")" --json
+  expect_rc 0 "the current build verifies the earlier release's sealed backup"
+  expect_json new-verifies-sealed ".intact and .restorable and (.pendingMigrations | length) == $pending_count" \
+    "it is intact and restorable, with the $pending_count migrations a restore would apply"
   capture pg-stop dc stop app
   local statements="$WORK/pg-digest.sql" before="$WORK/pg-digest-before" after="$WORK/pg-digest-after"
   digest_statements "$statements"
   digest_run "$statements" "$before"
 
   step "PostgreSQL major: only switching the image shows an empty share (the guide's warning)"
-  cp "$REPO_ROOT/deploy/compose.yaml" "$CURRENT_SHARE/compose.yaml"
+  # The new release's deployment files and image, keeping .env, secrets/, and backups/.
+  cp "$REPO_ROOT/deploy/compose.yaml" "$REPO_ROOT/deploy/compose.caddy.yaml" "$REPO_ROOT/deploy/compose.proxy.yaml" \
+    "$REPO_ROOT/deploy/compose.storage.yaml" "$REPO_ROOT/deploy/Caddyfile" "$REPO_ROOT/deploy/example.env" "$CURRENT_SHARE/"
+  local GUIDE_NEW_IMAGE=$IMAGE GUIDE_OLD_IMAGE=$SEALED_IMAGE
+  guide_env env-update
   capture pg-switch dc up -d
   expect_rc 0 "docker compose up -d with the release that pins PostgreSQL 18, on the old volume"
   wait_for_cli_status 6 180 "status reports awaiting setup: PostgreSQL 18 created a new, empty database next to the old one"
@@ -456,6 +527,11 @@ scenario_pgmajor() {
   else
     fail "restore output: $(head -c 800 "$OUT_DIR/pg-restore.out")"
   fi
+  local applied
+  applied=$(grep -m 1 '"restored"' "$OUT_DIR/pg-restore.out" | jq -r '.migrationsApplied | length')
+  expect_eq "$applied" "$pending_count" "the restore applied the $pending_count migrations the earlier release lacked"
+  capture pg-new-version cli version
+  expect_eq "$(out pg-new-version)" "$IMAGE_VERSION" "the share runs the current build"
   capture pg-status cli status --json
   expect_rc 0 "status reports ready"
   capture pg-version-18 psql_q "SHOW server_version_num"
