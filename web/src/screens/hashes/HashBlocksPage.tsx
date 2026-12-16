@@ -16,6 +16,7 @@ import {
   TextArea,
   useToast,
   type Column,
+  MemberName,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import './Hashes.css';
@@ -46,7 +47,7 @@ export function HashBlocksPage() {
       hideOnPhone: true,
       render: (block) => (
         <span className="queue-deadline">
-          <span>{block.blockedBy?.username ?? 'A former member'}</span>
+          <MemberName member={block.blockedBy} fallback="A former member" />
           <span className="text-meta">{formatDateTime(block.blockedAt)}</span>
         </span>
       ),
@@ -69,7 +70,8 @@ export function HashBlocksPage() {
           <span className="queue-deadline">
             <Badge>Lifted</Badge>
             <span className="text-meta">
-              {block.liftedBy?.username ?? 'A former member'} · {formatDateTime(block.liftedAt)}
+              <MemberName member={block.liftedBy} fallback="A former member" /> ·{' '}
+              {formatDateTime(block.liftedAt)}
             </span>
             {block.liftReason && <span className="text-meta">{block.liftReason}</span>}
           </span>

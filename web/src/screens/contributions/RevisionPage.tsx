@@ -7,6 +7,7 @@ import {
   useComments,
   type ApiError,
   useReviseSubmission,
+  useRevisionQuality,
   useSubmission,
   type Preview,
   type ProposalItem,
@@ -30,6 +31,7 @@ import { itemTitle, normalizeItems, rewriteLinks, serializeItems } from '../../l
 import { submissionPath } from '../../lib/records';
 import { primaryField } from '../../lib/recordSchema';
 import { ProposalEditor } from '../editor/ProposalEditor';
+import { EditorQuality } from '../editor/EditorQuality';
 import { fieldId } from '../editor/fieldIds';
 import { explanationProblem } from './duplicates';
 import { LimitNotice } from './LimitNotice';
@@ -117,6 +119,8 @@ function RevisionEditor({
   const changed = serializeItems(items) !== initial;
   const mainRef = initialItems[0]?.ref ?? '';
   const corrections = submission.phase === 'awaiting_corrections';
+  // Warnings and improvements while the contributor works, checked a moment after each change.
+  const quality = useRevisionQuality(submission.id, submission.revision, items, true).data;
   // Reviewers' comments on a record, field, or item show beside that place in the editor.
   const comments = useComments(submission.id, false);
   const linkNames = comparisonNames(submission.comparison, submission.linkedRecords, initialItems);
@@ -366,7 +370,12 @@ function RevisionEditor({
             items={items}
             setItems={setItems}
             mainRef={mainRef}
-            notices={problem ? <Notice tone="warning">{problem}</Notice> : null}
+            notices={
+              <>
+                <EditorQuality quality={quality} items={items} />
+                {problem && <Notice tone="warning">{problem}</Notice>}
+              </>
+            }
           />
         </FieldNotesContext.Provider>
         <div className="editor-bar">

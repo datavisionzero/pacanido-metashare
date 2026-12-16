@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Flag, IdCard } from 'lucide-react';
 import {
@@ -12,6 +13,7 @@ import {
   Checkbox,
   EmptyState,
   LoadingState,
+  Pagination,
   ServiceFailureState,
   TabPanel,
   Table,
@@ -21,6 +23,7 @@ import {
 import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
 import { DecisionHistory } from './DecisionHistory';
 import { KIND_LABELS, subjectPath, subjectText } from './reportLabels';
+import { DEFAULT_PAGE_SIZE, QUEUE_PAGE_SIZES } from '../review/queueFilters';
 import './ContentReports.css';
 import '../hashes/Hashes.css';
 
@@ -52,8 +55,12 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
   useDocumentTitle(text.title);
   const [params, setParams] = useSearchParams();
   const tab: TabId = params.get('tab') === 'decisions' ? 'decisions' : 'open';
-  const queue = useReportedSubjects(area);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  // The server pages every reported subject, so none hides behind a fixed cap.
+  const queue = useReportedSubjects(area, { page, pageSize });
   const items = queue.data?.items ?? [];
+  const total = queue.data?.total ?? items.length;
 
   return (
     <div className="page">
@@ -67,7 +74,7 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
         value={tab}
         onChange={(next) => setParams(next === 'open' ? {} : { tab: next }, { replace: true })}
         tabs={[
-          { id: 'open', label: 'Open reports', count: queue.data ? items.length : undefined },
+          { id: 'open', label: 'Open reports', count: queue.data ? total : undefined },
           { id: 'decisions', label: 'Decisions' },
         ]}
       />
@@ -82,7 +89,7 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
               onRetry={() => void queue.refetch()}
               retrying={queue.isFetching}
             />
-          ) : items.length === 0 ? (
+          ) : items.length === 0 && page === 1 ? (
             <EmptyState
               compact
               icon={area === 'catalog' ? <Flag /> : <IdCard />}
@@ -92,7 +99,21 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
               <p>{text.empty}</p>
             </EmptyState>
           ) : (
-            <SubjectTable area={area} items={items} caption={text.caption} />
+            <>
+              <SubjectTable area={area} items={items} caption={text.caption} />
+              <Pagination
+                label={text.title}
+                total={total}
+                page={page}
+                pageSize={pageSize}
+                pageSizes={QUEUE_PAGE_SIZES}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
+              />
+            </>
           )
         ) : (
           <DecisionsPanel area={area} />

@@ -32,7 +32,8 @@ public sealed record ReportedMatchItem(
     DateTimeOffset FirstReportedAt,
     DateTimeOffset LastReportedAt);
 
-public sealed record ReportedMatchList(IReadOnlyList<ReportedMatchItem> Items);
+/// <summary>One page of reported associations, oldest report first. <c>total</c> counts every association with open reports or claims.</summary>
+public sealed record ReportedMatchList(IReadOnlyList<ReportedMatchItem> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize);
 
 /// <summary>
 /// One open report, or a flagged conflicting claim (<c>kind: claim</c>): the member tried to add the OSHash to
@@ -136,10 +137,12 @@ public sealed class HashReviewService(
     public const string NoOpenReports = "no_open_reports";
     public const string ReportObsolete = "report_obsolete";
 
-    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
     {
         RequireReviewer(actor);
-        var open = await db.Set<HashReportEntity>().AsNoTracking()
+        var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported matches");
+        // Every association with open reports counts: grouped, counted, ordered, and paged in PostgreSQL.
+        var groups = db.Set<HashReportEntity>().AsNoTracking()
             .Where(r => r.Status == HashReportStatuses.Open)
             .GroupBy(r => r.AssociationId)
             .Select(g => new
@@ -149,9 +152,10 @@ public sealed class HashReviewService(
                 Claims = g.Count(r => r.Kind == HashReportKinds.Claim),
                 First = g.Min(r => r.CreatedAt),
                 Last = g.Max(r => r.UpdatedAt),
-            })
-            .OrderBy(g => g.First).ThenBy(g => g.AssociationId)
-            .Take(500)
+            });
+        var total = await groups.CountAsync(cancellationToken);
+        var open = await groups.OrderBy(g => g.First).ThenBy(g => g.AssociationId)
+            .Skip((pageNumber - 1) * size).Take(size)
             .ToListAsync(cancellationToken);
         var ids = open.Select(o => o.AssociationId).ToArray();
         var rows = await db.Set<HashAssociationEntity>().AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
@@ -163,7 +167,7 @@ public sealed class HashReviewService(
             var a = rows[o.AssociationId];
             return new ReportedMatchItem(a.Id, a.Hash, videos[a.VideoId], a.VersionId, versions.GetValueOrDefault((a.VideoId, a.VersionId))?.Label,
                 o.Count, o.Claims, counts.GetValueOrDefault(a.Id), o.First, o.Last);
-        })]);
+        })], total, pageNumber, size);
     }
 
     public async Task<ReportedMatchDetail> GetAsync(Actor actor, long associationId, CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Role } from '../api';
 import { roleLabel } from '../app/roles';
@@ -50,14 +51,26 @@ export function MemberAvatar({
   );
 }
 
-/** A credited member: picture and username together, linked to the profile page while profiles are on. */
+/**
+ * A credited member: picture and username together, linked to the profile page while profiles are on, and the role
+ * while community profiles are off. Every place that credits a member uses this component, or `creditedName` for plain
+ * text, so the role is never left out (vision: "only the username, optional profile picture, and role wherever the
+ * member is credited"). Without a member, for example work done by Metashare itself, it shows `fallback`.
+ */
 export function MemberName({
   member,
   strong = false,
+  fallback = null,
 }: {
-  member: CreditedMember;
+  member: CreditedMember | null | undefined;
   strong?: boolean;
+  fallback?: ReactNode;
 }) {
+  if (!member) return <>{fallback}</>;
+  return <CreditedMemberName member={member} strong={strong} />;
+}
+
+function CreditedMemberName({ member, strong }: { member: CreditedMember; strong: boolean }) {
   const Name = strong ? 'strong' : 'span';
   const to = useMemberLink(member.username);
   return (

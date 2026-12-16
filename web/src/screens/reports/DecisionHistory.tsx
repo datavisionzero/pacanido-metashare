@@ -7,7 +7,16 @@ import {
   type ContentDecision,
   type ContentReviewArea,
 } from '../../api';
-import { Badge, Button, Dialog, EmptyState, Notice, TextArea, useToast } from '../../components';
+import {
+  Badge,
+  Button,
+  Dialog,
+  EmptyState,
+  Notice,
+  TextArea,
+  useToast,
+  MemberName,
+} from '../../components';
 import { characterCount, tooLong } from '../../lib/forms';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { KIND_LABELS, inspectRecordPath, reportFieldLabel, subjectPath } from './reportLabels';
@@ -111,12 +120,12 @@ export function DecisionHistory({
               {decision.outcome === 'hidden' && decision.restrictions.length > 0
                 ? ` · Hid: ${restrictedParts(decision)}`
                 : ''}{' '}
-              · {decision.decidedBy.username}, {formatDateTime(decision.decidedAt)} ·{' '}
+              · <MemberName member={decision.decidedBy} />, {formatDateTime(decision.decidedAt)} ·{' '}
               {formatCount(decision.reports, 'report')}
             </p>
             {decision.reversedAt && (
               <p className="text-secondary content-text">
-                Reversed by {decision.reversedBy?.username ?? 'Deleted User'} on{' '}
+                Reversed by <MemberName member={decision.reversedBy} fallback="Deleted User" /> on{' '}
                 {formatDateTime(decision.reversedAt)}: {decision.reversalReason}
               </p>
             )}

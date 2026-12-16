@@ -21,6 +21,7 @@ import {
   ServiceFailureState,
   useToast,
   creditedName,
+  MemberName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
@@ -276,7 +277,7 @@ function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string
 
 /** What happened to the submission and what comes next, with the reviewer's words where there are any. */
 function StatusNotice({ data }: { data: SubmissionDetail }) {
-  const reviewer = data.decision?.reviewer?.username;
+  const reviewer = data.decision?.reviewer ? creditedName(data.decision.reviewer) : null;
   switch (data.status) {
     case 'pending': {
       if (awaitingCorrections(data)) {
@@ -338,8 +339,12 @@ function StatusNotice({ data }: { data: SubmissionDetail }) {
             <section className="stack" aria-label="Earlier feedback">
               <p className="text-meta">
                 Feedback on an earlier revision from{' '}
-                {data.changesRequested.reviewer?.username ?? 'a reviewer'},{' '}
-                {formatDateTime(data.changesRequested.at)}:
+                {data.changesRequested.reviewer ? (
+                  <MemberName member={data.changesRequested.reviewer} />
+                ) : (
+                  'a reviewer'
+                )}
+                , {formatDateTime(data.changesRequested.at)}:
               </p>
               <p className="decision-reason">{data.changesRequested.reason}</p>
             </section>

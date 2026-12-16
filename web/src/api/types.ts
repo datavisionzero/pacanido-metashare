@@ -851,6 +851,11 @@ export interface QueueWarning {
   count: number;
 }
 
+/** The submission Next in queue opens, or null when no other submission the reviewer can decide matches. */
+export interface NextInQueue {
+  id?: string | null;
+}
+
 export interface ReviewQueue {
   items: ReviewQueueItem[];
   total: number;

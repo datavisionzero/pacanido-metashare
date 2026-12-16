@@ -23,6 +23,7 @@ import type {
   ReportedMatchDetail,
   ReportedMatchList,
 } from './hashModerationTypes';
+import type { QueuePage } from './contentReportTypes';
 
 // Confirm Match, Report Incorrect Match, the review of reported matches and hash blocks, and the cleanup after misuse.
 // Every request names matches by video, version, association, or confirmation ID. OSHash values only arrive in
@@ -38,8 +39,15 @@ export const hashApi = {
   getOwnReport: (id: string, signal?: AbortSignal) =>
     apiRequest<OwnMatchReport>('GET', paths.ownMatchReport(id), { signal }),
 
-  listReportedMatches: (signal?: AbortSignal) =>
-    apiRequest<ReportedMatchList>('GET', paths.reviewMatchReports, { signal }),
+  listReportedMatches: (paging: QueuePage = {}, signal?: AbortSignal) =>
+    apiRequest<ReportedMatchList>(
+      'GET',
+      withQuery(paths.reviewMatchReports, {
+        page: paging.page && paging.page > 1 ? paging.page : undefined,
+        pageSize: paging.pageSize,
+      }),
+      { signal },
+    ),
   getReportedMatch: (associationId: number, signal?: AbortSignal) =>
     apiRequest<ReportedMatchDetail>('GET', paths.reviewMatchReport(associationId), { signal }),
   decideReports: (associationId: number, body: DecideReportsRequest) =>
@@ -144,10 +152,12 @@ export function useOwnMatchReport(id: string) {
 
 // ---- Review of reported matches ----
 
-export function useReportedMatches() {
+/** One page of the reported matches; the server pages every match in PostgreSQL. */
+export function useReportedMatches(paging: QueuePage = {}) {
   return useQuery({
-    queryKey: queryKeys.reviewMatchReports,
-    queryFn: ({ signal }) => hashApi.listReportedMatches(signal),
+    queryKey: [...queryKeys.reviewMatchReports, 'list', paging],
+    queryFn: ({ signal }) => hashApi.listReportedMatches(paging, signal),
+    placeholderData: keepPreviousData,
     // Other reviewers decide reports while the queue is open.
     staleTime: 0,
     refetchInterval: 60_000,

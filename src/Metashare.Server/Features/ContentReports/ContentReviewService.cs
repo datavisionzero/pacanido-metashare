@@ -30,7 +30,8 @@ public sealed record ReportedSubjectSummary(
     DateTimeOffset FirstReportedAt,
     DateTimeOffset LastReportedAt);
 
-public sealed record ReportedSubjectList(IReadOnlyList<ReportedSubjectSummary> Items);
+/// <summary>One page of reported subjects, oldest first report first. <c>total</c> counts every subject with open reports.</summary>
+public sealed record ReportedSubjectList(IReadOnlyList<ReportedSubjectSummary> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize);
 
 /// <summary>One report as reviewers see it. A deleted reporter shows as <c>Deleted User</c>.</summary>
 public sealed record ReviewReportView(Guid Id, MemberRef Reporter, string Explanation, int? RecordRevision, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
@@ -96,7 +97,8 @@ public sealed record ReportedSubjectDetail(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Username,
     RestrictedMaterial Material,
     IReadOnlyList<ReviewReportView> Reports,
-    IReadOnlyList<ContentDecisionView> Decisions);
+    IReadOnlyList<ContentDecisionView> Decisions,
+    int TotalReports = 0);
 
 /// <summary>
 /// <c>decision</c> is <c>dismiss</c> or <c>hide</c>, with a reason. For a record report, <c>fields</c> narrows a
@@ -133,44 +135,53 @@ public sealed class ContentReviewService(
     MemberWriteGuard guard,
     ContentRestrictions restrictions,
     AuditLog audit,
-    INotifier notifier)
+    INotifier notifier,
+    MemberReferences members)
 {
     public const int MaxReasonLength = 2000;
+
+    /// <summary>The reports one subject shows at most, open ones first; <c>totalReports</c> says how many it has.</summary>
+    public const int MaxReportsShown = 500;
     public const string NoOpenReports = "no_open_reports";
 
     private const int LockNamespace = 2101;
 
-    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken)
+    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
     {
         RequireArea(actor, profiles);
+        var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported items");
         var kinds = profiles ? new[] { ContentSubjectKinds.Profile } : [ContentSubjectKinds.Record, ContentSubjectKinds.Field, ContentSubjectKinds.Image];
-        // Open reports are few; PostgreSQL has no max(uuid), so the subjects are grouped here.
-        var open = await db.Set<ContentReportEntity>().AsNoTracking()
+        // Every open report counts: the subjects are grouped, counted, ordered, and paged in PostgreSQL. The reports of one
+        // subject share its record, field, and image; a profile subject names its member in the key.
+        var subjects = db.Set<ContentReportEntity>().AsNoTracking()
             .Where(r => r.Status == ContentReportStatuses.Open && kinds.Contains(r.SubjectKind))
-            .Select(r => new { r.SubjectKey, r.SubjectKind, r.RecordId, r.Field, r.ImageUseId, r.MemberId, r.CreatedAt, r.UpdatedAt })
-            .ToListAsync(cancellationToken);
-        var groups = open.GroupBy(r => (r.SubjectKey, r.SubjectKind)).Select(g => new
-        {
-            g.Key.SubjectKey,
-            g.Key.SubjectKind,
-            g.First().RecordId,
-            g.First().Field,
-            ImageId = g.First().ImageUseId,
-            g.First().MemberId,
-            Count = g.Count(),
-            First = g.Min(r => r.CreatedAt),
-            Last = g.Max(r => r.UpdatedAt),
-        }).ToList();
+            .GroupBy(r => new { r.SubjectKey, r.SubjectKind })
+            .Select(g => new
+            {
+                g.Key.SubjectKey,
+                g.Key.SubjectKind,
+                RecordId = g.Min(r => r.RecordId),
+                Field = g.Min(r => r.Field),
+                ImageId = g.Min(r => r.ImageUseId),
+                Count = g.Count(),
+                First = g.Min(r => r.CreatedAt),
+                Last = g.Max(r => r.UpdatedAt),
+            });
+        var total = await subjects.CountAsync(cancellationToken);
+        var groups = await subjects.OrderBy(g => g.First).ThenBy(g => g.SubjectKey)
+            .Skip((pageNumber - 1) * size).Take(size).ToListAsync(cancellationToken);
         var recordIds = groups.Where(g => g.RecordId != null).Select(g => g.RecordId!).Distinct().ToArray();
         var records = await db.Set<RecordEntity>().AsNoTracking().Where(r => recordIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
-        var names = await UsernamesAsync(groups.Select(g => g.MemberId), cancellationToken);
-        return new ReportedSubjectList([.. groups.OrderBy(g => g.First).ThenBy(g => g.SubjectKey, StringComparer.Ordinal).Select(g =>
+        static Guid? MemberOfGroup(string kind, string key) => kind == ContentSubjectKinds.Profile ? MemberOf(key) : null;
+        var names = await UsernamesAsync(groups.Select(g => MemberOfGroup(g.SubjectKind, g.SubjectKey)), cancellationToken);
+        return new ReportedSubjectList([.. groups.Select(g =>
         {
             var record = g.RecordId is { } id ? records.GetValueOrDefault(id) : null;
+            var member = MemberOfGroup(g.SubjectKind, g.SubjectKey);
             return new ReportedSubjectSummary(g.SubjectKey, g.SubjectKind, g.RecordId, record?.Type, record is null ? null : LabelOf(record),
-                g.Field, g.ImageId, g.MemberId is { } member ? names.GetValueOrDefault(member, SubmissionViews.DeletedUser) : null, g.Count, g.First, g.Last);
-        })]);
+                g.Field, g.ImageId, member is { } m ? names.GetValueOrDefault(m, SubmissionViews.DeletedUser) : null, g.Count, g.First, g.Last);
+        })], total, pageNumber, size);
     }
 
     /// <summary>
@@ -184,7 +195,8 @@ public sealed class ContentReviewService(
         var reports = await db.Set<ContentReportEntity>().AsNoTracking()
             .Where(r => r.SubjectKey == subjectKey)
             .OrderByDescending(r => r.Status == ContentReportStatuses.Open).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Take(500).ToListAsync(cancellationToken);
+            .Take(MaxReportsShown).ToListAsync(cancellationToken);
+        var totalReports = reports.Count < MaxReportsShown ? reports.Count : await db.Set<ContentReportEntity>().CountAsync(r => r.SubjectKey == subjectKey, cancellationToken);
         var decisions = await DecisionsAsync(db.Set<ContentDecisionEntity>().Where(d => d.SubjectKey == subjectKey), cancellationToken);
         if (reports.Count == 0 && decisions.Count == 0)
         {
@@ -195,15 +207,17 @@ public sealed class ContentReviewService(
         var field = first?.Field ?? decisions.FirstOrDefault()?.Field;
         var imageId = first?.ImageUseId ?? decisions.FirstOrDefault()?.ImageId;
         var memberId = first?.MemberId ?? (kind == ContentSubjectKinds.Profile ? MemberOf(subjectKey) : null);
-        var names = await UsernamesAsync(reports.Select(r => r.ReporterId).Append(memberId), cancellationToken);
+        var names = await UsernamesAsync([memberId], cancellationToken);
+        var reporters = await members.LoadAsync(reports.Select(r => r.ReporterId), cancellationToken);
         var material = await MaterialAsync(kind, recordId, field, imageId, memberId, reports.Where(r => r.RecordRevision != null).Select(r => r.RecordRevision!.Value),
             cancellationToken);
         return new ReportedSubjectDetail(subjectKey, kind, recordId, field, imageId,
             memberId is { } m ? names.GetValueOrDefault(m, SubmissionViews.DeletedUser) : null,
             material,
-            [.. reports.Select(r => new ReviewReportView(r.Id, new MemberRef(r.ReporterId is { } reporter ? names.GetValueOrDefault(reporter, SubmissionViews.DeletedUser) : SubmissionViews.DeletedUser),
+            [.. reports.Select(r => new ReviewReportView(r.Id, reporters.Of(r.ReporterId) ?? MemberRefs.Deleted,
                 r.Explanation, r.RecordRevision, r.Status, r.CreatedAt, r.UpdatedAt))],
-            decisions);
+            decisions,
+            totalReports);
     }
 
     public async Task<ContentDecisionView> DecideAsync(Actor actor, string subjectKey, bool profiles, ContentDecisionRequest request, CancellationToken cancellationToken)
@@ -575,8 +589,10 @@ public sealed class ContentReviewService(
         var counts = await db.Set<ContentReportEntity>().AsNoTracking().Where(r => r.DecisionId != null && ids.Contains(r.DecisionId.Value))
             .GroupBy(r => r.DecisionId!.Value).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-        var names = await UsernamesAsync(decisions.SelectMany(d => new[] { d.DecidedBy, d.ReversedBy, d.MemberId }), cancellationToken);
-        MemberRef Ref(Guid? id) => new(id is { } value ? names.GetValueOrDefault(value, SubmissionViews.DeletedUser) : SubmissionViews.DeletedUser);
+        var names = await UsernamesAsync(decisions.Select(d => d.MemberId), cancellationToken);
+        // Reviewers are credited like everywhere else: picture and, while community profiles are off, role.
+        var deciders = await members.LoadAsync(decisions.SelectMany(d => new[] { d.DecidedBy, d.ReversedBy }), cancellationToken);
+        MemberRef Ref(Guid? id) => deciders.Of(id) ?? MemberRefs.Deleted;
         return [.. decisions.Select(d => new ContentDecisionView(
             d.Id, d.SubjectKind, d.SubjectKey, d.RecordId, d.Field, d.ImageUseId,
             d.MemberId is { } member ? names.GetValueOrDefault(member, SubmissionViews.DeletedUser) : null,

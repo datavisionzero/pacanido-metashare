@@ -18,6 +18,7 @@ import {
   Table,
   TextField,
   type Column,
+  MemberName,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { COLLECTIONS, typeLabel } from '../../lib/records';
@@ -99,7 +100,7 @@ export function ArchivePage() {
       hideOnPhone: true,
       render: (item) => (
         <span className="archive-cell">
-          <span>{item.archivedBy?.username ?? 'Metashare'}</span>
+          <MemberName member={item.archivedBy} fallback="Metashare" />
           <span className="text-meta">{formatDateTime(item.archivedAt)}</span>
         </span>
       ),

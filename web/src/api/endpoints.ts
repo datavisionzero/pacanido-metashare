@@ -7,6 +7,7 @@ import type {
   CommentList,
   DecisionResult,
   MemberRef,
+  NextInQueue,
   NotificationPage,
   QueuePreferences,
   QueueQuery,
@@ -153,8 +154,11 @@ export const api = {
     apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status }), { signal }),
   getSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<SubmissionDetail>('GET', paths.submission(id), { signal }),
-  previewRevision: (id: string, revision: number, items: ProposalItem[]) =>
-    apiRequest<Preview>('POST', paths.submissionPreview(id), { body: { revision, items } }),
+  previewRevision: (id: string, revision: number, items: ProposalItem[], signal?: AbortSignal) =>
+    apiRequest<Preview>('POST', paths.submissionPreview(id), {
+      body: { revision, items },
+      signal,
+    }),
   reviseSubmission: (id: string, revision: number, items: ProposalItem[], previewToken: string) =>
     apiRequest<SubmitResult>('POST', paths.submissionRevise(id), {
       body: { revision, items, previewToken },
@@ -179,6 +183,13 @@ export const api = {
   /** Without filters the server applies the reviewer's saved preferences. */
   getReviewQueue: (query: QueueQuery = {}, signal?: AbortSignal) =>
     apiRequest<ReviewQueue>('GET', queuePath(query), { signal }),
+  /** The submission Next in queue opens after `id` under the same filters, across every page of the queue. */
+  getNextInQueue: (id: string, query: QueueQuery = {}, signal?: AbortSignal) =>
+    apiRequest<NextInQueue>(
+      'GET',
+      queuePath({ ...query, page: undefined, pageSize: undefined }, paths.reviewNext(id)),
+      { signal },
+    ),
   getQueuePreferences: (signal?: AbortSignal) =>
     apiRequest<QueuePreferences>('GET', paths.reviewPreferences, { signal }),
   saveQueuePreferences: (preferences: QueuePreferences) =>
@@ -232,10 +243,10 @@ export const api = {
 };
 
 /** The queue path with the filters as query parameters. Absent and null values are left out. */
-export function queuePath(query: QueueQuery): string {
+export function queuePath(query: QueueQuery, base: string = paths.reviewSubmissions): string {
   const flag = (value: boolean | null | undefined) =>
     value === true ? 'true' : value === false ? 'false' : undefined;
-  return withQuery(paths.reviewSubmissions, {
+  return withQuery(base, {
     sort: query.sort,
     contributor: query.contributor?.trim(),
     recordType: query.recordType,

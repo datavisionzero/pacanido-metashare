@@ -72,6 +72,7 @@ export const paths = {
   reviewPreferences: `${web}/review/preferences`,
   reviewSubmissions: `${web}/review/submissions`,
   reviewSubmission: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}`,
+  reviewNext: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/next`,
   reviewApprove: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/approve`,
   reviewReject: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/reject`,
   reviewRequestChanges: (id: string) =>

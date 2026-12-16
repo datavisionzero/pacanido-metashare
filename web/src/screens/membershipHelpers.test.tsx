@@ -80,6 +80,10 @@ describe('audit format', () => {
     expect(subjectText(entry)).toBe('Setting: Share name (share.name)');
     expect(actorText(entry)).toBe('Unknown');
     expect(actorText({ ...entry, actor: { username: 'admin', deleted: false } })).toBe('admin');
+    // While community profiles are off the actor's role is credited too.
+    expect(
+      actorText({ ...entry, actor: { username: 'admin', deleted: false, role: 'administrator' } }),
+    ).toBe('admin (Administrator)');
     expect(actorText({ ...entry, source: 'system' })).toBe('System');
   });
 

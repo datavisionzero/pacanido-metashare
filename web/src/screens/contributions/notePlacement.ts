@@ -1,10 +1,65 @@
 import { createContext, useContext } from 'react';
-import type { SubmissionComment } from '../../api';
+import type { ProposedVersionView, SubmissionComment } from '../../api';
+import { imageField } from '../../lib/artwork';
+import { CORRECTION_FIELD_LABELS } from '../../lib/versionCorrections';
 
-/** Where a comparison or the editor shows a record, its fields, and the items of its collections. */
+interface PlacedChange {
+  field: string;
+  before?: unknown;
+  after?: unknown;
+  items?: readonly { key: string }[] | null;
+}
+
+/** Where a comparison shows a record, its fields, the items of its collections, and its file versions. */
 export interface PlacedRecord {
   ref: string;
-  changes: readonly { field: string; items?: readonly { key: string }[] | null }[];
+  changes: readonly PlacedChange[];
+  versions?: readonly Pick<ProposedVersionView, 'status' | 'oshash' | 'versionId'>[] | null;
+}
+
+function idsOf(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+/** The items the comparison shows for a change: the changed ones, and every image of an image field. */
+function shownItems(change: PlacedChange): readonly string[] {
+  const keys = (change.items ?? []).map((item) => item.key);
+  return imageField(change.field)
+    ? [...keys, ...idsOf(change.before), ...idsOf(change.after)]
+    : keys;
+}
+
+/**
+ * The file versions block of a comparison as changes: the OSHash of each proposed version, the ID of each deleted
+ * version, and each corrected version with every value a correction can change.
+ */
+export function versionChanges(
+  versions: PlacedRecord['versions'],
+): { field: string; items: { key: string }[] }[] {
+  if (!versions || versions.length === 0) return [];
+  const added = versions.filter(
+    (version) => version.status === 'new' || version.status === 'already_live',
+  );
+  const removed = versions.filter((version) => version.status === 'remove' && version.versionId);
+  const corrected = versions.filter((version) => version.status === 'correct' && version.versionId);
+  return [
+    { field: 'versions', items: added.map((version) => ({ key: version.oshash })) },
+    {
+      field: 'removedVersions',
+      items: removed.map((version) => ({ key: version.versionId ?? '' })),
+    },
+    {
+      field: 'versionCorrections',
+      items: corrected.flatMap((version) => [
+        { key: version.versionId ?? '' },
+        ...Object.keys(CORRECTION_FIELD_LABELS).map((field) => ({
+          key: `${version.versionId ?? ''}.${field}`,
+        })),
+      ]),
+    },
+  ];
 }
 
 /**
@@ -34,12 +89,16 @@ export function placeNotes(
     if (!target?.ref) continue;
     const record = records.find((entry) => entry.ref === target.ref);
     if (!record) continue;
-    const change = target.field
-      ? record.changes.find((entry) => entry.field === target.field)
-      : undefined;
+    const changes: readonly PlacedChange[] = [
+      ...record.changes,
+      ...versionChanges(record.versions).filter(
+        (entry) => !record.changes.some((change) => change.field === entry.field),
+      ),
+    ];
+    const change = target.field ? changes.find((entry) => entry.field === target.field) : undefined;
     if (!target.field || !change) {
       add(target.ref, comment);
-    } else if (target.item && change.items?.some((item) => item.key === target.item)) {
+    } else if (target.item && shownItems(change).includes(target.item)) {
       add(`${target.ref}\u0000${target.field}\u0000${target.item}`, comment);
     } else {
       add(`${target.ref}\u0000${target.field}`, comment);

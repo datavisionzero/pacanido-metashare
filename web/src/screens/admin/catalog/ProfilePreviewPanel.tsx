@@ -15,7 +15,7 @@ import {
 } from '../../../api';
 import { hasRole } from '../../../app/roles';
 import { useMember } from '../../../app/useSession';
-import { Badge, Notice } from '../../../components';
+import { Badge, Notice, MemberName } from '../../../components';
 import { formatCount } from '../../../lib/format';
 import { profileFieldLabel } from '../../../lib/profileForms';
 import { documentTitle, fieldLabel, recordPath, typeLabel } from '../../../lib/records';
@@ -159,7 +159,7 @@ function ProposalLinks({ set, permitted }: { set: DependentSet; permitted: boole
                   {first.title || 'Untitled'}
                   {submission.records.length > 1 &&
                     ` and ${formatCount(submission.records.length - 1, 'more record')}`}{' '}
-                  (proposal by {submission.author.username})
+                  (proposal by <MemberName member={submission.author} />)
                 </>
               ) : (
                 <>

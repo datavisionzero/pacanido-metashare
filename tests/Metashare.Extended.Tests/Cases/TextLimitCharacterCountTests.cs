@@ -37,7 +37,12 @@ public sealed class TextLimitCharacterCountTests(PostgresFixture postgres)
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
         var ids = await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Harbor Lights" }));
-        var submission = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 1, new { title = "Harbor Lights at Dusk" }));
+        // The edit holds both alternative titles, because a comment can name only an item of the targeted field.
+        var submission = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(ids["v"], "video", 1, new
+        {
+            title = "Harbor Lights at Dusk",
+            alternativeTitles = new[] { Repeat(Accented, 200), Repeat(Family, 200) },
+        }));
         var comments = $"/api/web/contributions/submissions/{submission}/comments";
 
         // The item a comment refers to: 200 characters.

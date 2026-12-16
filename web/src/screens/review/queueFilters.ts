@@ -154,16 +154,3 @@ export function viewFromSearch(params: URLSearchParams): QueueView | null {
 export function withView(path: string, view: QueueView | null): string {
   return view ? `${path}?${viewToSearch(view)}` : path;
 }
-
-/**
- * The submission "Next in queue" opens: the one after the current submission in the filtered order, or the first one
- * when the current submission has left the queue. Submissions the reviewer cannot decide are skipped.
- */
-export function nextInQueue<T extends { id: string; canDecide?: boolean }>(
-  items: readonly T[],
-  currentId: string,
-): T | undefined {
-  const index = items.findIndex((item) => item.id === currentId);
-  const ordered = index >= 0 ? [...items.slice(index + 1), ...items.slice(0, index)] : items;
-  return ordered.find((item) => item.id !== currentId && item.canDecide !== false);
-}

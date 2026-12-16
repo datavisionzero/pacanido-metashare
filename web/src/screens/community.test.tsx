@@ -10,13 +10,7 @@ import type {
   Role,
 } from '../api';
 import { notificationText } from './notifications/notificationText';
-import {
-  DEFAULT_FILTERS,
-  nextInQueue,
-  viewFromSearch,
-  viewToSearch,
-  withView,
-} from './review/queueFilters';
+import { DEFAULT_FILTERS, viewFromSearch, viewToSearch, withView } from './review/queueFilters';
 import { bootstrap, emptyHome, json, mockFetch, renderApp, session } from '../test/utils';
 
 // Synthetic data for the community communication screens (decision record 0028). Nothing here ships with the app.
@@ -349,14 +343,6 @@ describe('review queue view', () => {
     expect(withView('/review/submissions/s1', view)).toBe(`/review/submissions/s1?${search}`);
     expect(viewFromSearch(new URLSearchParams(''))).toBeNull();
     expect(withView('/review/submissions', null)).toBe('/review/submissions');
-  });
-
-  it('picks the next decidable submission after the current one', () => {
-    const items = [{ id: 'a' }, { id: 'b', canDecide: false }, { id: 'c' }, { id: 'd' }];
-    expect(nextInQueue(items, 'a')?.id).toBe('c');
-    expect(nextInQueue(items, 'd')?.id).toBe('a');
-    expect(nextInQueue(items, 'gone')?.id).toBe('a');
-    expect(nextInQueue([{ id: 'a' }], 'a')).toBeUndefined();
   });
 
   it('carries the filters from the queue to a submission link', async () => {

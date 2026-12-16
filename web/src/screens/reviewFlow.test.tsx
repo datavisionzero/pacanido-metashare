@@ -297,10 +297,10 @@ describe('targeted comments', () => {
     const note = await screen.findByText('Use the original title.');
     const field = note.closest('.field-with-notes') as HTMLElement;
     expect(within(field).getByRole('textbox', { name: /Title/ })).toBeInTheDocument();
-    // A field without a control of its own shows with its record and names the field.
-    expect((await screen.findByText('Add the file you have.')).closest('li')).toHaveTextContent(
-      'File versions',
-    );
+    // A comment on the file versions shows in the file versions part of the editor.
+    expect(
+      (await screen.findByText('Add the file you have.')).closest('section'),
+    ).toHaveAccessibleName('File versions');
   });
 });
 

@@ -167,6 +167,7 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
         ["GET /api/web/review/submissions/"] = Moderator,
         ["GET /api/web/review/submissions/{id:guid}"] = Moderator,
         ["GET /api/web/review/submissions/{id:guid}/comments"] = Moderator,
+        ["GET /api/web/review/submissions/{id:guid}/next"] = Moderator,
         ["GET /api/web/review/submissions/{id:guid}/revisions/compare"] = Moderator,
         ["POST /api/web/review/submissions/{id:guid}/comments"] = Moderator,
         ["POST /api/web/review/submissions/{id:guid}/approve"] = Moderator,

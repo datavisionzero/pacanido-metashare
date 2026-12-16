@@ -1275,11 +1275,19 @@ public sealed class ProposalEvaluator(
 
         // Candidates share a matching key or are trigram-similar; the shared rules in NameMatching decide.
         // Archived records count too: the author can request reactivation instead of creating a duplicate.
+        // At most 500 candidates are compared, ordered by match quality in PostgreSQL: every exact key match
+        // first, then the most similar names, so a flood of similar names never pushes an exact or closest match out.
         var published = await db.QueryAsync("""
-            SELECT DISTINCT n.record_id, n.record_type, r.state
-            FROM record_names n JOIN records r ON r.id = n.record_id
-            WHERE r.state IN ('published', 'archived') AND n.record_type = ANY(@types)
-              AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys))
+            WITH hits AS (
+                SELECT n.record_id, n.record_type, r.state, n.match_key = ANY(@keys) AS exact,
+                       (SELECT max(similarity(n.match_key, k)) FROM unnest(@keys) AS k) AS score
+                FROM record_names n JOIN records r ON r.id = n.record_id
+                WHERE r.state IN ('published', 'archived') AND n.record_type = ANY(@types)
+                  AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys)))
+            SELECT record_id, record_type, state
+            FROM hits
+            GROUP BY record_id, record_type, state
+            ORDER BY bool_or(exact) DESC, max(score) DESC, record_id
             LIMIT 500
             """, r => (Id: r.GetString(0), Type: r.GetString(1), State: r.GetString(2)), cancellationToken,
             RawSql.Param("types", types), RawSql.Param("keys", keys));
@@ -1299,6 +1307,7 @@ public sealed class ProposalEvaluator(
             FROM submission_names n JOIN submissions s ON s.id = n.submission_id
             WHERE s.status = 'pending' AND n.record_type = ANY(@types) AND (@self::uuid IS NULL OR n.submission_id <> @self::uuid)
               AND (n.match_key = ANY(@keys) OR n.match_key % ANY(@keys))
+            ORDER BY n.match_key = ANY(@keys) DESC, (SELECT max(similarity(n.match_key, k)) FROM unnest(@keys) AS k) DESC, n.submission_id, n.ref
             LIMIT 500
             """, r => (Submission: r.GetGuid(0), Ref: r.GetString(1), Type: r.GetString(2), Name: r.GetString(3)), cancellationToken,
             RawSql.Param("types", types), RawSql.Param("keys", keys), RawSql.Param("self", NpgsqlTypes.NpgsqlDbType.Uuid, submission));

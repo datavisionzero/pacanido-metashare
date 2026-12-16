@@ -74,6 +74,8 @@ The server already returns changed fields only, the whole proposed record on req
 - The queue keeps its view in the address (`phase` always, other filters only when set, `mine=1` for "Returned to me"). Links from the queue carry it. A submission page reads it to choose **Next in queue** (the next decidable item after the current one in the filtered order) and to link **Back to the queue**. Without a view in the address, the saved preferences apply as before.
 - A reviewer's new comment can name a record of the submission and one of its changed fields.
 - Member names link to profile pages while profiles are on.
+- Second closure round: the server chooses **Next in queue** (`GET /api/web/review/submissions/{id}/next` with the queue's filters). It applies the same filters, order, and permission check as the list and finds the next decidable submission after the current one across every page, wrapping to the first. A browser that holds only the current page of the list can no longer stop at the page's end or skip filtered items.
+- Second closure round: a comment can name one item of a field (an image, a linked record, a credit, a file version, a deleted version, or a version correction), and the server refuses an item the field of that revision does not hold (`unknown_item`). Comparisons and the contributor's editor show such a comment beside that item. While community profiles are off, every web credit shows the member's role through `MemberName` or `creditedName`; the lint rule `metashare/credited-member` reports any other use of a credited member's username.
 
 ## Consequences
 

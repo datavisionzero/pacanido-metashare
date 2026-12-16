@@ -8415,7 +8415,7 @@
               "null"
             ],
             "maxLength": 200,
-            "description": "One item of `field` by its key: an image ID, a linked record ID, a credit, or an OSHash. Requires `field`."
+            "description": "One item of `field` by its key: an image ID of a gallery, a linked record ID, a credit as `role:personId`, an alternative name, the OSHash of a proposed file version, the ID of a deleted version, or a corrected version as `versionId` or `versionId.field`. Requires `field`. The item must be in that field of the current revision, or in the published record the revision removes it from; another key is refused with `unknown_item`, and so is any item of a field with a single value."
           }
         },
         "required": [

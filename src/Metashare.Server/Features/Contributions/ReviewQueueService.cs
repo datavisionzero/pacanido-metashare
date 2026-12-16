@@ -97,6 +97,9 @@ public sealed record ReviewDetail(
 
 public sealed record PresenceRequest(int? Revision);
 
+/// <summary>The submission <b>Next in queue</b> opens, or null when no other submission the viewer can decide matches.</summary>
+public sealed record NextInQueue(Guid? Id);
+
 /// <summary>
 /// The shared review queue, the review page, each reviewer's saved queue preferences, and who is reviewing what.
 /// Reading never touches a timer or a lock. Presence is a heartbeat per pending revision that counts for
@@ -171,6 +174,55 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             }
         }
         return new QueueList(items, total, applied, warnings ?? [], pageNumber, size);
+    }
+
+    /// <summary>
+    /// The submission <b>Next in queue</b> opens after <paramref name="currentId"/>: the next one in the reviewer's filtered
+    /// order across every page, not only the loaded one (vision: Next in queue preserves the current filters). The
+    /// position of the current submission comes from its submission time, its ID, and, in the default order, whether it
+    /// waited for a manual decision, so it holds after the submission left the queue. Submissions the viewer authored are
+    /// skipped because they cannot decide them; past the end the order starts again from the top.
+    /// </summary>
+    public async Task<NextInQueue> NextAsync(Actor actor, Guid currentId, QueuePreferences? query, CancellationToken cancellationToken)
+    {
+        ReviewService.RequireReviewer(actor);
+        var applied = query is null || query.IsEmpty ? await LoadPreferencesAsync(actor.MemberId, cancellationToken) : query;
+        Validate(applied);
+        var sort = applied.Sort ?? "default";
+        var candidates = Filter(db.Set<SubmissionEntity>().AsNoTracking()
+            .Where(s => s.Status == SubmissionStatuses.Pending && s.AuthorId != actor.MemberId && s.Id != currentId), applied, actor.MemberId);
+        IQueryable<SubmissionEntity> Ordered(IQueryable<SubmissionEntity> source) => sort switch
+        {
+            "submitted_asc" => source.OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id),
+            "submitted_desc" => source.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id),
+            _ => source.OrderBy(s => s.AutoApproveAt == null ? 0 : 1).ThenBy(s => s.SubmittedAt).ThenBy(s => s.Id),
+        };
+
+        var current = await db.Set<SubmissionEntity>().AsNoTracking().Where(s => s.Id == currentId)
+            .Select(s => new { s.Id, s.SubmittedAt, s.Status, s.AutoApproveAt, s.ReviewReason })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (current is not null)
+        {
+            var at = current.SubmittedAt;
+            var id = current.Id;
+            // A decision clears the timer, but the review reason still says whether the submission was timer-eligible.
+            var timer = current.Status == SubmissionStatuses.Pending
+                ? current.AutoApproveAt is not null
+                : current.ReviewReason == ReviewReasons.AutomaticApproval;
+            var after = sort switch
+            {
+                "submitted_desc" => candidates.Where(s => s.SubmittedAt < at || (s.SubmittedAt == at && s.Id.CompareTo(id) < 0)),
+                "submitted_asc" => candidates.Where(s => s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
+                _ when timer => candidates.Where(s => s.AutoApproveAt != null && (s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0))),
+                _ => candidates.Where(s => s.AutoApproveAt != null || s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
+            };
+            var next = await Ordered(after).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken);
+            if (next is not null)
+            {
+                return new NextInQueue(next);
+            }
+        }
+        return new NextInQueue(await Ordered(candidates).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken));
     }
 
     public const int DefaultPageSize = 50;

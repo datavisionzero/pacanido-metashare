@@ -20,6 +20,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  MemberName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { documentTitle, typeLabel } from '../../lib/records';
@@ -163,11 +164,18 @@ function SubjectBody({
         <h2 id="reports-heading">
           {data.reports.length === 1 ? 'The report' : `${data.reports.length} reports`}
         </h2>
+        {data.totalReports !== undefined && data.totalReports > data.reports.length && (
+          <p className="text-secondary">
+            Showing {data.reports.length.toLocaleString('en-US')} of{' '}
+            {data.totalReports.toLocaleString('en-US')} reports: every open report and the latest
+            closed ones.
+          </p>
+        )}
         <ul className="content-report-list">
           {data.reports.map((report) => (
             <li key={report.id} className="content-report-item">
               <p className="text-meta">
-                {report.reporter.username} · {formatDateTime(report.updatedAt)}
+                <MemberName member={report.reporter} /> · {formatDateTime(report.updatedAt)}
                 {report.updatedAt !== report.createdAt && report.status === 'open' && ' (updated)'}
                 {report.recordRevision ? ` · saw revision ${report.recordRevision}` : ''}{' '}
                 {report.status !== 'open' && <Badge>{REPORT_STATUS[report.status].label}</Badge>}

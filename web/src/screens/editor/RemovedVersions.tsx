@@ -15,6 +15,8 @@ import {
   type VersionDetails,
 } from '../../lib/versionCorrections';
 import { correctionFieldId, fieldId } from './fieldIds';
+import { ItemNotes } from '../contributions/TargetNotes';
+import { VERSION_FIELDS, isAboutPublishedVersion } from './itemNotes';
 import { withRemovedVersion } from './versionRemoval';
 
 const NUMBER_FIELDS = [
@@ -161,6 +163,11 @@ function PublishedVersionRow({
           />
         </div>
       </div>
+      <ItemNotes
+        recordRef={item.ref}
+        field={VERSION_FIELDS}
+        matches={(key, field) => isAboutPublishedVersion(version, key, field)}
+      />
       {showing && (
         <fieldset className="version-row version-correction">
           <legend>Correct details of {name}</legend>
