@@ -22,6 +22,8 @@ public sealed class M5SearchTests(PostgresFixture postgres)
             M2Scenario.Create("p", "person", new { name = "Jürgen Müller", alternativeNames = new[] { "Jay Stonebridge" } }),
             M2Scenario.Create("q", "person", new { name = "Odette Varga" }),
             M2Scenario.Create("s", "studio", new { name = "Café Lumière" }),
+            M2Scenario.Create("g1", "studio", new { name = "Anchor Northgate Films" }),
+            M2Scenario.Create("g2", "studio", new { name = "Northgate" }),
             M2Scenario.Create("v", "video", new { title = "Harbor at Dawn", alternativeTitles = new[] { "Harbor Lights", "Morning Tide" } }),
             M2Scenario.Create("w", "video", new { title = "Quiet Fields" }));
 
@@ -45,21 +47,30 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         var title = (await Search("videos", "morning tide")).Items.Single();
         Assert.Equal(("Harbor at Dawn", "Morning Tide"), (title.Str("title"), title.Str("matchedName")));
         // Minor typos: a missing, a swapped, and a wrong letter.
-        foreach (var typo in new[] { "Muler", "Jürgne", "Odete Varga", "Harbr at Dawn" })
+        foreach (var (typo, collection, expected) in new[]
         {
-            var collection = typo.StartsWith("Harb", StringComparison.Ordinal) ? "videos" : "people";
+            ("Muler", "people", ids["p"]), ("Jürgne", "people", ids["p"]),
+            ("Odete Varga", "people", ids["q"]), ("Harbr at Dawn", "videos", ids["v"]),
+        })
+        {
             var page = await Search(collection, typo);
             Assert.True(page.Total >= 1, $"No result for a minor typo ({typo}).");
+            Assert.Equal(expected, page.Items[0].Str("id"));
         }
-        Assert.Equal(ids["q"], (await Search("people", "Odete Varga")).Items[0].Str("id"));
         // Primary title and two alternatives all contain "harbor": still one result, under the primary title.
         var harbor = await Search("videos", "harbor");
         Assert.Equal(1, harbor.Total);
         Assert.Equal("Harbor at Dawn", harbor.Items.Single().Str("title"));
         Assert.Null(harbor.Items.Single()["matchedName"]);
-        // Exact matches rank first; a short query is not typo-matched.
+        // Exact matches rank first, ahead of a name that only contains the text and sorts earlier.
+        var northgate = await Search("studios", "northgate");
+        Assert.Equal([ids["g2"], ids["g1"]], northgate.Items.Select(i => i.Str("id")));
+        // A short query is not typo-matched.
         Assert.Equal(0, (await Search("videos", "Fiel")).Items.Count(i => i.Str("id") != ids["w"]));
         Assert.Equal(0, (await Search("people", "zzzz")).Total);
+        // A four-character typo ("Vrga" for "Varga") finds nothing, while the same typo in a longer query does.
+        Assert.Equal(0, (await Search("people", "Vrga")).Total);
+        Assert.Equal(ids["q"], (await Search("people", "Odette Vrga")).Items[0].Str("id"));
         // The record ID matches exactly.
         Assert.Equal(ids["v"], (await Search("videos", ids["v"])).Items.Single().Str("id"));
 
@@ -149,6 +160,114 @@ public sealed class M5SearchTests(PostgresFixture postgres)
             // The same order in the next request: repeated reads agree.
             Assert.Equal(whole, (await rhea.GetAsync<CatalogPageDto>($"/api/web/catalog/videos?{query}&pageSize=100")).Items.Select(i => i.Str("id")).ToList());
         }
+    }
+
+    [Fact]
+    [Trait("Case", "M5-02")]
+    public async Task The_editors_link_search_finds_existing_records_by_the_same_rules_as_catalog_search()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        var cleo = await share.AddMemberAsync(admin, "contributor", "cleo");
+        var ids = await admin.PublishDirectlyAsync(
+            M2Scenario.Create("p", "person", new { name = "Jürgen Müller", alternativeNames = new[] { "Jay Stonebridge" } }),
+            M2Scenario.Create("q", "person", new { name = "Odette Varga" }),
+            M2Scenario.Create("s", "studio", new { name = "Café Lumière" }));
+
+        async Task<JsonArray> Candidates(string type, string q) =>
+            (await cleo.GetAsync<JsonObject>($"/api/web/records/search?type={type}&q={Uri.EscapeDataString(q)}"))["items"]!.AsArray();
+
+        // Umlaut spellings, case, accents, an alias, and minor typos find the existing record under its primary name.
+        foreach (var spelling in new[] { "Mueller", "Muller", "JURGEN MUELLER", "Muler", "Jürgne" })
+        {
+            var found = await Candidates("person", spelling);
+            Assert.True(found.Count >= 1, $"The link search missed a spelling ({spelling}).");
+            Assert.Equal(ids["p"], found[0]!["id"]!.GetValue<string>());
+            Assert.Equal("Jürgen Müller", found[0]!["name"]!.GetValue<string>());
+        }
+        var alias = (await Candidates("person", "stonebridge")).Single()!;
+        Assert.Equal(("Jürgen Müller", "Jay Stonebridge"), (alias["name"]!.GetValue<string>(), alias["matchedName"]!.GetValue<string>()));
+        Assert.Equal(ids["s"], (await Candidates("studio", "cafe lumiere")).Single()!["id"]!.GetValue<string>());
+        Assert.Equal(ids["q"], (await Candidates("person", "Odete Varga"))[0]!["id"]!.GetValue<string>());
+        // The record ID matches exactly, and the search stays within the type.
+        Assert.Equal(ids["p"], (await Candidates("person", ids["p"])).Single()!["id"]!.GetValue<string>());
+        Assert.Empty(await Candidates("studio", "Mueller"));
+    }
+
+    [Fact]
+    [Trait("Case", "M5-02")]
+    public async Task External_ids_match_only_exactly_and_custom_fields_of_the_active_profile_filter_videos()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        var mona = await share.AddModeratorAsync(admin, "mona");
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+        var rae = await share.AddMemberAsync(admin, "reader", "rae");
+        // A profile with IMDb IDs for videos and people, and a custom text, integer, and yes/no field for videos.
+        var definition = ProfileScenario.FilmDefinition();
+        definition["labels"]!["videos.customString1"] = "Edition";
+        definition["labels"]!["videos.customInteger1"] = "Discs";
+        definition["labels"]!["videos.customBoolean1"] = "Restored";
+        await admin.PublishProfileAsync(definition);
+        var r = await admin.PublishDirectlyAsync(
+            M2Scenario.Create("e", "video", new { title = "Engines", externalId1 = "tt0001001", customString1 = "Director's Cut", customInteger1 = 2, customBoolean1 = true }),
+            M2Scenario.Create("l", "video", new { title = "Looms", externalId1 = "tt0001002", customString1 = "Theatrical", customInteger1 = 5, customBoolean1 = false }),
+            M2Scenario.Create("g", "video", new { title = "Gears" }),
+            M2Scenario.Create("p", "person", new { name = "Ada Brightwater", externalId1 = "nm0000001" }));
+
+        async Task<string[]> Titles(string query) =>
+            [.. (await rhea.GetAsync<CatalogPageDto>($"/api/web/catalog/videos?{query}")).Items.Select(i => i.Str("title")).Order(StringComparer.Ordinal)];
+
+        // An external ID finds its record exactly, per type, and never by prefix, contained text, or similarity.
+        Assert.Equal(["Engines"], await Titles("q=tt0001001"));
+        Assert.Equal(["Looms"], await Titles("q=tt0001002"));
+        Assert.Empty(await Titles("q=tt000100"));
+        Assert.Empty(await Titles("q=tt0001003"));
+        Assert.Empty(await Titles("q=0001001"));
+        Assert.Equal(r["p"], (await rhea.GetAsync<CatalogPageDto>("/api/web/catalog/people?q=nm0000001")).Items.Single().Str("id"));
+        Assert.Equal(0, (await rhea.GetAsync<CatalogPageDto>("/api/web/catalog/people?q=tt0001001")).Total);
+        Assert.Equal(0, (await rhea.GetAsync<CatalogPageDto>("/api/web/catalog/videos?q=nm0000001")).Total);
+        // Suggestions use the same exact match.
+        var suggested = (await rhea.GetAsync<JsonObject>("/api/web/search/suggestions?q=tt0001001"))["groups"]!.AsArray();
+        Assert.Equal("Engines", suggested.Single()!["items"]![0]!["title"]!.GetValue<string>());
+
+        // Custom fields: yes/no, integer ranges, and contained text, alone and with search text.
+        Assert.Equal(["Engines"], await Titles("custom.customBoolean1=true"));
+        Assert.Equal(["Looms"], await Titles("custom.customBoolean1=false"));
+        Assert.Equal(["Looms"], await Titles("custom.customInteger1=3..10"));
+        Assert.Equal(["Engines", "Looms"], await Titles("custom.customInteger1=2.."));
+        Assert.Equal(["Engines"], await Titles("custom.customInteger1=..2"));
+        Assert.Equal(["Looms"], await Titles("custom.customInteger1=5"));
+        Assert.Equal(["Engines"], await Titles("custom.customString1=CUT"));
+        Assert.Empty(await Titles("q=looms&custom.customBoolean1=true"));
+        Assert.Equal(["Engines"], await Titles($"custom.customBoolean1=true&custom.customInteger1=1..2&custom.customString1={Uri.EscapeDataString("director")}"));
+        // A field the active profile does not enable, another type's field, and malformed values answer 400 with the parameter.
+        foreach (var (query, parameter) in new[]
+        {
+            ("custom.customString2=cut", "custom.customString2"),
+            ("custom.customBoolean1=maybe", "custom.customBoolean1"),
+            ("custom.customInteger1=ten", "custom.customInteger1"),
+            ("custom.customInteger1=9..3", "custom.customInteger1"),
+            ("custom.externalId1=tt0001001", "custom.externalId1"),
+        })
+        {
+            var invalid = await rhea.FailAsync(HttpMethod.Get, $"/api/web/catalog/videos?{query}", null, HttpStatusCode.BadRequest);
+            Assert.Equal(("invalid_filter", parameter), (invalid.Code, invalid.Fields!.Single().Field));
+        }
+        Assert.Equal("invalid_filter", (await rhea.FailAsync(HttpMethod.Get, "/api/web/catalog/people?custom.customBoolean1=true", null, HttpStatusCode.BadRequest)).Code);
+        // A saved search keeps a custom filter and reruns it.
+        var saved = await rhea.PostAsync<JsonObject>("/api/web/saved-searches",
+            new { name = "Restored", collection = "videos", parameters = new Dictionary<string, string> { ["custom.customBoolean1"] = "true" } });
+        Assert.Equal("true", saved["parameters"]!["custom.customBoolean1"]!.GetValue<string>());
+
+        // A hidden external ID or custom value no longer matches.
+        foreach (var field in new[] { "externalId1", "customString1" })
+        {
+            await mona.DecideAsync((await rae.ReportFieldAsync(r["e"], field)).Str("subjectKey"), "hide", "Breaks the share rules.");
+        }
+        Assert.Empty(await Titles("q=tt0001001"));
+        Assert.Empty(await Titles("custom.customString1=cut"));
+        Assert.Equal(["Looms"], await Titles("q=tt0001002"));
     }
 
     [Fact]

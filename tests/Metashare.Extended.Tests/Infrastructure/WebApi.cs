@@ -136,7 +136,7 @@ public sealed record HomeTotalsDto(int Videos, int Versions, int People, int Stu
 
 public sealed record HomeTasksDto(int? PendingReview, int OwnPending, int OwnDrafts);
 
-public sealed record HomeDto(HomeTotalsDto Totals, List<JsonObject> RecentlyAdded, HomeTasksDto Tasks);
+public sealed record HomeDto(HomeTotalsDto Totals, List<JsonObject> RecentlyAdded, List<JsonObject> RecentlyUpdated, HomeTasksDto Tasks);
 
 // Metadata Source API (/api/v1).
 

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   bootstrap,
   emptyHome,
@@ -72,6 +72,45 @@ describe('header search suggestions', () => {
     await userEvent.type(field, 'harbor{Enter}');
     await waitFor(() => expect(testLocation().pathname).toBe('/browse/videos'));
     expect(testLocation().search).toBe('?q=harbor');
+  });
+
+  it('ignores a late answer to older text', async () => {
+    const older = {
+      groups: [
+        {
+          collection: 'videos',
+          total: 1,
+          items: [{ id: 'v-9', title: 'Harbinger', studios: [], versionCount: 0 }],
+        },
+      ],
+    };
+    const calls = mockFetch({
+      ...signedIn(),
+      'GET /api/web/search/suggestions': (call) =>
+        json(200, new URLSearchParams(call.query).get('q') === 'harb' ? older : GROUPS),
+    });
+    // The answer for "harb" arrives long after the answer for "harbor".
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('q=harb&') || url.endsWith('q=harb')) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      return answer(input, init);
+    });
+    renderApp('/');
+    const field = await screen.findByRole('combobox', { name: 'Search the catalog' });
+    await userEvent.type(field, 'harb');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await userEvent.type(field, 'or');
+
+    const list = await screen.findByRole('listbox', { name: 'Suggestions' });
+    expect(await within(list).findByRole('option', { name: /Harbor Lights/ })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(within(list).getByRole('option', { name: /Harbor Lights/ })).toBeInTheDocument();
+    expect(within(list).queryByRole('option', { name: /Harbinger/ })).not.toBeInTheDocument();
+    // The older answer did arrive; it was ignored.
+    expect(calls.some((call) => new URLSearchParams(call.query).get('q') === 'harb')).toBe(true);
   });
 
   it('never asks for suggestions for an OSHash', async () => {

@@ -91,7 +91,9 @@ public sealed record SubmissionDetail(
     DateTimeOffset? CorrectionRemindAt = null,
     DateTimeOffset? CorrectionCloseAt = null,
     ReviewIssuesView? Issues = null,
-    DateTimeOffset? RetainedUntil = null);
+    DateTimeOffset? RetainedUntil = null,
+    // Names of linked records, so the comparison reads links (also removed ones) as names instead of IDs.
+    IReadOnlyDictionary<string, LinkedRecordView>? LinkedRecords = null);
 
 public sealed record RevisionSummary(int Revision, DateTimeOffset CreatedAt);
 
@@ -403,7 +405,8 @@ public sealed class ContributionService(
             submission.CorrectionRemindAt,
             submission.CorrectionCloseAt,
             OpenSubmissionRecheck.ViewOf(submission),
-            submission.RetainedUntil);
+            submission.RetainedUntil,
+            await evaluator.LinkedNamesAsync(proposal, cancellationToken));
     }
 
     /// <summary>The author's submission while it is retained; expired work is gone even before cleanup runs.</summary>

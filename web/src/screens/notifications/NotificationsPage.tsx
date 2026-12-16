@@ -38,22 +38,24 @@ export function NotificationsPage() {
     <div className="page page-narrow">
       <div className="page-heading">
         <h1>Notifications</h1>
-        <Button
-          variant="secondary"
-          icon={<CheckCheck />}
-          disabled={unread === 0}
-          loading={markAll.isPending}
-          onClick={() =>
-            markAll.mutate(undefined, {
-              onSuccess: () => toast.show({ message: 'All notifications marked as read.' }),
-            })
-          }
-        >
-          Mark all as read
-        </Button>
-        <ButtonLink to="/account/notifications" variant="quiet" icon={<Settings2 />}>
-          Delivery settings
-        </ButtonLink>
+        <div className="row">
+          <Button
+            variant="secondary"
+            icon={<CheckCheck />}
+            disabled={unread === 0}
+            loading={markAll.isPending}
+            onClick={() =>
+              markAll.mutate(undefined, {
+                onSuccess: () => toast.show({ message: 'All notifications marked as read.' }),
+              })
+            }
+          >
+            Mark all as read
+          </Button>
+          <ButtonLink to="/account/notifications" variant="quiet" icon={<Settings2 />}>
+            Delivery settings
+          </ButtonLink>
+        </div>
       </div>
       <Tabs
         label="Notifications"

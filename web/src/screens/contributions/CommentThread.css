@@ -52,6 +52,7 @@
 }
 
 .comment-thread .inline-icon {
+  display: inline-block;
   width: 16px;
   height: 16px;
   vertical-align: -3px;

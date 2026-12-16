@@ -52,3 +52,18 @@
   width: 16px;
   height: 16px;
 }
+
+.help-glossary {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.help-glossary dt {
+  font-weight: 620;
+}
+
+.help-glossary dd {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+}

@@ -6,6 +6,7 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
+using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.HashModeration;
@@ -61,7 +62,7 @@ public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
 /// explanation and suggestion. Pending reports change neither availability nor confidence.
 /// </summary>
 public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck,
-    ContentReports.ContentRestrictions restrictions)
+    ContentReports.ContentRestrictions restrictions, Notifications.INotifier notifier)
 {
     public const string OwnMatch = "own_match";
     public const string MatchNotFound = "match_not_found";
@@ -140,6 +141,8 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
         await guard.LockAsync(actor, [Permission.ConfirmMatches], cancellationToken);
         var association = await LockLiveAsync(videoId, versionId, cancellationToken);
+        var firstForMatch = !await db.Set<HashReportEntity>()
+            .AnyAsync(r => r.AssociationId == association.Id && r.Status == HashReportStatuses.Open, cancellationToken);
         var id = Guid.CreateVersion7(now);
         var rows = await db.QueryAsync("""
             INSERT INTO hash_reports (id, association_id, reporter_id, explanation, suggested_video_id, status, created_at, updated_at)
@@ -150,6 +153,20 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             """, r => (Id: r.GetGuid(0), Inserted: r.GetBoolean(1)), cancellationToken,
             RawSql.Param("id", id), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
             RawSql.Param("explanation", explanation), RawSql.Param("suggestion", NpgsqlTypes.NpgsqlDbType.Text, suggestion), RawSql.Param("now", now));
+        if (firstForMatch)
+        {
+            // Moderators and Administrators learn of a newly reported conflict once per match, by its ID only: the
+            // notice carries no OSHash and no explanation.
+            foreach (var handler in await db.Set<MemberEntity>().AsNoTracking()
+                .Where(m => m.Status == MemberStatus.Active && (m.Role == Role.Moderator || m.Role == Role.Administrator) && m.Id != actor.MemberId
+                    && (m.SuspendedAt == null || (m.SuspendedUntil != null && m.SuspendedUntil <= now)))
+                .OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(cancellationToken))
+            {
+                notifier.Notify(handler, Notifications.NotificationKinds.ReviewHashReport, Notifications.NotificationSubjects.HashReview,
+                    association.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            await db.SaveChangesAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
         return new ReportMatchResult(rows[0].Id, rows[0].Inserted ? "created" : "updated");
     }

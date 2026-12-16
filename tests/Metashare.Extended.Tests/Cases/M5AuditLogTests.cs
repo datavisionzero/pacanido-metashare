@@ -114,7 +114,9 @@ public sealed class M5AuditLogTests(PostgresFixture postgres)
         var secret = Assert.Single(page.Items, e => e.Action == "setting.changed" && e.Subject!.Id == "email.smtp.password");
         Assert.True(Assert.Single(secret.Changes!)!["redacted"]!.GetValue<bool>());
         var document = Assert.Single(page.Items, e => e.Action == "document.published");
-        Assert.Equal(1, Assert.Single(document.Changes!)!["after"]!.GetValue<int>());
+        var revision = Assert.Single(document.Changes!)!;
+        Assert.Equal(1, revision["after"]!.GetValue<int>());
+        Assert.Null(revision["before"]);
 
         // Administrative entries never carry an address; every web security event does.
         Assert.All(page.Items.Where(e => e.Category == "administration"), e => Assert.Null(e.ClientAddress));

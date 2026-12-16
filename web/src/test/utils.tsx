@@ -48,6 +48,7 @@ export function emptyHome(overrides: Partial<HomeSummary> = {}): HomeSummary {
       members: 1,
     },
     recentlyAdded: [],
+    recentlyUpdated: [],
     tasks: { ownPending: 0, ownDrafts: 0 },
     ...overrides,
   };

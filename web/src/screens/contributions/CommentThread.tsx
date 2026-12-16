@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from 'react';
-import { MessageSquare, Reply } from 'lucide-react';
+import { Lock, MessageSquare, Reply } from 'lucide-react';
 import {
   isApiError,
   useAddComment,
@@ -104,6 +104,12 @@ export function CommentThread({
   return (
     <section className="stack comment-thread" aria-labelledby={headingId}>
       <h2 id={headingId}>{asReviewer ? 'Comments with the author' : 'Feedback and comments'}</h2>
+      <p className="text-meta">
+        <Lock aria-hidden="true" className="inline-icon" />{' '}
+        {asReviewer
+          ? 'Only the contributor, Moderators, and Administrators can read these comments.'
+          : 'Only you, Moderators, and Administrators can read these comments.'}
+      </p>
       {comments.isPending ? (
         <LoadingState label="Loading comments" rows={2} />
       ) : comments.isError ? (

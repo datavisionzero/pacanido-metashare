@@ -6,8 +6,11 @@
 #
 # Usage: tests/ops/run.sh [scenario ...]
 #   scenarios: image (build and image checks), cli (command surface), caddy (bundled Caddy), proxy (existing proxy,
-#   followed by backup create, verify, and restore into a fresh volume)
-#   default: all, in that order
+#   followed by backup create, verify, and restore into a fresh volume), guide (the marked command blocks of
+#   docs/Deployment.md word for word in both proxy modes with object storage, then emergency recovery and a rerun),
+#   upgrade (update from an image built from an earlier commit: failed migration, refused downgrade, rollback, and a
+#   successful update), pgmajor (PostgreSQL 17 to 18 through backup, fresh volume, and restore)
+#   default: image cli caddy proxy guide (the ops suite); scripts/extended-tests.sh upgrade runs upgrade pgmajor
 #
 # Environment:
 #   OPS_IMAGE=<ref>     use an existing release image instead of building one (skips the testhost build check)
@@ -15,7 +18,15 @@
 #   OPS_KEEP_WORK=1     keep the work directory (holds throwaway secrets of the disposable shares)
 #   RESULTS_DIR=<dir>   where summary.txt goes (default TestResults/extended/ops)
 #   Host ports (all on 127.0.0.1): OPS_CADDY_HTTP_PORT=18480 OPS_CADDY_HTTPS_PORT=18443 OPS_APP_PORT=18490
-#   OPS_PROXY_HTTPS_PORT=18491
+#   OPS_PROXY_HTTPS_PORT=18491 OPS_GUIDE_HTTP_PORT=18482 OPS_GUIDE_HTTPS_PORT=18444 OPS_GUIDE_APP_PORT=18492
+#   OPS_GUIDE_PROXY_HTTPS_PORT=18493 OPS_UPGRADE_HTTP_PORT=18483 OPS_UPGRADE_HTTPS_PORT=18445
+#   OPS_PGMAJOR_HTTP_PORT=18484 OPS_PGMAJOR_HTTPS_PORT=18446
+#   OPS_UPGRADE_FROM=<commit>  the earlier commit whose image and deployment files stand in for the release before an
+#                              update; it must leave at least two migrations pending (default 7f817d6, the M4
+#                              milestone commit)
+#   OPS_SEALED_FROM=<commit>   the earlier commit that stands in for a release whose backups the current build restores;
+#                              it must write sealed backups (default 924f8c5, the merge that introduced the seal)
+#   Both are fetched from origin when the checkout lacks them (decision record 0030).
 #
 # Every container, network, and volume the run creates is removed on exit, also after a failure.
 set -euo pipefail
@@ -32,6 +43,12 @@ source "$OPS_ROOT/caddy.sh"
 source "$OPS_ROOT/proxy.sh"
 # shellcheck source=backup.sh
 source "$OPS_ROOT/backup.sh"
+# shellcheck source=guide.sh
+source "$OPS_ROOT/guide.sh"
+# shellcheck source=recover.sh
+source "$OPS_ROOT/recover.sh"
+# shellcheck source=upgrade.sh
+source "$OPS_ROOT/upgrade.sh"
 
 for tool in docker curl jq openssl; do
   command -v "$tool" >/dev/null || { echo "The ops suite needs $tool." >&2; exit 3; }
@@ -53,6 +70,16 @@ CADDY_HTTP_PORT="${OPS_CADDY_HTTP_PORT:-18480}"
 CADDY_HTTPS_PORT="${OPS_CADDY_HTTPS_PORT:-18443}"
 APP_PORT="${OPS_APP_PORT:-18490}"
 PROXY_HTTPS_PORT="${OPS_PROXY_HTTPS_PORT:-18491}"
+GUIDE_HTTP_PORT="${OPS_GUIDE_HTTP_PORT:-18482}"
+GUIDE_HTTPS_PORT="${OPS_GUIDE_HTTPS_PORT:-18444}"
+GUIDE_APP_PORT="${OPS_GUIDE_APP_PORT:-18492}"
+GUIDE_PROXY_HTTPS_PORT="${OPS_GUIDE_PROXY_HTTPS_PORT:-18493}"
+UPGRADE_HTTP_PORT="${OPS_UPGRADE_HTTP_PORT:-18483}"
+UPGRADE_HTTPS_PORT="${OPS_UPGRADE_HTTPS_PORT:-18445}"
+PGMAJOR_HTTP_PORT="${OPS_PGMAJOR_HTTP_PORT:-18484}"
+PGMAJOR_HTTPS_PORT="${OPS_PGMAJOR_HTTPS_PORT:-18446}"
+UPGRADE_FROM="${OPS_UPGRADE_FROM:-7f817d68e811e1af2820b89edf8d18318428bbd0}"
+SEALED_FROM="${OPS_SEALED_FROM:-924f8c54b525410a6c1b9800a7e6a16e22e0bba6}"
 CURL_IMAGE="curlimages/curl:8.24.0"
 NGINX_IMAGE="nginx:1.30-alpine"
 SHARE_HOST="metashare.test"
@@ -67,12 +94,12 @@ OPS_VERSION="0.0.0-ops.$(date +%Y%m%d%H%M%S)"
 
 scenarios=("$@")
 if [[ ${#scenarios[@]} -eq 0 ]]; then
-  scenarios=(image cli caddy proxy)
+  scenarios=(image cli caddy proxy guide)
 fi
 for scenario in "${scenarios[@]}"; do
   case "$scenario" in
-    image | cli | caddy | proxy) ;;
-    *) echo "Unknown scenario: $scenario (image, cli, caddy, proxy)" >&2; exit 2 ;;
+    image | cli | caddy | proxy | guide | upgrade | pgmajor) ;;
+    *) echo "Unknown scenario: $scenario (image, cli, caddy, proxy, guide, upgrade, pgmajor)" >&2; exit 2 ;;
   esac
 done
 
@@ -83,5 +110,8 @@ for scenario in "${scenarios[@]}"; do
     cli) scenario_cli; source "$OPS_ROOT/offline.sh"; scenario_offline ;;
     caddy) scenario_caddy ;;
     proxy) scenario_proxy ;;
+    guide) scenario_guide ;;
+    upgrade) scenario_upgrade ;;
+    pgmajor) scenario_pgmajor ;;
   esac
 done

@@ -221,6 +221,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         else
         {
             comparison = views.StoredComparison(submission);
+            linked = await evaluator.LinkedNamesAsync(views.Proposal(submission), cancellationToken);
         }
         // Hidden content stays in the stored proposal, so approval preserves it, but the review screen leaves it out like
         // the comparison does; reviewers inspect it in the content review (decision record 0021).

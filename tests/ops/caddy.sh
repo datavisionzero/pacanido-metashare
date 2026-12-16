@@ -34,6 +34,15 @@ scenario_caddy() {
   capture status-starting cli status --json
   expect_rc 4 "status reports a share that is still starting"
   expect_json status-starting '.state == "starting"' "status --json says state=starting"
+  capture setup-code-starting cli setup code
+  expect_rc 4 "setup code while the database is unavailable exits 4 (M6-02)"
+  expect_eq "$(wc -c <"$OUT_DIR/setup-code-starting.out" | tr -d ' ')" "0" "and prints nothing on standard output"
+  local starting_input="$WORK/caddy-starting-input.json"
+  jq -n --arg c "STARTING-$(random_secret 8)" --arg p "$(random_secret 16)" \
+    '{setupCode: $c, shareName: "Ops Share", administrator: {username: "opsadmin", password: $p}}' >"$starting_input"
+  capture_in init-starting "$starting_input" cli setup init --input - --json
+  expect_rc 4 "setup init while the database is unavailable exits 4 and changes nothing (M6-02)"
+  expect_json init-starting '.error.code == "database_unavailable"' "the JSON error names database_unavailable"
 
   capture up dc up -d
   expect_rc 0 "docker compose up -d starts PostgreSQL and Caddy"
@@ -123,6 +132,14 @@ scenario_caddy() {
   expect_json init-wrong '.error.code == "invalid_setup_code"' "the JSON error names invalid_setup_code"
   capture status-still-pending cli status --json
   expect_rc 6 "the share is still awaiting setup"
+  local weak_input="$WORK/caddy-weak-input.json"
+  jq -n --rawfile c "$code_file" \
+    '{setupCode: ($c | rtrimstr("\n")), shareName: "Ops Share", administrator: {username: "opsadmin", password: "short"}}' >"$weak_input"
+  capture_in init-weak "$weak_input" cli setup init --input - --json
+  expect_rc 2 "setup init with a password that breaks the rules is invalid input (M6-02)"
+  expect_json init-weak '.error.fields | length > 0' "the JSON error lists the fields that need attention"
+  capture status-after-weak cli status --json
+  expect_rc 6 "the share is still awaiting setup after the invalid input"
 
   step "Unattended setup through docker compose exec with secrets on standard input"
   local input="$WORK/caddy-setup-input.json"
@@ -279,10 +296,10 @@ check_published_ports() { # <mode>
     bindings=$(docker inspect -f '{{range $port, $b := .NetworkSettings.Ports}}{{range $b}}{{$port}}@{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' "$(dc ps -q "$service")")
     case "$1:$service" in
       caddy:caddy)
-        if [[ "$bindings" == *"443/tcp@127.0.0.1:$CADDY_HTTPS_PORT"* ]]; then pass "Caddy publishes the HTTPS port"; else fail "Caddy ports: $bindings"; fi ;;
+        if [[ "$bindings" == *"443/tcp@127.0.0.1:$SHARE_PORT"* ]]; then pass "Caddy publishes the HTTPS port"; else fail "Caddy ports: $bindings"; fi ;;
       proxy:app)
-        if [[ "$bindings" == "8080/tcp@127.0.0.1:$APP_PORT " ]]; then
-          pass "the application is published only on the private address 127.0.0.1:$APP_PORT"
+        if [[ "$bindings" == "8080/tcp@127.0.0.1:${SHARE_APP_PORT:-$APP_PORT} " ]]; then
+          pass "the application is published only on the private address 127.0.0.1:${SHARE_APP_PORT:-$APP_PORT}"
         else
           fail "application ports: $bindings"
         fi ;;

@@ -1,6 +1,7 @@
 # The single workflow that runs the extended suites (scripts/extended-tests.sh): PostgreSQL integration and acceptance
 # tests, the browser and end-to-end flows (Playwright with Chromium), the ops suite (release image build, Compose
-# installation over HTTPS, both proxy modes), the pinned pacanido conformance suite against a test share with the
+# installation over HTTPS, both proxy modes), the upgrade suite (updates, failed migrations, rollback, and the PostgreSQL
+# major move), the pinned pacanido conformance suite against a test share with the
 # Signal fixture, the client suite: the real pinned pacanido client, built from its pinned commit, against test shares
 # (M4-11 to M4-13), the load suite: the M6-08 capacity scenario with 100,000 videos and its measurement report, and the
 # optional reference provider check against the Bunny Storage test zone, which reports "pending" unless the repository
@@ -38,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, e2e, ops, conformance, client, load, reference-provider]
+        suite: [integration, e2e, ops, upgrade, conformance, client, load, reference-provider]
     steps:
       - name: Check out
         uses: actions/checkout@v7

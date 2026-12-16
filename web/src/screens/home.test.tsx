@@ -18,6 +18,9 @@ const POPULATED: Partial<HomeSummary> = {
   recentlyAdded: [
     { id: 'v1', title: 'Coastal Morning Run', publishedOn: null, studios: [], versionCount: 1 },
   ],
+  recentlyUpdated: [
+    { id: 'p1', type: 'person', name: 'Mara Quill', updatedAt: '2026-12-14T09:00:00Z' },
+  ],
   tasks: { ownPending: 1, ownDrafts: 1, pendingReview: 3 },
 };
 
@@ -32,7 +35,12 @@ const RETURNED: Submission = {
   changesRequestedReason: 'Please add the release date.',
 };
 
-function renderHome(role: Role, home: Partial<HomeSummary>, submissions: Submission[] = []) {
+function renderHome(
+  role: Role,
+  home: Partial<HomeSummary>,
+  submissions: Submission[] = [],
+  community: Parameters<typeof mockFetch>[0] = {},
+) {
   const summary = emptyHome(home);
   const { members, ...catalog } = summary.totals;
   const calls = mockFetch({
@@ -45,6 +53,7 @@ function renderHome(role: Role, home: Partial<HomeSummary>, submissions: Submiss
     }),
     'GET /api/web/contributions/submissions': json(200, { items: submissions }),
     'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+    ...community,
   });
   renderApp('/');
   return calls;
@@ -58,8 +67,23 @@ function precedes(a: Element, b: Element): boolean {
 }
 
 describe('Home', () => {
-  it('puts requested corrections first, then tasks, activity, and statistics', async () => {
-    renderHome('moderator', POPULATED, [RETURNED]);
+  it('puts requested corrections first, then tasks, onboarding, announcements, activity, and statistics', async () => {
+    renderHome('moderator', POPULATED, [RETURNED], {
+      'GET /api/web/onboarding': json(200, {
+        dismissed: false,
+        steps: [{ key: 'rules', done: false, manual: true }],
+      }),
+      'GET /api/web/announcements': json(200, {
+        items: [
+          {
+            id: 'a1',
+            title: 'Spring cleanup week',
+            body: 'Text',
+            publishedAt: '2026-12-13T08:00:00Z',
+          },
+        ],
+      }),
+    });
     const corrections = await screen.findByRole('region', { name: 'Changes requested' });
     expect(within(corrections).getByText('Harbor Lights')).toBeInTheDocument();
     expect(within(corrections).getByText('Please add the release date.')).toBeInTheDocument();
@@ -69,12 +93,55 @@ describe('Home', () => {
       '/contributions/submissions/sub-1/revise',
     );
     const tasks = screen.getByRole('region', { name: 'Your tasks' });
+    const onboarding = await screen.findByRole('region', { name: 'Get started' });
+    const announcement = await screen.findByRole('region', { name: 'Latest announcement' });
+    const help = screen.getByRole('region', { name: 'Help improve the catalog' });
     const recent = screen.getByRole('region', { name: 'Recently added' });
-    const totals = screen.getByRole('region', { name: 'In this share' });
-    expect(precedes(corrections, tasks)).toBe(true);
-    expect(precedes(tasks, recent)).toBe(true);
-    expect(precedes(recent, totals)).toBe(true);
+    const updated = screen.getByRole('region', { name: 'Recently updated' });
+    const totals = await screen.findByRole('region', { name: 'In this share' });
+    const order = [corrections, tasks, onboarding, announcement, help, recent, updated, totals];
+    for (let index = 1; index < order.length; index++) {
+      expect(precedes(order[index - 1]!, order[index]!)).toBe(true);
+    }
+    expect(within(updated).getByRole('link', { name: 'Mara Quill' })).toHaveAttribute(
+      'href',
+      '/people/p1',
+    );
+    expect(within(updated).getByText(/Person · updated/)).toBeInTheDocument();
     expect(within(tasks).getByRole('link', { name: '3 submissions to review' })).toBeVisible();
+  });
+
+  it('links members to videos awaiting a first version and Contributors to records that need details', async () => {
+    renderHome('reader', POPULATED);
+    const readerHelp = await screen.findByRole('region', { name: 'Help improve the catalog' });
+    expect(
+      within(readerHelp)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Videos awaiting a first file version']);
+    expect(within(readerHelp).getByRole('link')).toHaveAttribute(
+      'href',
+      '/browse/videos?versions=without',
+    );
+  });
+
+  it('gives Contributors the incomplete and missing-studio lists, and artwork lists only with artwork', async () => {
+    renderHome('contributor', POPULATED);
+    const help = await screen.findByRole('region', { name: 'Help improve the catalog' });
+    expect(
+      within(help)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual([
+      'Videos awaiting a first file version',
+      'Incomplete videos',
+      'Videos without a studio',
+    ]);
+    expect(within(help).getByRole('link', { name: 'Incomplete videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?incomplete=true',
+    );
+    expect(within(help).getByText('Link the studio that released it.')).toBeInTheDocument();
   });
 
   it('never asks for submissions or review counts for a Reader', async () => {
@@ -93,6 +160,10 @@ describe('Home', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Add the first video' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'In this share' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('region', { name: 'Help improve the catalog' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Recently updated' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Identify a video' }).length).toBeGreaterThan(0);
   });
 

@@ -29,6 +29,7 @@ public static class NotificationEmailText
         NotificationKinds.ReviewResubmittedToYou => "A submission you returned was resubmitted",
         NotificationKinds.ReviewContributorReply => "A contributor replied in a submission thread",
         NotificationKinds.ReviewPotentialDuplicates => "A submission has new potential duplicates",
+        NotificationKinds.ReviewHashReport => "New match report to review",
         "content_report_received" => "New content report to review",
         "profile_report_received" => "New profile report to review",
         "document_acknowledgment_required" => "A community document needs your acknowledgment",

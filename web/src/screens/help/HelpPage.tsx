@@ -12,10 +12,10 @@ import {
 } from '../../components';
 import { formatDate } from '../../lib/format';
 import { documentPath } from '../documents/documentLabels';
-import { TASK_GUIDES } from './taskGuides';
+import { GLOSSARY, TASK_GUIDES } from './taskGuides';
 import './Help.css';
 
-/** Help & community rules: the published community documents and, once written, short task guides. */
+/** Help & community rules: short task guides, the published community documents, and a glossary. */
 export function HelpPage() {
   useDocumentTitle('Help & community rules');
   const documents = useDocuments();
@@ -42,24 +42,22 @@ export function HelpPage() {
         </Notice>
       )}
 
-      {TASK_GUIDES.length > 0 && (
-        <section className="section" aria-labelledby="help-guides-heading">
-          <h2 id="help-guides-heading">Task guides</h2>
-          <ul className="help-list">
-            {TASK_GUIDES.map((guide) => (
-              <li key={guide.to}>
-                <Link to={guide.to} className="help-item">
-                  <span className="help-item-text">
-                    <span className="help-item-title">{guide.title}</span>
-                    <span className="text-meta">{guide.summary}</span>
-                  </span>
-                  <ChevronRight aria-hidden="true" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section className="section" aria-labelledby="help-guides-heading">
+        <h2 id="help-guides-heading">Task guides</h2>
+        <ul className="help-list">
+          {TASK_GUIDES.map((guide) => (
+            <li key={guide.to}>
+              <Link to={guide.to} className="help-item">
+                <span className="help-item-text">
+                  <span className="help-item-title">{guide.title}</span>
+                  <span className="text-meta">{guide.summary}</span>
+                </span>
+                <ChevronRight aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section className="section" aria-labelledby="help-documents-heading">
         <h2 id="help-documents-heading">Community documents</h2>
@@ -90,6 +88,18 @@ export function HelpPage() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="section" aria-labelledby="help-glossary-heading">
+        <h2 id="help-glossary-heading">Glossary</h2>
+        <dl className="help-glossary">
+          {GLOSSARY.map((entry) => (
+            <div key={entry.term}>
+              <dt>{entry.term}</dt>
+              <dd>{entry.definition}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
     </div>
   );
