@@ -341,6 +341,70 @@ describe('merging duplicates', () => {
   });
 });
 
+describe('merge refusals', () => {
+  it('names the record that blocks the merge and links to it', async () => {
+    mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/records/p-1': json(200, person('p-1', 'Rowan Vale')),
+      'GET /api/web/records/p-2': json(200, person('p-2', 'Rowan V.')),
+      'GET /api/web/records/v-1': json(404, { code: 'not_found', message: 'Not found.' }),
+      'GET /api/web/records/v-2': json(404, { code: 'not_found', message: 'Not found.' }),
+      'GET /api/web/records/s-1': json(
+        200,
+        person('s-1', 'Holt Pictures', { type: 'studio', document: { name: 'Holt Pictures' } }),
+      ),
+      'GET /api/web/review/merges': json(200, { items: [] }),
+      'POST /api/web/review/merges/preview': json(
+        200,
+        preview({
+          previewToken: null,
+          fields: [
+            {
+              field: 'parentId',
+              status: 'same',
+              survivor: null,
+              retired: null,
+              result: null,
+              choiceRequired: false,
+              dropped: ['p-1'],
+              keepRequired: false,
+            },
+          ],
+          errors: [
+            {
+              code: 'record_locked',
+              message:
+                'An open submission is changing Holt Pictures (s-1), which links to Rowan V. (p-2).',
+              ref: 's-1',
+            },
+          ],
+          warnings: [
+            {
+              code: 'links_combined',
+              message: 'Holt at sea links to both records in credits.',
+              ref: 'v-1',
+              field: 'credits',
+            },
+          ],
+        }),
+      ),
+    });
+    renderApp('/review/merge?keep=p-1&duplicate=p-2');
+
+    const refusal = await screen.findByText(/An open submission is changing Holt Pictures/);
+    expect(
+      await within(refusal).findByRole('link', { name: 'Open Holt Pictures' }),
+    ).toHaveAttribute('href', '/studios/s-1');
+    // A warning about a record that cannot be read still shows its message, without a link.
+    const warning = screen.getByText('Holt at sea links to both records in credits.');
+    expect(within(warning).queryByRole('link')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/A link between the two records would become a link to itself/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Merge into “Rowan Vale”' })).toBeDisabled();
+  });
+});
+
 describe('archive retention setting', () => {
   it('explains indefinite keeping, the deadline, and deferral by open requests', () => {
     const setting: Setting = {

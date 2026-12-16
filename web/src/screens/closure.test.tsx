@@ -1,5 +1,7 @@
 /// <reference types="node" />
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -81,6 +83,122 @@ describe('colors and type', () => {
     expect(declaration(baseCss, 'html', 'font-family')).toBe('var(--font-sans)');
     expect(declaration(baseCss, 'html', 'font-size')).toBe('var(--font-size-base)');
     expect(declaration(baseCss, 'html', 'font-variant-numeric')).toBe('tabular-nums');
+  });
+});
+
+describe('no colors or font sizes outside the tokens', () => {
+  // Every color and font size comes from tokens.css. The 13 colors of the vision's table are the only literal colors
+  // there; every other shade is derived from them with color-mix(). Elsewhere a literal color or font size fails.
+  const srcRoot = join(fileURLToPath(import.meta.url), '..', '..');
+  const files = (readdirSync(srcRoot, { recursive: true }) as string[])
+    .map((file) => file.split('\\').join('/'))
+    .filter((file) => /\.(css|ts|tsx)$/.test(file))
+    .filter(
+      (file) =>
+        !/\.test\.tsx?$/.test(file) && !file.startsWith('test/') && file !== 'styles/tokens.css',
+    );
+  // A QR code must stay black on white to scan; it is not a theme color.
+  const exempt = new Set(['screens/account/security/QrCode.tsx']);
+  const read = (file: string) =>
+    readFileSync(join(srcRoot, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const tableColors = [
+    '#20222a',
+    '#15161c',
+    '#292b35',
+    '#31333e',
+    '#191b22',
+    '#f4eee5',
+    '#bebbc0',
+    '#3b3c45',
+    '#f2be70',
+    '#231b12',
+    '#a9d9a0',
+    '#ffcf8a',
+    '#ffb6ad',
+  ];
+  const namedColor =
+    /(?:^|[\s,(:])(white|black|red|green|blue|gray|grey|silver|orange|yellow|purple|pink|brown|navy|teal|maroon|olive|lime|aqua|fuchsia)(?=[\s,;)]|$)/i;
+  const literalColor = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i;
+  const tokenNames = (prefix: string) =>
+    new Set(
+      [...tokensCss.matchAll(new RegExp(`(--${prefix}-[a-z0-9-]+)\\s*:`, 'g'))].map((m) => m[1]),
+    );
+
+  it('finds the style sources', () => {
+    expect(files).toContain('app/shell/Navigation.css');
+    expect(files.length).toBeGreaterThan(50);
+  });
+
+  it('keeps the vision table as the only literal colors of the tokens, and derives every other shade from it', () => {
+    const tokens = rule(tokensCss, ':root');
+    const literals = [
+      ...tokens.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/#[0-9a-f]{3,8}\b/gi),
+    ].map((m) => m[0].toLowerCase());
+    expect([...literals].sort()).toEqual([...tableColors].sort());
+    for (const [, name, value] of tokens.matchAll(
+      /(--(?:color|shadow)-[a-z0-9-]+)\s*:\s*([^;]+);/g,
+    )) {
+      if (value && tableColors.includes(value.trim())) continue;
+      expect(literalColor.test(value ?? ''), `${name}: ${value}`).toBe(false);
+      expect(namedColor.test(value ?? ''), `${name}: ${value}`).toBe(false);
+    }
+  });
+
+  it('uses no literal color outside the tokens', () => {
+    const offenders: string[] = [];
+    for (const file of files.filter((f) => !exempt.has(f))) {
+      read(file)
+        .split('\n')
+        .forEach((line, index) => {
+          const code = file.endsWith('.css')
+            ? line
+            : (line.match(/(['"`])(?:(?!\1).)*\1/g) ?? []).join(' ');
+          const colorProperty =
+            file.endsWith('.css') &&
+            /^\s*(?:color|background(?:-color)?|border(?:-[a-z]+)*|outline(?:-color)?|fill|stroke|box-shadow|text-decoration(?:-color)?|caret-color|accent-color|--[a-z-]*color)\s*:/.test(
+              line,
+            );
+          if (
+            literalColor.test(code) ||
+            (colorProperty && namedColor.test(line.split(':').slice(1).join(':')))
+          ) {
+            offenders.push(`${file}:${index + 1}: ${line.trim()}`);
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('uses no font size outside the tokens', () => {
+    const fontSizes = tokenNames('font-size');
+    const colors = tokenNames('color');
+    const offenders: string[] = [];
+    for (const file of files) {
+      read(file)
+        .split('\n')
+        .forEach((line, index) => {
+          const where = `${file}:${index + 1}: ${line.trim()}`;
+          const size = /(?:^|[;{\s])font-size\s*:\s*([^;]+)/.exec(line)?.[1]?.trim();
+          if (size !== undefined && !/^(?:var\(--font-size-[a-z0-9-]+\)|inherit)$/.test(size))
+            offenders.push(where);
+          const shorthand = /(?:^|[;{\s])font\s*:\s*([^;]+)/.exec(line)?.[1]?.trim();
+          if (shorthand !== undefined && shorthand !== 'inherit') offenders.push(where);
+          if (/\bfontSize\s*[:=]/.test(line)) offenders.push(where);
+          for (const [, name] of line.matchAll(/var\((--font-size-[a-z0-9-]+)\)/g)) {
+            if (!fontSizes.has(name)) offenders.push(`${where} (undefined ${name})`);
+          }
+          for (const [, name] of line.matchAll(/var\((--color-[a-z0-9-]+)\)/g)) {
+            if (!colors.has(name)) offenders.push(`${where} (undefined ${name})`);
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('gives the navigation rail the table colors and the 16 px text', () => {
+    const navigationCss = source('../app/shell/Navigation.css');
+    expect(declaration(navigationCss, '.nav-link', 'color')).toBe('var(--color-text-secondary)');
+    expect(declaration(navigationCss, '.nav-link', 'font-size')).toBe('var(--font-size-base)');
   });
 });
 
@@ -457,6 +575,38 @@ describe('record pages', () => {
     for (const name of ['People', 'Classification', 'Source', 'Details']) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
+  });
+
+  it('shows each optional section once it has data', async () => {
+    // Positive control for the test above: the same page with data in every optional section shows each heading.
+    const linked = (id: string, type: RecordView['type'], document: RecordView['document']) =>
+      json(200, bareVideo({ id, type, document }));
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('contributor') })),
+      'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+      'GET /api/web/records/v-1': json(
+        200,
+        bareVideo({
+          document: {
+            title: 'Harbor Lights',
+            alternativeTitles: ['Lights of the Harbor'],
+            credits: [{ personId: 'p-1', role: 'Director' }],
+            categoryIds: ['c-1'],
+            sourceUrl: 'https://films.example.org/harbor-lights',
+          },
+        }),
+      ),
+      'GET /api/web/records/p-1': linked('p-1', 'person', { name: 'Ada Brook' }),
+      'GET /api/web/records/c-1': linked('c-1', 'category', { name: 'Documentary' }),
+    });
+    renderApp('/videos/v-1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' })).toBeVisible();
+    for (const name of ['People', 'Classification', 'Source', 'Alternative titles']) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    }
+    expect(await screen.findByRole('link', { name: 'Ada Brook' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Documentary' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
   });
 
   it('offers no version action to a Reader', async () => {

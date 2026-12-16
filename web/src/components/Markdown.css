@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -25,7 +25,7 @@
 }
 
 .markdown h3 {
-  font-size: 17px;
+  font-size: var(--font-size-title);
 }
 
 .markdown h4,
@@ -75,7 +75,7 @@
   border-radius: 4px;
   background: var(--color-input);
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: var(--font-size-code);
 }
 
 .markdown pre {

@@ -457,10 +457,15 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         // Growth in three-byte characters plus long links: one byte past the remaining room is refused.
         var tooMuch = GrowthTo(remaining + 1_000);
         var growRecord = await admin.JsonAsync($"/api/web/records/{grow}");
-        var refused = await admin.TrySubmitAsync(M2Scenario.Edit(grow, "person", Revision(growRecord), tooMuch));
-        var error = await M2Scenario.ExpectErrorAsync(refused, HttpStatusCode.UnprocessableEntity);
-        Assert.Equal("document_too_large", error.Code);
-        Assert.Equal(video, error.Details!["recordId"].GetString());
+        var growDraft = await admin.CreateDraftAsync(M2Scenario.Edit(grow, "person", Revision(growRecord), tooMuch));
+        var growPreview = await admin.PreviewAsync(growDraft);
+        Assert.Equal(("document_too_large", video), (Assert.Single(growPreview.Errors).Code, growPreview.Errors[0].RecordId));
+        using (var contribution = new ContributionClient(share, (await admin.CreateApiKeyAsync("Organizer", "read", "contribute")).Secret))
+        {
+            var error = (await contribution.PostAsync("proposals", ApiItems.Proposal(ApiItems.Edit(grow, "person", Revision(growRecord), tooMuch))))
+                .Expect(HttpStatusCode.UnprocessableEntity).Json;
+            Assert.Equal(("document_too_large", video), (error["code"]!.GetValue<string>(), error["details"]!["recordId"]!.GetValue<string>()));
+        }
         var leftover = (await admin.JsonAsync("/api/web/contributions/drafts"))["items"]!.AsArray().Single()!["id"]!.GetValue<string>();
         using (var discarded = await admin.SendAsync(HttpMethod.Delete, $"/api/web/contributions/drafts/{leftover}", null))
         {

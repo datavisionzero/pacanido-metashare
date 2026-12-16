@@ -81,6 +81,7 @@ public sealed class CatalogModule : IFeatureModule
         services.AddSingleton<IRecordIdSource, RandomRecordIds>();
         services.AddScoped<PublicationService>();
         services.AddSingleton<PublishedRepresentationSchema>();
+        services.AddScoped<PublishedRepresentationCheck>();
         services.AddScoped<VersionService>();
         services.AddScoped<HomeService>();
         services.AddScoped<MemberWriteGuard>();

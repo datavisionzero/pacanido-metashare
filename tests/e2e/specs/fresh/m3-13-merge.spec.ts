@@ -155,6 +155,45 @@ test("M3-13 an open submission that locks the duplicate refuses the merge; the c
   );
 });
 
+test("M3-13 a merge waits for an open submission on a record whose link it would rewrite and links to that record", async ({
+  browser,
+}) => {
+  // Vision: "A merge respects existing record locks." The studio links the duplicate, so the merge would change it.
+  // The names differ so that publishing them needs no duplicate explanation.
+  const keptId = await publishRecord(admin, "person", { name: "Mabel Quarry" });
+  const duplicateId = await publishRecord(admin, "person", { name: "Juno Thistle" });
+  const studioId = await publishRecord(admin, "studio", {
+    name: "Fenn Lantern Films",
+    ownerPersonId: duplicateId,
+  });
+  const { revision } = await publishedRecord(admin, studioId);
+  const edit = await propose(contributor, [
+    {
+      ref: studioId,
+      type: "studio",
+      action: "edit",
+      baseRevision: revision,
+      document: { name: "Fenn Lantern Films", ownerPersonId: duplicateId, description: "Shadow plays." },
+    },
+  ]);
+  expect(edit.outcome).toBe("submitted");
+
+  const page = await share.page(browser, "admin");
+  await page.goto(`/review/merge?keep=${keptId}&duplicate=${duplicateId}`);
+  await expect(page.getByText("This merge cannot be applied now")).toBeVisible();
+  const refusal = page.getByRole("listitem").filter({
+    hasText: `An open submission is changing Fenn Lantern Films (${studioId}), which links to Juno Thistle (${duplicateId}).`,
+  });
+  await expect(refusal).toBeVisible();
+  await expect(page.getByRole("button", { name: "Merge into “Mabel Quarry”" })).toBeDisabled();
+
+  // The message links to the locked studio, where the reviewer finds the open submission.
+  await refusal.getByRole("link", { name: "Open Fenn Lantern Films" }).click();
+  await expect(page.getByRole("heading", { name: "Fenn Lantern Films", level: 1 })).toBeVisible();
+  expect((await publishedRecord(reader, studioId)).document.ownerPersonId).toBe(duplicateId);
+  expect(await recordStatus(reader, duplicateId)).toBe(200);
+});
+
 test("M3-13 after approving a flagged new person, the reviewer merges it from the duplicate hint", async ({
   browser,
 }) => {

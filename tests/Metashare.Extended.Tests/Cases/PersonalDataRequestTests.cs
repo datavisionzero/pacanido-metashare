@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Metashare.Extended.Tests.Infrastructure;
@@ -13,6 +14,7 @@ public sealed partial class PersonalDataRequestTests(PostgresFixture postgres)
 {
     private const string MemberAddress = "203.0.113.61";
     private const string AdministratorAddress = "192.0.2.62";
+    private const string StrangerAddress = "198.51.100.63";
 
     [Fact]
     [Trait("Case", "M2-07")]
@@ -38,6 +40,17 @@ public sealed partial class PersonalDataRequestTests(PostgresFixture postgres)
         var carlaId = await admin.MemberIdAsync("carla");
         await admin.ChangeRoleAsync(carlaId, "trusted_contributor");
         await admin.PostAsync<JsonObject>($"/api/web/admin/members/{carlaId}/recovery-code", new { identityVerified = true });
+        // Someone else tries Carla's username with a wrong password. The entry names her account but has no actor, and the
+        // address belongs to whoever tried, not to Carla.
+        using (var stranger = share.NewMember())
+        {
+            stranger.Http.DefaultRequestHeaders.Add(ClientAddressStartupFilter.Header, StrangerAddress);
+            using var failed = await stranger.Http.PostAsJsonAsync("/api/web/session", new { username = "carla", password = "not her passphrase" });
+            Assert.Equal(System.Net.HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+        var recorded = await DatabaseSnapshot.ScalarAsync<long>(share.Database,
+            $"SELECT count(*) FROM audit_log WHERE action = 'session.sign_in_failed' AND subject_id = '{carlaId}' AND host(client_address) = '{StrangerAddress}'");
+        Assert.Equal(1, recorded);
 
         var (exit, output, errors) = await postgres.RunPsqlAsync(share.Database, query, ("username", "carla"));
         Assert.True(exit == 0, errors);
@@ -52,6 +65,8 @@ public sealed partial class PersonalDataRequestTests(PostgresFixture postgres)
         // Another member's data, an Administrator's address, and stored secrets stay out.
         Assert.DoesNotContain("Quay films", output, StringComparison.Ordinal);
         Assert.DoesNotContain(AdministratorAddress, output, StringComparison.Ordinal);
+        Assert.Contains("session.sign_in_failed", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(StrangerAddress, output, StringComparison.Ordinal);
         Assert.DoesNotMatch(SecretKey(), output);
 
         // A deleted account holds no personal data any more, and an unknown username finds nothing.

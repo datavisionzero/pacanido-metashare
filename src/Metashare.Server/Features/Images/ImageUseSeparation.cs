@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Metashare.Core.Catalog;
+using Metashare.Core.Errors;
 using Metashare.Server.Data;
 
 namespace Metashare.Server.Features.Images;
@@ -11,8 +12,9 @@ public sealed record PublishedArtworkItem(string RecordId, RecordType Type, Json
 /// Gives every approved use of an image its own opaque ID and review status (vision: published artwork only; decision
 /// record 0017, proposed decision 6). A proposal may reuse an image that another record publishes or published, or put
 /// the same fresh upload on two records. Publication then writes a new use of the same stored file for the record,
-/// with the author of the original upload and its visibility, and the record's document carries the new ID. Hiding the
-/// image on one record therefore leaves the other record as it is, while the file stays stored once.
+/// with the author of the original upload, and the record's document carries the new ID. The new use starts with its
+/// own review status: hiding the image on one record leaves the other record as it is, while the file stays stored
+/// once. A hidden source refuses the publication, because a copy would be hidden without a decision recorded for it.
 /// An image the record already shows keeps its ID, and so does an image of the record's own earlier revisions, which
 /// a restoration brings back. Runs inside the publication transaction: the candidate use rows are locked, so two
 /// publications that take the same fresh upload serialize and the second one gets a new use. The deferred exclusion
@@ -76,10 +78,18 @@ public sealed class ImageUseSeparation(MetashareDbContext db)
                 claimed[id] = recordId;
                 continue;
             }
+            if (source.HiddenAt is not null)
+            {
+                // The evaluation refuses a hidden image the record does not show yet; a reviewer hid it since. A copy
+                // would carry a hidden state that no decision recorded for it explains, so nothing is published.
+                throw new MetashareException(ErrorKind.Conflict, ArtworkReferences.ImageHidden,
+                    "A reviewer hid an image of this proposal in the meantime. Nothing was published. Preview again and choose another image.")
+                {
+                    Details = new Dictionary<string, object?> { ["recordId"] = recordId, ["imageId"] = id },
+                };
+            }
+            // A new use has its own review status: it starts visible, whatever decisions name other uses of the file.
             var copy = ImageStore.NewUse(source.FileSha256, source.Purpose, source.UploadedBy, now);
-            copy.HiddenAt = source.HiddenAt;
-            copy.HiddenBy = source.HiddenBy;
-            copy.HiddenReason = source.HiddenReason;
             db.Add(copy);
             maps[index][id] = copy.Id;
         }

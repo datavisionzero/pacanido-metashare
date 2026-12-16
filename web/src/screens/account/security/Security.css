@@ -14,7 +14,7 @@
 .code-input input {
   max-width: 220px;
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: var(--font-size-section);
   letter-spacing: 0.12em;
 }
 
@@ -73,7 +73,7 @@
 
 .one-time-code-list code {
   font-family: var(--font-mono);
-  font-size: 16px;
+  font-size: var(--font-size-base);
   letter-spacing: 0.04em;
   user-select: all;
 }

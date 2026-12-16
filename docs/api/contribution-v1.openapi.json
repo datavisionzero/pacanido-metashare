@@ -3605,7 +3605,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Artwork is disabled, or the image budget of 1 GiB for unpublished work is used up.",
+            "description": "Artwork is disabled, or the image budget of 1 GB (1,073,741,824 bytes) for unpublished work is used up.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -7613,6 +7613,10 @@
           "target": {
             "$ref": "#/components/schemas/ArchivedTarget"
           },
+          "recordId": {
+            "$ref": "#/components/schemas/RecordId",
+            "description": "For `schema_mismatch`, `document_too_large`, and `artwork_too_large`: the published record whose document fails, when it is not a record of the proposal, such as a video that a linked person changes."
+          },
           "claim": {
             "$ref": "#/components/schemas/HashClaim"
           }
@@ -7621,7 +7625,7 @@
           "code",
           "message"
         ],
-        "description": "A validation error or warning, located by record reference and field path. A `hash_conflict` error carries the `claim` that Metashare flagged for reviewers."
+        "description": "A validation error or warning, located by record reference and field path. A `hash_conflict` error carries the `claim` that Metashare flagged for reviewers. Once a proposal has no other problem, the preview also checks the published representation: `schema_mismatch`, `document_too_large`, and `artwork_too_large` issues name the proposal record and field, and `recordId` the published video when the failing document is not a proposal record."
       },
       "MergeConflict": {
         "type": "object",
