@@ -465,6 +465,18 @@ function FacetFilter({
           </ul>
         )}
       </div>
+      {facet === 'category' && (included.length > 0 || excluded.length > 0) && (
+        <label className="filter-children">
+          <input
+            type="checkbox"
+            checked={filters.categoryChildren === 'true'}
+            onChange={(event) =>
+              onChange({ categoryChildren: event.target.checked ? 'true' : null })
+            }
+          />
+          <span>Include child categories</span>
+        </label>
+      )}
       {facet === 'person' && included.length > 0 && (
         <label className="filter-role">
           <span>Credit role</span>

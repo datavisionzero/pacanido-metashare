@@ -96,6 +96,33 @@ describe('browse', () => {
     );
   });
 
+  it('lets a category filter include its child categories and says so in the summary', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+      'GET /api/web/records/c-1': json(200, {
+        id: 'c-1',
+        type: 'category',
+        revision: 1,
+        document: { name: 'Music' },
+      }),
+    });
+    renderApp('/browse/videos?category=c-1&categoryChildren=true');
+
+    expect(
+      await screen.findByText('Category (with child categories): Music', { exact: false }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.path === '/api/web/catalog/videos' &&
+            new URLSearchParams(call.query).get('categoryChildren') === 'true',
+        ),
+      ).toBe(true),
+    );
+  });
+
   it('sends the server sort values and offers best match only while searching', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),

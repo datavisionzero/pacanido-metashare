@@ -164,6 +164,40 @@ public sealed class M5SearchTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M5-02")]
+    public async Task A_category_filter_can_include_the_child_categories()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var admin = await share.CompleteSetupAsync();
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+        var c = await admin.PublishDirectlyAsync(
+            M2Scenario.Create("music", "category", new { name = "Music" }),
+            M2Scenario.Create("film", "category", new { name = "Film" }));
+        var k = await admin.PublishDirectlyAsync(
+            M2Scenario.Create("live", "category", new { name = "Live", parentId = c["music"] }),
+            M2Scenario.Create("studio", "category", new { name = "Studio sessions", parentId = c["music"] }));
+        await admin.PublishDirectlyAsync(
+            M2Scenario.Create("v1", "video", new { title = "Concert Hall", categoryIds = new[] { k["live"] } }),
+            M2Scenario.Create("v2", "video", new { title = "Album Notes", categoryIds = new[] { c["music"] } }),
+            M2Scenario.Create("v3", "video", new { title = "Night Takes", categoryIds = new[] { k["studio"], c["film"] } }),
+            M2Scenario.Create("v4", "video", new { title = "Short Film", categoryIds = new[] { c["film"] } }));
+
+        async Task<string[]> Titles(string query) =>
+            [.. (await rhea.GetAsync<CatalogPageDto>($"/api/web/catalog/videos?{query}")).Items.Select(i => i.Str("title")).Order(StringComparer.Ordinal)];
+
+        // By default a category matches only videos linked to it directly.
+        Assert.Equal(["Album Notes"], await Titles($"category={c["music"]}"));
+        // With child categories, Music also matches Live and Studio sessions.
+        Assert.Equal(["Album Notes", "Concert Hall", "Night Takes"], await Titles($"category={c["music"]}&categoryChildren=true"));
+        // All of Music (or a child) and Film; and excluding Music with its children.
+        Assert.Equal(["Night Takes"], await Titles($"category={c["music"]},{c["film"]}&categoryMode=all&categoryChildren=true"));
+        Assert.Empty(await Titles($"category={c["music"]},{c["film"]}&categoryMode=all"));
+        Assert.Equal(["Short Film"], await Titles($"categoryNot={c["music"]}&categoryChildren=true&category={c["film"]}"));
+        // The option needs a category and a yes or no value.
+        Assert.Equal("categoryChildren", Assert.Single((await rhea.FailAsync(HttpMethod.Get, "/api/web/catalog/videos?categoryChildren=true", null, HttpStatusCode.BadRequest)).Fields!).Field);
+    }
+
+    [Fact]
+    [Trait("Case", "M5-02")]
     public async Task The_editors_link_search_finds_existing_records_by_the_same_rules_as_catalog_search()
     {
         await using var share = await TestShare.StartAsync(postgres);
