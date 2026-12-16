@@ -21,7 +21,7 @@ import { itemTitle, moveCredit, orderCredits, setField } from '../../lib/proposa
 import { typeLabel } from '../../lib/records';
 import {
   creditRoleLabel,
-  editorGroups,
+  editorGroupsFor,
   fieldLabel,
   formFor,
   isRequiredByShare,
@@ -86,7 +86,7 @@ export function RecordForm({
   const Heading = `h${headingLevel}` as const;
   const profile = useActiveProfile().data;
   const profileFields = profileFieldsOf(formFor(profile, item.type));
-  const shown = editorGroups(item.type, profileFields.length > 0).filter(
+  const shown = editorGroupsFor(profile, item.type).filter(
     (group) => !groups || groups.includes(group),
   );
   const setDocumentField = (field: string, value: unknown) =>
