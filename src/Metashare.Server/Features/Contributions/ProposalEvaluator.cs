@@ -185,7 +185,8 @@ public sealed record EvaluatedProposal(
     IReadOnlyList<DuplicateFlag> Duplicates,
     IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords,
     string ProfileId = Metashare.Core.Profiles.StandardProfile.Id,
-    long? ProfileRevision = null)
+    long? ProfileRevision = null,
+    IReadOnlyList<PreviewIssue>? Improvements = null)
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -764,10 +765,38 @@ public sealed class ProposalEvaluator(
                 : "An archived record looks like this one. Request its reactivation instead, or explain why this record is distinct.", flag.Ref, "explanation"));
         }
 
+        // 9. Optional improvements, such as a first OSHash or a cover, kept apart from the share's requirements.
+        var improvements = await ImprovementsAsync(normalized, versionViews, rules, cancellationToken);
+
         // Comparisons never show links to withheld records or hidden image uses either.
         var redactor = await ContentReports.Redactor.LoadAsync(db, restricted, [], records, cancellationToken);
         records = [.. records.Select(redactor.Record)];
-        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision);
+        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision, improvements);
+    }
+
+    /// <summary>The optional improvements of every record the proposal writes (see <see cref="QualityHints"/>).</summary>
+    private async Task<IReadOnlyList<PreviewIssue>> ImprovementsAsync(
+        IReadOnlyList<ProposalItem> items, IReadOnlyDictionary<string, IReadOnlyList<ProposedVersionView>> versionViews, CatalogRules rules,
+        CancellationToken cancellationToken)
+    {
+        var written = items.Where(i => i.Action.WritesDocument()).ToList();
+        var existingVideos = written.Where(i => i.Type == RecordType.Video && i.Action.LocksRecord()).Select(i => i.Ref).ToArray();
+        var live = existingVideos.Length == 0
+            ? new Dictionary<string, int>(StringComparer.Ordinal)
+            : await db.Set<VideoVersionEntity>().AsNoTracking()
+                .Where(v => existingVideos.Contains(v.VideoId) && v.State == VersionStates.Published)
+                .GroupBy(v => v.VideoId).ToDictionaryAsync(g => g.Key, g => g.Count(), StringComparer.Ordinal, cancellationToken);
+        var result = new List<PreviewIssue>();
+        foreach (var item in written)
+        {
+            var views = versionViews.GetValueOrDefault(item.Ref) ?? [];
+            var versions = live.GetValueOrDefault(item.Ref)
+                - views.Count(v => v.Status == ProposedVersionStatuses.Remove)
+                + views.Count(v => v.Status == ProposedVersionStatuses.New);
+            result.AddRange(QualityHints.For(item.Type, item.Document, versions > 0, rules.ArtworkEnabled, rules.Requirements.For(item.Type))
+                .Select(h => new PreviewIssue(h.Code, h.Message, item.Ref, h.Field)));
+        }
+        return result;
     }
 
     /// <summary>The current documents of edited and reactivated records that have hidden content.</summary>

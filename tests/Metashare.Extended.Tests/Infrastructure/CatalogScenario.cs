@@ -35,6 +35,12 @@ public static class CatalogScenario
     public static Task<DraftDto> CreateDraftAsync(this MemberClient member, params object[] items) =>
         member.PostAsync<DraftDto>("/api/web/contributions/drafts", new { items });
 
+    public static async Task DiscardDraftAsync(this MemberClient member, Guid draftId)
+    {
+        using var response = await member.SendAsync(HttpMethod.Delete, $"/api/web/contributions/drafts/{draftId}", null);
+        await MemberClient.Expect(response, HttpStatusCode.NoContent);
+    }
+
     public static Task<PreviewDto> PreviewAsync(this MemberClient member, DraftDto draft) =>
         member.PostAsync<PreviewDto>($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version });
 

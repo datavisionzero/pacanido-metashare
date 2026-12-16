@@ -124,6 +124,11 @@ export function submissionPath(id: string): string {
   return `/contributions/submissions/${encodeURIComponent(id)}`;
 }
 
+/** The page where the author revises one of their own open submissions. */
+export function revisePath(id: string): string {
+  return `${submissionPath(id)}/revise`;
+}
+
 /** The review page of a submission in the shared queue. */
 export function reviewPath(id: string): string {
   return `/review/submissions/${encodeURIComponent(id)}`;

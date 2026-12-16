@@ -313,9 +313,11 @@ describe('review queue view', () => {
         recordType: 'studio' as const,
         contributor: 'carla',
         submittedFrom: '2026-12-01',
-        resubmission: true,
+        resubmission: 'yes' as const,
+        potentialDuplicates: 'no' as const,
       },
       returnedToMe: true,
+      page: 3,
     };
     const search = viewToSearch(view);
     expect(viewFromSearch(new URLSearchParams(search))).toEqual(view);
@@ -351,8 +353,33 @@ describe('review queue view', () => {
       'href',
       '/review/submissions/sub-1?phase=all&resubmissions=1',
     );
-    expect(screen.getByLabelText('Resubmissions only')).toBeChecked();
+    expect(screen.getByLabelText('Resubmissions')).toHaveValue('yes');
     const request = calls.find((call) => call.path === '/api/web/review/submissions');
     expect(request?.query).toContain('resubmission=true');
+  });
+
+  it('filters each flag both ways and asks the server for returned work and the page', async () => {
+    const calls = mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/preferences': json(200, {}),
+      'GET /api/web/review/submissions': json(200, { items: [], total: 0 }),
+    });
+    renderApp(
+      '/review/submissions?phase=awaiting_review&resubmissions=0&duplicates=0&mine=1&page=2',
+    );
+    await screen.findByLabelText('Resubmissions');
+    expect(screen.getByLabelText('Resubmissions')).toHaveValue('no');
+    expect(screen.getByLabelText('Potential duplicates')).toHaveValue('no');
+    expect(screen.getByLabelText('Manual review')).toHaveValue('any');
+    const query = calls.find((call) => call.path === '/api/web/review/submissions')?.query ?? '';
+    for (const part of [
+      'resubmission=false',
+      'potentialDuplicates=false',
+      'returnedToMe=true',
+      'page=2',
+    ]) {
+      expect(query).toContain(part);
+    }
+    expect(query).not.toContain('manualReview');
   });
 });

@@ -35,12 +35,16 @@ public sealed record QueueItem(
 /// <summary>A warning for Administrators, such as pending submissions that no eligible reviewer can decide.</summary>
 public sealed record QueueWarning(string Code, string Message, int Count);
 
-public sealed record QueueList(IReadOnlyList<QueueItem> Items, int Total, QueuePreferences? Applied = null, IReadOnlyList<QueueWarning>? Warnings = null);
+/// <summary>One page of the queue. <c>total</c> counts every pending submission that matches the filters.</summary>
+public sealed record QueueList(IReadOnlyList<QueueItem> Items, int Total, QueuePreferences? Applied = null, IReadOnlyList<QueueWarning>? Warnings = null,
+    int Page = 1, int PageSize = ReviewQueueService.DefaultPageSize);
 
 /// <summary>
 /// A reviewer's sort order and filters. <c>sort</c> is <c>default</c> (manual review first, then timer-eligible, oldest
 /// first within each), <c>submitted_asc</c>, or <c>submitted_desc</c>. <c>phase</c> is <c>awaiting_review</c> (the
-/// default), <c>awaiting_corrections</c>, or <c>all</c>.
+/// default), <c>awaiting_corrections</c>, or <c>all</c>. Each flag filters both ways: <c>true</c> keeps only the matching
+/// submissions, <c>false</c> only the others, and null shows all. <c>returnedToMe</c> keeps resubmissions whose
+/// preferred reviewer is the viewer.
 /// </summary>
 public sealed record QueuePreferences(
     string? Sort = null,
@@ -51,7 +55,8 @@ public sealed record QueuePreferences(
     bool? PotentialDuplicates = null,
     bool? Resubmission = null,
     bool? ManualReview = null,
-    string? Phase = null)
+    string? Phase = null,
+    bool? ReturnedToMe = null)
 {
     public bool IsEmpty => this == new QueuePreferences();
 }
@@ -86,7 +91,9 @@ public sealed record ReviewDetail(
     IReadOnlyList<MemberRef>? Reviewers = null,
     IReadOnlyList<RevisionSummary>? Revisions = null,
     string? ClosedReason = null,
-    bool NoEligibleReviewer = false);
+    bool NoEligibleReviewer = false,
+    IReadOnlyList<PreviewIssue>? Warnings = null,
+    IReadOnlyList<PreviewIssue>? Improvements = null);
 
 public sealed record PresenceRequest(int? Revision);
 
@@ -100,70 +107,36 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
     ContentReports.ContributionRedaction redaction)
 {
     public static readonly TimeSpan PresenceTimeout = TimeSpan.FromMinutes(2);
-    public const int MaxQueue = 2000;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<QueueList> ListQueueAsync(Actor actor, QueuePreferences? query, CancellationToken cancellationToken)
+    public async Task<QueueList> ListQueueAsync(Actor actor, QueuePreferences? query, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
     {
         ReviewService.RequireReviewer(actor);
         var applied = query is null || query.IsEmpty ? await LoadPreferencesAsync(actor.MemberId, cancellationToken) : query;
         Validate(applied);
+        var (pageNumber, size) = Paging(page, pageSize);
         var now = clock.GetUtcNow();
 
-        var pending = await db.Set<SubmissionEntity>().AsNoTracking()
-            .Where(s => s.Status == SubmissionStatuses.Pending)
-            .OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id)
-            .Take(MaxQueue)
-            .ToListAsync(cancellationToken);
+        // Every pending submission counts: the filters and the order run in PostgreSQL and the page is cut there, so no
+        // submission is ever hidden behind a fixed cap.
+        var filtered = Filter(db.Set<SubmissionEntity>().AsNoTracking().Where(s => s.Status == SubmissionStatuses.Pending), applied, actor.MemberId);
+        var total = await filtered.CountAsync(cancellationToken);
+        var ordered = (applied.Sort ?? "default") switch
+        {
+            "submitted_asc" => filtered.OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id),
+            "submitted_desc" => filtered.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id),
+            _ => filtered.OrderBy(s => s.AutoApproveAt == null ? 0 : 1).ThenBy(s => s.SubmittedAt).ThenBy(s => s.Id),
+        };
+        var pending = await ordered.Skip((pageNumber - 1) * size).Take(size).ToListAsync(cancellationToken);
         var present = await PresenceAsync(pending, now, cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, pending, cancellationToken,
             extraMembers: pending.Select(s => s.PreferredReviewerId).Concat(present.Values.SelectMany(p => p).Select(id => (Guid?)id)));
         var presence = Present(present, views.Member);
 
-        IEnumerable<SubmissionEntity> filtered = pending;
-        var phase = applied.Phase ?? SubmissionPhases.AwaitingReview;
-        if (phase != "all")
-        {
-            filtered = filtered.Where(s => s.Phase == phase);
-        }
-        if (applied.Contributor is { Length: > 0 } contributor)
-        {
-            filtered = filtered.Where(s => string.Equals(views.Username(s.AuthorId), contributor, StringComparison.OrdinalIgnoreCase));
-        }
-        if (applied.RecordType is { Length: > 0 } type)
-        {
-            filtered = filtered.Where(s => views.Proposal(s).Any(i => i.Type.ToWire() == type));
-        }
-        if (applied.SubmittedFrom is { } from)
-        {
-            filtered = filtered.Where(s => s.SubmittedAt >= from);
-        }
-        if (applied.SubmittedTo is { } to)
-        {
-            filtered = filtered.Where(s => s.SubmittedAt <= to);
-        }
-        if (applied.PotentialDuplicates is { } duplicates)
-        {
-            filtered = filtered.Where(s => s.HasPotentialDuplicates == duplicates);
-        }
-        if (applied.Resubmission is { } resubmission)
-        {
-            filtered = filtered.Where(s => IsResubmission(s) == resubmission);
-        }
-        if (applied.ManualReview is { } manual)
-        {
-            filtered = filtered.Where(s => (s.AutoApproveAt is null) == manual);
-        }
-        var ordered = (applied.Sort ?? "default") switch
-        {
-            "submitted_asc" => filtered.OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id),
-            "submitted_desc" => filtered.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id),
-            _ => filtered.OrderBy(s => s.AutoApproveAt is null ? 0 : 1).ThenBy(s => s.SubmittedAt).ThenBy(s => s.Id),
-        };
         // A withheld record is named by its ID in the queue, as in the submission lists (decision record 0021).
         var titles = await redaction.ForAsync([], [], cancellationToken);
-        var items = ordered.Take(500).Select(s => new QueueItem(
+        var items = pending.Select(s => new QueueItem(
             s.Id,
             views.Member(s.AuthorId),
             s.SubmittedAt,
@@ -184,8 +157,12 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         IReadOnlyList<QueueWarning>? warnings = null;
         if (actor.Role == Role.Administrator)
         {
+            // Counted over every pending submission, whatever the filters and the page.
             var reviewers = await policy.EligibleReviewersAsync(null, cancellationToken);
-            var undecidable = pending.Count(s => s.Phase == SubmissionPhases.AwaitingReview && s.AutoApproveAt is null && !reviewers.Any(r => r != s.AuthorId));
+            var undecidable = reviewers.Count > 1 ? 0 : await db.Set<SubmissionEntity>().AsNoTracking()
+                .Where(s => s.Status == SubmissionStatuses.Pending && s.Phase == SubmissionPhases.AwaitingReview && s.AutoApproveAt == null)
+                .Where(s => reviewers.Count == 0 || s.AuthorId == reviewers[0])
+                .CountAsync(cancellationToken);
             if (undecidable > 0)
             {
                 warnings = [new QueueWarning("no_eligible_reviewer",
@@ -193,7 +170,73 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
                     undecidable)];
             }
         }
-        return new QueueList(items, items.Count, applied, warnings ?? []);
+        return new QueueList(items, total, applied, warnings ?? [], pageNumber, size);
+    }
+
+    public const int DefaultPageSize = 50;
+    public const int MaxPageSize = 100;
+
+    private static (int Page, int Size) Paging(int? page, int? pageSize)
+    {
+        var errors = new FieldErrors();
+        if (page is < 1)
+        {
+            errors.Add("page", "invalid_value", "Pages start at 1.");
+        }
+        if (pageSize is < 1 or > MaxPageSize)
+        {
+            errors.Add("pageSize", "invalid_value", $"Show 1 to {MaxPageSize:D} submissions per page.");
+        }
+        errors.ThrowIfAny();
+        return (page ?? 1, pageSize ?? DefaultPageSize);
+    }
+
+    /// <summary>The queue filters as a PostgreSQL query. The record type is read from the current revision's proposal.</summary>
+    private IQueryable<SubmissionEntity> Filter(IQueryable<SubmissionEntity> query, QueuePreferences applied, Guid viewerId)
+    {
+        var phase = applied.Phase ?? SubmissionPhases.AwaitingReview;
+        if (phase != "all")
+        {
+            query = query.Where(s => s.Phase == phase);
+        }
+        if (applied.Contributor is { Length: > 0 } contributor)
+        {
+            var normalized = Metashare.Core.Accounts.AccountRules.NormalizeUsername(contributor);
+            query = query.Where(s => db.Set<MemberEntity>().Any(m => m.Id == s.AuthorId && m.UsernameNormalized == normalized));
+        }
+        if (applied.RecordType is { Length: > 0 } type)
+        {
+            var fragment = JsonSerializer.Serialize(new { items = new[] { new { type } } });
+            query = query.Where(s => db.Set<SubmissionRevisionEntity>()
+                .Any(r => r.SubmissionId == s.Id && r.Revision == s.CurrentRevision && EF.Functions.JsonContains(r.Proposal, fragment)));
+        }
+        if (applied.SubmittedFrom is { } from)
+        {
+            query = query.Where(s => s.SubmittedAt >= from);
+        }
+        if (applied.SubmittedTo is { } to)
+        {
+            query = query.Where(s => s.SubmittedAt <= to);
+        }
+        if (applied.PotentialDuplicates is { } duplicates)
+        {
+            query = query.Where(s => s.HasPotentialDuplicates == duplicates);
+        }
+        if (applied.Resubmission is { } resubmission)
+        {
+            query = resubmission
+                ? query.Where(s => s.ChangesRequestedCount > 0 && s.Phase == SubmissionPhases.AwaitingReview)
+                : query.Where(s => !(s.ChangesRequestedCount > 0 && s.Phase == SubmissionPhases.AwaitingReview));
+        }
+        if (applied.ManualReview is { } manual)
+        {
+            query = manual ? query.Where(s => s.AutoApproveAt == null) : query.Where(s => s.AutoApproveAt != null);
+        }
+        if (applied.ReturnedToMe is true)
+        {
+            query = query.Where(s => s.PreferredReviewerId == viewerId && s.ChangesRequestedCount > 0 && s.Phase == SubmissionPhases.AwaitingReview);
+        }
+        return query;
     }
 
     public async Task<ReviewDetail> GetAsync(Actor actor, Guid id, CancellationToken cancellationToken)
@@ -211,12 +254,17 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         var presence = Present(present, views.Member);
         IReadOnlyList<PreviewRecord> comparison;
         IReadOnlyDictionary<string, LinkedRecordView> linked = new Dictionary<string, LinkedRecordView>();
+        IReadOnlyList<PreviewIssue> warnings = [];
+        IReadOnlyList<PreviewIssue> improvements = [];
         if (submission.Status == SubmissionStatuses.Pending)
         {
-            // Pending work is compared with the published data as it is now.
+            // Pending work is compared with the published data as it is now, with the same requirement warnings and
+            // optional improvements the author's preview showed (vision: quality checks).
             var evaluation = await evaluator.EvaluateAsync(views.Proposal(submission), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id), cancellationToken);
             comparison = evaluation.Records;
             linked = evaluation.LinkedRecords;
+            warnings = evaluation.Warnings;
+            improvements = evaluation.Improvements ?? [];
         }
         else
         {
@@ -259,7 +307,9 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             presence.GetValueOrDefault(submission.Id, []),
             await views.RevisionsAsync(db, submission, cancellationToken),
             submission.ClosedReason,
-            noReviewer);
+            noReviewer,
+            warnings,
+            improvements);
     }
 
     public static ChangesRequestedView? ChangesRequestedOf(SubmissionEntity submission, SubmissionViews views) =>

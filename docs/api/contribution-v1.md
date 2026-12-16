@@ -33,7 +33,7 @@ Every path in this guide is relative to `https://<share>/api/contributions/v1`. 
 
 1. **Discover.** `GET /capabilities` returns the contract version, the member's effective rights, the active profile, the fields each record type needs on this share, the review policy, upload limits, and how much unpublished work the member may still hold.
 2. **Prepare.** `GET /records?type=studio&q=Northwind` finds records to link. `GET /records/{id}` returns the current editable record and the `revision` to edit from.
-3. **Preview** (optional). `POST /proposals/preview` shows the comparison, every validation problem, potential duplicates, and whether the work will publish directly or enter review.
+3. **Preview** (optional). `POST /proposals/preview` shows the comparison, every validation problem, warnings, optional improvements (`improvements`, such as adding a first OSHash or a cover, kept apart from the share's requirements), potential duplicates, and whether the work will publish directly or enter review.
 4. **Submit.** `POST /proposals` with an `Idempotency-Key` header. The answer is either `published` with permanent record IDs or `submitted` with a submission ID.
 5. **Follow.** `GET /submissions` once, then `GET /submission-changes?checkpoint=…` from time to time for comments, requests for changes, deadlines, and decisions.
 6. **Correct.** `POST /submissions/{id}/revisions` sends only what changes. Corrections the member made in the web app survive.
@@ -95,6 +95,7 @@ Each operation lists its permissions in the contract as `x-metashare-permissions
 | `createDraft`, `updateDraft`, `deleteDraft` | `POST /drafts`, `PATCH` and `DELETE /drafts/{draftId}` | Manage submissions |
 | `previewDraft`, `submitDraft` | `POST /drafts/{draftId}/preview`, `/submit` | Contribute and Manage submissions |
 | `listSubmissions`, `getSubmission` | `GET /submissions`, `GET /submissions/{submissionId}` | Manage submissions |
+| `getSubmissionRevision` | `GET /submissions/{submissionId}/revisions/{revision}` | Manage submissions |
 | `listSubmissionChanges` | `GET /submission-changes` | Manage submissions |
 | `previewRevision`, `reviseSubmission` | `POST /submissions/{submissionId}/preview`, `/revisions` | Contribute and Manage submissions |
 | `withdrawSubmission` | `POST /submissions/{submissionId}/withdraw` | Manage submissions |
@@ -167,7 +168,7 @@ Field names follow the pacanido sidecar where it has them. The fields a share of
 - `published` with `recordIds` when the member may publish directly and nothing requires review, or
 - `submitted` with `submissionId`, `revision`, and the `review` route (`timed_approval` or `manual_decision`, with the reason).
 
-**Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
+**Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A flagged duplicate always needs a decision by a Moderator or Administrator other than the author, so it never publishes directly, not even for a trusted role; with the share's explicit allowance it can take the automatic approval timer. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
 
 **Limits.** At most 100 records per proposal, 20 open submissions per member (an Administrator may change this), 50 drafts, and 1 GiB of optimized images in the member's uploads, drafts, and open submissions. Discovery reports the remaining capacity. A refusal is **409** `limit_reached` with `details.limit`, `maximum`, and `usage` and a message that says how to free capacity. Directly published edits and standalone file versions never count as open submissions. Request bodies may be at most 1 MiB (`request_too_large`).
 
@@ -234,6 +235,10 @@ API submissions and web submissions are the same thing: they enter one review qu
 - **Polling.** Every call costs one request. Poll no more often than the member needs, for example every 15 minutes while a submission awaits corrections and hourly otherwise, and stop at the daily reset when the allowance is low. There are no webhooks.
 
 Correction deadlines appear in `deadlines.correctionRemindAt` and `correctionCloseAt` once a reviewer requests changes. A reviewer's comments, including comments on a specific record, field, or item, appear with the revision they refer to. Replies go to `POST /submissions/{id}/comments`.
+
+**Targeted comments.** A comment's `target` names the record by `ref`, optionally a `field` (a field or relationship of the record's type such as `title`, `studioIds`, `credits`, or `imageIds`, or the proposal's `versions`), and optionally one `item` of that field by its key: an image ID, a linked record ID, a credit, or an OSHash. Show each targeted comment beside the item it names. A target with an unknown field is refused with `validation_failed` (`unknown_field`), and an item needs its field.
+
+**Revisions.** `GET /submissions/{id}/revisions/{revision}` returns a stored revision in the shape a client sends and what changed since the previous revision (`changes`, record by record with `status` `added`, `removed`, `changed`, or `unchanged`). Use it to show a comment next to the version of the work it was written on. Reviewers compare revisions the same way in the web app.
 
 ## Artwork
 
@@ -350,6 +355,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `record_not_found` | 404 | No such published (or, for `getArchivedRecord`, archived) record visible to members. |
 | `draft_not_found` | 404 | No such draft of the caller. |
 | `submission_not_found` | 404 | No such submission of the caller, or retention deleted it. |
+| `revision_not_found` | 404 | The submission has no such revision, or it is no longer kept: 30 days after approval only the decided revision remains. |
 | `image_not_found` | 404 | No such image the caller may see. |
 | `version_not_found` | 404 | The version is not a published version of this video. |
 | `report_not_found` | 404 | No such report of the caller. |
@@ -408,4 +414,4 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. |
+| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. The review-flow closure added `getSubmissionRevision` with `revision_not_found`, the preview's `improvements`, the `moved` item kind that ordered credits already returned, the field and item rules of comment targets (`unknown_field`), and states that a flagged duplicate never publishes directly. |

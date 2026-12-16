@@ -48,6 +48,8 @@ import { LocalFileHash } from '../identify/LocalFileHash';
 import { RemovedVersions } from './RemovedVersions';
 import { ArtworkSection } from './ArtworkSection';
 import type { NameOf } from './useProposalNames';
+import { useFieldNotes } from '../contributions/notePlacement';
+import { FieldNotes, RecordNotes } from '../contributions/TargetNotes';
 
 export interface RecordFormProps {
   item: ProposalItem;
@@ -84,6 +86,7 @@ export function RecordForm({
   headingLevel = 2,
 }: RecordFormProps) {
   const Heading = `h${headingLevel}` as const;
+  const notes = useFieldNotes();
   const profile = useActiveProfile().data;
   const profileFields = profileFieldsOf(formFor(profile, item.type));
   const shown = editorGroupsFor(profile, item.type).filter(
@@ -99,7 +102,17 @@ export function RecordForm({
       label: fieldLabel(profile, item.type, spec),
       required: spec.required || isRequiredByShare(profile, item.type, spec.name),
     };
-    return renderControl(field);
+    const noted = notes?.comments.some(
+      (comment) => comment.target?.ref === item.ref && comment.target.field === field.name,
+    );
+    return noted ? (
+      <div key={field.name} className="field-with-notes">
+        {renderControl(field)}
+        <FieldNotes recordRef={item.ref} field={field.name} />
+      </div>
+    ) : (
+      renderControl(field)
+    );
   };
   const renderControl = (field: FieldSpec) => (
     <FieldControl
@@ -163,8 +176,18 @@ export function RecordForm({
     );
   });
 
+  // Comments on the record itself and on fields without a control of their own, such as images or file versions.
+  const shownFields = shown.flatMap((group) =>
+    group === 'profile'
+      ? profileFields.map((field) => field.field)
+      : fieldsOf(item.type)
+          .filter((field) => field.group === group)
+          .map((field) => field.name),
+  );
+
   return (
     <div className="record-form">
+      {notes && <RecordNotes recordRef={item.ref} shownFields={shownFields} />}
       {body}
       {item.type === 'video' && (!groups || groups.includes('basics')) && (
         <VersionsSection

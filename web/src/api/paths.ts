@@ -77,6 +77,8 @@ export const paths = {
     `${web}/review/submissions/${encodeURIComponent(id)}/require-manual-review`,
   reviewClose: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/close`,
   reviewComments: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/comments`,
+  reviewRevisionCompare: (id: string) =>
+    `${web}/review/submissions/${encodeURIComponent(id)}/revisions/compare`,
   reviewPresence: (id: string) => `${web}/review/submissions/${encodeURIComponent(id)}/presence`,
 
   // Notifications

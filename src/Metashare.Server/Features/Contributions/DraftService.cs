@@ -545,7 +545,15 @@ public sealed class DraftService(
 
     private async Task ClaimRecordsAsync(Actor actor, Guid draftId, IReadOnlyList<ProposalItem> proposal, CancellationToken cancellationToken)
     {
-        var ids = proposal.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToArray();
+        // Edits and reactivations claim their record, also an edit of a record that was archived meanwhile; links never do.
+        var ids = proposal.Where(i => i.Action.LocksRecord()).Select(i => i.Ref).ToArray();
+        if (ids.Length == 0)
+        {
+            return;
+        }
+        // Saving checks that edited records are published; a reactivation may name a record that the evaluation will
+        // refuse later, and only records that exist can be claimed.
+        ids = await db.Set<RecordEntity>().AsNoTracking().Where(r => ids.Contains(r.Id)).Select(r => r.Id).ToArrayAsync(cancellationToken);
         if (ids.Length == 0)
         {
             return;

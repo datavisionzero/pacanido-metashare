@@ -74,3 +74,28 @@
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-3);
 }
+
+/* Targeted comments beside the record, field, or item they are about, in review and in the contributor's editor. */
+.target-notes {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-accent, var(--color-border));
+  border-radius: var(--radius);
+  background: var(--color-surface-muted, var(--color-surface));
+  list-style: none;
+  max-width: 72ch;
+}
+
+.target-note {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.target-notes .inline-icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}

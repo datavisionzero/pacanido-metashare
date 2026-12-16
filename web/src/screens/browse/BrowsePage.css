@@ -175,7 +175,8 @@
   flex: 1;
 }
 
-.list-matched {
+.list-matched,
+.list-missing {
   display: block;
   margin-top: 2px;
   font-weight: 400;

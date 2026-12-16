@@ -82,15 +82,18 @@ test("M3-07 a version added while the metadata is locked survives the later publ
 
   const page = await share.page(browser, "contributor");
   await page.goto(`/videos/${videoId}`);
+  // The contributor wrote the locking submission, so the page points to it instead of a new edit.
   await expect(
-    page.getByText("A submission is waiting for review"),
+    page.getByText("Your submission is waiting for review"),
   ).toBeVisible();
   await expect(
     page.getByText(
       "You can still add file versions, and confirm or report its matches.",
     ),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Edit" })).toBeDisabled();
+  await expect(
+    page.getByRole("link", { name: "Revise your submission" }),
+  ).toHaveAttribute("href", `/contributions/submissions/${submissionId}/revise`);
   await page.getByRole("button", { name: "Add first version" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a file version" });
   await dialog.getByRole("textbox", { name: "OSHash" }).fill(syntheticOshash());

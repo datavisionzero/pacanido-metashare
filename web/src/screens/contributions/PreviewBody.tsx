@@ -16,6 +16,7 @@ import { comparisonNames } from './comparisonData';
 import { ClaimHolderNote } from './ClaimHolder';
 import { ConflictSummary, type RecordName } from './ConflictResolver';
 import { DuplicateReview } from './DuplicateReview';
+import { QualityMessages } from './QualityMessages';
 import { ArchivedReferenceIssue, OneDecisionNotice } from './Reactivation';
 import { duplicateId, explanationId } from './duplicates';
 import './DuplicateReview.css';
@@ -186,6 +187,10 @@ export function PreviewBody({
           </ul>
         </Notice>
       )}
+      <QualityMessages
+        improvements={preview.improvements}
+        titleOf={(ref) => recordOf(ref)?.title}
+      />
 
       {duplicates.length > 0 && (
         <section className="stack" aria-labelledby="duplicates-heading">

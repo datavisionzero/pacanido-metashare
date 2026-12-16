@@ -226,6 +226,8 @@ export interface VideoSummary {
   coverImageId?: string | null;
   /** The alternative title that matched a search instead of the primary title. */
   matchedName?: string | null;
+  /** In the incomplete view: the fields the share requires that the video still lacks. */
+  missing?: string[] | null;
 }
 
 /**
@@ -237,6 +239,8 @@ export interface NamedSummary extends RecordLink {
   logoImageId?: string | null;
   /** The alternative name that matched a search instead of the primary name. */
   matchedName?: string | null;
+  /** In the incomplete view: the fields the share requires that the record still lacks. */
+  missing?: string[] | null;
 }
 
 /**
@@ -307,7 +311,11 @@ export interface RecordView {
   revision: number;
   document: RecordDocument;
   versions?: FileVersion[];
-  lock: null | { kind: 'open_submission' };
+  /**
+   * The open submission that locks the record. `yours` is true when the viewer wrote it, and only then `submissionId`
+   * names it, so the author can revise it; nothing identifies another member's submission.
+   */
+  lock: null | { kind: 'open_submission'; yours?: boolean; submissionId?: string | null };
   attribution: {
     publishedAt: string;
     kind: AttributionKind;
@@ -602,6 +610,8 @@ export interface Preview {
   records: ComparedRecord[];
   warnings: PreviewMessage[];
   errors: PreviewMessage[];
+  /** Optional ways to make the records more complete, such as a first OSHash or a cover. Never blocking. */
+  improvements?: PreviewMessage[] | null;
   conflicts?: MergeConflict[] | null;
   duplicates?: DuplicateFlag[] | null;
   linkedRecords?: Record<string, LinkedRecord> | null;
@@ -786,6 +796,14 @@ export interface QueuePreferences {
   resubmission?: boolean | null;
   manualReview?: boolean | null;
   phase?: QueuePhase | null;
+  /** Only resubmissions whose preferred reviewer is the viewer. */
+  returnedToMe?: boolean | null;
+}
+
+/** A queue request: the filters plus the page, which is never saved. */
+export interface QueueQuery extends QueuePreferences {
+  page?: number;
+  pageSize?: number;
 }
 
 export interface QueueWarning {
@@ -800,6 +818,8 @@ export interface ReviewQueue {
   /** The filters the server applied: the request's, or the reviewer's saved preferences. */
   applied?: QueuePreferences | null;
   warnings?: QueueWarning[] | null;
+  page?: number;
+  pageSize?: number;
 }
 
 /** What a targeted comment refers to: an affected record and optionally a field or item. */
@@ -872,6 +892,37 @@ export interface ReviewSubmission {
   closedReason?: string | null;
   /** No Moderator or Administrator other than the author could decide it right now. */
   noEligibleReviewer?: boolean;
+  /** For an open submission: requirement warnings and other non-blocking messages of the current revision. */
+  warnings?: PreviewMessage[] | null;
+  /** For an open submission: optional ways to make its records more complete. */
+  improvements?: PreviewMessage[] | null;
+}
+
+/** `added` or `removed` between the two revisions, `changed`, or `unchanged`. */
+export type RevisionRecordStatus = 'added' | 'removed' | 'changed' | 'unchanged';
+
+/** One record of either revision and what changed in it from the earlier revision to the later one. */
+export interface RevisionRecordChange {
+  ref: string;
+  type: RecordType;
+  action: ProposalAction;
+  label: ProposalLabel;
+  title: string;
+  status: RevisionRecordStatus;
+  changes: FieldChange[];
+  /** The earlier revision's action when the later one proposes something else for the record. */
+  previousAction?: ProposalAction | null;
+}
+
+/** What the author changed between two revisions of a submission. */
+export interface SubmissionRevisionComparison {
+  submissionId: string;
+  from: number;
+  to: number;
+  fromCreatedAt: string;
+  toCreatedAt: string;
+  records: RevisionRecordChange[];
+  linkedRecords?: Record<string, LinkedRecord> | null;
 }
 
 // ---- Notifications ----

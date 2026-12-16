@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Copy, FileQuestion, PenLine, Undo2 } from 'lucide-react';
 import {
   isApiError,
+  useComments,
   useCopySubmission,
   useSubmission,
   useWithdrawSubmission,
@@ -31,6 +32,9 @@ import {
 } from '../review/reviewState';
 import { CommentThread } from './CommentThread';
 import { ProposalComparison } from './comparison';
+import { placeNotes } from './notePlacement';
+import { TargetNotes } from './TargetNotes';
+import { describeItem } from './values';
 import { comparisonNames } from './comparisonData';
 import { DuplicateReview } from './DuplicateReview';
 import { submissionBadge } from './submissionStatus';
@@ -88,6 +92,8 @@ function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string
   );
   const nameOf = comparisonNames(data.comparison, data.linkedRecords, data.items);
   const revisions = data.revisions ?? [];
+  const comments = useComments(data.id, false);
+  const notes = placeNotes(comments.data?.items ?? [], data.comparison);
 
   const copyToDraft = () =>
     copy.mutate(data.id, {
@@ -180,6 +186,23 @@ function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string
       <ProposalComparison
         records={data.comparison}
         nameOf={nameOf}
+        renderNote={(ref, field, item) => {
+          const list =
+            field === null
+              ? notes.forRecord(ref)
+              : item === null
+                ? notes.forField(ref, field)
+                : notes.forItem(ref, field, item);
+          return list.length > 0 ? (
+            <TargetNotes
+              comments={list}
+              currentRevision={data.revision}
+              asAuthor
+              describeTarget={field === null}
+              itemLabel={(target, key) => describeItem(target, key, nameOf)}
+            />
+          ) : null;
+        }}
         link={(record) => {
           const id = recordIds.get(record.ref) ?? (record.action === 'edit' ? record.ref : null);
           return id && data.status !== 'rejected' ? (

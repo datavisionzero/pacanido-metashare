@@ -30,7 +30,8 @@ public sealed record PreviewView(
     IReadOnlyList<DuplicateFlag>? Duplicates = null,
     IReadOnlyDictionary<string, LinkedRecordView>? LinkedRecords = null,
     ReviewRouteView? Review = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProfileContextView? Profile = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProfileContextView? Profile = null,
+    IReadOnlyList<PreviewIssue>? Improvements = null);
 
 /// <summary>The profile ID and revision a proposal was evaluated under.</summary>
 public sealed record ProfileContextView(string Id, long? Revision);
@@ -436,8 +437,18 @@ public sealed class ContributionService(
             };
         }
         var views = await SubmissionViews.LoadAsync(db, members, [submission], cancellationToken);
-        var items = views.Proposal(submission).Select(i => new ProposalItemInput(
-            i.Ref, i.Type.ToWire(), i.Action.ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
+        var proposal = views.Proposal(submission);
+        // An edit of a record that is archived now becomes a reactivation request with the same changes, so closed work
+        // can be reused while the record stays archived (vision: archiving closes open edits). Reactivating never
+        // reopens the closed submission; the copy is new work that needs a manual decision.
+        var editIds = proposal.Where(i => i.Action == ProposalAction.Edit).Select(i => i.Ref).ToArray();
+        var archived = editIds.Length == 0
+            ? []
+            : (await db.Set<RecordEntity>().AsNoTracking()
+                .Where(r => editIds.Contains(r.Id) && r.State == RecordStates.Archived)
+                .Select(r => r.Id).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var items = proposal.Select(i => new ProposalItemInput(
+            i.Ref, i.Type.ToWire(), (archived.Contains(i.Ref) ? ProposalAction.Reactivate : i.Action).ToWire(), i.BaseRevision, i.Document.DeepClone().AsObject(),
             i.Versions?.DeepClone().AsArray(), i.Explanation, i.RemovedVersions?.DeepClone().AsArray(), i.VersionCorrections?.DeepClone().AsArray())).ToList();
         var context = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
             .Where(r => r.SubmissionId == submission.Id && r.Revision == submission.CurrentRevision)
@@ -541,10 +552,12 @@ public sealed class ContributionService(
             await timers.CancelAsync(SubmissionTimers.Subject(draft.Id), [SubmissionTimers.DraftReminder, SubmissionTimers.DraftDeletion], cancellationToken);
         }
 
-        if (outcome == ProposalOutcomes.PublishNow && items.Any(i => i.RemovedVersions is { Count: > 0 }))
+        if (outcome == ProposalOutcomes.PublishNow
+            && (items.Any(i => i.RemovedVersions is { Count: > 0 }) || !RolePermissions.Has(current.Role, Permission.ModerateCatalog)))
         {
             // Deleting versions can remove a video's last valid version, which only a Moderator or Administrator may
-            // carry out directly. Evaluate under the row locks first; anyone else's proposal goes to manual review.
+            // carry out directly, and a Trusted Contributor's potential duplicate needs a manual decision, also when
+            // it is explained. Evaluate under the row locks first; such a proposal goes to manual review instead.
             await locks.LockRowsAsync(EditIds(items), cancellationToken);
             var early = await evaluator.EvaluateAsync(items, outcome, options, cancellationToken);
             route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(current.Role, snapshot, reuses, early.HasPotentialDuplicates, early.ActionKinds));
@@ -672,7 +685,8 @@ public sealed class ContributionService(
     private static PreviewView ViewOf(EvaluatedProposal evaluation, string? token) => new(
         token, evaluation.Outcome, evaluation.Records, evaluation.Warnings, evaluation.Errors,
         evaluation.Conflicts, [.. evaluation.Duplicates.Select(d => d.ForAuthor())], evaluation.LinkedRecords,
-        Profile: new ProfileContextView(evaluation.ProfileId, evaluation.ProfileRevision));
+        Profile: new ProfileContextView(evaluation.ProfileId, evaluation.ProfileRevision),
+        Improvements: evaluation.Improvements ?? []);
 
     private static string TokenPayload(Guid draftId, int version, Guid memberId, string digest) =>
         $"{draftId:N}|{version}|{memberId:N}|{digest}";

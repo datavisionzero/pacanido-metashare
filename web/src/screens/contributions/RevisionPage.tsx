@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, FileQuestion, Send } from 'lucide-react';
 import {
   api,
   isApiError,
+  useComments,
   type ApiError,
   useReviseSubmission,
   useSubmission,
@@ -34,6 +35,9 @@ import { LimitNotice } from './LimitNotice';
 import { PreviewBody } from './PreviewBody';
 import { SubmitSuccess } from './PreviewPage';
 import { conflictId } from './conflicts';
+import { FieldNotesContext, type FieldNotesData } from './notePlacement';
+import { describeItem } from './values';
+import { comparisonNames } from './comparisonData';
 import '../editor/ProposalEditor.css';
 import './Contributions.css';
 
@@ -112,6 +116,14 @@ function RevisionEditor({
   const changed = serializeItems(items) !== initial;
   const mainRef = initialItems[0]?.ref ?? '';
   const corrections = submission.phase === 'awaiting_corrections';
+  // Reviewers' comments on a record, field, or item show beside that place in the editor.
+  const comments = useComments(submission.id, false);
+  const linkNames = comparisonNames(submission.comparison, submission.linkedRecords, initialItems);
+  const notes: FieldNotesData = {
+    comments: comments.data?.items ?? [],
+    currentRevision: submission.revision,
+    itemLabel: (field, item) => describeItem(field, item, linkNames),
+  };
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -348,12 +360,14 @@ function RevisionEditor({
           void runPreview();
         }}
       >
-        <ProposalEditor
-          items={items}
-          setItems={setItems}
-          mainRef={mainRef}
-          notices={problem ? <Notice tone="warning">{problem}</Notice> : null}
-        />
+        <FieldNotesContext.Provider value={notes}>
+          <ProposalEditor
+            items={items}
+            setItems={setItems}
+            mainRef={mainRef}
+            notices={problem ? <Notice tone="warning">{problem}</Notice> : null}
+          />
+        </FieldNotesContext.Provider>
         <div className="editor-bar">
           <p className="editor-status" role="status">
             {changed ? 'Changes not sent yet' : 'No changes yet'}

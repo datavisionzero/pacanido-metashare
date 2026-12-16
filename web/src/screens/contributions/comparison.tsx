@@ -15,6 +15,8 @@ interface ProposalComparisonProps {
   headingLevel?: 2 | 3;
   /** Names of linked records, so links read as names instead of IDs. */
   nameOf?: NameLookup;
+  /** Notes beside the record, a field, or an item, for example targeted review comments. */
+  renderNote?: (ref: string, field: string | null, item: string | null) => ReactNode;
 }
 
 /** The comparison of a proposal, as the preview, the submission page, and review show it. */
@@ -24,6 +26,7 @@ export function ProposalComparison({
   renderExtra,
   headingLevel,
   nameOf = () => null,
+  renderNote,
 }: ProposalComparisonProps) {
   return (
     <Comparison
@@ -47,6 +50,7 @@ export function ProposalComparison({
       renderExtra={renderExtra}
       headingLevel={headingLevel}
       renderValue={renderImageValue}
+      renderNote={renderNote}
     />
   );
 }

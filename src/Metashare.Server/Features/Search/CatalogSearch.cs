@@ -13,8 +13,11 @@ using static Metashare.Server.Data.RawSql;
 
 namespace Metashare.Server.Features.Search;
 
-/// <summary>One result: the record ID and, when an alternative name or title matched instead of the primary one, that alternative.</summary>
-public sealed record SearchHit(string Id, string? MatchedName);
+/// <summary>
+/// One result: the record ID and, when an alternative name or title matched instead of the primary one, that alternative.
+/// <c>Missing</c> names the share's requirements the record misses, for a search of incomplete records.
+/// </summary>
+public sealed record SearchHit(string Id, string? MatchedName, IReadOnlyList<string>? Missing = null);
 
 public sealed record SearchResult(IReadOnlyList<SearchHit> Hits, int Total);
 
@@ -84,9 +87,20 @@ public sealed class CatalogSearch(MetashareDbContext db, ContentRestrictions res
             _ => "r.sort_key COLLATE \"C\", r.id COLLATE \"C\"",
         };
         NpgsqlParameter[] page = [.. Clone(parameters), Param("offset", offset), Param("limit", limit)];
+        // The Incomplete records view names what each record misses (vision: quality checks).
+        var missing = "NULL::text[]";
+        if (filter.Incomplete)
+        {
+            var rules = await profiles.GetRulesAsync(cancellationToken);
+            var required = IncompleteFields(type, rules.Requirements, rules.ArtworkEnabled);
+            if (required.Count > 0)
+            {
+                missing = $"array_remove(ARRAY[{string.Join(", ", required.Select(f => $"CASE WHEN {Missing(f)} THEN '{f.Name}' END"))}]::text[], NULL)";
+            }
+        }
         var hits = await db.QueryAsync(
-            $"SELECT r.id, CASE WHEN b.position > 0 THEN b.name END {body} ORDER BY {orderBy} OFFSET @offset LIMIT @limit",
-            r => new SearchHit(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1)), cancellationToken, page);
+            $"SELECT r.id, CASE WHEN b.position > 0 THEN b.name END, {missing} {body} ORDER BY {orderBy} OFFSET @offset LIMIT @limit",
+            r => new SearchHit(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetFieldValue<string[]>(2)), cancellationToken, page);
         return new SearchResult(hits, (int)total);
     }
 

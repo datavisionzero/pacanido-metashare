@@ -199,6 +199,9 @@ public sealed class ContributionApiModule : IFeatureModule
         api.MapGet("/submissions/{submissionId:guid}", async (Guid submissionId, RequestActor current, ContributionApiViews views, CancellationToken ct) =>
             ApiJson.Result(await views.DetailAsync(current.Require(), submissionId, ct)))
             .WithMetadata(ContributionOperation.All("getSubmission", Manage));
+        api.MapGet("/submissions/{submissionId:guid}/revisions/{revision:int}", async (Guid submissionId, int revision, RequestActor current, ContributionApiViews views, RevisionComparisonService comparisons, CancellationToken ct) =>
+            ApiJson.Result(await views.RevisionAsync(current.Require(), submissionId, revision, comparisons, ct)))
+            .WithMetadata(ContributionOperation.All("getSubmissionRevision", Manage));
         api.MapGet("/submission-changes", async (string? checkpoint, string? cursor, int? limit, RequestActor current, SubmissionFeed feed, CancellationToken ct) =>
             ApiJson.Result(await feed.ChangesAsync(current.Require(), checkpoint, cursor, limit, ct)))
             .WithMetadata(ContributionOperation.All("listSubmissionChanges", Manage));
