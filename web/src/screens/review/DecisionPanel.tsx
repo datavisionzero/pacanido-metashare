@@ -10,7 +10,7 @@ import {
   type ReviewSubmission,
   type SubmissionStatus,
 } from '../../api';
-import { Button, Dialog, Notice, TextArea, useToast } from '../../components';
+import { Button, Dialog, Notice, TextArea, useToast, creditedName } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { describeChange } from './reviewState';
@@ -47,7 +47,7 @@ const DECISIONS: Record<DecisionKind, DecisionSpec> = {
     icon: <MessageSquareWarning />,
     title: 'Request changes?',
     description: (submission) =>
-      `The whole submission returns to ${submission.author.username} for corrections. Any automatic approval is cancelled and every later revision needs a reviewer’s decision. If no revision arrives before the correction deadline, it closes and its records are unlocked.`,
+      `The whole submission returns to ${creditedName(submission.author)} for corrections. Any automatic approval is cancelled and every later revision needs a reviewer’s decision. If no revision arrives before the correction deadline, it closes and its records are unlocked.`,
     text: {
       label: 'What to change',
       required: 'Explain to the contributor what to change.',
@@ -173,7 +173,7 @@ export function DecisionPanel({ submission, reload, onDecided }: DecisionPanelPr
   if (submission.status !== 'pending') {
     const status = SUBMISSION_STATUS[submission.status];
     const decision = submission.decision;
-    const reviewer = decision?.reviewer?.username;
+    const reviewer = decision?.reviewer ? creditedName(decision.reviewer) : null;
     const kept = stale ? texts[stale.kind]?.trim() : undefined;
     return (
       <div className="stack">

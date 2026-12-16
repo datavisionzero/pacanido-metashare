@@ -33,6 +33,7 @@ import {
   TextField,
   useToast,
   creditedName,
+  MemberName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { tooLong } from '../../lib/forms';
@@ -157,7 +158,7 @@ function ArchivedRecord({ data }: { data: ArchiveDetail }) {
             <dt>Archived</dt>
             <dd>
               {formatDateTime(archival.archivedAt)} by{' '}
-              {archival.archivedBy?.username ?? 'Metashare'}
+              <MemberName member={archival.archivedBy} fallback="Metashare" />
             </dd>
           </div>
           <div>
@@ -315,7 +316,7 @@ function ArchiveHistoryRow({ entry }: { entry: ArchiveHistoryEntry }) {
       <span className="history-entry-main">
         <span>
           {causeLabel(entry.cause)} on {formatDateTime(entry.archivedAt)} by{' '}
-          {entry.archivedBy?.username ?? 'Metashare'}
+          <MemberName member={entry.archivedBy} fallback="Metashare" />
         </span>
         <span className="text-meta archive-reason">{entry.reason}</span>
         {entry.submissionId && (

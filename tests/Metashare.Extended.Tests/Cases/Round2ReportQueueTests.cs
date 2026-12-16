@@ -7,7 +7,7 @@ namespace Metashare.Extended.Tests.Cases;
 /// <summary>
 /// The match report queue and the content report queue page through every open entry in PostgreSQL instead of stopping
 /// at 500 (reconciliation, other findings), with the permission checked first; and content report reviews credit the
-/// reporter and the deciding reviewer with their role while community profiles are off (vision 484).
+/// reporter, the deciding reviewer, and audit log actors with their role while community profiles are off (vision 484).
 /// </summary>
 public sealed class Round2ReportQueueTests(PostgresFixture postgres)
 {
@@ -89,5 +89,12 @@ public sealed class Round2ReportQueueTests(PostgresFixture postgres)
         var decider = detail["decisions"]!.AsArray().Single()!["decidedBy"]!;
         Assert.Equal(("mona", "moderator"), (decider["username"]!.GetValue<string>(), decider["role"]!.GetValue<string>()));
         Assert.Equal(1, detail["totalReports"]!.GetValue<int>());
+        // The audit log credits its actors the same way, so the administrator who turned profiles off shows the role.
+        var audit = await world.Admin.GetAsync<JsonObject>("/api/web/admin/audit?limit=200");
+        var actors = audit["items"]!.AsArray().Select(entry => entry!["actor"]).OfType<JsonNode>()
+            .Where(actor => actor["deleted"]?.GetValue<bool>() != true).ToList();
+        Assert.NotEmpty(actors);
+        Assert.All(actors, actor => Assert.NotNull(actor["role"]));
+        Assert.Contains(actors, actor => actor["role"]!.GetValue<string>() == "administrator");
     }
 }

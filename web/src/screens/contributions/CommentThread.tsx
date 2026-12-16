@@ -17,6 +17,7 @@ import {
   Select,
   TextArea,
   MemberName,
+  creditedName,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { fieldLabel } from '../../lib/records';
@@ -77,7 +78,7 @@ export function CommentThread({
 
   const authorName = (comment: SubmissionComment) => {
     if (!asReviewer && comment.byContributor) return 'You';
-    return comment.author.username;
+    return creditedName(comment.author);
   };
 
   const renderComment = (comment: SubmissionComment, isReply: boolean) => {

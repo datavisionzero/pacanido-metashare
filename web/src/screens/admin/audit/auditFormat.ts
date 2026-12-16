@@ -1,5 +1,6 @@
 import type { AuditChange, AuditEntry } from '../../../api';
 import { settingLabel } from '../settings/settingFields';
+import { creditedName } from '../../../components/creditedName';
 
 // Readable text for audit entries. Unknown actions and values fall back to their codes, so entries of features the
 // web app does not know yet remain readable.
@@ -112,7 +113,7 @@ export function subjectText(entry: AuditEntry): string {
 }
 
 export function actorText(entry: AuditEntry): string {
-  if (entry.actor) return entry.actor.username;
+  if (entry.actor) return creditedName(entry.actor);
   if (entry.source === 'system') return 'System';
   if (entry.source === 'cli') return 'Server console';
   return 'Unknown';

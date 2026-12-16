@@ -4,6 +4,7 @@ import { formatDateTime } from '../../lib/format';
 import { fieldLabel } from '../../lib/records';
 import { useFieldNotes } from './notePlacement';
 import './CommentThread.css';
+import { MemberName } from '../../components';
 
 interface TargetNotesProps {
   comments: readonly SubmissionComment[];
@@ -34,7 +35,7 @@ export function TargetNotes({
           <li key={comment.id} className="target-note">
             <MessageSquare aria-hidden="true" className="inline-icon" />{' '}
             <span className="text-meta">
-              {asAuthor && comment.byContributor ? 'You' : comment.author.username} ·{' '}
+              {asAuthor && comment.byContributor ? 'You' : <MemberName member={comment.author} />} ·{' '}
               <time dateTime={comment.createdAt}>{formatDateTime(comment.createdAt)}</time> ·
               Revision {comment.revision}
               {comment.revision < currentRevision && ' (earlier)'}

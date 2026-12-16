@@ -25,6 +25,7 @@ import {
   Notice,
   TextArea,
   useToast,
+  MemberName,
 } from '../../components';
 import { formatCount, formatDate, formatDateTime } from '../../lib/format';
 import {
@@ -431,7 +432,8 @@ function ArchivalConsequences({
                     {CLOSING_KIND[entry.kind] ?? 'Submission'}
                   </Link>{' '}
                   <span className="text-meta">
-                    by {entry.author?.username ?? 'a member'}, {formatDateTime(entry.submittedAt)}
+                    by <MemberName member={entry.author} fallback="a member" />,{' '}
+                    {formatDateTime(entry.submittedAt)}
                   </span>
                 </li>
               ))}

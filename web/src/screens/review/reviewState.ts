@@ -1,6 +1,7 @@
 import type { ReviewSubmission, Submission, SubmissionPhase, SubmissionStatus } from '../../api';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { formatDateTime, formatRelative } from '../../lib/format';
+import { creditedName } from '../../components/creditedName';
 
 // Texts for the review policy's stable codes and the timer state of a submission. Shared by the queue, the review
 // page, and the author's pages so each place names a state the same way.
@@ -146,7 +147,7 @@ export function describeChange(
   const revision = (after?.revision ?? details.revision) as number | undefined;
   const phase = (after?.phase ?? details.phase) as string | undefined;
   if (status && status !== 'pending') {
-    const reviewer = after?.decision?.reviewer?.username;
+    const reviewer = after?.decision?.reviewer ? creditedName(after.decision.reviewer) : null;
     const label = SUBMISSION_STATUS[status].label.toLowerCase();
     if (status === 'approved' && after?.decision?.kind === 'automatic') {
       return 'It was approved automatically when its waiting period ended.';

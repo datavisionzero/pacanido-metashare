@@ -247,7 +247,13 @@ export interface AuditEntry {
   outcome: string;
   /** web, api, cli, or system. */
   source: string;
-  actor?: { username: string; deleted: boolean } | null;
+  /** The acting member, credited with picture and role like everywhere else; a deleted account reads Deleted User. */
+  actor?: {
+    username: string;
+    deleted: boolean;
+    pictureImageId?: string | null;
+    role?: Role | null;
+  } | null;
   subject?: { type: string; id?: string | null; label?: string | null } | null;
   changes?: AuditChange[] | null;
   details?: Record<string, unknown> | null;

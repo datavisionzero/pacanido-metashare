@@ -13,6 +13,7 @@ import {
   Table,
   TextField,
   type Column,
+  MemberName,
 } from '../../../components';
 import { formatDateTime } from '../../../lib/format';
 import {
@@ -123,6 +124,8 @@ export function AuditLogPage() {
       render: (entry) =>
         entry.actor?.deleted ? (
           <span className="text-muted">{actorText(entry)}</span>
+        ) : entry.actor ? (
+          <MemberName member={entry.actor} />
         ) : (
           actorText(entry)
         ),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, isApiError, type MemberRef } from '../../api';
+import { creditedName } from '../../components/creditedName';
 
 /** How often an open review page tells the server the reviewer is still there. The server forgets after two minutes. */
 export const PRESENCE_INTERVAL_MS = 30_000;
@@ -62,9 +63,9 @@ export function usePresence(
   return state.key === key && enabled ? state.presence : { others: [], outdated: false };
 }
 
-/** "Ana", "Ana and Ben", or "Ana, Ben, and Cy". */
+/** "Ana", "Ana and Ben", or "Ana, Ben, and Cy", each credited with the role while community profiles are off. */
 export function joinNames(members: readonly MemberRef[]): string {
-  const names = members.map((member) => member.username);
+  const names = members.map((member) => creditedName(member));
   if (names.length <= 1) return names[0] ?? '';
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;

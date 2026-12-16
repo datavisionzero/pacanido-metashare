@@ -25,7 +25,15 @@ public sealed record AuditFilter(
     string? Account = null);
 
 /// <summary>An account in the audit log. A deleted account shows as <c>Deleted User</c> without identifiers.</summary>
-public sealed record AuditMemberView(string Username, bool Deleted);
+/// <summary>
+/// A member named in the log. The acting member is credited like everywhere else: <c>pictureImageId</c> while profile
+/// pictures are on, and <c>role</c> while community profiles are off (see <see cref="Contributions.MemberRef"/>).
+/// </summary>
+public sealed record AuditMemberView(
+    string Username,
+    bool Deleted,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PictureImageId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Role = null);
 
 public sealed record AuditSubjectView(string Type, string? Id, string? Label);
 
@@ -48,7 +56,7 @@ public sealed record AuditPage(IReadOnlyList<AuditEntryView> Items, string? Next
 /// The Administrator-only read side of the audit log: newest first with keyset paging and filters. Entries older than
 /// the retention period are hidden even before cleanup removes them. There is no way to edit or delete an entry.
 /// </summary>
-public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, ShareSettingsStore settings)
+public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, ShareSettingsStore settings, Contributions.MemberReferences members)
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 200;
@@ -138,6 +146,10 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
 
         // A deleted account is a tombstone: it shows as Deleted User without any identifier.
         AuditMemberView? Member(Guid id) => names.TryGetValue(id, out var name) ? new AuditMemberView(name, false) : new AuditMemberView(DeletedUser, true);
+        var credits = await members.LoadAsync(page.Select(e => e.ActorId), cancellationToken);
+        AuditMemberView? ActorOf(Guid id) => Member(id) is { Deleted: false } view && credits.Find(id) is { } credit
+            ? view with { PictureImageId = credit.PictureImageId, Role = credit.Role }
+            : Member(id);
 
         var items = page.Select(e => new AuditEntryView(
             e.Id,
@@ -146,7 +158,7 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
             e.Action,
             e.Outcome,
             e.Source,
-            e.ActorId is { } actorId ? Member(actorId) : null,
+            e.ActorId is { } actorId ? ActorOf(actorId) : null,
             e.SubjectType is null ? null : SubjectOf(e, Member),
             e.Changes is null ? null : JsonNode.Parse(e.Changes),
             e.Details is null ? null : JsonNode.Parse(e.Details),

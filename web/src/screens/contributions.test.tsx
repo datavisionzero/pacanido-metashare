@@ -565,7 +565,8 @@ describe('my contributions', () => {
         ],
         decision: {
           kind: 'manual',
-          reviewer: { username: 'mia' },
+          // Community profiles are off: the credit carries the role.
+          reviewer: { username: 'mia', role: 'moderator' },
           reason: null,
           comment: 'Thanks!',
         },
@@ -573,7 +574,7 @@ describe('my contributions', () => {
       }),
     });
     renderApp('/contributions/submissions/sub-4');
-    expect(await screen.findByText('Approved by mia')).toBeInTheDocument();
+    expect(await screen.findByText('Approved by mia (Moderator)')).toBeInTheDocument();
     expect(screen.getByText(/Comment: Thanks!/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the published record' })).toHaveAttribute(
       'href',

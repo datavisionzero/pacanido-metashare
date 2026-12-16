@@ -131,6 +131,7 @@ export function decisionText(entry: HashDecisionEntry): string {
     HASH_DECISION_LABEL[entry.kind].label,
     entry.video?.title,
     entry.targetVideo?.title,
+    // eslint-disable-next-line metashare/credited-member -- search text, not a credit; the entry shows MemberName
     entry.by?.username,
     entry.reason,
   ]

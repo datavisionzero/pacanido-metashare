@@ -19,6 +19,7 @@ import {
   Notice,
   ServiceFailureState,
   MemberName,
+  creditedName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { recordPath, reviewPath, typeLabel } from '../../lib/records';
@@ -456,7 +457,7 @@ function ReviewState({ data, memberName }: { data: ReviewSubmission; memberName:
       <p key="preferred">
         {data.preferredReviewer.username === memberName
           ? 'Resubmitted after your request for changes. You are the preferred reviewer, but anyone eligible can decide.'
-          : `Resubmitted after ${data.preferredReviewer.username} requested changes. Anyone eligible can decide.`}
+          : `Resubmitted after ${creditedName(data.preferredReviewer)} requested changes. Anyone eligible can decide.`}
       </p>,
     );
   }
@@ -469,7 +470,7 @@ function ReviewState({ data, memberName }: { data: ReviewSubmission; memberName:
             {data.changesRequested.count > 1
               ? `Changes requested ${data.changesRequested.count} times. Latest`
               : 'Changes requested'}{' '}
-            by {data.changesRequested.reviewer?.username ?? 'a reviewer'} on{' '}
+            by <MemberName member={data.changesRequested.reviewer} fallback="a reviewer" /> on{' '}
             {formatDateTime(data.changesRequested.at)}:
           </p>
           <p className="decision-reason">{data.changesRequested.reason}</p>

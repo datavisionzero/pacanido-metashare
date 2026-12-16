@@ -20,6 +20,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  MemberName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { documentTitle, typeLabel } from '../../lib/records';
@@ -174,7 +175,7 @@ function SubjectBody({
           {data.reports.map((report) => (
             <li key={report.id} className="content-report-item">
               <p className="text-meta">
-                {report.reporter.username} · {formatDateTime(report.updatedAt)}
+                <MemberName member={report.reporter} /> · {formatDateTime(report.updatedAt)}
                 {report.updatedAt !== report.createdAt && report.status === 'open' && ' (updated)'}
                 {report.recordRevision ? ` · saw revision ${report.recordRevision}` : ''}{' '}
                 {report.status !== 'open' && <Badge>{REPORT_STATUS[report.status].label}</Badge>}
