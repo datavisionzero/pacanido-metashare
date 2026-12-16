@@ -157,6 +157,9 @@ public sealed class PublicationService(
                 SubmissionId = attribution.SubmissionId,
                 SubmissionRevision = attribution.SubmissionRevision,
                 PublishedAt = now,
+                // The profile the evaluation validated the document against, kept for restoration.
+                ProfileId = evaluation.ProfileId,
+                ProfileRevision = evaluation.ProfileRevision,
             });
             db.AddRange(IndexRows.Names(record.Id, document));
             db.AddRange(IndexRows.Links(record.Id, document));
