@@ -46,7 +46,7 @@ public sealed class ReviewPolicyTests
 
     [Fact]
     [Trait("Case", "M2-12")]
-    public void Potential_duplicates_rule_out_the_timer_unless_explicitly_allowed_and_never_block_direct_publication()
+    public void Potential_duplicates_rule_out_the_timer_unless_explicitly_allowed_and_direct_publication_by_trusted_contributors()
     {
         AssertRoute(New(Role.Contributor, auto: true) with { HasPotentialDuplicates = true }, ReviewRouteKind.ManualDecision, ReviewReasons.PotentialDuplicates);
         AssertRoute(New(Role.Contributor, auto: true) with { HasPotentialDuplicates = true, AllowAutomaticApprovalWithDuplicates = true },
@@ -54,7 +54,20 @@ public sealed class ReviewPolicyTests
         // Allowing duplicates never turns the timer on by itself.
         AssertRoute(New(Role.Contributor) with { HasPotentialDuplicates = true, AllowAutomaticApprovalWithDuplicates = true },
             ReviewRouteKind.ManualDecision, ReviewReasons.AutomaticApprovalOff);
-        AssertRoute(New(Role.TrustedContributor) with { HasPotentialDuplicates = true }, ReviewRouteKind.PublishDirectly, ReviewReasons.DirectPublication);
+        // A flagged duplicate, even an explained one, needs a manual decision, which rules out direct publication by a
+        // Trusted Contributor (vision on potential duplicates and on manual decisions).
+        AssertRoute(New(Role.TrustedContributor) with { HasPotentialDuplicates = true }, ReviewRouteKind.ManualDecision, ReviewReasons.PotentialDuplicates);
+        AssertRoute(New(Role.TrustedContributor, auto: true) with { HasPotentialDuplicates = true }, ReviewRouteKind.ManualDecision, ReviewReasons.PotentialDuplicates);
+        // The explicit allowance admits the usual timer, never direct publication.
+        AssertRoute(New(Role.TrustedContributor, auto: true) with { HasPotentialDuplicates = true, AllowAutomaticApprovalWithDuplicates = true },
+            ReviewRouteKind.TimedApproval, ReviewReasons.AutomaticApproval);
+        AssertRoute(New(Role.TrustedContributor, direct: false) with { HasPotentialDuplicates = true }, ReviewRouteKind.ManualDecision, ReviewReasons.TrustedReviewRequired);
+        // A Moderator or Administrator who carries out the change makes the manual decision themselves.
+        foreach (var role in new[] { Role.Moderator, Role.Administrator })
+        {
+            AssertRoute(New(role) with { HasPotentialDuplicates = true }, ReviewRouteKind.PublishDirectly, ReviewReasons.DirectPublication);
+            AssertRoute(New(role, direct: false) with { HasPotentialDuplicates = true }, ReviewRouteKind.ManualDecision, ReviewReasons.TrustedReviewRequired);
+        }
     }
 
     [Fact]

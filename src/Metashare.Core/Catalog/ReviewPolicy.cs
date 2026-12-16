@@ -188,8 +188,10 @@ public sealed record ReviewRoute(ReviewRouteKind Kind, string Reason, TimeSpan? 
 /// a restricted author are checked before any setting can allow direct publication or a timer. Queued work never
 /// publishes directly, so a promotion never publishes it and cannot bypass a request for changes. With direct
 /// publication disabled, a trusted role's catalog edit always needs a manual decision; no timer replaces it.
-/// Potential duplicates rule out the timer unless the share explicitly allows it; they never block direct publication,
-/// which still requires an explanation for each published match.
+/// Potential duplicates rule out the timer unless the share explicitly allows it. They also rule out direct publication
+/// by Trusted Contributors, whose flagged proposal waits for a Moderator or Administrator; a Moderator or Administrator
+/// who publishes an explained duplicate makes the required manual decision themselves (decision record 0014, updated to
+/// follow the vision on potential duplicates and on manual decisions).
 /// </summary>
 public static class ReviewPolicy
 {
@@ -221,7 +223,10 @@ public static class ReviewPolicy
             {
                 return Manual(ReviewReasons.TrustedReviewRequired);
             }
-            if (input.Subject == ReviewSubject.NewProposal)
+            // A flagged potential duplicate needs a manual decision. It rules out direct publication by a Trusted
+            // Contributor; a Moderator or Administrator who carries out the change makes that decision (vision).
+            if (input.Subject == ReviewSubject.NewProposal
+                && (!input.HasPotentialDuplicates || RolePermissions.Has(input.AuthorRole, Permission.ModerateCatalog)))
             {
                 return new ReviewRoute(ReviewRouteKind.PublishDirectly, ReviewReasons.DirectPublication);
             }
