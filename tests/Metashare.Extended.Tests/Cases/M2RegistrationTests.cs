@@ -197,6 +197,45 @@ public sealed class M2RegistrationTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M2-01")]
+    public async Task While_email_is_required_new_smtp_settings_must_deliver_a_test_message_before_they_are_saved()
+    {
+        var mail = new RecordingEmailTransport();
+        await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = mail.Install });
+        var admin = await share.CompleteSetupAsync();
+        await admin.EnableTestedEmailAsync();
+        await admin.VerifyOwnEmailAsync(mail, "founder@example.org");
+        await admin.UpdateSettingsAsync(new JsonObject { ["registration.email_policy"] = "required" });
+        var sentBefore = mail.Messages.Count;
+
+        // A server that cannot deliver is refused and the stored settings stay as they were; the failed test is audited.
+        var failed = await admin.FailAsync(HttpMethod.Patch, "/api/web/admin/settings",
+            new { values = new JsonObject { ["email.smtp.host"] = RecordingEmailTransport.FailingHost } }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("email_delivery_failed", failed.Code);
+        Assert.Equal(("email.smtp.host", "email_delivery_failed"), (Assert.Single(failed.Fields!).Field, failed.Fields![0].Code));
+        var unchanged = await admin.GetAsync<SettingsDto>("/api/web/admin/settings");
+        Assert.Equal("mail.share.test", unchanged.Value("email.smtp.host")!.GetValue<string>());
+        Assert.True(unchanged.Email.DeliveryTested);
+        Assert.Contains((await admin.AuditAsync("email.test_delivery")).Items, e => e.Outcome == "failure");
+
+        // A working server delivers the test to the Administrator's own address, is saved, and counts as tested.
+        var moved = await admin.UpdateSettingsAsync(new JsonObject { ["email.smtp.host"] = "relay.share.test", ["email.smtp.password"] = "new relay secret" });
+        Assert.Equal("relay.share.test", moved.Value("email.smtp.host")!.GetValue<string>());
+        Assert.True(moved.Email.DeliveryTested);
+        Assert.Equal(sentBefore + 1, mail.Messages.Count);
+        Assert.Equal(("founder@example.org", "Metashare test message"), (mail.Messages[^1].To, mail.Messages[^1].Subject));
+        Assert.Equal("relay.share.test", mail.Servers[^1].Host);
+        Assert.Equal("new relay secret", mail.Servers[^1].Password);
+        var audit = System.Text.Json.JsonSerializer.Serialize(await admin.AuditAsync());
+        Assert.DoesNotContain("new relay secret", audit, StringComparison.Ordinal);
+        Assert.DoesNotContain("email.smtp.tested_fingerprint", audit, StringComparison.Ordinal);
+
+        // Settings outside SMTP, and re-sending the same password, need no new test.
+        await admin.UpdateSettingsAsync(new JsonObject { ["invitations.validity_days"] = 14, ["email.smtp.password"] = "new relay secret" });
+        Assert.Equal(sentBefore + 1, mail.Messages.Count);
+    }
+
+    [Fact]
+    [Trait("Case", "M2-01")]
     public async Task Required_verification_needs_working_delivery_and_limits_access_until_verified()
     {
         var mail = new RecordingEmailTransport();

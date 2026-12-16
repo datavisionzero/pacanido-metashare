@@ -95,18 +95,18 @@ public sealed class AdminSettingsService(
         }
         errors.ThrowIfAny();
 
+        // Each new secret is encrypted once, so the delivery test below and the stored value share one fingerprint.
+        var protectedSecrets = secrets.ToDictionary(p => p.Key, p => p.Value is null ? null : email.Protect(p.Value), StringComparer.Ordinal);
+        var testedFingerprint = await TestChangedDeliveryAsync(actor, parsed, secrets, protectedSecrets, cancellationToken);
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await store.LockAllAsync(cancellationToken);
         var current = await store.GetAsync(cancellationToken);
-        foreach (var (key, secret) in secrets)
+        WithSecrets(current, parsed, secrets, protectedSecrets);
+        if (testedFingerprint is not null && ShareSettings.SmtpFingerprint(ShareSettingsRules.Apply(current, parsed)) == testedFingerprint)
         {
-            var stored = current.GetJson(ShareSettings.Find(key)!)?.GetValue<string>();
-            if (secret is not null && stored is not null && email.Unprotect(stored) == secret)
-            {
-                // Re-sending the same secret keeps the stored ciphertext, so a tested configuration stays tested.
-                continue;
-            }
-            parsed[key] = secret is null ? null : JsonValue.Create(email.Protect(secret));
+            // Recorded only if the settings that delivered are still the ones being saved; otherwise the rules refuse.
+            parsed[ShareSettings.SmtpTestedFingerprint.Key] = JsonValue.Create(testedFingerprint);
         }
 
         var proposed = ShareSettingsRules.Apply(current, parsed);
@@ -131,8 +131,17 @@ public sealed class AdminSettingsService(
             }
         }
         var auditActor = AuditActor.From(actor);
+        if (testedFingerprint is not null)
+        {
+            audit.Administration(AuditActions.EmailTestDelivery, auditActor, "setting", "email.smtp");
+        }
         foreach (var change in applied)
         {
+            if (change.Key == ShareSettings.SmtpTestedFingerprint.Key)
+            {
+                // Internal bookkeeping; the test delivery has its own entry.
+                continue;
+            }
             var secret = secrets.ContainsKey(change.Key);
             audit.Administration(AuditActions.SettingChanged, auditActor, "setting", change.Key,
                 [secret ? new AuditChange(change.Key, null, null, Redacted: true) : new AuditChange(change.Key, change.Before, change.After)]);
@@ -142,6 +151,69 @@ public sealed class AdminSettingsService(
 
         var after = await store.GetAsync(cancellationToken);
         return ViewOf(after, [.. applied.Select(c => c.Key)]);
+    }
+
+    /// <summary>Puts the secrets into the parsed changes. Re-sending a stored secret keeps its ciphertext.</summary>
+    private void WithSecrets(
+        ShareSettingsSnapshot current, Dictionary<string, JsonNode?> parsed, Dictionary<string, string?> secrets,
+        Dictionary<string, string?> protectedSecrets)
+    {
+        foreach (var (key, secret) in secrets)
+        {
+            var stored = current.GetJson(ShareSettings.Find(key)!)?.GetValue<string>();
+            if (secret is not null && stored is not null && email.Unprotect(stored) == secret)
+            {
+                // Re-sending the same secret keeps the stored ciphertext, so a tested configuration stays tested.
+                parsed.Remove(key);
+                continue;
+            }
+            parsed[key] = protectedSecrets[key] is { } ciphertext ? JsonValue.Create(ciphertext) : null;
+        }
+    }
+
+    /// <summary>
+    /// While members must verify their email address, new SMTP settings must deliver before they are saved, the same
+    /// check as switching to required (vision: "the same checks for later policy changes"). Sends a test message with the
+    /// proposed settings to the Administrator's own address and returns the fingerprint that delivered, or null when no
+    /// test is needed. A failed delivery is audited and refused. Runs before the settings transaction so the failure entry
+    /// is kept and no lock is held while the SMTP server answers.
+    /// </summary>
+    private async Task<string?> TestChangedDeliveryAsync(
+        Actor actor, Dictionary<string, JsonNode?> parsed, Dictionary<string, string?> secrets,
+        Dictionary<string, string?> protectedSecrets, CancellationToken cancellationToken)
+    {
+        var current = await store.GetAsync(cancellationToken);
+        var changes = new Dictionary<string, JsonNode?>(parsed, StringComparer.Ordinal);
+        WithSecrets(current, changes, secrets, protectedSecrets);
+        var proposed = ShareSettingsRules.Apply(current, changes);
+        if (current.Get(ShareSettings.EmailPolicy) != EmailPolicy.Required || proposed.Get(ShareSettings.EmailPolicy) != EmailPolicy.Required
+            || !ShareSettings.EmailDeliveryConfigured(proposed) || ShareSettings.EmailDeliveryTested(proposed)
+            || ShareSettings.SmtpFingerprint(proposed) == ShareSettings.SmtpFingerprint(current))
+        {
+            return null;
+        }
+        if (email.ServerFrom(proposed) is not { } server)
+        {
+            return null;
+        }
+        var to = await db.Set<MemberEntity>().Where(m => m.Id == actor.MemberId && m.EmailVerifiedAt != null).Select(m => m.Email)
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw MetashareException.Validation([new FieldError(ShareSettings.SmtpHost.Key, "own_email_unverified",
+                "Verify your own email address first. New SMTP settings send a test message to it before they are saved.")]);
+        try
+        {
+            await email.SendAsync(server, TestMessage(to), cancellationToken);
+        }
+        catch (EmailDeliveryException ex)
+        {
+            audit.Administration(AuditActions.EmailTestDelivery, AuditActor.From(actor), "setting", "email.smtp", outcome: AuditOutcomes.Failure);
+            await db.SaveChangesAsync(cancellationToken);
+            throw new MetashareException(ErrorKind.Validation, "email_delivery_failed",
+                $"The new SMTP settings were not saved: the test message to your address could not be delivered. {ex.Message}",
+                [new FieldError(ShareSettings.SmtpHost.Key, "email_delivery_failed",
+                    $"The test message with these settings could not be delivered. {ex.Message}")]);
+        }
+        return ShareSettings.SmtpFingerprint(proposed);
     }
 
     /// <summary>

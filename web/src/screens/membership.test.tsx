@@ -304,6 +304,30 @@ describe('share settings', () => {
     );
   });
 
+  it('says that new SMTP settings send a test message while email is required', async () => {
+    const required = settings();
+    required.groups[1]!.settings[0]!.value = 'required';
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
+      'GET /api/web/admin/settings': json(200, required),
+    });
+    renderApp('/admin/settings');
+    const group = await screen.findByRole('form', { name: 'Email' });
+    expect(
+      within(group).getByText(/new SMTP settings are saved only after they deliver a test message/),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing about a test on save while email is optional', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
+      'GET /api/web/admin/settings': json(200, settings()),
+    });
+    renderApp('/admin/settings');
+    const group = await screen.findByRole('form', { name: 'Email' });
+    expect(within(group).queryByText(/Saving sends it/)).not.toBeInTheDocument();
+  });
+
   it('confirms required verification and shows cross-setting errors beside the field', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
