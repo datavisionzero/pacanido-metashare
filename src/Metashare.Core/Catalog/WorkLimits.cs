@@ -41,7 +41,13 @@ public static class WorkLimits
 
     private static string N(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
-    private static string Bytes(long value) => (value / 1048576.0).ToString("N1", CultureInfo.InvariantCulture) + " MB";
+    /// <summary>
+    /// A size in MB below 1 GB and in GB from there, so the budget reads "1 GB" as in the vision. Like the upload limit,
+    /// MB and GB count 1024-based units (decision record 0017).
+    /// </summary>
+    private static string Bytes(long value) => value >= 1L << 30
+        ? (value / (double)(1L << 30)).ToString("0.#", CultureInfo.InvariantCulture) + " GB"
+        : (value / 1048576.0).ToString("N1", CultureInfo.InvariantCulture) + " MB";
 }
 
 /// <summary>An optimized image held by unpublished work: its content digest and size.</summary>

@@ -186,6 +186,9 @@ public sealed class UnpublishedImageAccountingTests
         Assert.Equal(("limit_reached", "unpublished_images", 1L << 30, 900L << 20),
             (refused.Code, refused.Details!["limit"], (long)refused.Details["maximum"]!, (long)refused.Details["usage"]!));
         Assert.Contains("900.0 MB", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("the limit is 1 GB.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("hold 1.5 GB of images",
+            WorkLimits.Message(WorkLimits.UnpublishedImages, 1L << 30, 3L << 29), StringComparison.Ordinal);
     }
 
     [Fact]

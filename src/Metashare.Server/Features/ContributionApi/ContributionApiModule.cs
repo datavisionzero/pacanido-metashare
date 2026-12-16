@@ -270,7 +270,7 @@ public sealed class ContributionApiModule : IFeatureModule
         api.MapPost("/images", async (string? purpose, HttpContext http, RequestActor current, ImageStore store, OperationReceipts receipts) =>
         {
             var bytes = await ApiJson.ReadBytesAsync(http.Request, (int)ImageRules.MaxUploadBytes, "image_too_large",
-                $"Images can be at most {ImageRules.MaxUploadBytes / (1024 * 1024)} MiB.", http.RequestAborted);
+                $"Images can be at most {ImageRules.MaxUploadBytes / (1024 * 1024)} MB.", http.RequestAborted);
             return await receipts.RunAsync(http, ApiJson.Digest(bytes), async ct =>
             {
                 using var stream = new MemoryStream(bytes, writable: false);
