@@ -93,6 +93,77 @@ public sealed class SetupValidatorTests
     }
 
     [Fact]
+    public void Moderation_rules_and_daily_api_limits_can_be_chosen_during_setup()
+    {
+        var setup = SetupValidator.Validate(Valid(new JsonObject
+        {
+            ["minimumConfirmations"] = 2,
+            ["directPublication"] = false,
+            ["automaticApprovalEnabled"] = true,
+            ["automaticApprovalHours"] = 72,
+            ["automaticApprovalWithPotentialDuplicates"] = true,
+            ["correctionReminderHours"] = 12,
+            ["correctionCloseHours"] = 96,
+            ["dailyApiLimits"] = new JsonObject { ["reader"] = 1000, ["trusted_contributor"] = 50000, ["moderator"] = 0 },
+        }), NoExtras);
+        var settings = Apply(setup);
+        Assert.Equal(2, settings.Get(ShareSettings.MinimumConfirmations));
+        Assert.False(settings.Get(ShareSettings.DirectPublicationForTrustedRoles));
+        Assert.True(settings.Get(ShareSettings.AutomaticApprovalEnabled));
+        Assert.Equal(72, settings.Get(ShareSettings.AutomaticApprovalHours));
+        Assert.True(settings.Get(ShareSettings.AutomaticApprovalWithDuplicates));
+        Assert.Equal(12, settings.Get(ShareSettings.CorrectionReminderHours));
+        Assert.Equal(96, settings.Get(ShareSettings.CorrectionCloseHours));
+        Assert.Equal(1000, settings.Get(ShareSettings.DailyApiLimit(Role.Reader)));
+        Assert.Equal(50000, settings.Get(ShareSettings.DailyApiLimit(Role.TrustedContributor)));
+        Assert.Equal(0, settings.Get(ShareSettings.DailyApiLimit(Role.Moderator)));
+        // Roles left out keep the default.
+        Assert.Equal(ShareSettings.DefaultDailyApiRequests, settings.Get(ShareSettings.DailyApiLimit(Role.Contributor)));
+        Assert.Equal(ShareSettings.DefaultDailyApiRequests, settings.Get(ShareSettings.DailyApiLimit(Role.Administrator)));
+    }
+
+    [Fact]
+    public void Setup_without_settings_keeps_the_documented_moderation_and_limit_defaults()
+    {
+        var settings = Apply(SetupValidator.Validate(Valid(), NoExtras));
+        Assert.True(settings.Get(ShareSettings.DirectPublicationForTrustedRoles));
+        Assert.False(settings.Get(ShareSettings.AutomaticApprovalEnabled));
+        Assert.Equal(24, settings.Get(ShareSettings.AutomaticApprovalHours));
+        Assert.False(settings.Get(ShareSettings.AutomaticApprovalWithDuplicates));
+        Assert.Equal(24, settings.Get(ShareSettings.CorrectionReminderHours));
+        Assert.Equal(48, settings.Get(ShareSettings.CorrectionCloseHours));
+        Assert.All(ShareSettings.DailyApiLimits, limit => Assert.Equal(10_000, settings.Get(limit)));
+    }
+
+    [Theory]
+    [InlineData("""{"directPublication":"yes"}""", "settings.directPublication", "invalid_value")]
+    [InlineData("""{"automaticApprovalHours":0}""", "settings.automaticApprovalHours", "out_of_range")]
+    [InlineData("""{"automaticApprovalHours":1.5}""", "settings.automaticApprovalHours", "invalid_value")]
+    [InlineData("""{"correctionCloseHours":"48"}""", "settings.correctionCloseHours", "invalid_value")]
+    [InlineData("""{"dailyApiLimits":5}""", "settings.dailyApiLimits", "invalid_value")]
+    [InlineData("""{"dailyApiLimits":{"guest":5}}""", "settings.dailyApiLimits.guest", "unknown_setting")]
+    [InlineData("""{"dailyApiLimits":{"reader":-1}}""", "settings.dailyApiLimits.reader", "out_of_range")]
+    [InlineData("""{"dailyApiLimits":{"moderator":10000001}}""", "settings.dailyApiLimits.moderator", "out_of_range")]
+    public void Rejects_invalid_moderation_rules_and_limits_with_the_field_name(string settings, string field, string code)
+    {
+        var ex = Assert.Throws<MetashareException>(() => SetupValidator.Validate(Valid(JsonNode.Parse(settings)!.AsObject()), NoExtras));
+        var error = Assert.Single(ex.Fields);
+        Assert.Equal(field, error.Field);
+        Assert.Equal(code, error.Code);
+    }
+
+    [Theory]
+    [InlineData("review.corrections.reminder_hours", "settings.correctionReminderHours")]
+    [InlineData("api.daily_limit.trusted_contributor", "settings.dailyApiLimits.trusted_contributor")]
+    [InlineData("email.smtp.sender", "settings.smtp.senderAddress")]
+    [InlineData("registration.email_policy", "settings.emailPolicy")]
+    [InlineData("profiles.pictures_enabled", "settings.profiles.pictures_enabled")]
+    public void Rule_errors_point_at_the_setup_field(string key, string field)
+    {
+        Assert.Equal(field, SetupValidator.FieldFor(key));
+    }
+
+    [Fact]
     public void Email_must_be_empty_when_email_is_disabled()
     {
         var request = Valid(new JsonObject { ["emailPolicy"] = "disabled" });

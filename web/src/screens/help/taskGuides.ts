@@ -54,7 +54,7 @@ export const GLOSSARY: readonly { term: string; definition: string }[] = [
   {
     term: 'Draft',
     definition:
-      'Your private, unfinished change. Only you can see it, and nothing in it is published until it is submitted and approved.',
+      'Your private, unfinished change. Only you can see it, and nothing in it is published until you submit it and it is approved, or until you publish it directly where your role allows that.',
   },
   {
     term: 'Match',

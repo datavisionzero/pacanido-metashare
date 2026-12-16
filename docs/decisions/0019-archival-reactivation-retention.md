@@ -11,7 +11,7 @@
 - reactivation, also together with new records and edits in one proposal;
 - moving a reserved OSHash off an archived video;
 - archive retention with permanent deletion;
-- the [direct moderation actions](../../Vision.md#contributions-and-review) of a share with one Administrator and no Moderator.
+- the [direct moderation actions](../../Vision.md#contributing-and-reviewing) of a share with one Administrator and no Moderator.
 
 Cases M3-09, M3-10, M3-11, and M3-18 illustrate them. The web screens arrive later and the Contribution API arrives in M4, so all rules live in shared services in `Features/Archive` and the web endpoints are thin. External ID claims (decision record 0015), stored images, and duplicate merges are built by other strands.
 
@@ -34,7 +34,7 @@ The queue, the open-submission limit (it counts pending submissions), withdrawal
 - **Archive and reassign requests take no record lock.** The record stays published and editable until approval. Instead, a new table `request_claims` (submission, kind, record, hash) has partial unique indexes: one open archival request per record and one open reassignment request per hash. The evaluator reports an existing claim as a field error (`archival_request_open`, `reassignment_request_open`, 422). A concurrent insert that loses the index race gets the same codes as 409. `SubmissionCloser.ReleaseAsync` deletes claims together with record locks, so every way a submission ends releases them.
 - **Archival closes what it makes obsolete.** It closes the other open edits of the record (reason `archival`, as in 0016) and every open archival request for it. Ending a reservation (removal, transfer, reactivation, or deletion) closes the open reassignment requests for those hashes (reason `request_obsolete`). Claim holders are locked with `FOR UPDATE SKIP LOCKED`. A request that is busy at that moment is found obsolete by its own decision: publication throws `request_obsolete`, and `ReviewService.ApproveAsync` rolls back to a savepoint, closes the submission as obsolete, notifies the author, commits, and returns 409. Waiting for the claim holder instead could deadlock against the approval lock order.
 - **Links and archival serialize.** Publication now locks link targets `FOR SHARE` in one global ID order, with the edited rows `FOR UPDATE` (`RecordLockService.LockRowsAsync`). Archival takes the record row `FOR UPDATE`. An approval that links a record and an archival of that record therefore cannot both commit. The archival rechecks incoming published links after its lock (`record_referenced`, 409), and the approval rechecks that every link target is published (`archived_reference`).
-- `OpenSubmissionRecheck.AfterArchivalAsync` flags pending submissions that mention the newly archived record, as the vision's [conflicts discovered during review](../../Vision.md#contributions-and-review) require.
+- `OpenSubmissionRecheck.AfterArchivalAsync` flags pending submissions that mention the newly archived record, as the vision's [conflicts discovered during review](../../Vision.md#contributing-and-reviewing) require.
 
 ### Archival rules
 

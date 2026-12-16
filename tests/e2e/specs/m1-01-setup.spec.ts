@@ -8,17 +8,23 @@ import {
   signIn,
 } from "../support/share";
 
-/** The registration and email steps are optional and show their defaults. */
+/**
+ * The registration, email, catalog and moderation, and API limit steps are optional and show their defaults.
+ */
 async function skipOptionalSteps(page: Page) {
-  await expect(
-    page.getByRole("heading", { name: "Registration", level: 1 }),
-  ).toBeVisible();
-  await expect(page.getByText("Step 2 of 4 · Optional")).toBeVisible();
-  await page.getByRole("button", { name: "Skip and use defaults" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Email", level: 1 }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Skip and use defaults" }).click();
+  const steps = [
+    "Registration",
+    "Email",
+    "Catalog and moderation",
+    "API limits",
+  ];
+  for (const [index, name] of steps.entries()) {
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(
+      page.getByText(`Step ${index + 2} of 6 · Optional`),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Skip and use defaults" }).click();
+  }
 }
 
 test("M1-01 guided setup on an empty share, completion page, sign-in, and empty home", async ({
@@ -63,6 +69,11 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
     "otherwise off until storage is connected",
   );
   await expect(defaults).toContainText("Standard");
+  await expect(defaults).toContainText("publish their own edits directly");
+  await expect(defaults).toContainText("No automatic approval");
+  await expect(defaults).toContainText(
+    "10,000 requests per member and day for every role",
+  );
   await page.getByRole("button", { name: "Finish setup" }).click();
 
   await expect(
@@ -72,6 +83,9 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expect(page.getByRole("heading", { name: "Next steps" })).toBeVisible();
   // This stack has no object storage, so the completion page says that artwork stayed off.
   await expect(page.getByText("Catalog artwork is off")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Customize the metadata profile" }),
+  ).toHaveAttribute("href", "/admin/catalog/profile");
 
   // Replaying setup through the web API changes nothing.
   const replay = await request.post("/api/web/setup", {

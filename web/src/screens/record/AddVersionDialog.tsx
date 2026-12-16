@@ -14,6 +14,7 @@ import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/for
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { LocalFileHash } from '../identify/LocalFileHash';
 import { VersionSummary } from './VersionList';
+import { GuidelinesLink } from '../documents/GuidelinesLink';
 
 // Refusals about the hash or the video as a whole, shown above the buttons with the server's explanation.
 const WHOLE_FORM_CODES: ReadonlySet<string> = new Set([
@@ -237,10 +238,13 @@ export function AddVersionDialog({
       onClose={close}
       title="Add a file version"
       description={
-        <p>
-          The version is published immediately for <strong>{title}</strong>. The video’s details
-          stay unchanged.
-        </p>
+        <>
+          <p>
+            The version is published immediately for <strong>{title}</strong>. The video’s details
+            stay unchanged.
+          </p>
+          <GuidelinesLink />
+        </>
       }
       dismissible={!add.isPending}
     >

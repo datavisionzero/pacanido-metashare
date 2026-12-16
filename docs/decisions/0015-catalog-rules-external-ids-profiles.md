@@ -6,7 +6,7 @@
 
 ## Context
 
-M3 completes [field validation](../../Vision.md#field-validation) for the seven record types. It adds share requirements, the uniqueness of external IDs, the [profile editor](../../Vision.md#profile-editor), and [profile changes](../../Vision.md#profile-changes). Record [0002](0002-record-documents-and-index-tables.md) stores documents as `jsonb` with derived index tables. Record [0012](0012-multi-record-contributions.md) defines proposals, the lock order, and `SubmissionCloser`. The pinned pacanido references define the profile file format, the sidecar fields and slots, and the `profileRevisions` and document `profileRevision` of the Metadata Source API.
+M3 completes [field validation](../../Vision.md#field-validation-and-duplicate-prevention) for the seven record types. It adds share requirements, the uniqueness of external IDs, the [profile editor](../../Vision.md#one-catalog-one-profile), and [profile changes](../../Vision.md#profile-changes). Record [0002](0002-record-documents-and-index-tables.md) stores documents as `jsonb` with derived index tables. Record [0012](0012-multi-record-contributions.md) defines proposals, the lock order, and `SubmissionCloser`. The pinned pacanido references define the profile file format, the sidecar fields and slots, and the `profileRevisions` and document `profileRevision` of the Metadata Source API.
 
 ## Decision
 
@@ -54,7 +54,7 @@ Web and the M4 Contribution API share the same evaluator, validator, claims serv
 1. **Switching to an identical definition under a new ID is blocked too.** Example: a share on custom profile A with IMDb IDs on people chooses Customize again, which creates profile B with the same definition. The share's records hold A's values, and libraries on A would not match B. *Assumption:* any change of the active ID is blocked while profile-dependent values exist. Administrators use Edit to evolve A. *Recommendation:* keep this, because it is the only rule that never reinterprets stored values.
 2. **Discovery requires the current publisher revision.** Example: revision 2 only relabels `people.customString1`. Libraries on revision 1 must still update before they connect. *Assumption:* `profileRevisions` always names the current revision, and documents name it too. *Recommendation:* keep this until pacanido asks for per-document minimums, because it never sends a document whose codes a library lacks.
 3. **Changing the requirements revalidates open proposals.** Example: requiring studios flags a pending studio-less video with `conflict_found`, so it waits for a manual decision instead of timed approval. *Assumption:* yes, as for profile publication. *Recommendation:* keep this, because the reviewer sees the new rule.
-4. **Artwork requirements.** The rule that refuses an artwork requirement while artwork is disabled belongs to the image strand of M3. `CatalogRequirements.CheckRequirable` is the place to add it.
+4. **Artwork requirements.** The rule that refuses an artwork requirement while artwork is disabled belongs to the image strand of M3. `CatalogRequirements.CheckRequirable` is the place to add it. *Settled* by the M3 image integration: `CheckRequirable` refuses an artwork requirement while artwork is off (`CatalogProfileRulesTests.Artwork_can_be_required_only_while_artwork_is_turned_on`; see [0017](0017-image-storage-and-artwork.md)).
 
 ## Notes from the M3 integration
 

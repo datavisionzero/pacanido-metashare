@@ -120,7 +120,7 @@ The ops suite runs setup in containers with only a loopback interface. PostgreSQ
 
 ### Load results and what changed
 
-The record of the final run is in the [M6 verification rows](../verification/M6-security-load.rows.md#m6-08). It used 100,000 videos, 180 seconds of traffic, an Apple M6 with 12 cores, and Docker with 12 CPUs. In short:
+The record of the final run is in the [M6 verification record](../verification/M6.md#m6-08). It used 100,000 videos, 180 seconds of traffic, an Apple M6 with 12 cores, and Docker with 12 CPUs. In short:
 
 - 67,538 requests ran, 375 per second, with a mean of 31 and at most 137 in flight. Every response was a success or a deliberate refusal, and every invariant held.
 - Medians were 30 to 200 ms for reads, searches and batch lookups, and 178 ms for approvals. The p99 of every operation was below 600 ms.

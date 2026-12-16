@@ -85,6 +85,7 @@ export const MISSING_FIELDS: Partial<
 
 const SINGLE_KEYS = [
   'personRole',
+  'categoryChildren',
   'releasedFrom',
   'releasedTo',
   'resolution',
@@ -141,6 +142,7 @@ export function withFilters(
     if (listOf(merged.get(facet.key)).length < 2) merged.delete(`${facet.key}Mode`);
   }
   if (!merged.get('person')) merged.delete('personRole');
+  if (!merged.get('category') && !merged.get('categoryNot')) merged.delete('categoryChildren');
   return Object.fromEntries(merged);
 }
 

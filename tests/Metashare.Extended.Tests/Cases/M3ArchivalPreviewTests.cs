@@ -226,4 +226,34 @@ public sealed class M3ArchivalPreviewTests(PostgresFixture postgres)
         Assert.Equal("published", await HashScenario.RecordStateAsync(share, ids["v"]));
         Assert.Equal([blockedHash], (await world.Reader.VisibleVersionsAsync(ids["v"]))!.Select(v => v.Oshash));
     }
+
+    [Fact]
+    [Trait("Case", "M3-10")]
+    public async Task A_reactivation_must_meet_the_minimum_requirements_in_force_now()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("s", "studio", new { name = "Quay Pictures" }),
+            M2Scenario.Create("v", "video", new { title = "Harbour Nights" }));
+        await world.Admin.ArchiveAsync(ids["v"]);
+        // The share starts to require a studio for videos after the video was archived without one.
+        await world.Admin.SetRequirementsAsync(new JsonObject { ["video"] = new JsonArray("studioIds") });
+        var revision = (await world.Carla.GetAsync<JsonObject>($"/api/web/archived-records/{ids["v"]}"))["revision"]!.GetValue<int>();
+
+        // A reactivation request and a direct reactivation are both refused until the record meets the requirement.
+        var missing = (await DraftPreviewAsync(world.Carla, ArchiveScenario.Reactivate(ids["v"], "video", revision)))["errors"]!.AsArray()
+            .Single(e => e!["code"]!.GetValue<string>() == "requirement_missing")!;
+        Assert.Equal((ids["v"], "studioIds"), (missing["ref"]!.GetValue<string>(), missing["field"]!.GetValue<string>()));
+        var direct = await ArchiveScenario.ExpectAsync(world.Admin.TryReactivateAsync(ids["v"]), HttpStatusCode.UnprocessableEntity);
+        Assert.Contains(direct.Fields!, f => f.Code == "requirement_missing" && f.Field.EndsWith("studioIds", StringComparison.Ordinal));
+        Assert.Equal("archived", await HashScenario.RecordStateAsync(share, ids["v"]));
+
+        // With the studio added, the same reactivation publishes the record again.
+        var complete = new { title = "Harbour Nights", studioIds = new[] { ids["s"] } };
+        var errors = (await DraftPreviewAsync(world.Carla, ArchiveScenario.Reactivate(ids["v"], "video", revision, document: complete)))["errors"]!.AsArray();
+        Assert.DoesNotContain(errors, e => e!["code"]!.GetValue<string>() == "requirement_missing");
+        await world.Admin.ReactivateAsync(ids["v"], document: complete);
+        Assert.Equal("published", await HashScenario.RecordStateAsync(share, ids["v"]));
+    }
 }

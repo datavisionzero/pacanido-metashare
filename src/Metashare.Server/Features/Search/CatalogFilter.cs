@@ -15,7 +15,9 @@ public sealed record CustomCondition(string Field, FieldKind Kind, long? Minimum
 /// The search text and filters of a catalog list (vision: catalog search and saved searches). The web app sends them
 /// as query parameters, and saved searches store the canonical form from <see cref="ToParameters"/>. Every filter must
 /// hold. Facets (<c>studio</c>, <c>person</c>, <c>category</c>, <c>genre</c>, <c>tag</c>, <c>source</c>) take comma-separated
-/// record IDs with <c>{facet}Mode=all|any</c> and exclusions in <c>{facet}Not</c>.
+/// record IDs with <c>{facet}Mode=all|any</c> and exclusions in <c>{facet}Not</c>. <c>categoryChildren=true</c> lets a
+/// selected or excluded category also match the published categories below it (vision: category searches can include
+/// children).
 /// </summary>
 public sealed partial class CatalogFilter
 {
@@ -45,6 +47,9 @@ public sealed partial class CatalogFilter
     public IReadOnlyDictionary<string, FacetFilter> FacetFilters { get; private init; } = new Dictionary<string, FacetFilter>();
 
     public string? PersonRole { get; private init; }
+
+    /// <summary>Whether a category condition also matches the published child categories of the chosen categories.</summary>
+    public bool CategoryChildren { get; private init; }
 
     public DateOnly? ReleasedFrom { get; private init; }
 
@@ -91,6 +96,7 @@ public sealed partial class CatalogFilter
         var facets = new SortedDictionary<string, FacetFilter>(StringComparer.Ordinal);
         var custom = new List<CustomCondition>();
         string? personRole = null;
+        var categoryChildren = false;
         DateOnly? from = null, to = null;
         int? durationMin = null, durationMax = null;
         bool? artwork = null, versions = null;
@@ -140,6 +146,15 @@ public sealed partial class CatalogFilter
                         throw Invalid(name, "Choose a credit role the catalog knows, such as Actor or Director.");
                     }
                     personRole = value;
+                    break;
+                case "categoryChildren":
+                    RequireVideo(video, name);
+                    categoryChildren = value switch
+                    {
+                        "true" => true,
+                        "false" => false,
+                        _ => throw Invalid(name, "Use true or false."),
+                    };
                     break;
                 case "releasedFrom":
                     RequireVideo(video, name);
@@ -230,6 +245,10 @@ public sealed partial class CatalogFilter
         {
             throw Invalid("personRole", "Choose at least one person for a credit role.");
         }
+        if (categoryChildren && !facets.ContainsKey("category"))
+        {
+            throw Invalid("categoryChildren", "Choose at least one category whose child categories should count.");
+        }
         if (from is not null && to is not null && from > to)
         {
             throw Invalid("releasedTo", "The end of the date range is before its start.");
@@ -245,6 +264,7 @@ public sealed partial class CatalogFilter
             Sort = sort,
             FacetFilters = facets,
             PersonRole = personRole,
+            CategoryChildren = categoryChildren,
             ReleasedFrom = from,
             ReleasedTo = to,
             ResolutionFilter = [.. resolutions.Distinct(StringComparer.Ordinal).OrderBy(r => Resolutions.ToList().IndexOf(r))],
@@ -288,6 +308,10 @@ public sealed partial class CatalogFilter
         if (PersonRole is not null)
         {
             result["personRole"] = PersonRole;
+        }
+        if (CategoryChildren)
+        {
+            result["categoryChildren"] = "true";
         }
         if (ReleasedFrom is { } from)
         {

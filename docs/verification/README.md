@@ -11,6 +11,8 @@ Each milestone has one file with the evidence for its [acceptance cases](../Acce
 | M5 Community experience | [M5.md](M5.md) |
 | M6 Operations and releases | [M6.md](M6.md) |
 
+The [reconciliation](Reconciliation.md) maps every vision requirement to its code, tests, and status, and keeps the open points of all six records in one list (M6-09).
+
 ## Columns
 
 | Column | Content |

@@ -1,4 +1,5 @@
 import { useState, type SubmitEvent } from 'react';
+import { GuidelinesLink } from '../documents/GuidelinesLink';
 import { Link, useNavigate } from 'react-router';
 import { Archive, Combine, Ellipsis, History } from 'lucide-react';
 import {
@@ -528,10 +529,13 @@ function RequestArchivalDialog({
       dismissible={!request.isPending}
       title={`Request archival of “${title}”`}
       description={
-        <p>
-          A Moderator or Administrator decides every archival request. The {singular} stays
-          published and editable until then.
-        </p>
+        <>
+          <p>
+            A Moderator or Administrator decides every archival request. The {singular} stays
+            published and editable until then.
+          </p>
+          <GuidelinesLink />
+        </>
       }
     >
       {openRequest ? (

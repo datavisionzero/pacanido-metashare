@@ -56,6 +56,10 @@ export function ActiveFilters({
 
   const conditions: Condition[] = [];
   for (const facet of FACETS) {
+    const children =
+      facet.key === 'category' && filters.categoryChildren === 'true'
+        ? ' (with child categories)'
+        : '';
     const included = listOf(filters[facet.key]);
     const excluded = listOf(filters[`${facet.key}Not`]);
     if (included.length > 0) {
@@ -71,7 +75,7 @@ export function ActiveFilters({
           : `${all ? 'All' : 'Any'} of ${facet.plural}`;
       conditions.push({
         key: facet.key,
-        label: `${head}${role}: ${included.map(nameOf).join(', ')}`,
+        label: `${head}${role}${children}: ${included.map(nameOf).join(', ')}`,
         remove: {
           [facet.key]: null,
           [`${facet.key}Mode`]: null,
@@ -82,7 +86,7 @@ export function ActiveFilters({
     if (excluded.length > 0) {
       conditions.push({
         key: `${facet.key}Not`,
-        label: `Exclude ${excluded.length === 1 ? `this ${facet.singular}` : facet.plural}: ${excluded.map(nameOf).join(', ')}`,
+        label: `Exclude ${excluded.length === 1 ? `this ${facet.singular}` : facet.plural}${children}: ${excluded.map(nameOf).join(', ')}`,
         remove: { [`${facet.key}Not`]: null },
       });
     }

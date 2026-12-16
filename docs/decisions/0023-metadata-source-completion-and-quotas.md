@@ -6,7 +6,7 @@
 
 ## Context
 
-M4 completes the read-only [Metadata Source API](../../Vision.md#metadata-source-api-for-pacanido) against pacanido Metadata Source **1.0.0-draft.8** (pacanido 0.1.0-rc.29, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e`). Acceptance cases M4-03 to M4-07, the source side of M4-10, and the server side of M4-12 apply. Earlier records set the ground:
+M4 completes the read-only [Metadata Source API](../../Vision.md#connecting-a-library) against pacanido Metadata Source **1.0.0-draft.8** (pacanido 0.1.0-rc.29, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e`). Acceptance cases M4-03 to M4-07, the source side of M4-10, and the server side of M4-12 apply. Earlier records set the ground:
 
 - [0009](0009-catalog-contribution-and-source-api-details.md): cursors, batch errors, usage aggregates, and discovery.
 - [0017](0017-image-storage-and-artwork.md): image uses with their own IDs and visibility, delivery through the application.
@@ -102,5 +102,6 @@ These depend on pacanido, not on the share. The share's side is demonstrated by 
 3. **Refused requests are not counted.** Example: with an allowance of 8, Rhea's ninth to twelfth requests answer 429 and her usage stays at 8. *Assumption:* counting refusals would only move the reset further away for a client that keeps retrying. *Recommendation:* keep.
 4. **The allowance resets at midnight UTC, not 24 hours after first use.** Example: a member who reaches the limit at 23:50 UTC can continue at 00:00 UTC. *Assumption:* one visible reset time is easier to explain and to show. *Recommendation:* keep.
 5. **Outages answer 503 with a 30-second retry hint on every route, including the web API.** Example: while PostgreSQL restarts, the web app shows a temporary error instead of a generic server error. *Assumption:* every outage is temporary to the caller. Operators see the warning with the SQL state in the log. *Recommendation:* keep.
+   *Update (M6-09 review):* a temporary failure while a lookup reads the catalog (`temporarily_unavailable` from `LookupService` and the web `IdentifyService`) answers with a 5-second hint; every other outage answers with 30 seconds (`ServiceOutage`). The [Metadata Source API guide](../api/metadata-source.md) gives the range.
 6. **Artwork IDs are image use IDs.** Example: hiding one use of an image removes that artwork ID from documents and makes it answer 404, while another use of the same file stays deliverable. *Assumption:* uses are moderated individually (0017). *Recommendation:* keep.
 7. **A dangling reference is dropped instead of refusing the document.** Example: a video's source is archived; its documents leave out `sourceId` and the source record. *Assumption:* the client cannot resolve the ID anyway, and the rest of the document stays useful. *Recommendation:* keep.

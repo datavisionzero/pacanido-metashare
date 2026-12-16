@@ -6,7 +6,7 @@
 
 ## Context
 
-The second part of milestone M2 adds [two-step verification, password recovery, role management, suspension, and account deletion](../../Vision.md#membership-and-roles), plus the [`admin recover`](../../Vision.md#command-line-setup-and-recovery) command. Records [0004](0004-accounts-sessions-and-keys.md), [0005](0005-scheduled-actions-and-clock.md), and [0011](0011-membership-settings-audit-email-and-documents.md) give the session model, the scheduled-action worker, limited sessions, and guessing limits.
+The second part of milestone M2 adds [two-step verification, password recovery, role management, suspension, and account deletion](../../Vision.md#membership-and-permissions), plus the [`admin recover`](../../Vision.md#command-line-setup-and-recovery) command. Records [0004](0004-accounts-sessions-and-keys.md), [0005](0005-scheduled-actions-and-clock.md), and [0011](0011-membership-settings-audit-email-and-documents.md) give the session model, the scheduled-action worker, limited sessions, and guessing limits.
 
 ## Decision
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-Milestone M2 adds [administration settings](../../Vision.md#administration), the audit log, [registration modes and email policies](../../Vision.md#membership-and-roles), SMTP delivery, and community documents with acknowledgment requirements. Several features share rules that both the web API and the CLI must enforce in the same way. Records [0004](0004-accounts-sessions-and-keys.md), [0005](0005-scheduled-actions-and-clock.md), and [0007](0007-setup-accounts-and-discovery-details.md) give the session model, the scheduled-action worker, and the typed settings.
+Milestone M2 adds [administration settings](../../Vision.md#guided-and-unattended-setup), the audit log, [registration modes and email policies](../../Vision.md#membership-and-permissions), SMTP delivery, and community documents with acknowledgment requirements. Several features share rules that both the web API and the CLI must enforce in the same way. Records [0004](0004-accounts-sessions-and-keys.md), [0005](0005-scheduled-actions-and-clock.md), and [0007](0007-setup-accounts-and-discovery-details.md) give the session model, the scheduled-action worker, and the typed settings.
 
 ## Decision
 

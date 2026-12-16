@@ -162,16 +162,23 @@ public sealed class CatalogSearch(MetashareDbContext db, ContentRestrictions res
             var kindSql = kind == "credit"
                 ? filter.PersonRole is { } role ? $"l.kind = {Bind("credit:" + role)}" : "l.kind LIKE 'credit:%'"
                 : $"l.kind = {Bind(kind)}";
+            // With child categories, a chosen category also matches a link to one of its published children.
+            var children = facet == "category" && filter.CategoryChildren;
+            string Targets(string ids) => children
+                ? $"(l.target_id = ANY({ids}) OR l.target_id IN (SELECT c.record_id FROM record_links c JOIN records cr ON cr.id = c.record_id AND cr.state = 'published' WHERE c.kind = 'parent' AND c.target_id = ANY({ids})))"
+                : $"l.target_id = ANY({ids})";
             if (value.Values.Count > 0)
             {
                 var ids = Bind(value.Values.ToArray());
                 where.Add(value.RequireAll
-                    ? $"(SELECT count(DISTINCT l.target_id) FROM record_links l WHERE {VisibleLink(kindSql)} AND l.target_id = ANY({ids})) = cardinality({ids})"
-                    : $"EXISTS (SELECT 1 FROM record_links l WHERE {VisibleLink(kindSql)} AND l.target_id = ANY({ids}))");
+                    ? children
+                        ? $"NOT EXISTS (SELECT 1 FROM unnest({ids}) s(id) WHERE NOT EXISTS (SELECT 1 FROM record_links l WHERE {VisibleLink(kindSql)} AND {Targets("ARRAY[s.id]")}))"
+                        : $"(SELECT count(DISTINCT l.target_id) FROM record_links l WHERE {VisibleLink(kindSql)} AND l.target_id = ANY({ids})) = cardinality({ids})"
+                    : $"EXISTS (SELECT 1 FROM record_links l WHERE {VisibleLink(kindSql)} AND {Targets(ids)})");
             }
             if (value.Excluded.Count > 0)
             {
-                where.Add($"NOT EXISTS (SELECT 1 FROM record_links l WHERE {VisibleLink(kindSql)} AND l.target_id = ANY({Bind(value.Excluded.ToArray())}))");
+                where.Add($"NOT EXISTS (SELECT 1 FROM record_links l WHERE {VisibleLink(kindSql)} AND {Targets(Bind(value.Excluded.ToArray()))})");
             }
         }
         if (filter.ReleasedFrom is { } releasedFrom)

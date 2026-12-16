@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, PenLine, Plus, Trash2, X } from 'lucide-react';
 import {
   useActiveProfile,
+  useRecord,
   type ProposalItem,
   type ProposedVersionInput,
   type RecordType,
@@ -109,6 +110,7 @@ export function RecordForm({
       items={items}
       error={errors[field.name]}
       onValue={(value) => setDocumentField(field.name, value)}
+      onField={setDocumentField}
       nameOf={nameOf}
       onRemember={onRemember}
       onPropose={onPropose}
@@ -225,6 +227,8 @@ interface FieldControlProps {
   items: readonly ProposalItem[];
   error?: string | undefined;
   onValue: (value: unknown) => void;
+  /** Sets another field of the same record, for actions that change two fields at once. */
+  onField?: (field: string, value: unknown) => void;
   nameOf: NameOf;
   onRemember: (id: string, name: string, type: RecordType) => void;
   onPropose?: (type: RecordType, text: string, attach: (ref: string) => void) => void;
@@ -237,7 +241,7 @@ function FieldControl(props: FieldControlProps) {
   switch (field.kind) {
     case 'name': {
       const text = textValue(item.document, field.name);
-      return (
+      const control = (
         <TextField
           id={id}
           label={field.label}
@@ -248,6 +252,20 @@ function FieldControl(props: FieldControlProps) {
           autoComplete="off"
           required
         />
+      );
+      const alternatives = alternativesField(item.type);
+      return item.action === 'edit' && alternatives && props.onField ? (
+        <div className="stack">
+          {control}
+          <KeepPreviousName
+            item={item}
+            field={field.name}
+            alternatives={alternatives}
+            onField={props.onField}
+          />
+        </div>
+      ) : (
+        control
       );
     }
     case 'text': {
@@ -318,6 +336,55 @@ function FieldControl(props: FieldControlProps) {
     case 'credits':
       return <CreditsField {...props} id={id} />;
   }
+}
+
+/** The alternative names field of a type, if it has one. */
+function alternativesField(type: RecordType): 'alternativeTitles' | 'alternativeNames' | null {
+  if (type === 'video') return 'alternativeTitles';
+  return type === 'person' || type === 'studio' ? 'alternativeNames' : null;
+}
+
+/**
+ * After a change of the primary name of a published record, offers to keep the published name as an alternative,
+ * so search still finds the record by it (vision: field validation and duplicate prevention).
+ */
+function KeepPreviousName({
+  item,
+  field,
+  alternatives,
+  onField,
+}: {
+  item: ProposalItem;
+  field: string;
+  alternatives: 'alternativeTitles' | 'alternativeNames';
+  onField: (field: string, value: unknown) => void;
+}) {
+  const published = useRecord(item.ref).data;
+  const previous = published ? textValue(published.document, field).trim() : '';
+  const current = textValue(item.document, field).trim();
+  const kept = listValue(item.document, alternatives);
+  const caseKey = (value: string) => value.trim().toLocaleLowerCase();
+  if (
+    !previous ||
+    caseKey(previous) === caseKey(current) ||
+    kept.some((value) => caseKey(value) === caseKey(previous)) ||
+    kept.length >= MAX_ALTERNATIVES
+  ) {
+    return null;
+  }
+  const noun = alternatives === 'alternativeTitles' ? 'alternative title' : 'alternative name';
+  return (
+    <div className="row">
+      <Button
+        size="small"
+        variant="quiet"
+        icon={<Plus />}
+        onClick={() => onField(alternatives, [...kept, previous])}
+      >
+        Keep “{previous}” as an {noun}
+      </Button>
+    </div>
+  );
 }
 
 function NameListField({ field, item, error, onValue, id }: FieldControlProps & { id: string }) {

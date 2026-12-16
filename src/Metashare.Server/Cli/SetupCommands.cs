@@ -72,7 +72,10 @@ public static class SetupCommands
             Description = "A JSON file with the same fields as the web wizard: setupCode, shareName, administrator "
                 + "{ username, password, email }, settings { registration, defaultRole, emailPolicy, invitationValidityDays, "
                 + "smtp { host, port, security, username, password, senderAddress }, minimumConfirmations, auditRetentionDays, "
-                + "artworkEnabled }. Use - for standard input.",
+                + "artworkEnabled, directPublication, automaticApprovalEnabled, automaticApprovalHours, "
+                + "automaticApprovalWithPotentialDuplicates, correctionReminderHours, correctionCloseHours, "
+                + "dailyApiLimits { reader, contributor, trusted_contributor, moderator, administrator } }. "
+                + "Use - for standard input.",
         };
         var codeFile = new Option<string?>("--setup-code-file") { Description = "A file containing the setup code. Use - for standard input." };
         var shareName = new Option<string?>("--share-name") { Description = "The share's name, 1 to 100 characters." };

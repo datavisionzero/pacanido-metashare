@@ -6,7 +6,7 @@
 
 ## Context
 
-Record [0002](0002-record-documents-and-index-tables.md) fixes the record model. Implementing the M1 catalog, [contributions](../../Vision.md#contributing-changes), [review](../../Vision.md#reviewing-submissions), and the [Metadata Source API](../../Vision.md#connecting-a-library) needed further choices that later milestones build on.
+Record [0002](0002-record-documents-and-index-tables.md) fixes the record model. Implementing the M1 catalog, [contributions](../../Vision.md#contributing-and-reviewing), [review](../../Vision.md#contributing-and-reviewing), and the [Metadata Source API](../../Vision.md#connecting-a-library) needed further choices that later milestones build on.
 
 ## Decision
 

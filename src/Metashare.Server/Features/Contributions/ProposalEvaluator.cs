@@ -530,11 +530,14 @@ public sealed class ProposalEvaluator(
                 errors.Add(new PreviewIssue("length", $"Use at most {CatalogLimits.ExplanationMaxLength:N0} characters for the explanation.", item.Ref, "explanation"));
             }
 
-            // The share's minimum requirements: complete for a new record; for an edit, met requirements stay met.
+            // The share's minimum requirements: complete for a new record and for a reactivated one, which must meet the
+            // requirements in force now (vision: reactivation requires all current minimum fields and relationships);
+            // for an edit, met requirements stay met.
             var proposed = result.Document.ToJson();
-            if (item.Action == ProposalAction.Create)
+            if (item.Action is ProposalAction.Create or ProposalAction.Reactivate)
             {
-                errors.AddRange(rules.Requirements.Missing(item.Type, proposed).Select(m => new PreviewIssue(m.Code, m.Message, item.Ref, m.Field)));
+                var message = item.Action == ProposalAction.Reactivate ? "The share now requires this field. Add it to reactivate the record." : null;
+                errors.AddRange(rules.Requirements.Missing(item.Type, proposed).Select(m => new PreviewIssue(m.Code, message ?? m.Message, item.Ref, m.Field)));
             }
             else if (current is not null)
             {

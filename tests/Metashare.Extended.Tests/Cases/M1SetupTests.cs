@@ -200,6 +200,61 @@ public sealed class M1SetupTests(PostgresFixture postgres)
             SetupBody(TestShare.DefaultSetupCode, "late"), HttpStatusCode.Conflict)).Code);
     }
 
+    [Fact]
+    [Trait("Case", "M1-07")]
+    public async Task Both_setup_paths_offer_the_moderation_rules_and_daily_api_limits_with_the_same_validation()
+    {
+        await using var guided = await TestShare.StartAsync(postgres);
+        await using var unattended = await TestShare.StartAsync(postgres);
+        var browser = guided.NewMember();
+
+        // A reminder that would come after closure is refused on both paths and names the field the operator filled in.
+        var late = new { correctionReminderHours = 48, correctionCloseHours = 24 };
+        var refused = await browser.FailAsync(HttpMethod.Post, "/api/web/setup",
+            SetupBody(TestShare.DefaultSetupCode, settings: late), HttpStatusCode.UnprocessableEntity);
+        Assert.Contains(refused.Fields!, f => f is { Field: "settings.correctionReminderHours", Code: "reminder_after_closure" });
+        var refusedCli = await RunSetupInitAsync(unattended, TestShare.DefaultSetupCode, settings: late);
+        Assert.Equal(2, refusedCli.ExitCode);
+        Assert.Contains("settings.correctionReminderHours", refusedCli.Out, StringComparison.Ordinal);
+        var badLimit = new { dailyApiLimits = new { reader = -1 } };
+        Assert.Contains((await browser.FailAsync(HttpMethod.Post, "/api/web/setup",
+            SetupBody(TestShare.DefaultSetupCode, settings: badLimit), HttpStatusCode.UnprocessableEntity)).Fields!,
+            f => f is { Field: "settings.dailyApiLimits.reader", Code: "out_of_range" });
+        Assert.Equal(2, (await RunSetupInitAsync(unattended, TestShare.DefaultSetupCode, settings: badLimit)).ExitCode);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(guided.Database, "SELECT count(*) FROM members"));
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(unattended.Database, "SELECT count(*) FROM members"));
+
+        // The same choices through both paths give the same settings.
+        var chosen = new
+        {
+            minimumConfirmations = 2,
+            directPublication = false,
+            automaticApprovalEnabled = true,
+            automaticApprovalHours = 72,
+            correctionReminderHours = 12,
+            correctionCloseHours = 96,
+            dailyApiLimits = new { reader = 1000, moderator = 0 },
+        };
+        using (var response = await browser.SendAsync(HttpMethod.Post, "/api/web/setup", SetupBody(TestShare.DefaultSetupCode, settings: chosen)))
+        {
+            await MemberClient.Expect(response, HttpStatusCode.Created);
+        }
+        Assert.Equal(0, (await RunSetupInitAsync(unattended, TestShare.DefaultSetupCode, settings: chosen)).ExitCode);
+
+        const string settingsQuery = "SELECT key || '=' || value::text FROM share_settings WHERE key LIKE 'review.%' OR key LIKE 'api.%' OR key LIKE 'contributions.%' OR key LIKE 'matches.%' ORDER BY 1";
+        var guidedSettings = await DatabaseSnapshot.TakeAsync(guided.Database, settingsQuery);
+        Assert.Equal(guidedSettings, await DatabaseSnapshot.TakeAsync(unattended.Database, settingsQuery));
+        Assert.Contains("api.daily_limit.reader=1000", guidedSettings);
+        Assert.Contains("api.daily_limit.moderator=0", guidedSettings);
+        Assert.Contains("api.daily_limit.contributor=10000", guidedSettings);
+        Assert.Contains("contributions.direct_publication=false", guidedSettings);
+        Assert.Contains("review.automatic_approval.enabled=true", guidedSettings);
+        Assert.Contains("review.automatic_approval.hours=72", guidedSettings);
+        Assert.Contains("review.corrections.reminder_hours=12", guidedSettings);
+        Assert.Contains("review.corrections.close_hours=96", guidedSettings);
+        Assert.Contains("matches.minimum_confirmations=2", guidedSettings);
+    }
+
     private static async Task<ReadinessDto> ReadinessAsync(MemberClient client) =>
         (await (await client.Http.GetAsync("/readyz")).Content.ReadFromJsonAsync<ReadinessDto>(MemberClient.Json))!;
 
@@ -207,7 +262,7 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT value::text FROM share_settings WHERE key = '{key}'");
 
     /// <summary>Runs `setup init` with the settings in a file, the code in another file, and the password on standard input.</summary>
-    private static async Task<CliRun> RunSetupInitAsync(TestShare share, string code, string username = ShareScenario.AdministratorName)
+    private static async Task<CliRun> RunSetupInitAsync(TestShare share, string code, string username = ShareScenario.AdministratorName, object? settings = null)
     {
         var directory = Directory.CreateTempSubdirectory("metashare-setup-");
         try
@@ -218,7 +273,8 @@ public sealed class M1SetupTests(PostgresFixture postgres)
             {
                 shareName = ShareScenario.ShareName,
                 administrator = new { username, email = "founder@example.org" },
-            }));
+                settings,
+            }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }));
             await File.WriteAllTextAsync(codeFile, code + "\n");
             return await share.RunCliAsync(
                 ["setup", "init", "--input", input, "--setup-code-file", codeFile, "--admin-password-file", "-", "--json"],

@@ -105,6 +105,33 @@ describe('browse', () => {
     );
   });
 
+  it('lets a category filter include its child categories and says so in the summary', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+      'GET /api/web/records/c-1': json(200, {
+        id: 'c-1',
+        type: 'category',
+        revision: 1,
+        document: { name: 'Music' },
+      }),
+    });
+    renderApp('/browse/videos?category=c-1&categoryChildren=true');
+
+    expect(
+      await screen.findByText('Category (with child categories): Music', { exact: false }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.path === '/api/web/catalog/videos' &&
+            new URLSearchParams(call.query).get('categoryChildren') === 'true',
+        ),
+      ).toBe(true),
+    );
+  });
+
   it('sends the server sort values and offers best match only while searching', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
@@ -440,6 +467,30 @@ describe('add version', () => {
     expect(await screen.findByText('The version was added and is published.')).toBeInTheDocument();
     const post = calls.find((call) => call.method === 'POST');
     expect(post?.body).toEqual({ oshash: '0123456789abcdef', label: '1080p' });
+  });
+
+  it('opens the published Contribution Guidelines in a new tab, so the dialog keeps its input', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/records/v-1': json(200, record({ versions: [] })),
+      'GET /api/web/documents': json(200, {
+        items: [
+          {
+            kind: 'contribution_guidelines',
+            title: 'Contribution Guidelines',
+            revision: 1,
+            publishedAt: '2026-01-01T00:00:00Z',
+            requiredForRegistration: false,
+          },
+        ],
+      }),
+    });
+    renderApp('/videos/v-1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add first version' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a file version' });
+    const link = await within(dialog).findByRole('link', { name: /Contribution Guidelines/ });
+    expect(link).toHaveAttribute('href', '/help/documents/contribution_guidelines');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('rejects a value that is not an OSHash before sending it', async () => {

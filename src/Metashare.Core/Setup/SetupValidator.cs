@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Metashare.Core.Accounts;
 using Metashare.Core.Errors;
+using Metashare.Core.Members;
 using Metashare.Core.Settings;
 
 namespace Metashare.Core.Setup;
@@ -18,7 +19,11 @@ public sealed record SetupRequest
     /// <summary>
     /// Optional settings: <c>registration</c>, <c>defaultRole</c>, <c>emailPolicy</c>, <c>invitationValidityDays</c>,
     /// <c>smtp</c> (<c>host</c>, <c>port</c>, <c>security</c>, <c>username</c>, <c>password</c>, <c>senderAddress</c>),
-    /// <c>minimumConfirmations</c>, <c>auditRetentionDays</c>, and <c>artworkEnabled</c>.
+    /// <c>minimumConfirmations</c>, <c>auditRetentionDays</c>, <c>artworkEnabled</c>, the moderation rules
+    /// <c>directPublication</c>, <c>automaticApprovalEnabled</c>, <c>automaticApprovalHours</c>,
+    /// <c>automaticApprovalWithPotentialDuplicates</c>, <c>correctionReminderHours</c>, and <c>correctionCloseHours</c>,
+    /// and <c>dailyApiLimits</c> (an object with one request count per role: <c>reader</c>, <c>contributor</c>,
+    /// <c>trusted_contributor</c>, <c>moderator</c>, <c>administrator</c>).
     /// </summary>
     public JsonObject? Settings { get; init; }
 }
@@ -179,6 +184,34 @@ public static class SetupValidator
                 case "auditRetentionDays":
                     SetInteger(value, field, ShareSettings.AuditRetentionDays, settings, errors);
                     break;
+                case "directPublication":
+                    SetBoolean(value, field, ShareSettings.DirectPublicationForTrustedRoles, settings, errors);
+                    break;
+                case "automaticApprovalEnabled":
+                    SetBoolean(value, field, ShareSettings.AutomaticApprovalEnabled, settings, errors);
+                    break;
+                case "automaticApprovalHours":
+                    SetInteger(value, field, ShareSettings.AutomaticApprovalHours, settings, errors);
+                    break;
+                case "automaticApprovalWithPotentialDuplicates":
+                    SetBoolean(value, field, ShareSettings.AutomaticApprovalWithDuplicates, settings, errors);
+                    break;
+                case "correctionReminderHours":
+                    SetInteger(value, field, ShareSettings.CorrectionReminderHours, settings, errors);
+                    break;
+                case "correctionCloseHours":
+                    SetInteger(value, field, ShareSettings.CorrectionCloseHours, settings, errors);
+                    break;
+                case "dailyApiLimits":
+                    if (value is not JsonObject limits)
+                    {
+                        errors.Add(field, "invalid_value", "Give the daily request limits as an object with one number per role.");
+                    }
+                    else
+                    {
+                        ApplyDailyApiLimits(limits, field, settings, errors);
+                    }
+                    break;
                 case "smtp":
                     if (value is not JsonObject smtp)
                     {
@@ -195,6 +228,63 @@ public static class SetupValidator
             }
         }
         return smtpPassword;
+    }
+
+    /// <summary>
+    /// The setup field that carries a setting, so that an error found by a settings rule after validation points at the
+    /// field the operator filled in. Settings setup does not offer keep their key.
+    /// </summary>
+    public static string FieldFor(string settingKey)
+    {
+        if (RequestFields.TryGetValue(settingKey, out var name))
+        {
+            return $"settings.{name}";
+        }
+        foreach (var role in Enum.GetValues<Members.Role>())
+        {
+            if (ShareSettings.DailyApiLimit(role).Key == settingKey)
+            {
+                return $"settings.dailyApiLimits.{role.ToWire()}";
+            }
+        }
+        return $"settings.{settingKey}";
+    }
+
+    private static readonly Dictionary<string, string> RequestFields = new(StringComparer.Ordinal)
+    {
+        [ShareSettings.Registration.Key] = "registration",
+        [ShareSettings.EmailPolicy.Key] = "emailPolicy",
+        [ShareSettings.ArtworkEnabled.Key] = "artworkEnabled",
+        [ShareSettings.DefaultRole.Key] = "defaultRole",
+        [ShareSettings.InvitationValidityDays.Key] = "invitationValidityDays",
+        [ShareSettings.MinimumConfirmations.Key] = "minimumConfirmations",
+        [ShareSettings.AuditRetentionDays.Key] = "auditRetentionDays",
+        [ShareSettings.DirectPublicationForTrustedRoles.Key] = "directPublication",
+        [ShareSettings.AutomaticApprovalEnabled.Key] = "automaticApprovalEnabled",
+        [ShareSettings.AutomaticApprovalHours.Key] = "automaticApprovalHours",
+        [ShareSettings.AutomaticApprovalWithDuplicates.Key] = "automaticApprovalWithPotentialDuplicates",
+        [ShareSettings.CorrectionReminderHours.Key] = "correctionReminderHours",
+        [ShareSettings.CorrectionCloseHours.Key] = "correctionCloseHours",
+        [ShareSettings.SmtpEnabled.Key] = "smtp",
+        [ShareSettings.SmtpHost.Key] = "smtp.host",
+        [ShareSettings.SmtpPort.Key] = "smtp.port",
+        [ShareSettings.SmtpSecurity.Key] = "smtp.security",
+        [ShareSettings.SmtpUsername.Key] = "smtp.username",
+        [ShareSettings.SmtpSender.Key] = "smtp.senderAddress",
+    };
+
+    private static void ApplyDailyApiLimits(JsonObject limits, string prefix, ShareSettingsChanges settings, FieldErrors errors)
+    {
+        foreach (var (name, value) in limits)
+        {
+            var field = $"{prefix}.{name}";
+            if (!Members.Roles.TryParse(name, out var role))
+            {
+                errors.Add(field, "unknown_setting", $"'{name}' is not a role. Use reader, contributor, trusted_contributor, moderator, or administrator.");
+                continue;
+            }
+            SetInteger(value, field, ShareSettings.DailyApiLimit(role), settings, errors);
+        }
     }
 
     private static string? ApplySmtp(JsonObject smtp, string prefix, ShareSettingsChanges settings, FieldErrors errors)
@@ -257,6 +347,18 @@ public static class SetupValidator
         else if (value is not null)
         {
             settings.Set(setting, value);
+        }
+    }
+
+    private static void SetBoolean(JsonNode? node, string field, ShareSetting<bool> setting, ShareSettingsChanges settings, FieldErrors errors)
+    {
+        if (node is not JsonValue v || !v.TryGetValue<bool>(out var flag))
+        {
+            errors.Add(field, "invalid_value", "Use true or false.");
+        }
+        else
+        {
+            settings.Set(setting, flag);
         }
     }
 

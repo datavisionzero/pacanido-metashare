@@ -213,7 +213,7 @@ public sealed class SetupService(
         var check = ShareSettingsRules.Run(rules, ShareSettingsSnapshot.Defaults, proposed, new SettingsEnvironment(environment.Current.ObjectStorageConfigured));
         if (check.Errors.Any)
         {
-            throw MetashareException.Validation([.. check.Errors.Items.Select(e => e with { Field = $"settings.{e.Field}" })]);
+            throw MetashareException.Validation([.. check.Errors.Items.Select(e => e with { Field = SetupValidator.FieldFor(e.Field) })]);
         }
         return check.Warnings;
     }

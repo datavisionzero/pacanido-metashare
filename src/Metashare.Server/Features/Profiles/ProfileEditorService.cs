@@ -503,7 +503,7 @@ public sealed class ProfileEditorService(
         if (definitionChanged && errors.Count == 0)
         {
             warnings.Add(new ProfileNotice("libraries_need_update",
-                "Connected libraries need the new profile file. Members can download it from the profile page and install it in pacanido."));
+                "Connected libraries need the new profile file. Members can download it from API access or Help → Connect pacanido and install it in pacanido."));
         }
         if (current.IsStandard && switches)
         {
