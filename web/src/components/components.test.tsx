@@ -172,6 +172,10 @@ describe('character limits', () => {
     expect(characterCount('e\u0301')).toBe(1);
     expect(characterCount('\u{1F3AC}\u{1F3AC}')).toBe(2);
     expect(characterCount('👩‍👩‍👧')).toBe(1);
+    // A letter under 40 combining marks counts as its code points / 16, like the server, so a database backstop of
+    // 16 code points per character can never refuse what the form allowed.
+    expect(characterCount('e' + '\u0301'.repeat(40))).toBe(3);
+    expect(characterCount('e' + '\u0301'.repeat(15))).toBe(1);
     expect(tooLong(' abc ', 3)).toBeNull();
     expect(tooLong('abcd', 3)).toBe('Use at most 3 characters. This text has 4.');
     expect(lengthErrors({ a: ['ab', 1], b: ['b', 1] })).toEqual({

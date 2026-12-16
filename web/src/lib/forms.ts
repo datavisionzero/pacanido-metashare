@@ -44,6 +44,9 @@ export function withoutKeys<T>(
   return Object.fromEntries(Object.entries(record).filter(([key]) => !drop.has(key)));
 }
 
+/** The most code points one counted character may hold (AccountRules.MaxCodePointsPerCharacter on the server). */
+const MAX_CODE_POINTS_PER_CHARACTER = 16;
+
 const graphemes =
   typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter('en', { granularity: 'grapheme' })
@@ -54,8 +57,13 @@ const graphemes =
  * points. An emoji or a letter with a combining accent counts once.
  */
 export function characterCount(text: string): number {
-  if (!graphemes) return Array.from(text).length;
-  return Array.from(graphemes.segment(text)).length;
+  const codePoints = Array.from(text).length;
+  if (!graphemes) return codePoints;
+  // Like the server: text that stacks more than 16 code points on a character on average counts by code points.
+  return Math.max(
+    Array.from(graphemes.segment(text)).length,
+    Math.ceil(codePoints / MAX_CODE_POINTS_PER_CHARACTER),
+  );
 }
 
 /**

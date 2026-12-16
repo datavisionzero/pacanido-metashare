@@ -88,6 +88,23 @@ public static class AccountRules
 
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
-    /// <summary>Counts user-perceived characters, so accents and emoji count once.</summary>
-    public static int CountCharacters(string value) => new StringInfo(value).LengthInTextElements;
+    /// <summary>
+    /// The most code points one counted character may hold. Database length checks allow this many code points per
+    /// character of the validated limit (migration <c>202612153202</c>), so they stay a backstop and never refuse text that
+    /// validation accepted. Real text stays far below: an emoji family sequence has 7 code points, a letter with
+    /// several accents 3 or 4.
+    /// </summary>
+    public const int MaxCodePointsPerCharacter = 16;
+
+    /// <summary>
+    /// Counts user-perceived characters (text elements), so accents and emoji count once. Every text limit uses it.
+    /// Text that stacks more than <see cref="MaxCodePointsPerCharacter"/> code points on a character on average counts
+    /// as its code points divided by that number instead, so no validated text can exceed a database length check.
+    /// </summary>
+    public static int CountCharacters(string value)
+    {
+        var elements = new StringInfo(value).LengthInTextElements;
+        var codePoints = value.EnumerateRunes().Count();
+        return Math.Max(elements, (codePoints + MaxCodePointsPerCharacter - 1) / MaxCodePointsPerCharacter);
+    }
 }
