@@ -235,6 +235,8 @@ API submissions and web submissions are the same thing: they enter one review qu
 
 Correction deadlines appear in `deadlines.correctionRemindAt` and `correctionCloseAt` once a reviewer requests changes. A reviewer's comments, including comments on a specific record, field, or item, appear with the revision they refer to. Replies go to `POST /submissions/{id}/comments`.
 
+A credited member (an author, reviewer, or commenter) appears as `{ "username": … }`. While the share has community profiles off, the credit also carries the member's current `role`, as the web app shows it.
+
 ## Artwork
 
 When `uploads.artworkEnabled` is true, a client uploads each image with `POST /images?purpose=video|portrait|logo` as the raw request body (`Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif`, at most 20 MB). Metashare applies the orientation, removes all metadata including location, and stores a static WebP within the purpose's bounds without cropping or upscaling. `GET /images/{id}` and `/thumbnail` show the optimized result. The upload is private to the member and held for 24 hours until a draft or proposal references its ID in `imageIds`, `coverImageId`, `portraitImageId`, or `logoImageId`. A video holds at most 20 images, the cover included.

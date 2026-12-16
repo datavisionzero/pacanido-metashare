@@ -8,6 +8,8 @@ import { characterCount, lengthErrors, tooLong } from '../lib/forms';
 import { CopyField } from './CopyField';
 import { ConfirmDialog } from './Dialog';
 import { Menu } from './Menu';
+import { MemberName } from './MemberName';
+import { creditedName } from './creditedName';
 import { Pagination } from './Pagination';
 import { StatusLabel } from './StatusLabel';
 import { MemoryRouter } from 'react-router';
@@ -191,5 +193,20 @@ describe('character limits', () => {
     await user.paste('9012345');
     expect(input).toHaveValue('123456789012345');
     expect(input).toHaveAccessibleDescription('15 of 10 characters. Remove 5 to save.');
+  });
+});
+
+describe('MemberName', () => {
+  it('credits the role next to the username when the server sends it', () => {
+    render(
+      <MemoryRouter>
+        <MemberName member={{ username: 'carla', role: 'trusted_contributor' }} />
+        <MemberName member={{ username: 'dana' }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('carla').parentElement).toHaveTextContent('carlaTrusted Contributor');
+    expect(screen.getByText('dana').parentElement).toHaveTextContent(/^dana$/);
+    expect(creditedName({ username: 'carla', role: 'moderator' })).toBe('carla (Moderator)');
+    expect(creditedName({ username: 'dana', role: null })).toBe('dana');
   });
 });

@@ -19,6 +19,7 @@ import {
   Notice,
   ServiceFailureState,
   useToast,
+  creditedName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
@@ -261,7 +262,7 @@ function StatusNotice({ data }: { data: SubmissionDetail }) {
         return (
           <Notice
             tone="warning"
-            title={`Changes requested${request?.reviewer ? ` by ${request.reviewer.username}` : ''}`}
+            title={`Changes requested${request?.reviewer ? ` by ${creditedName(request.reviewer)}` : ''}`}
           >
             {request && <p className="decision-reason">{request.reason}</p>}
             <p>

@@ -7093,6 +7093,10 @@
         "properties": {
           "username": {
             "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The member's current role. Present only while the share has community profiles off, because the profile page shows the role otherwise."
           }
         },
         "required": [

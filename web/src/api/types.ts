@@ -302,6 +302,8 @@ export interface MemberRef {
   username: string;
   /** The member's current profile picture while profile pictures are on; absent otherwise. */
   pictureImageId?: string | null;
+  /** The member's role while community profiles are off, so credits show it; absent while profiles are on. */
+  role?: Role | null;
 }
 
 export interface RecordView {

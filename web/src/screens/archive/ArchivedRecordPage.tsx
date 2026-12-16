@@ -32,6 +32,7 @@ import {
   TextArea,
   TextField,
   useToast,
+  creditedName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { tooLong } from '../../lib/forms';
@@ -328,7 +329,7 @@ function ArchiveHistoryRow({ entry }: { entry: ArchiveHistoryEntry }) {
           <span>
             {entry.endKind === 'deleted' ? 'Deleted' : 'Reactivated'} on{' '}
             {formatDateTime(entry.endedAt)}
-            {entry.endedBy && ` by ${entry.endedBy.username}`}
+            {entry.endedBy && ` by ${creditedName(entry.endedBy)}`}
           </span>
           {entry.endReason && <span className="text-meta archive-reason">{entry.endReason}</span>}
         </span>

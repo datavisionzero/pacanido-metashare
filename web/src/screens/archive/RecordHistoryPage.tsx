@@ -32,6 +32,7 @@ import {
   Select,
   ServiceFailureState,
   useToast,
+  creditedName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { CORRECTION_FIELD_LABELS, versionFieldText } from '../../lib/versionCorrections';
@@ -245,7 +246,7 @@ function History({ data }: { data: HistoryView }) {
                 <span className="merge-entry-main">
                   <span>
                     {merge.retiredId} merged into this record on {formatDateTime(merge.mergedAt)}
-                    {merge.mergedBy && ` by ${merge.mergedBy.username}`}
+                    {merge.mergedBy && ` by ${creditedName(merge.mergedBy)}`}
                   </span>
                   {merge.reason && <span className="text-meta archive-reason">{merge.reason}</span>}
                 </span>
@@ -324,8 +325,8 @@ function RevisionRow({
 }) {
   const kind = entry.kind ? (KIND_LABELS[entry.kind] ?? entry.kind) : null;
   const who = [
-    entry.author ? `by ${entry.author.username}` : null,
-    entry.reviewer ? `approved by ${entry.reviewer.username}` : null,
+    entry.author ? `by ${creditedName(entry.author)}` : null,
+    entry.reviewer ? `approved by ${creditedName(entry.reviewer)}` : null,
   ]
     .filter(Boolean)
     .join(', ');
