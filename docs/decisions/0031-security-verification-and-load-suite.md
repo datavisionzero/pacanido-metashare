@@ -122,19 +122,20 @@ The ops suite runs setup in containers with only a loopback interface. PostgreSQ
 
 The record of the final run is in the [M6 verification rows](../verification/M6-security-load.rows.md#m6-08). It used 100,000 videos, 180 seconds of traffic, an Apple M6 with 12 cores, and Docker with 12 CPUs. In short:
 
-- 44,101 requests ran, with a mean of 58 and at most 137 in flight. Every response was a success or a deliberate refusal, and every invariant held.
-- Medians were 100 to 350 ms for reads and lookups and 576 ms for approvals. The p99 of every operation was below 2 seconds.
+- 67,538 requests ran, 375 per second, with a mean of 31 and at most 137 in flight. Every response was a success or a deliberate refusal, and every invariant held.
+- Medians were 30 to 200 ms for reads, searches and batch lookups, and 178 ms for approvals. The p99 of every operation was below 600 ms.
+- An earlier run of the same code on a busier host had about twice these latencies.
 
 The measurements changed four things:
 
-- **The connection pool.** The bound above came from the flaky daily-limit test. Under load the server kept the pool full at a mean of 52 connections, and nothing failed.
+- **The connection pool.** The bound above came from the flaky daily-limit test. Under load the server kept the pool full, and nothing failed.
 - **The log check.** The capture used by the other suites holds every entry as text. At this volume it exceeded the largest .NET string. The load test therefore scans each entry as it is written and keeps only counts. It uses the production log levels, so it checks what a share would really write.
 - **Approval cost with near-identical pending titles.** An early run gave hundreds of pending submissions almost the same title. Every approval then rechecked all of them inside its publication transaction (`OpenSubmissionRecheck`). Approvals took a median of 4 seconds and a p95 of 68 seconds, and 9 timed out as 503. The machine was also heavily loaded by other work. Real contributors do not submit hundreds of near-identical names at once, so the test now varies its titles. The cost is noted below as proposed decision 5.
 - **Bot-like test pacing.** Contributors that submitted without pauses hit `too_many_actions` and the limit of 20 open submissions per member, as intended. The test now waits 4 to 10 seconds between submissions. Reviewers reject a submission that lost a hash or lock race instead of retrying it forever.
 
-**Home totals (0027, proposed decision 7).** At rest, 30 calls of the totals with 100,000 videos and 124,000 hashes took a median of 18.5 ms and a p95 of 21.8 ms. Under load, Home had a median of 201 ms, the same range as opening a video (106 ms) or a typo search (118 ms) and well below a title search (346 ms). The totals do not stand out, so the exact query stays and no counter table is introduced.
+**Home totals (0027, proposed decision 7).** At rest, 30 calls of the totals with 100,000 videos and 124,000 hashes took a median of 16.7 ms and a p95 of 20.1 ms. Under load, Home had a median of 105 ms, between opening a video (41 ms) and a title search (200 ms). The totals do not stand out, so the exact query stays and no counter table is introduced.
 
-**Connections above the pool limit.** The sampler counted at most 57 server connections in `pg_stat_activity`, while the pool allows 50. A separate check found a single data source with a maximum pool of 50. In that check, 400 parallel requests never showed more than 50 connections. At the first sample above the limit, 26 connections were active and waiting on `WALWrite`. The likely cause is backends that are still finishing a commit flush after the client released or broke the connection. This is not confirmed. The count stayed well below PostgreSQL's limit of 100, and no request failed for lack of a connection.
+**Connections above the pool limit.** The sampler counted at most 56 server connections in `pg_stat_activity` (57 in the earlier run), while the pool allows 50. A separate check found a single data source with a maximum pool of 50. In that check, 400 parallel requests never showed more than 50 connections. The connection states above the limit differed between runs, so the cause is still open. The count stayed well below PostgreSQL's limit of 100, and no request failed for lack of a connection.
 
 ## Consequences
 
@@ -148,5 +149,5 @@ The measurements changed four things:
 1. **The limit values.** Writes are limited to 60 a minute and 1,000 an hour, lookups to 30 a minute and 600 an hour, and uploads to 60 in 10 minutes. *Assumption:* no person reaches them interactively. A moderator who clears a long queue makes about one decision every few seconds. *Recommendation:* keep them and revisit only if a real moderator reports a refusal.
 2. **No short-interval limit on the bearer APIs.** *Assumption:* the vision's sentence about rapid lookups means the web app, because its daily limit forbids shorter quotas on the APIs. *Recommendation:* keep the daily allowance as the only API limit.
 3. **Single instance.** *Recommendation:* keep the limits in memory while a share runs one application container. Move them to PostgreSQL in the same change that adds multi-instance support.
-4. **No counter table for the Home totals.** This resolves 0027's proposed decision 7. *Recommendation:* keep the exact query, because it takes about 19 ms with 100,000 videos and Home is not slower than the other reads under load.
+4. **No counter table for the Home totals.** This resolves 0027's proposed decision 7. *Recommendation:* keep the exact query, because it takes about 17 ms with 100,000 videos and Home is not slower than the other reads under load.
 5. **Recheck cost inside approvals.** Each publication rechecks every pending submission with a similar name in the same transaction. That keeps the vision's rule that pending work learns of a new publication at once. But the cost grows with the number of similar pending submissions, and approvals of a flooded name hold locks for seconds. *Assumption:* a share does not collect hundreds of pending near-duplicates of one name, because the open-submission limit (20 per member) and duplicate explanations make that unusual. *Recommendation:* keep the recheck in the transaction for this release and cap or defer it only if a real queue shows the pattern.
