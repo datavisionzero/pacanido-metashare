@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { ArrowLeft, FileQuestion } from 'lucide-react';
 import {
   isApiError,
+  useMatchHistory,
   useRecords,
   useReportedMatch,
   useReportedMatches,
@@ -24,6 +25,7 @@ import {
 import { formatCalendarDate, formatCount, formatDateTime } from '../../lib/format';
 import { recordPath, technicalDetails } from '../../lib/records';
 import { DECISIONS } from './hashLabels';
+import { HashDecisionTable } from './HashDecisionTable';
 import { HASH_REPORTS_PATH, hashReportPath } from './hashPaths';
 import { ReportDecisionForm, type DecisionOutcome } from './ReportDecisionForm';
 import './Hashes.css';
@@ -230,6 +232,8 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
         )}
       </section>
 
+      <MatchHistory associationId={data.associationId} />
+
       {open && (
         <ReportDecisionForm
           detail={data}
@@ -241,6 +245,31 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
         />
       )}
     </div>
+  );
+}
+
+/** Earlier decisions on this OSHash, including reassignments and lifted blocks. */
+function MatchHistory({ associationId }: { associationId: number }) {
+  const history = useMatchHistory(associationId);
+  const items = history.data?.items ?? [];
+  return (
+    <section className="stack" aria-labelledby="history-heading">
+      <h2 id="history-heading">History of this OSHash</h2>
+      {history.isPending ? (
+        <LoadingState label="Loading the history" rows={2} />
+      ) : history.isError ? (
+        <ServiceFailureState
+          compact
+          error={history.error}
+          onRetry={() => void history.refetch()}
+          retrying={history.isFetching}
+        />
+      ) : items.length === 0 ? (
+        <p className="text-secondary">No reviewer has decided on this OSHash before.</p>
+      ) : (
+        <HashDecisionTable caption="History of this OSHash" items={items} showHash={false} />
+      )}
+    </section>
   );
 }
 

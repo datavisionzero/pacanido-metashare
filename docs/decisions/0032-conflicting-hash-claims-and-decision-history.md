@@ -50,10 +50,30 @@ The Contribution API runs every write in one transaction with its idempotency re
 
 Every other refusal still leaves no receipt. The contract (still `1.0.0-draft.1`), the guide, the error table, the `MatchReport` schema (`kind`, optional `explanation`), and the worked example `07-matches.json` describe the claim. The changes are listed in the guide's release notes.
 
+### The history of hash decisions is read from the decision rows
+
+Moderators and Administrators open **Review → Hash history** (`GET /api/web/review/hash-history`). Each match's decision screen also shows **History of this OSHash** (`GET /api/web/review/match-reports/{associationId}/history`). Both routes check the reviewer role first. They name a match by association ID, so an OSHash never enters a path, a query string, or a cache key. The page filters the loaded list in the browser.
+
+Every entry states the decision, when it was taken, who took it, the reason, the OSHash, the video and version, and how many reports and claims it closed. `HashDecisionHistory` reads it from the rows the decisions already write, with no new table:
+
+| Entry | Source |
+| --- | --- |
+| `dismissed` | Dismissed `hash_reports`, grouped by association, decision time, reviewer, and reason. |
+| `removed`, `reassigned`, `blocked` | Ended `hash_associations` (`ended_kind`, `ended_at`, `ended_by`, `ended_reason`). These rows come from a decision on reports, the cleanup after misuse, a direct removal, or an approved edit that removed a version. |
+| `released` | An association that archive retention ended, with no reviewer. |
+| `block_lifted` | `hash_blocks.lifted_*`. |
+
+A Block decision ends the association and creates the block in one step, so it is listed once. A block without an association is listed from `hash_blocks`. A reassignment names the video that received the OSHash: the next association of the same hash. The history of one match is the history of its OSHash, so a later reassignment and a lifted block appear beside the original decision.
+
+The list is newest first and holds at most 500 entries. A former member is shown as "A former member". Where no reason was written, such as a version removed through an approved edit, the reason is absent.
+
+**Alternative considered:** a separate append-only `hash_decisions` table written by every decision path. It would have had to be backfilled from the same rows and kept consistent across five write paths. The existing rows already hold every field the vision asks for.
+
 ## Consequences
 
 - Review sees every explicit claim of a published hash without new tables or screens beyond a label. Reporting and claiming share one row per member and match, so a member cannot inflate the count by doing both.
 - `explanation` is nullable now. Code that reads it must handle claims; the server views and the web types mark it optional.
+- The history needs no migration and covers decisions taken before this change. It shows the latest 500 entries and has no paging. Older decisions stay visible in the history of each match.
 - A share that wants to treat claims differently from reports later (for example a separate queue) can filter on `kind` without a migration.
 
 ## Proposed product decisions

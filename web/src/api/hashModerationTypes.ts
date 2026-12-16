@@ -170,6 +170,33 @@ export interface HashBlockList {
   items: HashBlock[];
 }
 
+// ---- History of hash decisions ----
+
+export type HashDecisionKind =
+  'dismissed' | 'removed' | 'reassigned' | 'blocked' | 'block_lifted' | 'released';
+
+/** One decision about an OSHash match: who took it, when, and why. */
+export interface HashDecisionEntry {
+  kind: HashDecisionKind;
+  at: string;
+  /** Absent for a former member and for archive retention. */
+  by?: MemberRef | null;
+  /** Absent where nobody wrote one, such as a version removed through an approved edit. */
+  reason?: string | null;
+  oshash: string;
+  associationId?: number | null;
+  video?: VideoRef | null;
+  versionId?: string | null;
+  /** The video that received the OSHash in a reassignment. */
+  targetVideo?: VideoRef | null;
+  /** Reports and claims the decision closed. */
+  resolvedReports: number;
+}
+
+export interface HashDecisionList {
+  items: HashDecisionEntry[];
+}
+
 // ---- Cleanup after misuse ----
 
 export interface CleanupMember {

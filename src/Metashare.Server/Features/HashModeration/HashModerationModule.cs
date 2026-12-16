@@ -13,6 +13,7 @@ public sealed class HashModerationModule : IFeatureModule
     {
         services.AddScoped<HashGuard>();
         services.AddScoped<ConflictClaims>();
+        services.AddScoped<HashDecisionHistory>();
         services.AddScoped<AssociationLifecycle>();
         services.AddScoped<MatchService>();
         services.AddScoped<HashReviewService>();
@@ -38,8 +39,12 @@ public sealed class HashModerationModule : IFeatureModule
         reports.MapGet("", (RequestActor current, HashReviewService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
         reports.MapGet("/{associationId:long}", (long associationId, RequestActor current, HashReviewService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), associationId, ct));
+        reports.MapGet("/{associationId:long}/history", (long associationId, RequestActor current, HashDecisionHistory service, CancellationToken ct) =>
+            service.ForMatchAsync(current.Require(), associationId, ct));
         reports.MapPost("/{associationId:long}/decide", (long associationId, DecideReportsRequest request, RequestActor current, HashReviewService service, CancellationToken ct) =>
             service.DecideAsync(current.Require(), associationId, request, ct));
+
+        routes.Web.MapGet("/review/hash-history", (RequestActor current, HashDecisionHistory service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
 
         var blocks = routes.Web.MapGroup("/review/hash-blocks");
         blocks.MapGet("", (bool? includeLifted, RequestActor current, HashReviewService service, CancellationToken ct) =>

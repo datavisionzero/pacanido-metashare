@@ -52,6 +52,7 @@ import {
 } from '../screens/community/MessagesPages';
 import { NotificationSettingsPage } from '../screens/community/NotificationSettingsPage';
 import { HashBlocksPage } from '../screens/hashes/HashBlocksPage';
+import { HashHistoryPage } from '../screens/hashes/HashHistoryPage';
 import { MatchCleanupPage } from '../screens/hashes/MatchCleanupPage';
 import { MatchReportPage } from '../screens/hashes/MatchReportPage';
 import { MatchReportsPage } from '../screens/hashes/MatchReportsPage';
@@ -213,6 +214,7 @@ export function SignedInRoutes() {
         <Route path="review/hash-reports" element={moderator(<MatchReportsPage />)} />
         <Route path="review/hash-reports/:associationId" element={moderator(<MatchReportPage />)} />
         <Route path="review/blocked-hashes" element={moderator(<HashBlocksPage />)} />
+        <Route path="review/hash-history" element={moderator(<HashHistoryPage />)} />
         <Route path="review/match-cleanup" element={moderator(<MatchCleanupPage />)} />
         {/* Community content reports: the member's own reports (every role), catalog review, and profile reports. */}
         <Route path="contributions/content-reports" element={<OwnContentReportsPage />} />
