@@ -273,11 +273,20 @@ describe('review page', () => {
       },
       {
         'GET /api/web/catalog/videos': json(200, { items: [], total: 12, page: 1, pageSize: 25 }),
+        'GET /api/web/review/records/st-9/reach': json(200, {
+          id: 'st-9',
+          type: 'studio',
+          videos: 14,
+          listed: 12,
+          notListed: 2,
+          filters: { studio: 'st-9' },
+        }),
       },
     );
+    // The reviewer's count includes the withheld videos that the member list cannot show.
     const usage = await screen.findByText(/Used by/);
     expect(usage).toHaveTextContent(
-      'Used by 12 published videos. Approving the change applies it to all of them.',
+      'Used by 14 published videos. Approving the change applies it to all of them. 2 of them are withheld from members, so the list leaves them out.',
     );
     expect(within(usage).getByRole('link', { name: 'Show the videos' })).toHaveAttribute(
       'href',

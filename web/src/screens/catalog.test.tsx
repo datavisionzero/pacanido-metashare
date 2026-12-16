@@ -132,6 +132,37 @@ describe('browse', () => {
     );
   });
 
+  it('lets a person filter include the studios the person owns and says so in the summary', async () => {
+    const calls = mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 1)),
+      'GET /api/web/records/p-1': json(200, {
+        id: 'p-1',
+        type: 'person',
+        revision: 1,
+        document: { name: 'Ada Okoro' },
+      }),
+    });
+    renderApp('/browse/videos?person=p-1&personStudios=true');
+
+    const summary = await screen.findByText('Person (with owned studios): Ada Okoro', {
+      exact: false,
+    });
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.path === '/api/web/catalog/videos' &&
+            new URLSearchParams(call.query).get('personStudios') === 'true',
+        ),
+      ).toBe(true),
+    );
+    // Removing the person removes the option with it.
+    const condition = summary.closest('li') ?? summary.parentElement!;
+    await userEvent.click(within(condition).getByRole('button'));
+    await waitFor(() => expect(testLocation().search).toBe(''));
+  });
+
   it('sends the server sort values and offers best match only while searching', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),

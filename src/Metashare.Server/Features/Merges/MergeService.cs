@@ -281,7 +281,13 @@ public sealed class MergeService(
             }
             errors.AddRange(selfLinks);
         }
-        var plan = DuplicateMerge.Plan(type, survivorId, survivorDocument, retiredId, retiredDocument, choices);
+        // Two uses of one stored file are one picture: the gallery lists it once, and the same cover is no conflict.
+        var uses = ImageIds.Of(type, survivorDocument).Concat(ImageIds.Of(type, retiredDocument)).Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToArray();
+        var imageFiles = uses.Length == 0
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : await db.Set<Images.ImageUseEntity>().AsNoTracking().Where(u => uses.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FileSha256, StringComparer.Ordinal, cancellationToken);
+        var plan = DuplicateMerge.Plan(type, survivorId, survivorDocument, retiredId, retiredDocument, choices, imageFiles);
 
         // File versions: both videos together must stay within the limit, counted under the row locks.
         MergeVersionsView? versionView = null;

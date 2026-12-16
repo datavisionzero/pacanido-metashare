@@ -287,7 +287,11 @@ public sealed class ProfileEditorService(
         var name = body["name"]?.GetValue<string>() ?? draft.Name;
         var description = body.ContainsKey("description") ? body["description"]?.GetValue<string>() : draft.Description;
         var definition = body["definition"]?.ToJsonString() ?? draft.Definition;
-        if (name.Length > 400 || description?.Length > 4000 || Encoding.UTF8.GetByteCount(definition) > 512 * 1024)
+        // A draft may be saved while it is still too long to publish (publication validates the exact limits), but not
+        // without bound. Characters are counted as members see them, like every other text limit.
+        if (AccountRules.CountCharacters(name) > 4 * ProfileRules.NameMaxLength
+            || (description is not null && AccountRules.CountCharacters(description) > 4 * ProfileRules.DescriptionMaxLength)
+            || Encoding.UTF8.GetByteCount(definition) > 512 * 1024)
         {
             throw MetashareException.Validation([new FieldError("definition", "too_large", "This draft is too large to save.")]);
         }

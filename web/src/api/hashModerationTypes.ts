@@ -195,6 +195,17 @@ export interface HashDecisionEntry {
 
 export interface HashDecisionList {
   items: HashDecisionEntry[];
+  /** Every decision that matches the filters; the server pages the list. */
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** A page of the hash history: its position and an optional kind of decision. */
+export interface HashHistoryPageQuery {
+  page?: number;
+  pageSize?: number;
+  kind?: HashDecisionKind | '';
 }
 
 // ---- Cleanup after misuse ----

@@ -44,7 +44,11 @@ public sealed class HashModerationModule : IFeatureModule
         reports.MapPost("/{associationId:long}/decide", (long associationId, DecideReportsRequest request, RequestActor current, HashReviewService service, CancellationToken ct) =>
             service.DecideAsync(current.Require(), associationId, request, ct));
 
-        routes.Web.MapGet("/review/hash-history", (RequestActor current, HashDecisionHistory service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
+        routes.Web.MapGet("/review/hash-history", (int? page, int? pageSize, string? kind, RequestActor current, HashDecisionHistory service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), ct, page, pageSize, kind));
+        // A text filter may hold an OSHash, so it travels in the body and never reaches a URL or a request log.
+        routes.Web.MapPost("/review/hash-history/search", (HashHistoryQuery? query, RequestActor current, HashDecisionHistory service, CancellationToken ct) =>
+            service.SearchAsync(current.Require(), query, ct));
 
         var blocks = routes.Web.MapGroup("/review/hash-blocks");
         blocks.MapGet("", (bool? includeLifted, RequestActor current, HashReviewService service, CancellationToken ct) =>

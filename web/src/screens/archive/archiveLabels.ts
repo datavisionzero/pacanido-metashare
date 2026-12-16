@@ -1,5 +1,5 @@
 import type { ArchiveCause, ArchiveListItem, RecordType } from '../../api';
-import { characterCount } from '../../lib/forms';
+import { tooLong } from '../../lib/forms';
 import { formatDate } from '../../lib/format';
 import { collectionForType, recordPath } from '../../lib/records';
 
@@ -58,8 +58,5 @@ export const REASON_MAX = 2000;
 export function reasonProblem(text: string, missing: string): string | null {
   const trimmed = text.trim();
   if (!trimmed) return missing;
-  if (characterCount(trimmed) > REASON_MAX) {
-    return `Use at most ${REASON_MAX.toLocaleString('en-US')} characters.`;
-  }
-  return null;
+  return tooLong(trimmed, REASON_MAX);
 }

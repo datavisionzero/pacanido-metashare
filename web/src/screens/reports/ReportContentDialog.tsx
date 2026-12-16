@@ -9,7 +9,7 @@ import {
   type RecordType,
 } from '../../api';
 import { Button, Dialog, Notice, Select, TextArea, useToast } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
 import { formatWait } from '../../lib/format';
 import { OWN_CONTENT_REPORTS_PATH, reportFieldLabel, subjectText } from './reportLabels';
 
@@ -104,7 +104,7 @@ function OpenReportDialog({ target, onClose }: { target: ReportTarget; onClose: 
       return;
     }
     if (characterCount(text) > EXPLANATION_MAX) {
-      setError(`Use at most ${EXPLANATION_MAX.toLocaleString('en-US')} characters.`);
+      setError(tooLong(text, EXPLANATION_MAX));
       document.getElementById('content-report-explanation')?.focus();
       return;
     }
@@ -230,7 +230,7 @@ function OpenReportDialog({ target, onClose }: { target: ReportTarget; onClose: 
             setError(null);
           }}
           error={error ?? undefined}
-          maxLength={EXPLANATION_MAX + 200}
+          limit={EXPLANATION_MAX}
           data-autofocus
         />
         {problem && (

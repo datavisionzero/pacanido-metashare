@@ -705,7 +705,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "A conflict with the current state: stale and unresolved revisions, locks, limits, claims, hashes, open requests, or a reused operation ID.",
+            "description": "A conflict with the current state: stale and unresolved revisions, locks, limits, claims, hashes, open requests, or a reused operation ID. A proposal that carries another video's OSHash is `hash_conflict`: the claim is flagged for reviewers and kept with the operation's receipt, so a retry replays the conflict without a second claim.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -764,6 +764,32 @@
                         "limit": "open_submissions",
                         "maximum": 20,
                         "usage": 20
+                      }
+                    }
+                  },
+                  "hash_conflict": {
+                    "value": {
+                      "code": "hash_conflict",
+                      "message": "This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+                      "details": {
+                        "refs": [
+                          "new-video-1"
+                        ],
+                        "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                        "videoId": "exvideo000000002",
+                        "versionId": "exver00002",
+                        "nextStep": "report_match",
+                        "claims": [
+                          {
+                            "ref": "new-video-1",
+                            "field": "versions[0].oshash",
+                            "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                            "videoId": "exvideo000000002",
+                            "versionId": "exver00002",
+                            "nextStep": "report_match"
+                          }
+                        ]
                       }
                     }
                   }
@@ -1787,7 +1813,7 @@
             }
           },
           "409": {
-            "description": "The draft changed, or the proposal conflicts with the current state.",
+            "description": "The draft changed, or the proposal conflicts with the current state. A proposal that carries another video's OSHash is `hash_conflict`: the claim is flagged for reviewers and kept with the operation's receipt, so a retry replays the conflict without a second claim.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -1830,6 +1856,32 @@
                       "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
                       "details": {
                         "currentVersion": 3
+                      }
+                    }
+                  },
+                  "hash_conflict": {
+                    "value": {
+                      "code": "hash_conflict",
+                      "message": "This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+                      "details": {
+                        "refs": [
+                          "new-video-1"
+                        ],
+                        "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                        "videoId": "exvideo000000002",
+                        "versionId": "exver00002",
+                        "nextStep": "report_match",
+                        "claims": [
+                          {
+                            "ref": "new-video-1",
+                            "field": "versions[0].oshash",
+                            "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                            "videoId": "exvideo000000002",
+                            "versionId": "exver00002",
+                            "nextStep": "report_match"
+                          }
+                        ]
                       }
                     }
                   }
@@ -2679,7 +2731,7 @@
             }
           },
           "409": {
-            "description": "The revision is stale and conflicts, the submission is no longer open, or the proposal conflicts with the catalog.",
+            "description": "The revision is stale and conflicts, the submission is no longer open, or the proposal conflicts with the catalog. A proposal that carries another video's OSHash is `hash_conflict`: the claim is flagged for reviewers and kept with the operation's receipt, so a retry replays the conflict without a second claim.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -2718,6 +2770,32 @@
                 "examples": {
                   "stale_revision": {
                     "$ref": "#/components/examples/Stale_revision"
+                  },
+                  "hash_conflict": {
+                    "value": {
+                      "code": "hash_conflict",
+                      "message": "This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+                      "details": {
+                        "refs": [
+                          "new-video-1"
+                        ],
+                        "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                        "videoId": "exvideo000000002",
+                        "versionId": "exver00002",
+                        "nextStep": "report_match",
+                        "claims": [
+                          {
+                            "ref": "new-video-1",
+                            "field": "versions[0].oshash",
+                            "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+                            "videoId": "exvideo000000002",
+                            "versionId": "exver00002",
+                            "nextStep": "report_match"
+                          }
+                        ]
+                      }
+                    }
                   }
                 }
               }
@@ -7538,13 +7616,16 @@
           "recordId": {
             "$ref": "#/components/schemas/RecordId",
             "description": "For `schema_mismatch`, `document_too_large`, and `artwork_too_large`: the published record whose document fails, when it is not a record of the proposal, such as a video that a linked person changes."
+          },
+          "claim": {
+            "$ref": "#/components/schemas/HashClaim"
           }
         },
         "required": [
           "code",
           "message"
         ],
-        "description": "A validation error or warning, located by record reference and field path. Once a proposal has no other problem, the preview also checks the published representation: `schema_mismatch`, `document_too_large`, and `artwork_too_large` issues name the proposal record and field, and `recordId` the published video when the failing document is not a proposal record."
+        "description": "A validation error or warning, located by record reference and field path. A `hash_conflict` error carries the `claim` that Metashare flagged for reviewers. Once a proposal has no other problem, the preview also checks the published representation: `schema_mismatch`, `document_too_large`, and `artwork_too_large` issues name the proposal record and field, and `recordId` the published video when the failing document is not a proposal record."
       },
       "MergeConflict": {
         "type": "object",
@@ -10172,6 +10253,32 @@
           "linkedRecords"
         ],
         "description": "A stored revision of an own submission and what changed since the previous revision."
+      },
+      "HashClaim": {
+        "type": "object",
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member's flagged claim, listed under `GET /match-reports` with `kind: claim`."
+          },
+          "videoId": {
+            "$ref": "#/components/schemas/RecordId"
+          },
+          "versionId": {
+            "$ref": "#/components/schemas/VersionId"
+          },
+          "nextStep": {
+            "type": "string",
+            "enum": [
+              "report_match"
+            ]
+          }
+        },
+        "required": [
+          "reportId"
+        ],
+        "description": "A conflicting OSHash claim flagged for reviewers: the claim, and the published match that holds the hash with `nextStep: report_match`. When the holding video is hidden from members, only `reportId` is present."
       }
     },
     "examples": {

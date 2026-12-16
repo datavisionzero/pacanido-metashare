@@ -1,24 +1,46 @@
-import { useDeferredValue, useState } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { History } from 'lucide-react';
-import { useHashHistory } from '../../api';
+import { useHashHistory, type HashDecisionKind, type HashHistoryFilter } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
-import { EmptyState, LoadingState, ServiceFailureState, TextField } from '../../components';
-import { formatCount } from '../../lib/format';
+import {
+  Button,
+  EmptyState,
+  LoadingState,
+  Pagination,
+  Select,
+  ServiceFailureState,
+  TextField,
+} from '../../components';
+import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import { HashDecisionTable } from './HashDecisionTable';
-import { decisionText } from './hashLabels';
+import { HASH_DECISION_LABEL } from './hashLabels';
 import './Hashes.css';
+
+const KINDS = Object.keys(HASH_DECISION_LABEL) as HashDecisionKind[];
 
 /**
  * Review → Hash history: who dismissed, removed, reassigned, or blocked a match, or lifted a block, when, and why.
- * The filter runs in the browser on the loaded list, so a typed OSHash never reaches a URL or a request.
+ * The server pages the list. A typed filter may be an OSHash, so it is sent in a request body and kept only in this
+ * page's memory: it never reaches a URL, a request log, or a cache key.
  */
 export function HashHistoryPage() {
   useDocumentTitle('Hash history');
-  const history = useHashHistory();
-  const [filter, setFilter] = useState('');
-  const query = useDeferredValue(filter.trim().toLowerCase());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [kind, setKind] = useState<HashDecisionKind | ''>('');
+  const [draft, setDraft] = useState('');
+  const [filter, setFilter] = useState<HashHistoryFilter | null>(null);
+  const history = useHashHistory({ page, pageSize, kind }, filter);
   const items = history.data?.items ?? [];
-  const shown = query ? items.filter((entry) => decisionText(entry).includes(query)) : items;
+  const total = history.data?.total ?? 0;
+  const narrowed = filter !== null || kind !== '';
+
+  const applyFilter = (event: SubmitEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    setFilter(text ? { text, serial: (filter?.serial ?? 0) + 1 } : null);
+    setPage(1);
+  };
 
   return (
     <div className="page">
@@ -30,6 +52,51 @@ export function HashHistoryPage() {
           approved edit all appear here.
         </p>
       </div>
+      <form
+        className="history-filter row"
+        role="search"
+        aria-label="Filter the hash history"
+        onSubmit={applyFilter}
+      >
+        <TextField
+          label="Filter"
+          hint="OSHash, video, member, reason, or decision. The filter never appears in the page address."
+          type="search"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Select
+          label="Decision"
+          value={kind}
+          onChange={(event) => {
+            setKind(event.target.value as HashDecisionKind | '');
+            setPage(1);
+          }}
+          options={[
+            { value: '', label: 'All decisions' },
+            ...KINDS.map((value) => ({ value, label: HASH_DECISION_LABEL[value].label })),
+          ]}
+        />
+        <div className="row">
+          <Button type="submit" variant="secondary">
+            Filter
+          </Button>
+          {filter && (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setDraft('');
+                setFilter(null);
+                setPage(1);
+              }}
+            >
+              Clear filter
+            </Button>
+          )}
+        </div>
+      </form>
       {history.isPending ? (
         <LoadingState label="Loading the hash history" rows={4} />
       ) : history.isError ? (
@@ -39,35 +106,26 @@ export function HashHistoryPage() {
           onRetry={() => void history.refetch()}
           retrying={history.isFetching}
         />
-      ) : items.length === 0 ? (
+      ) : total === 0 && !narrowed ? (
         <EmptyState icon={<History />} title="No decisions yet">
           <p>When a reviewer decides on a reported match or lifts a block, it appears here.</p>
         </EmptyState>
+      ) : total === 0 ? (
+        <p className="text-secondary">No decision matches the filter.</p>
       ) : (
         <>
-          <div className="history-filter" role="search" aria-label="Filter the hash history">
-            <TextField
-              label="Filter"
-              hint="OSHash, video, member, or reason. The filter stays in this browser tab."
-              type="search"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          {shown.length === 0 ? (
-            <p className="text-secondary">No decision matches the filter.</p>
-          ) : (
-            <>
-              {query && (
-                <p className="text-meta" aria-live="polite">
-                  {formatCount(shown.length, 'decision')} of {items.length.toLocaleString('en')}
-                </p>
-              )}
-              <HashDecisionTable caption="Hash history" items={shown} />
-            </>
-          )}
+          <HashDecisionTable caption="Hash history" items={items} />
+          <Pagination
+            label="Decisions"
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </>
       )}
     </div>

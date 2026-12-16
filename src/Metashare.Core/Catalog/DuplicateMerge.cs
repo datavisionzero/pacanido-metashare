@@ -94,10 +94,19 @@ public static class DuplicateMerge
     public const string KeepRequired = "keep_required";
     public const string InvalidChoice = "invalid_choice";
 
+    /// <summary>
+    /// The plan for merging <paramref name="retired"/> into <paramref name="survivor"/>. <paramref name="imageFiles"/>
+    /// gives the stored file of each image use of both records (use ID to file key). Every approved image use has its own
+    /// ID (decision record 0017), so two records that show the same picture hold different IDs for it. A use of the
+    /// retired record whose file the survivor already shows counts as the survivor's use: the gallery lists the picture
+    /// once, and the same cover, portrait, or logo is no conflict.
+    /// </summary>
     public static DuplicateMergePlan Plan(
-        RecordType type, string survivorId, JsonObject survivor, string retiredId, JsonObject retired, DuplicateMergeChoices? choices)
+        RecordType type, string survivorId, JsonObject survivor, string retiredId, JsonObject retired, DuplicateMergeChoices? choices,
+        IReadOnlyDictionary<string, string>? imageFiles = null)
     {
         choices ??= DuplicateMergeChoices.None;
+        retired = SharePictures(type, survivor, retired, imageFiles);
         var issues = new List<DuplicateMergeIssue>();
         var specs = RecordFields.For(type);
         foreach (var (field, side) in choices.Fields ?? new Dictionary<string, string>())
@@ -328,6 +337,60 @@ public static class DuplicateMerge
         return new DuplicateMergeField(spec.Name, status, left?.DeepClone(), right?.DeepClone(), ordered,
             Added: added.Count > 0 ? added : null, Dropped: dropped.Count > 0 ? dropped : null, MaxItems: maximum, KeepRequired: keepRequired);
     }
+
+    /// <summary>
+    /// The retired document with every image use whose stored file the survivor already shows replaced by the
+    /// survivor's use of that file, so the plan treats both as one picture. Uses of other files stay as they are.
+    /// </summary>
+    public static JsonObject SharePictures(RecordType type, JsonObject survivor, JsonObject retired, IReadOnlyDictionary<string, string>? imageFiles)
+    {
+        if (imageFiles is null || imageFiles.Count == 0)
+        {
+            return retired;
+        }
+        var images = RecordFields.For(type).Where(s => s.IsImage).ToList();
+        // The survivor's use per file, in field order: its single images first as the schema lists them, then the gallery.
+        var survivorUse = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var spec in images)
+        {
+            foreach (var use in UsesOf(survivor[spec.Name]))
+            {
+                if (imageFiles.TryGetValue(use, out var file))
+                {
+                    survivorUse.TryAdd(file, use);
+                }
+            }
+        }
+        if (survivorUse.Count == 0)
+        {
+            return retired;
+        }
+        string Shared(string use) =>
+            imageFiles.TryGetValue(use, out var file) && survivorUse.TryGetValue(file, out var kept) ? kept : use;
+        var result = retired.DeepClone().AsObject();
+        foreach (var spec in images)
+        {
+            switch (result[spec.Name])
+            {
+                case JsonArray list:
+                    result[spec.Name] = new JsonArray([.. list.Select(n => Text(n) is { } use ? JsonValue.Create(Shared(use)) : n?.DeepClone())]);
+                    break;
+                case JsonValue value when Text(value) is { } use:
+                    result[spec.Name] = Shared(use);
+                    break;
+                default:
+                    break;
+            }
+        }
+        return result;
+    }
+
+    private static IEnumerable<string> UsesOf(JsonNode? node) => node switch
+    {
+        JsonArray list => list.Select(Text).OfType<string>(),
+        JsonValue when Text(node) is { } use => [use],
+        _ => [],
+    };
 
     /// <summary>The merged document in schema field order, as stored documents are.</summary>
     private static JsonObject Order(RecordType type, JsonObject merged)
