@@ -1,5 +1,6 @@
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
+import { advanceClock } from "../../support/security";
 import {
   addVersion,
   publishVideo,
@@ -8,7 +9,8 @@ import {
 
 // The boundary of 100 file versions in the browser: a file below 131,072 bytes is refused, the 101st addition is
 // refused with the limit message and nothing changes, the page then explains the limit, and confirming an existing
-// match stays possible. The 100 versions are arranged through the web API.
+// match stays possible. The 100 versions are arranged through the web API. One member's rapid web writes are limited
+// to 60 a minute (decision 0031), so the arrangement moves the fixture host's clock past that window as it goes.
 
 const share = useFreshShare();
 const TITLE = "Archive of Encodes";
@@ -21,6 +23,7 @@ test.beforeAll(async () => {
   await admin.dispose();
   const contributor = await share.api("contributor");
   for (let index = 1; index <= 99; index++) {
+    if (index % 50 === 0) await advanceClock(share, 61);
     await addVersion(contributor, videoId, syntheticOshash(), {
       label: `Encode ${index}`,
     });
