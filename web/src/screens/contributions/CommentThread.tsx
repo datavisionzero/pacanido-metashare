@@ -5,6 +5,7 @@ import {
   useAddComment,
   useComments,
   type CommentTarget,
+  type ProposalItem,
   type SubmissionComment,
   type SubmissionRecord,
 } from '../../api';
@@ -20,6 +21,8 @@ import {
 import { formatDateTime } from '../../lib/format';
 import { fieldLabel } from '../../lib/records';
 import { threadEntries } from './commentThreadData';
+import { commentFields, commentItems } from './commentTargets';
+import { describeItem, type NameLookup } from './values';
 import './CommentThread.css';
 
 interface CommentThreadProps {
@@ -37,6 +40,13 @@ interface CommentThreadProps {
    * the comment stays tied to that place in the revision it was written on.
    */
   changedFields?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The records of the current revision. With them a comment can also name any other field the record has a value for
+   * and one item of a collection, such as an image, a credit, or a linked record.
+   */
+  items?: readonly ProposalItem[];
+  /** Names linked records, so item targets read as names. */
+  nameOf?: NameLookup;
 }
 
 const KIND_BADGES: Record<string, { label: string; tone: 'warning' | 'neutral' }> = {
@@ -57,6 +67,8 @@ export function CommentThread({
   canWrite,
   headingId = 'comments-heading',
   changedFields,
+  items,
+  nameOf = () => null,
 }: CommentThreadProps) {
   const comments = useComments(submissionId, asReviewer);
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -93,7 +105,8 @@ export function CommentThread({
           <p className="comment-target text-meta">
             On {recordTitle(comment.target.ref)}
             {comment.target.field && ` · ${fieldLabel(comment.target.field)}`}
-            {comment.target.item && ` · ${comment.target.item}`}
+            {comment.target.item &&
+              ` · ${describeItem(comment.target.field, comment.target.item, nameOf)}`}
           </p>
         )}
         <p className="comment-body">{comment.body}</p>
@@ -169,7 +182,7 @@ export function CommentThread({
           asReviewer={asReviewer}
           label={asReviewer ? 'Comment for the author' : 'Comment for the reviewers'}
           submitLabel="Add comment"
-          targets={changedFields ? { records, changedFields } : undefined}
+          targets={changedFields ? { records, changedFields, items, nameOf } : undefined}
           hint={
             asReviewer
               ? 'The author sees it. A comment leaves the timer and the decision unchanged.'
@@ -194,6 +207,8 @@ interface CommentFormProps {
   targets?: {
     records: readonly SubmissionRecord[];
     changedFields: Readonly<Record<string, readonly string[]>>;
+    items?: readonly ProposalItem[];
+    nameOf?: NameLookup;
   };
 }
 
@@ -214,7 +229,14 @@ function CommentForm({
   const [body, setBody] = useState('');
   const [targetRef, setTargetRef] = useState(WHOLE);
   const [targetField, setTargetField] = useState(WHOLE);
-  const fields = targetRef ? (targets?.changedFields[targetRef] ?? []) : [];
+  const [targetItem, setTargetItem] = useState(WHOLE);
+  const targetRecord = targets?.items?.find((item) => item.ref === targetRef);
+  const fields = targetRef
+    ? commentFields(targetRecord, targets?.changedFields[targetRef] ?? [])
+    : [];
+  const itemOptions = targetField
+    ? commentItems(targetRecord, targetField, targets?.nameOf ?? (() => null))
+    : [];
   const [error, setError] = useState<string | null>(null);
   const id = parentId ? `reply-${parentId}` : `comment-new-${asReviewer ? 'reviewer' : 'author'}`;
 
@@ -227,7 +249,11 @@ function CommentForm({
       return;
     }
     const target: CommentTarget | undefined = targetRef
-      ? { ref: targetRef, ...(targetField ? { field: targetField } : {}) }
+      ? {
+          ref: targetRef,
+          ...(targetField ? { field: targetField } : {}),
+          ...(targetField && targetItem ? { item: targetItem } : {}),
+        }
       : undefined;
     add.mutate(
       { body: text, ...(parentId ? { parentId } : {}), ...(target ? { target } : {}) },
@@ -237,6 +263,7 @@ function CommentForm({
           setError(null);
           setTargetRef(WHOLE);
           setTargetField(WHOLE);
+          setTargetItem(WHOLE);
           onDone?.();
         },
         onError: (failure) => {
@@ -274,6 +301,7 @@ function CommentForm({
             onChange={(event) => {
               setTargetRef(event.target.value);
               setTargetField(WHOLE);
+              setTargetItem(WHOLE);
             }}
           />
           {fields.length > 0 && (
@@ -285,7 +313,19 @@ function CommentForm({
                 { value: WHOLE, label: 'The whole record' },
                 ...fields.map((field) => ({ value: field, label: fieldLabel(field) })),
               ]}
-              onChange={(event) => setTargetField(event.target.value)}
+              onChange={(event) => {
+                setTargetField(event.target.value);
+                setTargetItem(WHOLE);
+              }}
+            />
+          )}
+          {itemOptions.length > 0 && (
+            <Select
+              id={`${id}-item`}
+              label="Item"
+              value={targetItem}
+              options={[{ value: WHOLE, label: 'The whole field' }, ...itemOptions]}
+              onChange={(event) => setTargetItem(event.target.value)}
             />
           )}
         </div>

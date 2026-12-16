@@ -438,3 +438,9 @@
   padding: 0;
   list-style: none;
 }
+
+/* A field with the reviewers' comments about it underneath. */
+.field-with-notes {
+  display: grid;
+  gap: var(--space-1);
+}

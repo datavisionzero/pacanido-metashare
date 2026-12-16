@@ -20,6 +20,7 @@ import {
   EmptyState,
   LoadingState,
   Notice,
+  Pagination,
   Select,
   ServiceFailureState,
   Table,
@@ -32,11 +33,15 @@ import { formatCount, formatDateTime } from '../../lib/format';
 import { COLLECTIONS, reviewPath, typeLabel } from '../../lib/records';
 import {
   DEFAULT_FILTERS,
+  DEFAULT_PAGE_SIZE,
+  QUEUE_PAGE_SIZES,
   filtersFromPreferences,
   preferencesFromFilters,
+  queueQuery,
   viewFromSearch,
   viewToSearch,
   withView,
+  type FlagFilter,
   type QueueFilters,
   type QueueView as QueueViewState,
 } from './queueFilters';
@@ -55,6 +60,41 @@ const SORT_OPTIONS: { value: QueueSort; label: string }[] = [
   { value: 'default', label: 'Manual review first, oldest first' },
   { value: 'submitted_asc', label: 'Oldest first' },
   { value: 'submitted_desc', label: 'Newest first' },
+];
+
+/** Each flag filters both ways: a reviewer can also leave out, for example, every resubmission. */
+const FLAG_FILTERS: {
+  key: 'manualReview' | 'potentialDuplicates' | 'resubmission';
+  label: string;
+  options: { value: FlagFilter; label: string }[];
+}[] = [
+  {
+    key: 'manualReview',
+    label: 'Manual review',
+    options: [
+      { value: 'any', label: 'Any' },
+      { value: 'yes', label: 'Manual review only' },
+      { value: 'no', label: 'No manual review' },
+    ],
+  },
+  {
+    key: 'potentialDuplicates',
+    label: 'Potential duplicates',
+    options: [
+      { value: 'any', label: 'Any' },
+      { value: 'yes', label: 'Potential duplicates only' },
+      { value: 'no', label: 'No potential duplicates' },
+    ],
+  },
+  {
+    key: 'resubmission',
+    label: 'Resubmissions',
+    options: [
+      { value: 'any', label: 'Any' },
+      { value: 'yes', label: 'Resubmissions only' },
+      { value: 'no', label: 'Not resubmissions' },
+    ],
+  },
 ];
 
 const TYPE_OPTIONS = [
@@ -101,17 +141,22 @@ function QueueView({
   const [filters, setFilters] = useState<QueueFilters>(initial.filters);
   const [contributorText, setContributorText] = useState(initial.filters.contributor);
   const [returnedToMe, setReturnedToMe] = useState(initial.returnedToMe);
-  const queue = useReviewQueue(preferencesFromFilters(filters));
-  const view: QueueViewState = { filters, returnedToMe };
+  const [page, setPage] = useState(initial.page ?? 1);
+  const [pageSize, setPageSize] = useState(initial.pageSize ?? DEFAULT_PAGE_SIZE);
+  const view: QueueViewState = { filters, returnedToMe, page, pageSize };
+  const queue = useReviewQueue(queueQuery(view));
   const search = viewToSearch(view);
 
-  // The address keeps the view, so a submission's "Next in queue" and "Back to the queue" use the same filters.
+  // The address keeps the view, so a submission's "Next in queue" and "Back to results" use the same filters.
   useEffect(() => {
     setParams(search, { replace: true });
   }, [search, setParams]);
 
-  const update = (change: Partial<QueueFilters>) =>
+  // A changed filter starts again on the first page.
+  const update = (change: Partial<QueueFilters>) => {
     setFilters((current) => ({ ...current, ...change }));
+    setPage(1);
+  };
   const isDefault = JSON.stringify(filters) === JSON.stringify(DEFAULT_FILTERS) && !returnedToMe;
   const matchesSaved =
     JSON.stringify(preferencesFromFilters(filters)) ===
@@ -123,9 +168,8 @@ function QueueView({
       update({ contributor: contributorText.trim() });
   };
 
-  const items = (queue.data?.items ?? []).filter(
-    (item) => !returnedToMe || item.preferredReviewer?.username === member.username,
-  );
+  const items = queue.data?.items ?? [];
+  const total = queue.data?.total ?? 0;
 
   const columns: Column<ReviewQueueItem>[] = [
     {
@@ -194,7 +238,7 @@ function QueueView({
         <h1>Submissions</h1>
         <p>
           {queue.data
-            ? `${formatCount(items.length, 'submission')} · ${SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ?? ''}`
+            ? `${formatCount(total, 'submission')} · ${SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ?? ''}`
             : 'Proposals waiting for a decision.'}
         </p>
       </div>
@@ -245,26 +289,23 @@ function QueueView({
           value={filters.submittedTo}
           onChange={(event) => update({ submittedTo: event.target.value })}
         />
+        {FLAG_FILTERS.map((flag) => (
+          <Select
+            key={flag.key}
+            label={flag.label}
+            value={filters[flag.key]}
+            options={flag.options}
+            onChange={(event) => update({ [flag.key]: event.target.value as FlagFilter })}
+          />
+        ))}
         <div className="queue-filter-flags">
-          <Checkbox
-            label="Manual review only"
-            checked={filters.manualReview}
-            onChange={(event) => update({ manualReview: event.target.checked })}
-          />
-          <Checkbox
-            label="Potential duplicates only"
-            checked={filters.potentialDuplicates}
-            onChange={(event) => update({ potentialDuplicates: event.target.checked })}
-          />
-          <Checkbox
-            label="Resubmissions only"
-            checked={filters.resubmission}
-            onChange={(event) => update({ resubmission: event.target.checked })}
-          />
           <Checkbox
             label="Returned to me"
             checked={returnedToMe}
-            onChange={(event) => setReturnedToMe(event.target.checked)}
+            onChange={(event) => {
+              setReturnedToMe(event.target.checked);
+              setPage(1);
+            }}
           />
         </div>
         <div className="queue-filter-actions">
@@ -294,6 +335,7 @@ function QueueView({
                 setFilters(DEFAULT_FILTERS);
                 setContributorText('');
                 setReturnedToMe(false);
+                setPage(1);
               }}
             >
               Reset filters
@@ -316,7 +358,7 @@ function QueueView({
             retrying={queue.isFetching}
           />
         )
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && page === 1 ? (
         <EmptyState
           icon={<ListChecks />}
           title={isDefault ? 'No submissions waiting' : 'Nothing matches these filters'}
@@ -328,12 +370,26 @@ function QueueView({
           </p>
         </EmptyState>
       ) : (
-        <Table
-          caption="Submissions waiting for review"
-          columns={columns}
-          rows={items}
-          rowKey={(item) => item.id}
-        />
+        <>
+          <Table
+            caption="Submissions waiting for review"
+            columns={columns}
+            rows={items}
+            rowKey={(item) => item.id}
+          />
+          <Pagination
+            label="Submissions"
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            pageSizes={QUEUE_PAGE_SIZES}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        </>
       )}
     </div>
   );

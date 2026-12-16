@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Combine, Eye, FileQuestion, RefreshCw } from 'lucide-react';
 import {
   isApiError,
+  useComments,
   useReviewQueue,
   useReviewSubmission,
   type ReviewSubmission,
@@ -29,7 +30,12 @@ import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
 import { hasRole } from '../../app/roles';
 import { DecisionPanel, type Decided } from './DecisionPanel';
-import { nextInQueue, preferencesFromFilters, viewFromSearch, withView } from './queueFilters';
+import { nextInQueue, queueQuery, viewFromSearch, withView } from './queueFilters';
+import { RevisionComparisonPanel } from './RevisionComparisonPanel';
+import { QualityMessages } from '../contributions/QualityMessages';
+import { placeNotes } from '../contributions/notePlacement';
+import { TargetNotes } from '../contributions/TargetNotes';
+import { describeItem } from '../contributions/values';
 import { RequestSummary } from './RequestSummary';
 import { requestLink } from '../../lib/actions';
 import { archivePath, mergePath } from '../archive/archiveLabels';
@@ -54,7 +60,7 @@ export function ReviewSubmissionPage() {
           title="This submission is not available"
           actions={
             <ButtonLink to="/review/submissions" variant="secondary">
-              Back to the queue
+              Back to results
             </ButtonLink>
           }
         >
@@ -92,7 +98,8 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
   const [params] = useSearchParams();
   // The queue view the reviewer came from; without one, the saved preferences decide what comes next.
   const view = viewFromSearch(params);
-  const queue = useReviewQueue(view ? preferencesFromFilters(view.filters) : undefined);
+  const queue = useReviewQueue(view ? queueQuery(view) : undefined);
+  const comments = useComments(data.id, true);
   const queuePath = withView('/review/submissions', view);
   const [decided, setDecided] = useState<Decided | null>(null);
   const reviewing = data.status === 'pending' && data.phase !== 'awaiting_corrections';
@@ -103,12 +110,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
     member.username,
   );
 
-  const next = nextInQueue(
-    (queue.data?.items ?? []).filter(
-      (item) => !view?.returnedToMe || item.preferredReviewer?.username === member.username,
-    ),
-    data.id,
-  );
+  const next = nextInQueue(queue.data?.items ?? [], data.id);
   const shownStatus: SubmissionStatus = decided?.status ?? data.status;
   const status = SUBMISSION_STATUS[shownStatus];
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
@@ -136,13 +138,33 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
     ),
   );
   const revisions = data.revisions ?? [];
+  // Targeted comments appear beside the record, field, or item they are about, as well as in the thread.
+  const notes = placeNotes(comments.data?.items ?? [], data.comparison);
+  const renderNote = (ref: string, field: string | null, item: string | null) => {
+    const list =
+      field === null
+        ? notes.forRecord(ref)
+        : item === null
+          ? notes.forField(ref, field)
+          : notes.forItem(ref, field, item);
+    return list.length > 0 ? (
+      <TargetNotes
+        comments={list}
+        currentRevision={data.revision}
+        describeTarget={field === null}
+        itemLabel={(target, key) => describeItem(target, key, nameOf)}
+      />
+    ) : null;
+  };
+  const titleOf = (ref: string) =>
+    data.comparison.find((record) => record.ref === ref)?.title || nameOf(ref);
   const others = presence.others.length > 0 ? presence.others : [];
 
   return (
     <div className="page page-narrow">
       <Link to={queuePath} className="back-link">
         <ArrowLeft aria-hidden="true" />
-        Back to the queue
+        Back to results
       </Link>
       <div className="page-heading">
         <h1>{title}</h1>
@@ -228,6 +250,14 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
         </section>
       )}
 
+      {data.status === 'pending' && (
+        <QualityMessages
+          warnings={data.warnings}
+          improvements={data.improvements}
+          titleOf={titleOf}
+        />
+      )}
+
       <RequestSummary
         records={data.comparison}
         items={items}
@@ -241,7 +271,12 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
       {reactivations.length > 0 && (
         <section className="section-group" aria-labelledby="review-reactivations">
           <h2 id="review-reactivations">Archived records to reactivate</h2>
-          <ProposalComparison records={reactivations} nameOf={nameOf} headingLevel={3} />
+          <ProposalComparison
+            records={reactivations}
+            nameOf={nameOf}
+            headingLevel={3}
+            renderNote={renderNote}
+          />
         </section>
       )}
 
@@ -252,6 +287,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             records={edits}
             nameOf={nameOf}
             headingLevel={3}
+            renderNote={renderNote}
             link={(record) => {
               const target = published.get(record.ref) ?? { type: record.type, id: record.ref };
               return <Link to={recordPath(target.type, target.id)}>Open the published record</Link>;
@@ -271,6 +307,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             records={creates}
             nameOf={nameOf}
             headingLevel={3}
+            renderNote={renderNote}
             link={(record) => {
               const target = published.get(record.ref);
               return target && shownStatus === 'approved' ? (
@@ -297,17 +334,12 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
       )}
 
       {revisions.length > 1 && (
-        <section className="stack" aria-labelledby="review-revisions">
-          <h2 id="review-revisions">Revisions</h2>
-          <ol className="revision-list">
-            {revisions.map((revision) => (
-              <li key={revision.revision}>
-                Revision {revision.revision} · {formatDateTime(revision.createdAt)}
-                {revision.revision === data.revision && ' · current, shown above'}
-              </li>
-            ))}
-          </ol>
-        </section>
+        <RevisionComparisonPanel
+          key={data.revision}
+          submissionId={data.id}
+          revisions={revisions}
+          currentRevision={data.revision}
+        />
       )}
 
       <CommentThread
@@ -315,6 +347,8 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
         asReviewer
         currentRevision={data.revision}
         records={data.records}
+        items={items}
+        nameOf={nameOf}
         canWrite={data.status === 'pending' && !decided}
         changedFields={Object.fromEntries(
           data.comparison.map((record) => [
@@ -337,7 +371,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
               </ButtonLink>
             )}
             <ButtonLink to={queuePath} variant="secondary">
-              Back to the queue
+              Back to results
             </ButtonLink>
           </div>
         </div>

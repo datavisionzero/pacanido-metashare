@@ -8,6 +8,7 @@ import type {
   MemberRef,
   NotificationPage,
   QueuePreferences,
+  QueueQuery,
   SubmissionComment,
   UnreadCount,
   AddVersionRequest,
@@ -33,6 +34,7 @@ import type {
   RejectResult,
   ReviewQueue,
   ReviewSubmission,
+  SubmissionRevisionComparison,
   Submission,
   SubmissionDetail,
   SubmissionList,
@@ -172,7 +174,7 @@ export const api = {
     ),
 
   /** Without filters the server applies the reviewer's saved preferences. */
-  getReviewQueue: (query: QueuePreferences = {}, signal?: AbortSignal) =>
+  getReviewQueue: (query: QueueQuery = {}, signal?: AbortSignal) =>
     apiRequest<ReviewQueue>('GET', queuePath(query), { signal }),
   getQueuePreferences: (signal?: AbortSignal) =>
     apiRequest<QueuePreferences>('GET', paths.reviewPreferences, { signal }),
@@ -211,6 +213,13 @@ export const api = {
   markAllNotificationsRead: () => apiRequest<UnreadCount>('POST', paths.notificationsReadAll),
   getReviewSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<ReviewSubmission>('GET', paths.reviewSubmission(id), { signal }),
+  /** What changed between two revisions; `from` must be earlier than `to`. */
+  getSubmissionRevisionComparison: (id: string, from: number, to: number, signal?: AbortSignal) =>
+    apiRequest<SubmissionRevisionComparison>(
+      'GET',
+      withQuery(paths.reviewRevisionCompare(id), { from, to }),
+      { signal },
+    ),
   approveSubmission: (id: string, revision: number, comment?: string) =>
     apiRequest<ApproveResult>('POST', paths.reviewApprove(id), {
       body: { revision, ...(comment ? { comment } : {}) },
@@ -220,7 +229,7 @@ export const api = {
 };
 
 /** The queue path with the filters as query parameters. Absent and null values are left out. */
-export function queuePath(query: QueuePreferences): string {
+export function queuePath(query: QueueQuery): string {
   const flag = (value: boolean | null | undefined) =>
     value === true ? 'true' : value === false ? 'false' : undefined;
   return withQuery(paths.reviewSubmissions, {
@@ -233,6 +242,9 @@ export function queuePath(query: QueuePreferences): string {
     resubmission: flag(query.resubmission),
     manualReview: flag(query.manualReview),
     phase: query.phase,
+    returnedToMe: flag(query.returnedToMe),
+    page: query.page,
+    pageSize: query.pageSize,
   });
 }
 

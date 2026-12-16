@@ -7,6 +7,7 @@ import { useShare } from '../../app/useSession';
 import { listImageOf } from '../../lib/artwork';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { documentTitle, recordPath, type CollectionInfo } from '../../lib/records';
+import { missingText } from './missing';
 
 /** Where "Back to results" on the record page returns to. */
 export interface ReturnState {
@@ -22,6 +23,11 @@ export interface RestoreState {
 function Matched({ name }: { name?: string | null }) {
   if (!name) return null;
   return <span className="list-matched text-meta">Matches “{name}”</span>;
+}
+
+function Missing({ fields }: { fields?: readonly string[] | null }) {
+  const text = missingText(fields);
+  return text ? <span className="list-missing text-meta">{text}</span> : null;
 }
 
 function StudioLinks({ video }: { video: VideoSummary }) {
@@ -68,6 +74,7 @@ export function VideoTable({
               {video.title}
             </Link>
             <Matched name={video.matchedName} />
+            <Missing fields={video.missing} />
             {video.studios.length > 0 && (
               <span className="cell-phone-only text-meta">
                 {video.studios.map((studio) => studio.name).join(', ')}
@@ -129,6 +136,7 @@ export function VideoGrid({ videos, from }: { videos: readonly VideoSummary[]; f
           imageUrl={video.coverImageId ? imagePaths.thumbnail(video.coverImageId) : null}
           meta={[
             video.matchedName ? `Matches “${video.matchedName}”` : null,
+            missingText(video.missing),
             video.studios.map((studio) => studio.name).join(', '),
             video.publishedOn ? formatCalendarDate(video.publishedOn) : null,
           ]}
@@ -170,7 +178,12 @@ export function NamedTable({
             {item.name}
           </Link>
         );
-        const matched = <Matched name={item.matchedName} />;
+        const matched = (
+          <>
+            <Matched name={item.matchedName} />
+            <Missing fields={item.missing} />
+          </>
+        );
         return image ? (
           <span className="list-title-with-image">
             <ListThumbnail id={image.id} ratio={image.ratio} width={image.ratio < 1 ? 36 : 44} />
@@ -247,7 +260,10 @@ export function NamedGrid({
                 <Building2 aria-hidden="true" className="record-card-placeholder" />
               )
             }
-            meta={[item.matchedName ? `Matches “${item.matchedName}”` : null]}
+            meta={[
+              item.matchedName ? `Matches “${item.matchedName}”` : null,
+              missingText(item.missing),
+            ]}
           />
         );
       })}

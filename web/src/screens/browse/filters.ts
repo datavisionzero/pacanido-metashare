@@ -1,4 +1,5 @@
 import type { CatalogCollection, RecordType, SavedSearch } from '../../api';
+import { COLLECTIONS } from '../../lib/records';
 
 // The filters of a catalog list as they appear in the page address and in requests (decision record 0025). The
 // page address uses the API's parameter names, so a link or a saved search reproduces the list exactly. Paging,
@@ -162,19 +163,26 @@ export interface BuiltInView {
   artworkOnly?: boolean;
 }
 
+/**
+ * Every record type has a view of its recently added records and of its incomplete records: those that lack a field
+ * the share requires (decision record 0025: without share requirements only videos without an OSHash are incomplete).
+ * Videos and people add shortcuts to common gaps. The video views keep their short keys, which the home page uses.
+ */
 export const BUILT_IN_VIEWS: readonly BuiltInView[] = [
-  {
-    key: 'recent',
-    label: 'Recently added videos',
-    collection: 'videos',
-    params: { sort: 'recent' },
-  },
-  {
-    key: 'incomplete',
-    label: 'Incomplete videos',
-    collection: 'videos',
-    params: { incomplete: 'true' },
-  },
+  ...COLLECTIONS.flatMap((collection): BuiltInView[] => [
+    {
+      key: collection.id === 'videos' ? 'recent' : `${collection.id}-recent`,
+      label: `Recently added ${collection.label.toLowerCase()}`,
+      collection: collection.id,
+      params: { sort: 'recent' },
+    },
+    {
+      key: collection.id === 'videos' ? 'incomplete' : `${collection.id}-incomplete`,
+      label: `Incomplete ${collection.label.toLowerCase()}`,
+      collection: collection.id,
+      params: { incomplete: 'true' },
+    },
+  ]),
   {
     key: 'no-oshash',
     label: 'Videos without an OSHash',
@@ -202,6 +210,13 @@ export const BUILT_IN_VIEWS: readonly BuiltInView[] = [
     artworkOnly: true,
   },
 ];
+
+/** The built-in views of one collection, as the browse page's Views menu lists them. */
+export function viewsOf(collection: CatalogCollection, artworkEnabled: boolean): BuiltInView[] {
+  return BUILT_IN_VIEWS.filter(
+    (view) => view.collection === collection && (!view.artworkOnly || artworkEnabled),
+  );
+}
 
 /** The address of a saved search: its parameters plus its ID, which marks it as open. */
 export function savedSearchPath(search: SavedSearch): string {

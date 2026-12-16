@@ -6,6 +6,7 @@ import type {
   ApproveResult,
   DecisionResult,
   QueuePreferences,
+  QueueQuery,
   RejectResult,
 } from './types';
 
@@ -13,7 +14,7 @@ import type {
  * The shared queue with the given filters. Without filters the server applies the reviewer's saved preferences and
  * reports them as `applied`.
  */
-export function useReviewQueue(query: QueuePreferences = {}) {
+export function useReviewQueue(query: QueueQuery = {}) {
   return useQuery({
     queryKey: queryKeys.reviewQueueList(query),
     queryFn: ({ signal }) => api.getReviewQueue(query, signal),
@@ -125,5 +126,20 @@ export function useAddComment(id: string, asReviewer: boolean) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.comments(id, asReviewer) });
     },
+  });
+}
+
+/** What changed between two revisions of a submission, for reviewers. Stored revisions never change. */
+export function useSubmissionRevisionComparison(
+  id: string,
+  from: number,
+  to: number,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.reviewRevisionCompare(id, from, to),
+    queryFn: ({ signal }) => api.getSubmissionRevisionComparison(id, from, to, signal),
+    enabled: enabled && from >= 1 && from < to,
+    staleTime: Infinity,
   });
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Badge, StatusLabel, type ChangeKind } from './StatusLabel';
 import './Comparison.css';
 
@@ -66,6 +66,11 @@ interface ComparisonProps {
     side: 'before' | 'after',
     other: unknown,
   ) => ReactNode | null;
+  /**
+   * Renders notes beside a place of the comparison, for example targeted review comments: with `field` null for the
+   * whole record, with `item` null for a field, and with both for one item of a collection.
+   */
+  renderNote?: (ref: string, field: string | null, item: string | null) => ReactNode;
 }
 
 /**
@@ -81,6 +86,7 @@ export function Comparison({
   renderExtra,
   headingLevel = 2,
   renderValue,
+  renderNote,
 }: ComparisonProps) {
   const Heading = `h${headingLevel}` as const;
   return (
@@ -96,6 +102,7 @@ export function Comparison({
               <Heading className="comparison-title">{record.title}</Heading>
               {record.link && <span className="comparison-link">{record.link}</span>}
             </div>
+            {renderNote?.(record.ref, null, null)}
             {record.changes.length === 0 ? (
               <p className="text-secondary">No changes to the published values.</p>
             ) : (
@@ -142,10 +149,24 @@ export function Comparison({
                               items={change.items}
                               formatItem={formatItem}
                               formatValue={formatValue}
+                              renderNote={
+                                renderNote
+                                  ? (key) => renderNote(record.ref, change.field, key)
+                                  : undefined
+                              }
                             />
                           ) : (
                             <Value text={formatValue(change.field, change.after)} />
                           )}
+                          {renderNote?.(record.ref, change.field, null)}
+                          {/* A new record lists its items as one value; notes on one item follow it. */}
+                          {renderNote &&
+                            isNew &&
+                            change.items?.map((item) => (
+                              <Fragment key={item.key}>
+                                {renderNote(record.ref, change.field, item.key)}
+                              </Fragment>
+                            ))}
                         </td>
                       </tr>
                     );
@@ -168,11 +189,13 @@ function ItemChanges({
   items,
   formatItem,
   formatValue,
+  renderNote,
 }: {
   field: string;
   items: readonly ComparisonItemChange[];
   formatItem?: (field: string, key: string, value: unknown) => string;
   formatValue: (field: string, value: unknown) => string;
+  renderNote?: (key: string) => ReactNode;
 }) {
   return (
     <ul className="comparison-items">
@@ -187,6 +210,7 @@ function ItemChanges({
                 ? `${formatValue(field, item.before)} → ${formatValue(field, item.after)}`
                 : name}
             </span>
+            {renderNote?.(item.key)}
           </li>
         );
       })}

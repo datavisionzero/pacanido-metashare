@@ -23,7 +23,7 @@ import {
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { itemTitle } from '../../lib/proposal';
-import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
+import { documentTitle, draftPath, recordPath, revisePath, typeLabel } from '../../lib/records';
 import { DraftEditor } from './DraftEditor';
 import { clearHandoff, peekHandoff } from './editorHandoff';
 import { actionLabel, actionTone } from '../../lib/actions';
@@ -95,12 +95,25 @@ export function EditRecordPage() {
     return (
       <div className="page page-narrow">
         {heading}
-        <Notice tone="info" title="A submission is waiting for review">
-          It changes this {singular}, so a new edit can start once a reviewer decides it. You can
-          still link to it from other records
-          {published.type === 'video' ? ' and add file versions on the video page' : ''}.
-        </Notice>
-        <div>
+        {published.lock.yours && published.lock.submissionId ? (
+          <Notice tone="info" title="Your submission is waiting for review">
+            It already changes this {singular}. Revise that submission to change more; a new edit
+            cannot start while it is open. You can still link to it from other records
+            {published.type === 'video' ? ' and add file versions on the video page' : ''}.
+          </Notice>
+        ) : (
+          <Notice tone="info" title="A submission is waiting for review">
+            It changes this {singular}, so a new edit can start once a reviewer decides it. You can
+            still link to it from other records
+            {published.type === 'video' ? ' and add file versions on the video page' : ''}.
+          </Notice>
+        )}
+        <div className="row">
+          {published.lock.yours && published.lock.submissionId && (
+            <ButtonLink to={revisePath(published.lock.submissionId)} variant="primary">
+              Revise your submission
+            </ButtonLink>
+          )}
           <ButtonLink to={recordPath(published.type, published.id)} icon={<Lock />}>
             Back to the {singular}
           </ButtonLink>

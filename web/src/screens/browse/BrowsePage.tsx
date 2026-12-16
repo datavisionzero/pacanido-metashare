@@ -66,14 +66,7 @@ import {
 import { ActiveFilters } from './ActiveFilters';
 import { NamedGrid, NamedTable, VideoGrid, VideoTable, type RestoreState } from './CatalogViews';
 import { FilterPanel } from './FilterPanel';
-import {
-  BUILT_IN_VIEWS,
-  browsePath,
-  hasFilters,
-  isFilterKey,
-  readFilters,
-  type Filters,
-} from './filters';
+import { viewsOf, browsePath, hasFilters, isFilterKey, readFilters, type Filters } from './filters';
 import {
   firstVisibleResult,
   rememberResultPosition,
@@ -239,9 +232,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     count === null
       ? ''
       : `${count.toLocaleString('en')} ${count === 1 ? collection.singular : collection.label.toLowerCase()}`;
-  const builtInViews = BUILT_IN_VIEWS.filter(
-    (candidate) => !candidate.artworkOnly || share.artworkEnabled,
-  );
+  const builtInViews = viewsOf(collection.id, share.artworkEnabled);
   const filterCount = Object.keys(filters).filter((key) => !key.endsWith('Mode')).length;
 
   return (

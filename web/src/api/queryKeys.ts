@@ -29,6 +29,8 @@ export const queryKeys = {
   reviewQueueLists: ['review', 'submissions', 'list'] as const,
   reviewQueueList: (query: object) => ['review', 'submissions', 'list', query] as const,
   reviewSubmission: (id: string) => ['review', 'submissions', id] as const,
+  reviewRevisionCompare: (id: string, from: number, to: number) =>
+    ['review', 'submissions', id, 'revisions', from, to] as const,
   reviewPreferences: ['review', 'preferences'] as const,
   /** The thread of a submission, by viewpoint: the author's or a reviewer's. */
   comments: (id: string, asReviewer: boolean) =>

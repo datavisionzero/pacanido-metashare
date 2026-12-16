@@ -25,7 +25,13 @@ import {
   MemberName,
 } from '../../components';
 import { formatCalendarDate, formatDateTime } from '../../lib/format';
-import { documentTitle, recordPath, typeLabel } from '../../lib/records';
+import {
+  documentTitle,
+  recordPath,
+  revisePath,
+  submissionPath,
+  typeLabel,
+} from '../../lib/records';
 import {
   CREDIT_ROLES,
   creditsValue,
@@ -210,6 +216,13 @@ function DetailSection({
 /** The Edit action, disabled while an open submission locks the record. */
 function EditAction({ record }: { record: RecordView }) {
   const singular = typeLabel(record.type).toLowerCase();
+  if (record.lock?.yours && record.lock.submissionId) {
+    return (
+      <ButtonLink to={revisePath(record.lock.submissionId)} icon={<PenLine />} variant="secondary">
+        Revise your submission
+      </ButtonLink>
+    );
+  }
   if (record.lock !== null) {
     return (
       <Button
@@ -235,6 +248,16 @@ function EditAction({ record }: { record: RecordView }) {
 function LockNotice({ record, canContribute }: { record: RecordView; canContribute: boolean }) {
   if (record.lock === null) return null;
   const singular = typeLabel(record.type).toLowerCase();
+  if (record.lock.yours && record.lock.submissionId) {
+    return (
+      <Notice tone="info" title="Your submission is waiting for review">
+        It changes this {singular}. To change more, revise{' '}
+        <Link to={submissionPath(record.lock.submissionId)}>your submission</Link> instead of
+        starting a new edit.
+        {canContribute && record.type === 'video' && ' You can still add file versions.'}
+      </Notice>
+    );
+  }
   return (
     <Notice tone="info" title="A submission is waiting for review">
       It changes this {singular}, so new edits can start once a reviewer decides it.
