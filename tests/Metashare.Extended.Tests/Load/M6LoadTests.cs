@@ -178,6 +178,8 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         });
         var sampler = recorder.SampleConcurrencyAsync(stop.Token);
         var connectionSamples = new ConcurrentQueue<long>();
+        var poolLimit = share.Services.GetRequiredService<Metashare.Server.Hosting.MetashareOptions>().DatabaseMaxConnections;
+        string? overLimit = null;
         var connectionSampler = Task.Run(async () =>
         {
             // The server's open PostgreSQL connections, once a second, over one connection of the test's own.
@@ -187,6 +189,14 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
             {
                 await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'metashare'", watcher);
                 connectionSamples.Enqueue((long)(await count.ExecuteScalarAsync())!);
+                if (connectionSamples.Last() > poolLimit && overLimit is null)
+                {
+                    // What the connections beyond the pool limit were doing, by state and wait event.
+                    await using var detail = new NpgsqlCommand(
+                        "SELECT string_agg(s || ' ' || n, ', ') FROM (SELECT coalesce(state, '-') || coalesce('/' || wait_event, '') AS s, count(*) AS n "
+                        + "FROM pg_stat_activity WHERE application_name = 'metashare' GROUP BY 1 ORDER BY 2 DESC) d", watcher);
+                    overLimit = (string?)await detail.ExecuteScalarAsync();
+                }
                 await Pause(new Random(), 1000, 1000, stop.Token);
             }
         });
@@ -194,6 +204,7 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         var submissions = new ConcurrentQueue<SubmissionTrace>();
         var approvals = new ConcurrentQueue<(Guid Submission, Dictionary<string, string>? RecordIds)>();
         var wrongMatches = 0;
+        var rejections = 0;
         var submissionHashes = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         var submissionCounter = 0;
         var editPool = catalog.VideoIds.Take(40).ToArray();
@@ -386,6 +397,17 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
                 {
                     approvals.Enqueue((id, JsonNode.Parse(approveBody)!["recordIds"]?.Deserialize<Dictionary<string, string>>()));
                 }
+                else if (LoadRecorder.CodeOf(approveBody) is "hash_conflict" or "manual_decision_required")
+                {
+                    // The proposal can no longer be published as it stands; a reviewer rejects it with a reason.
+                    var (rejectStatus, _) = await recorder.SendAsync("review:reject", () => reviewer.Http.PostAsJsonAsync(
+                        $"/api/web/review/submissions/{id}/reject",
+                        new { revision = chosen["revision"]!.GetValue<int>(), reason = "Another video already holds this file." }, MemberClient.Json));
+                    if (rejectStatus == HttpStatusCode.OK)
+                    {
+                        Interlocked.Increment(ref rejections);
+                    }
+                }
                 await Pause(random, 300, 1200, stop.Token);
             }
         }
@@ -573,13 +595,13 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         report.AppendLine();
         report.AppendLine(CultureInfo.InvariantCulture, $"- Catalog: {catalog.VideoIds.Length:N0} published videos, {catalog.Versions:N0} file versions and OSHashes, {catalog.PersonIds.Length:N0} people ({catalog.PersonAliases.Length:N0} with an alias), {catalog.StudioIds.Length:N0} studios, {catalog.TagIds.Length:N0} tags, {catalog.Links:N0} links, {catalog.Names:N0} names; written in {catalog.Duration.TotalSeconds:F1} s");
         report.AppendLine(CultureInfo.InvariantCulture, $"- Traffic for {load.Elapsed.TotalSeconds:F0} s: {members.Count} signed-in sessions browsing (think time 100 to 500 ms), {lookupKeys.Count} API clients sending batches of 100 hashes (about one third misses), {contributors.Count} contributors submitting, {moderators.Count} moderators approving, {signInLoops} browsers signing in and out one to three seconds apart");
-        report.AppendLine(CultureInfo.InvariantCulture, $"- Contributions: {submissions.Count} attempts, {submitted} submitted, {submissions.Count(s => s.Id is null)} refused at preview ({string.Join(", ", submissions.SelectMany(s => s.Blocked).GroupBy(c => c).Select(g => $"{g.Key} {g.Count()}"))}), {approvals.Count} approved");
+        report.AppendLine(CultureInfo.InvariantCulture, $"- Contributions: {submissions.Count} attempts, {submitted} submitted, {submissions.Count(s => s.Id is null)} refused at preview ({string.Join(", ", submissions.SelectMany(s => s.Blocked).GroupBy(c => c).Select(g => $"{g.Key} {g.Count()}"))}), {approvals.Count} approved, {rejections} rejected after a lost hash race");
         report.AppendLine(CultureInfo.InvariantCulture, $"- Lookups: {lookups.TotalRequests:N0} batch requests, {lookups.TotalChecks:N0} hash checks, {lookups.TotalMatches:N0} matches, {lookups.TotalMisses:N0} misses");
         report.AppendLine();
         report.AppendLine("## Concurrency");
         report.AppendLine();
         report.AppendLine(CultureInfo.InvariantCulture, $"- Requests in flight: mean {(inFlight.Count == 0 ? 0 : inFlight.Average()):F1}, max {recorder.MaxInFlight}; {recorder.Samples.Count:N0} requests in total ({recorder.Samples.Count / load.Elapsed.TotalSeconds:F0} per second)");
-        report.AppendLine(CultureInfo.InvariantCulture, $"- Open PostgreSQL connections of the server, sampled each second: mean {(connectionSamples.IsEmpty ? 0 : connectionSamples.Average()):F1}, max {(connectionSamples.IsEmpty ? 0 : connectionSamples.Max())} (pool limit {share.Services.GetRequiredService<Metashare.Server.Hosting.MetashareOptions>().DatabaseMaxConnections})");
+        report.AppendLine(CultureInfo.InvariantCulture, $"- Open PostgreSQL connections of the server, sampled each second: mean {(connectionSamples.IsEmpty ? 0 : connectionSamples.Average()):F1}, max {(connectionSamples.IsEmpty ? 0 : connectionSamples.Max())} (pool limit {poolLimit}){(overLimit is null ? "" : $"; first sample above the limit by state: {overLimit}")}");
         report.AppendLine();
         report.AppendLine("## Latency of successful requests");
         report.AppendLine();
