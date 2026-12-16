@@ -63,6 +63,7 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<IMemberLifecycleHandler, ReviewLifecycleHandler>();
         services.AddScoped<IShareSettingsChangeHandler, ReviewSettingsChangeHandler>();
         services.AddScoped<IScheduledActionHandler, AutomaticApprovalHandler>();
+        services.AddScoped<IScheduledActionHandler, DeferredRecheckHandler>();
         services.AddScoped<IScheduledActionHandler, CorrectionReminderHandler>();
         services.AddScoped<IScheduledActionHandler, CorrectionClosureHandler>();
         services.AddScoped<IScheduledActionHandler, DraftRetentionReminderHandler>();

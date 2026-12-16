@@ -177,25 +177,29 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
             }
         });
         var sampler = recorder.SampleConcurrencyAsync(stop.Token);
-        var connectionSamples = new ConcurrentQueue<long>();
+        var connectionSamples = new ConcurrentQueue<ConnectionSample>();
         var poolLimit = share.Services.GetRequiredService<Metashare.Server.Hosting.MetashareOptions>().DatabaseMaxConnections;
-        string? overLimit = null;
         var connectionSampler = Task.Run(async () =>
         {
-            // The server's open PostgreSQL connections, once a second, over one connection of the test's own.
+            // PostgreSQL backends once a second, over one connection of the test's own, separated by kind (decision
+            // record 0031). Parallel query workers carry the application name of the client connection they work for,
+            // but they use background worker slots, not connection slots, so they are counted apart. The test's own
+            // connections (catalog writer, checks, this sampler) carry no application name.
             await using var watcher = new NpgsqlConnection(database.ConnectionString);
             await watcher.OpenAsync();
             while (!stop.IsCancellationRequested)
             {
-                await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'metashare'", watcher);
-                connectionSamples.Enqueue((long)(await count.ExecuteScalarAsync())!);
-                if (connectionSamples.Last() > poolLimit && overLimit is null)
+                await using var count = new NpgsqlCommand("""
+                    SELECT count(*) FILTER (WHERE backend_type = 'client backend' AND application_name = 'metashare'),
+                           count(*) FILTER (WHERE backend_type = 'parallel worker' AND application_name = 'metashare'),
+                           count(*) FILTER (WHERE backend_type = 'client backend' AND application_name <> 'metashare'),
+                           count(*) FILTER (WHERE backend_type = 'client backend')
+                    FROM pg_stat_activity
+                    """, watcher);
+                await using (var reader = await count.ExecuteReaderAsync())
                 {
-                    // What the connections beyond the pool limit were doing, by state and wait event.
-                    await using var detail = new NpgsqlCommand(
-                        "SELECT string_agg(s || ' ' || n, ', ') FROM (SELECT coalesce(state, '-') || coalesce('/' || wait_event, '') AS s, count(*) AS n "
-                        + "FROM pg_stat_activity WHERE application_name = 'metashare' GROUP BY 1 ORDER BY 2 DESC) d", watcher);
-                    overLimit = (string?)await detail.ExecuteScalarAsync();
+                    await reader.ReadAsync();
+                    connectionSamples.Enqueue(new ConnectionSample(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3)));
                 }
                 await Pause(new Random(), 1000, 1000, stop.Token);
             }
@@ -477,8 +481,17 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         var postgresSettings = await DatabaseSnapshot.ScalarAsync<string>(database,
             "SELECT string_agg(name || '=' || setting, ', ' ORDER BY name) FROM pg_settings WHERE name IN ('max_connections', 'shared_buffers', 'fsync', 'synchronous_commit', 'work_mem')");
 
+        var maxConnections = await DatabaseSnapshot.ScalarAsync<string>(database, "SHOW max_connections");
+        string Stat(Func<ConnectionSample, long> pick) =>
+            connectionSamples.IsEmpty ? "0 / 0" : string.Create(CultureInfo.InvariantCulture, $"{connectionSamples.Average(c => pick(c)):F1} / {connectionSamples.Max(pick)}");
+
         // 5. Invariants.
         var violations = new List<string>();
+        // The server never holds more client connections than its pool allows, whatever its parallel workers add.
+        if (!connectionSamples.IsEmpty && connectionSamples.Max(c => c.Server) > poolLimit)
+        {
+            violations.Add($"The server held {connectionSamples.Max(c => c.Server)} PostgreSQL connections against a pool of {poolLimit}.");
+        }
         async Task Expect(string description, string sql, long expected = 0)
         {
             var actual = await DatabaseSnapshot.ScalarAsync<long>(database, sql);
@@ -601,7 +614,7 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         report.AppendLine("## Concurrency");
         report.AppendLine();
         report.AppendLine(CultureInfo.InvariantCulture, $"- Requests in flight: mean {(inFlight.Count == 0 ? 0 : inFlight.Average()):F1}, max {recorder.MaxInFlight}; {recorder.Samples.Count:N0} requests in total ({recorder.Samples.Count / load.Elapsed.TotalSeconds:F0} per second)");
-        report.AppendLine(CultureInfo.InvariantCulture, $"- Open PostgreSQL connections of the server, sampled each second: mean {(connectionSamples.IsEmpty ? 0 : connectionSamples.Average()):F1}, max {(connectionSamples.IsEmpty ? 0 : connectionSamples.Max())} (pool limit {poolLimit}){(overLimit is null ? "" : $"; first sample above the limit by state: {overLimit}")}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"- PostgreSQL backends, sampled each second (mean / max): server connections {Stat(c => c.Server)} (pool limit {poolLimit}); parallel workers of server queries {Stat(c => c.Workers)}; test harness connections {Stat(c => c.Harness)}; all client connections {Stat(c => c.AllClients)} (max_connections {maxConnections})");
         report.AppendLine();
         report.AppendLine("## Latency of successful requests");
         report.AppendLine();
@@ -817,3 +830,7 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         }
     }
 }
+
+/// <summary>One sample of PostgreSQL backends during the load: server client connections, parallel workers of server
+/// queries, the test's own connections, and all client connections.</summary>
+internal sealed record ConnectionSample(long Server, long Workers, long Harness, long AllClients);
