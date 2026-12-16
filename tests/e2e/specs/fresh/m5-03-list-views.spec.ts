@@ -9,6 +9,7 @@ import { decide, report } from "../../support/contentReports";
 
 // M5-03 in the browser: grid or table per member and record type with artwork-dependent defaults, page sizes of 25,
 // 50, and 100 that show one consistent order, and a shared record link that passes sign-in and is authorized again.
+// Changing the view keeps the first visible result in sight and shows the same order.
 // The share is connected to storage, so artwork starts enabled. Decision record 0025.
 
 const share = useFreshShare({ storage: true });
@@ -249,6 +250,93 @@ test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
   // The page size is the member's preference and survives a new visit.
   await reader.reload();
   await expect(reader.getByLabel("Per page")).toHaveValue("100");
+});
+
+/** The record IDs of the results in the order the page shows them. */
+async function resultOrder(page: Page): Promise<string[]> {
+  return page
+    .locator(".browse-results [data-record-id]")
+    .evaluateAll((items) =>
+      items.map((item) => (item as HTMLElement).dataset.recordId ?? ""),
+    );
+}
+
+/** Where a result sits in the window: its top and bottom edge, and the window height. */
+async function placeOf(page: Page, recordId: string) {
+  return page
+    .locator(`.browse-results [data-record-id="${recordId}"]`)
+    .evaluate((item) => {
+      const box = item.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, height: window.innerHeight };
+    });
+}
+
+/** Scrolls the list as far down as still shows the view switch below the header, and names the first visible result. */
+async function scrollToSwitch(page: Page): Promise<string> {
+  const first = await page
+    .getByRole("group", { name: "View" })
+    .evaluate((group) => {
+      const header =
+        document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      window.scrollTo(
+        0,
+        group.getBoundingClientRect().top + window.scrollY - header - 4,
+      );
+      for (const item of document.querySelectorAll<HTMLElement>(
+        ".browse-results [data-record-id]",
+      )) {
+        const box = item.getBoundingClientRect();
+        if (box.bottom > 80 && box.top < window.innerHeight)
+          return item.dataset.recordId ?? "";
+      }
+      return "";
+    });
+  expect(first).not.toBe("");
+  return first;
+}
+
+async function expectInSight(page: Page, recordId: string) {
+  await expect
+    .poll(async () => {
+      const place = await placeOf(page, recordId);
+      return place.bottom > 80 && place.top < place.height;
+    })
+    .toBe(true);
+}
+
+test("M5-03 changing the view keeps the first visible result in sight and the same order", async ({
+  browser,
+}) => {
+  await arrange();
+  // The Administrator has chosen no view yet, so videos start as a grid.
+  const admin = await share.page(browser, "admin");
+  for (const sort of ["", "?sort=recent"]) {
+    await admin.goto(`/browse/videos${sort}`);
+    await expect(admin.getByText(/^1–\d+ of 110$/)).toBeVisible();
+    if (
+      (await viewButton(admin, "Grid view").getAttribute("aria-pressed")) !==
+      "true"
+    ) {
+      await savePreference(admin, () => viewButton(admin, "Grid view").click());
+    }
+    await expect(admin.locator(".record-card").first()).toBeVisible();
+    const grid = await resultOrder(admin);
+    expect(grid.length).toBeGreaterThan(20);
+
+    // The table shows the same results in the same order, and the result that led the grid is still in sight.
+    const leadingCard = await scrollToSwitch(admin);
+    await savePreference(admin, () => viewButton(admin, "Table view").click());
+    await expect(admin.getByRole("table", { name: "Videos" })).toBeVisible();
+    expect(await resultOrder(admin)).toEqual(grid);
+    await expectInSight(admin, leadingCard);
+
+    // And back: the grid keeps the result that led the table, in the same order.
+    const leadingRow = await scrollToSwitch(admin);
+    await savePreference(admin, () => viewButton(admin, "Grid view").click());
+    await expect(admin.locator(".record-card").first()).toBeVisible();
+    expect(await resultOrder(admin)).toEqual(grid);
+    await expectInSight(admin, leadingRow);
+  }
 });
 
 test("M5-03 a shared record link passes sign-in and is authorized again", async ({

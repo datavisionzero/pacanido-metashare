@@ -54,12 +54,12 @@ public sealed class ImageStore(
     /// <summary>Uploads catalog artwork for the actor's drafts and submissions.</summary>
     public async Task<UploadedImageView> UploadAsync(Actor actor, string? purpose, Stream body, CancellationToken cancellationToken)
     {
+        actor.Require(Permission.ContributeChanges);
         if (!ImagePurposes.IsCatalog(purpose))
         {
             throw MetashareException.Validation([new FieldError("purpose", "invalid_purpose",
                 "Choose what the image is for: video, portrait, or logo. Profile pictures have their own endpoint.")]);
         }
-        actor.Require(Permission.ContributeChanges);
         await RequireArtworkAsync(cancellationToken);
         var input = await ReadBodyAsync(body, cancellationToken);
         var processed = await processor.ProcessAsync(input, ImageRules.BoundsFor(purpose!), ImageRules.Thumbnail, cancellationToken);

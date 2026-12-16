@@ -291,5 +291,11 @@ public sealed class M5CommunicationTests(PostgresFixture postgres)
             new { items = new[] { M2Scenario.Create("v", "video", new { title = "Blocked" }) } }, HttpStatusCode.Forbidden);
         Assert.Equal("acknowledgment_required", blocked.Code);
         Assert.True(rules.Revision >= 1);
+
+        // Nor does it waive mandatory two-factor authentication: under a policy that covers her, Carla must enroll.
+        await world.Admin.EnrollTwoFactorAsync(share);
+        await world.Admin.SetSettingAsync("security.two_factor_policy", "all_accounts");
+        Assert.Equal("two_factor_enrollment_required", (await world.Carla.FailAsync(HttpMethod.Get, "/api/web/home", null, HttpStatusCode.Forbidden)).Code);
+        Assert.Equal("two_factor_enrollment", (await world.Carla.SecurityBootstrapAsync()).NextStep);
     }
 }

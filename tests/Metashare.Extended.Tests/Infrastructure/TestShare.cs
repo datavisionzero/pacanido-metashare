@@ -30,6 +30,12 @@ public sealed record TestShareOptions
 
     /// <summary>The fake clock's starting time. Null uses <see cref="TestShare.Epoch"/>.</summary>
     public DateTimeOffset? StartAt { get; init; }
+
+    /// <summary>
+    /// Whether the per-member limit for rapid web actions applies (decision record 0031). Off by default, because the fake
+    /// clock stands still while one member sets up a whole scenario; the tests of the limit turn it on.
+    /// </summary>
+    public bool MemberActionLimits { get; init; }
 }
 
 /// <summary>The result of an in-process CLI invocation.</summary>
@@ -167,6 +173,10 @@ public sealed class TestShare : IAsyncDisposable
             builder.ConfigureTestServices(services =>
             {
                 services.Replace(ServiceDescriptor.Singleton<TimeProvider>(share.Clock));
+                if (!share._options.MemberActionLimits)
+                {
+                    services.Replace(ServiceDescriptor.Singleton(Metashare.Server.Features.Access.MemberActionLimits.None));
+                }
                 share._options.ConfigureServices?.Invoke(services);
             });
         }

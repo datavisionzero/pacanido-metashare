@@ -158,29 +158,32 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     (location.state as Partial<RestoreState> | null)?.restore === true ||
     navigationType === NavigationType.Pop;
 
+  // Two changes can follow each other before the router has rendered the first one: choosing a filter and then a sort,
+  // for example. The router hands a later update the parameters of its last render, which would drop the first change.
+  // Each update therefore starts from the newest parameters this page has written or received.
+  const newestParams = useRef(params);
+  useEffect(() => {
+    newestParams.current = params;
+  }, [params]);
+
   const update = (changes: Record<string, string | null>) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const [key, value] of Object.entries(changes)) {
-          if (value === null || value === '') next.delete(key);
-          else next.set(key, value);
-        }
-        return next;
-      },
-      { replace: 'q' in changes },
-    );
+    const next = new URLSearchParams(newestParams.current);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === '') next.delete(key);
+      else next.set(key, value);
+    }
+    newestParams.current = next;
+    setParams(next, { replace: 'q' in changes });
   };
 
   const setFilters = (next: Filters) => {
-    setParams((current) => {
-      const result = new URLSearchParams();
-      for (const [key, value] of current) {
-        if (!isFilterKey(key) && key !== 'page') result.set(key, value);
-      }
-      for (const [key, value] of Object.entries(next)) result.set(key, value);
-      return result;
-    });
+    const result = new URLSearchParams();
+    for (const [key, value] of newestParams.current) {
+      if (!isFilterKey(key) && key !== 'page') result.set(key, value);
+    }
+    for (const [key, value] of Object.entries(next)) result.set(key, value);
+    newestParams.current = result;
+    setParams(result);
   };
 
   const changeView = (next: ListView) => {
@@ -217,7 +220,10 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     onCount: setCount,
     onClearSearch: () => update({ q: null, page: null }),
     onClearFilters: () => setFilters({}),
-    onResetSearch: () => setParams(new URLSearchParams()),
+    onResetSearch: () => {
+      newestParams.current = new URLSearchParams();
+      setParams(newestParams.current);
+    },
     onReset: () => {
       savePreferences.mutate({ pageSize: DEFAULT_PAGE_SIZE });
       update({ sort: null, page: null });

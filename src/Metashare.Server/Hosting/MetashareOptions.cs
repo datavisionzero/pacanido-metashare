@@ -25,6 +25,15 @@ public sealed class MetashareOptions
 
     public required TimeSpan DatabaseStartupTimeout { get; init; }
 
+    /// <summary>
+    /// The most PostgreSQL connections this process opens at once (decision record 0031). Requests beyond it wait for a
+    /// free connection instead of failing. It stays well below PostgreSQL's default <c>max_connections</c> of 100, so the
+    /// command line, a backup, and maintenance still get a connection while the server is busy.
+    /// </summary>
+    public int DatabaseMaxConnections { get; init; } = DefaultDatabaseMaxConnections;
+
+    public const int DefaultDatabaseMaxConnections = 50;
+
     /// <summary>The public root address of the share, used for invitation links and the API base URL.</summary>
     public required Uri PublicUrl { get; init; }
 
@@ -68,6 +77,7 @@ public sealed class MetashareOptions
         Password = DatabasePassword,
         ApplicationName = "metashare",
         IncludeErrorDetail = false,
+        MaxPoolSize = DatabaseMaxConnections,
     }.ConnectionString;
 
     public static MetashareOptions Load(IConfiguration configuration)
@@ -88,6 +98,7 @@ public sealed class MetashareOptions
             DatabaseUser = configuration["DATABASE_USER"] is { Length: > 0 } user ? user : "metashare",
             DatabasePassword = ReadSecret(configuration, "DATABASE_PASSWORD"),
             DatabaseStartupTimeout = TimeSpan.FromSeconds(ReadInt(configuration, "DATABASE_STARTUP_TIMEOUT_SECONDS", 60)),
+            DatabaseMaxConnections = ReadInt(configuration, "DATABASE_MAX_CONNECTIONS", DefaultDatabaseMaxConnections),
             PublicUrl = publicUrl,
             PublicUrlConfigured = publicUrlText is { Length: > 0 },
             HttpPort = port,

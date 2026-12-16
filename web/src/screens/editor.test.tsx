@@ -390,6 +390,109 @@ describe('editor links', () => {
     expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
   });
 
+  it('shows the portrait of each matching person when the share shows artwork', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(
+        200,
+        bootstrap({
+          session: session('contributor'),
+          share: {
+            name: 'Test Share',
+            hasLogo: false,
+            registration: 'invitation',
+            emailPolicy: 'optional',
+            artworkEnabled: true,
+          },
+        }),
+      ),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [VIDEO],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/search': json(200, {
+        items: [
+          { id: 'p-1', type: 'person', name: 'Ana Rios', portraitImageId: 'img-1' },
+          { id: 'p-2', type: 'person', name: 'Ana Rivera', portraitImageId: null },
+        ],
+      }),
+    });
+    const { container } = renderApp('/contributions/drafts/d-1');
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Add a person as an actor' }),
+      'Ana',
+    );
+    const options = await screen.findByRole('list', { name: 'Matching person records' });
+    const withPortrait = within(options).getByRole('button', { name: /Ana Rios/ });
+    const withoutPortrait = within(options).getByRole('button', { name: /Ana Rivera/ });
+    const portrait = withPortrait.querySelector('img');
+    expect(portrait).not.toBeNull();
+    expect(portrait?.getAttribute('src')).toBe('/api/web/images/img-1/thumbnail');
+    expect(withoutPortrait.querySelector('img')).toBeNull();
+    expect(container.querySelectorAll('.link-option-with-image')).toHaveLength(2);
+  });
+
+  it('jumps to a section, explains versions, and opens guides and rules in a new tab', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [VIDEO],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/documents': json(200, {
+        items: [
+          {
+            kind: 'community_rules',
+            title: 'Community Rules',
+            revision: 2,
+            publishedAt: '2026-11-01T10:00:00Z',
+            requiredForRegistration: false,
+          },
+          {
+            kind: 'privacy_policy',
+            title: 'Privacy Policy',
+            revision: 1,
+            publishedAt: '2026-11-01T10:00:00Z',
+            requiredForRegistration: false,
+          },
+        ],
+      }),
+    });
+    renderApp('/contributions/drafts/d-1');
+
+    // Jump links move focus to the section.
+    const sections = await screen.findByRole('navigation', { name: 'Sections' });
+    await userEvent.click(within(sections).getByRole('button', { name: 'File versions' }));
+    const versions = screen.getByRole('region', { name: /File versions/ });
+    expect(versions).toHaveFocus();
+
+    // The help icon beside File versions explains a version.
+    await userEvent.click(
+      within(versions).getByRole('button', { name: 'Help about File versions' }),
+    );
+    expect(within(versions).getByRole('note')).toHaveTextContent(
+      'Two files of different resolutions',
+    );
+
+    // A guide and the share's rules open in a new tab, so the form stays as it is.
+    const help = await screen.findByRole('region', { name: 'Help while you edit' });
+    const guide = within(help).getByRole('link', { name: 'Contribute a correction' });
+    expect(guide).toHaveAttribute('href', '/help/contribute-a-correction');
+    expect(guide).toHaveAttribute('target', '_blank');
+    const rules = await within(help).findByRole('link', { name: 'Community Rules' });
+    expect(rules).toHaveAttribute('href', '/help/documents/community_rules');
+    expect(rules).toHaveAttribute('target', '_blank');
+    expect(within(help).queryByRole('link', { name: 'Privacy Policy' })).not.toBeInTheDocument();
+    expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
+  });
+
   it('marks linked records that are new, edited, or proposed for reactivation', async () => {
     mockFetch({
       ...signedIn('contributor'),

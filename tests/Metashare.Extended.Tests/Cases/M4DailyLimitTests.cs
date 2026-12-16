@@ -187,8 +187,11 @@ public sealed class M4DailyLimitTests(PostgresFixture postgres, ObjectStorageFix
             using var response = await (i % 2 == 0 ? first.GetAsync("v1/capabilities") : second.GetAsync("contributions/v1/capabilities"));
             return response.StatusCode;
         }));
-        Assert.Equal(25, responses.Count(s => s == HttpStatusCode.OK));
-        Assert.Equal(55, responses.Count(s => s == HttpStatusCode.TooManyRequests));
+        // Exactly the limit succeeds and every other request is refused by the limit. Any other status, such as a 503 when
+        // the share ran out of database connections, is a defect, never deliberate throttling, so the whole distribution
+        // is compared (decision record 0031: the bounded pool makes excess requests wait instead of failing).
+        var distribution = string.Join(", ", responses.GroupBy(s => (int)s).OrderBy(g => g.Key).Select(g => $"{g.Key}x{g.Count()}"));
+        Assert.Equal("200x25, 429x55", distribution);
         Assert.Equal(25, (await reader.GetAsync<ApiUsageDto>("/api/web/account/api-usage")).Used);
         Assert.Equal(25, await M4ContributionFailureTests.UsedAsync(share));
     }

@@ -59,7 +59,8 @@ public sealed class SessionModule : IFeatureModule
             .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending),
                 new ExemptFromWriteChecksAttribute());
         routes.Web.MapDelete("/session", SignOutAsync)
-            .WithMetadata(new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending), new ExemptFromWriteChecksAttribute());
+            .WithMetadata(new AllowWhileRestrictedAttribute(RestrictionCodes.DeletionPending), new ExemptFromWriteChecksAttribute(),
+                new ExemptFromActionThrottleAttribute());
     }
 
     private static async Task<BootstrapView> GetBootstrapAsync(

@@ -173,10 +173,14 @@ public sealed class ContentReviewService(
         })]);
     }
 
-    public async Task<ReportedSubjectDetail> GetAsync(Actor actor, string subjectKey, CancellationToken cancellationToken)
+    /// <summary>
+    /// One reported subject. <paramref name="profiles"/> names the area of the route: profile subjects belong to
+    /// administration and every other subject to the review area, and a subject of the other area is not found.
+    /// </summary>
+    public async Task<ReportedSubjectDetail> GetAsync(Actor actor, string subjectKey, bool profiles, CancellationToken cancellationToken)
     {
-        var kind = KindOf(subjectKey);
-        RequireArea(actor, kind == ContentSubjectKinds.Profile);
+        RequireArea(actor, profiles);
+        var kind = KindIn(actor, subjectKey, profiles);
         var reports = await db.Set<ContentReportEntity>().AsNoTracking()
             .Where(r => r.SubjectKey == subjectKey)
             .OrderByDescending(r => r.Status == ContentReportStatuses.Open).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
@@ -202,10 +206,10 @@ public sealed class ContentReviewService(
             decisions);
     }
 
-    public async Task<ContentDecisionView> DecideAsync(Actor actor, string subjectKey, ContentDecisionRequest request, CancellationToken cancellationToken)
+    public async Task<ContentDecisionView> DecideAsync(Actor actor, string subjectKey, bool profiles, ContentDecisionRequest request, CancellationToken cancellationToken)
     {
-        var kind = KindOf(subjectKey);
-        var permission = RequireArea(actor, kind == ContentSubjectKinds.Profile);
+        var permission = RequireArea(actor, profiles);
+        var kind = KindIn(actor, subjectKey, profiles);
         var errors = new FieldErrors();
         var hide = request.Decision switch
         {
@@ -282,11 +286,20 @@ public sealed class ContentReviewService(
     }
 
     /// <summary>Reverses a restriction: the hidden content becomes visible again where nothing else hides it.</summary>
-    public async Task<ContentDecisionView> ReverseAsync(Actor actor, Guid decisionId, ContentReversalRequest request, CancellationToken cancellationToken)
+    public async Task<ContentDecisionView> ReverseAsync(Actor actor, Guid decisionId, bool profiles, ContentReversalRequest request, CancellationToken cancellationToken)
     {
-        var existing = await db.Set<ContentDecisionEntity>().AsNoTracking().SingleOrDefaultAsync(d => d.Id == decisionId, cancellationToken)
-            ?? throw DecisionNotFound();
-        var permission = RequireArea(actor, existing.SubjectKind == ContentSubjectKinds.Profile);
+        var permission = RequireArea(actor, profiles);
+        var existing = await db.Set<ContentDecisionEntity>().AsNoTracking().SingleOrDefaultAsync(d => d.Id == decisionId, cancellationToken);
+        if (existing is null)
+        {
+            throw DecisionNotFound();
+        }
+        if ((existing.SubjectKind == ContentSubjectKinds.Profile) != profiles)
+        {
+            // A decision of the other area: refused without that area's permission, otherwise not found here.
+            RequireArea(actor, !profiles);
+            throw DecisionNotFound();
+        }
         var errors = new FieldErrors();
         var reason = ValidateReason(request.Reason, errors);
         errors.ThrowIfAny();
@@ -606,6 +619,21 @@ public sealed class ContentReviewService(
         return (kind is ContentSubjectKinds.Record or ContentSubjectKinds.Field or ContentSubjectKinds.Image or ContentSubjectKinds.Profile) && subjectKey.Length > kind.Length + 1
             ? kind
             : throw SubjectNotFound();
+    }
+
+    /// <summary>
+    /// The subject's kind, when it belongs to the route's area. A subject of the other area is refused without that
+    /// area's permission and otherwise not found here.
+    /// </summary>
+    private static string KindIn(Actor actor, string subjectKey, bool profiles)
+    {
+        var kind = KindOf(subjectKey);
+        if ((kind == ContentSubjectKinds.Profile) != profiles)
+        {
+            RequireArea(actor, !profiles);
+            throw SubjectNotFound();
+        }
+        return kind;
     }
 
     private static Guid? MemberOf(string subjectKey) => Guid.TryParse(subjectKey.Split(':', 2)[1], out var id) ? id : null;

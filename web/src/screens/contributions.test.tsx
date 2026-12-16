@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Draft, Preview, ProposalItem, Role, ReviewSubmission } from '../api';
 import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
+import { formatDateTime } from '../lib/format';
 
 // Synthetic proposal data. It exists only in tests and never ships with the app.
 
@@ -251,6 +252,15 @@ describe('preview', () => {
       'href',
       '/contributions/submissions/sub-1',
     );
+    // The member learns what happens next and where to follow it.
+    expect(screen.getByText(/A Moderator or Administrator reviews it next/).textContent).toMatch(
+      /catalog stays unchanged until it is approved.*My contributions → Pending/,
+    );
+    expect(
+      screen
+        .getAllByRole('link', { name: 'My contributions' })
+        .map((link) => link.getAttribute('href')),
+    ).toContain('/contributions?tab=pending');
     const submit = calls.find((call) => call.path.endsWith('/submit'));
     expect(submit?.body).toEqual({ version: 1, previewToken: 'token-1' });
   });
@@ -419,6 +429,91 @@ describe('my contributions', () => {
     expect(await screen.findByText('The draft was discarded.')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'No drafts' })).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+  });
+
+  it('names affected records, last activity, status, and the next step of each submission', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/contributions/submissions': json(200, {
+        items: [
+          {
+            id: 'sub-1',
+            status: 'pending',
+            phase: 'review',
+            revision: 2,
+            submittedAt: '2026-12-03T10:00:00Z',
+            decidedAt: null,
+            records: [
+              { ref: 'v-1', type: 'video', action: 'edit', title: 'Harbor Lights' },
+              { ref: 'new-1', type: 'person', action: 'create', title: 'Ana Rios' },
+            ],
+            decision: null,
+          },
+          {
+            id: 'sub-2',
+            status: 'pending',
+            phase: 'awaiting_corrections',
+            revision: 1,
+            submittedAt: '2026-12-02T10:00:00Z',
+            decidedAt: null,
+            correctionCloseAt: '2099-01-10T10:00:00Z',
+            changesRequestedReason: 'Add the release date.',
+            records: [{ ref: 'new-2', type: 'video', action: 'create', title: 'Salt Marsh' }],
+            decision: null,
+          },
+        ],
+      }),
+    });
+    renderApp('/contributions?tab=pending');
+    const list = await screen.findByRole('list', { name: 'Submissions' });
+    const items = within(list)
+      .getAllByRole('listitem')
+      .filter((item) => item.matches('.work-item'));
+    expect(items).toHaveLength(1);
+    const [item] = items;
+    const inItem = within(item!);
+    // Affected records: an edit links the published record; a new record has no page yet.
+    expect(inItem.getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+    expect(inItem.getByText('Ana Rios').closest('a')).toBeNull();
+    // Status and last activity.
+    expect(inItem.getByText('Pending review')).toBeInTheDocument();
+    expect(
+      inItem.getByText(`Revised (revision 2) ${formatDateTime('2026-12-03T10:00:00Z')}`),
+    ).toBeInTheDocument();
+    // The next step and the actions that take it.
+    expect(
+      inItem.getByText('Next: a reviewer decides it. You can revise or withdraw it until then.'),
+    ).toBeInTheDocument();
+    expect(inItem.getByRole('link', { name: 'Revise' })).toHaveAttribute(
+      'href',
+      '/contributions/submissions/sub-1/revise',
+    );
+    expect(inItem.getByRole('link', { name: 'View status' })).toHaveAttribute(
+      'href',
+      '/contributions/submissions/sub-1',
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: /Changes requested/ }));
+    const changes = await screen.findByRole('list', { name: 'Submissions' });
+    const corrections = within(changes)
+      .getAllByRole('listitem')
+      .find((entry) => entry.matches('.work-item'));
+    const inCorrections = within(corrections!);
+    expect(inCorrections.getByText('Changes requested')).toBeInTheDocument();
+    expect(inCorrections.getByText('Add the release date.')).toBeInTheDocument();
+    expect(
+      inCorrections.getByText((text) =>
+        text.startsWith(`Next: revise and resubmit by ${formatDateTime('2099-01-10T10:00:00Z')} (`),
+      ),
+    ).toBeInTheDocument();
+    expect(inCorrections.getByRole('link', { name: 'Continue editing' })).toHaveAttribute(
+      'href',
+      '/contributions/submissions/sub-2/revise',
+    );
   });
 
   it('shows the rejection reason in the history', async () => {

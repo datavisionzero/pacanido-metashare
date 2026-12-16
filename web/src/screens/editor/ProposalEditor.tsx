@@ -5,6 +5,7 @@ import {
   api,
   isApiError,
   useActiveProfile,
+  useDocuments,
   useDrafts,
   type ProposalItem,
   type RecordType,
@@ -18,6 +19,8 @@ import { fieldId, sectionId } from './fieldIds';
 import { ARTWORK_SECTION } from './ArtworkSection';
 import { hasArtwork } from '../../lib/artwork';
 import { useShare } from '../../app/useSession';
+import { documentPath } from '../documents/documentLabels';
+import { CORRECTION_GUIDE_PATH } from '../help/taskGuides';
 import { RecordForm } from './RecordForm';
 import { RestrictedFieldsNotice } from './RestrictedFieldsNotice';
 import { ReactivateByIdForm } from '../contributions/Reactivation';
@@ -300,6 +303,7 @@ export function ProposalEditor({
         <ReactivateByIdForm
           onInclude={(view) => setItems((current) => includeForReactivation(current, view))}
         />
+        <EditorHelp />
       </aside>
 
       {open && (
@@ -440,5 +444,37 @@ function LinkedRecordDialog({
         />
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * Guides and the share's rules while editing (Vision: help where it is needed). They open in a new tab, so the form
+ * stays exactly as the member left it.
+ */
+function EditorHelp() {
+  const documents = useDocuments();
+  const published = (documents.data?.items ?? []).filter(
+    (document) =>
+      document.kind === 'community_rules' || document.kind === 'contribution_guidelines',
+  );
+  return (
+    <section className="editor-help" aria-labelledby="editor-help-heading">
+      <h3 id="editor-help-heading">Help while you edit</h3>
+      <ul>
+        <li>
+          <a href={CORRECTION_GUIDE_PATH} target="_blank" rel="noreferrer">
+            Contribute a correction
+          </a>
+        </li>
+        {published.map((document) => (
+          <li key={document.kind}>
+            <a href={documentPath(document.kind)} target="_blank" rel="noreferrer">
+              {document.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="text-meta">These open in a new tab, so this form stays as it is.</p>
+    </section>
   );
 }

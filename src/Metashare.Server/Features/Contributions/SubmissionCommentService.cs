@@ -61,9 +61,15 @@ public sealed class SubmissionCommentService(
     public async Task<CommentView> AddAsync(Actor actor, Guid submissionId, bool asReviewer, AddCommentRequest request, CancellationToken cancellationToken)
     {
         // Reviewers comment in the web app only; authors also reply through the Contribution API (decision record 0022).
+        // The permission is checked before the body, so a caller without it learns nothing from validation.
         if (asReviewer)
         {
             actor.RequireWeb();
+            actor.Require(Permission.ReviewSubmissions);
+        }
+        else
+        {
+            DraftService.RequireAuthor(actor);
         }
         var body = request.Body?.Trim() ?? "";
         var errors = new FieldErrors();

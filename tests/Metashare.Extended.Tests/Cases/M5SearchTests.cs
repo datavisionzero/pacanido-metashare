@@ -95,15 +95,20 @@ public sealed class M5SearchTests(PostgresFixture postgres)
             M2Scenario.Create("p1", "person", new { name = "Paloma Reyes" }),
             M2Scenario.Create("p2", "person", new { name = "Tobias Lindqvist" }),
             M2Scenario.Create("t", "tag", new { name = "Trailer" }),
-            M2Scenario.Create("f", "tag", new { name = "Feature" }));
+            M2Scenario.Create("f", "tag", new { name = "Feature" }),
+            M2Scenario.Create("k1", "category", new { name = "Documentary" }),
+            M2Scenario.Create("k2", "category", new { name = "Newsreel" }),
+            M2Scenario.Create("g1", "genre", new { name = "Drama" }),
+            M2Scenario.Create("g2", "genre", new { name = "Comedy" }),
+            M2Scenario.Create("o1", "source", new { name = "Harbor Archive" }));
         object Credits(params (string Person, string Role)[] credits) => credits.Select(c => new { personId = r[c.Person], role = c.Role }).ToArray();
         var v = await admin.PublishDirectlyAsync(
             M2Scenario.Create("v1", "video", new { title = "Northern Lights", studioIds = new[] { r["a"] }, credits = Credits(("p1", "Actor"), ("p2", "Actor")), publishedOn = "2020-05-01" }),
             M2Scenario.Create("v2", "video", new { title = "Salt Marsh", studioIds = new[] { r["b"] }, credits = Credits(("p1", "Actor"), ("p2", "Director")), tagIds = new[] { r["t"] }, publishedOn = "2021-05-01" }),
             M2Scenario.Create("v3", "video", new { title = "Glass Orchard", studioIds = new[] { r["a"] }, credits = Credits(("p1", "Actor")), publishedOn = "2022-05-01" }),
-            M2Scenario.Create("v4", "video", new { title = "Iron Bridge", studioIds = new[] { r["c"] }, credits = Credits(("p1", "Actor"), ("p2", "Actor")) }),
+            M2Scenario.Create("v4", "video", new { title = "Iron Bridge", studioIds = new[] { r["c"] }, credits = Credits(("p1", "Actor"), ("p2", "Actor")), categoryIds = new[] { r["k1"] }, genreIds = new[] { r["g1"], r["g2"] } }),
             M2Scenario.Create("v5", "video", new { title = "Velvet Canyon", studioIds = new[] { r["b"] }, credits = Credits(("p1", "Actor"), ("p2", "Actor")), tagIds = new[] { r["f"] }, publishedOn = "2023-05-01" }),
-            M2Scenario.Create("v6", "video", new { title = "Paper Moon" }));
+            M2Scenario.Create("v6", "video", new { title = "Paper Moon", categoryIds = new[] { r["k1"], r["k2"] }, genreIds = new[] { r["g1"] }, sourceId = r["o1"] }));
         await admin.AddVersionAsync(v["v1"], new { oshash = PacanidoFixture.NewUnknownOsHash(), width = 1920, height = 1080, durationSeconds = 1800.0 });
         await admin.AddVersionAsync(v["v3"], new { oshash = PacanidoFixture.NewUnknownOsHash(), width = 1280, height = 720, durationSeconds = 600.0 });
 
@@ -126,6 +131,14 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         Assert.Equal(["Paper Moon"], await Titles("missing=studioIds"));
         Assert.Equal(["Iron Bridge", "Paper Moon"], await Titles("missing=publishedOn"));
         Assert.Equal(["Iron Bridge", "Paper Moon"], await Titles("incomplete=true"));
+        // Categories, genres, and sources filter the same way: any, all, and exclusion.
+        Assert.Equal(["Iron Bridge", "Paper Moon"], await Titles($"category={r["k1"]}"));
+        Assert.Equal(["Paper Moon"], await Titles($"category={r["k1"]},{r["k2"]}&categoryMode=all"));
+        Assert.Equal(["Iron Bridge"], await Titles($"category={r["k1"]}&categoryNot={r["k2"]}"));
+        Assert.Equal(["Iron Bridge", "Paper Moon"], await Titles($"genre={r["g1"]},{r["g2"]}"));
+        Assert.Equal(["Iron Bridge"], await Titles($"genre={r["g1"]},{r["g2"]}&genreMode=all"));
+        Assert.Equal(["Paper Moon"], await Titles($"source={r["o1"]}"));
+        Assert.Equal(["Glass Orchard", "Iron Bridge", "Northern Lights", "Salt Marsh", "Velvet Canyon"], await Titles($"sourceNot={r["o1"]}"));
         // The videos that use a record, as its record page lists them.
         Assert.Equal(["Glass Orchard", "Iron Bridge", "Northern Lights", "Salt Marsh", "Velvet Canyon"], await Titles($"person={r["p1"]}"));
         // Invalid filters fail with the parameter named, and video filters do not apply to other types.
@@ -406,6 +419,14 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         // Invalid parameters are refused, so a saved search always runs.
         Assert.Equal("invalid_filter", (await rhea.FailAsync(HttpMethod.Post, "/api/web/saved-searches",
             new { name = "Broken", collection = "people", parameters = new { studio = r["s"] } }, HttpStatusCode.BadRequest)).Code);
+
+        // Editing changes the filters; the next run follows them. A lookup hash is refused here too.
+        var edited = await rhea.PutAsync<JsonObject>($"/api/web/saved-searches/{id}", new { parameters = new Dictionary<string, string> { ["studio"] = r["s"], ["q"] = "northern" } });
+        Assert.Equal("{\"q\":\"northern\",\"studio\":\"" + r["s"] + "\"}", edited["parameters"]!.ToJsonString());
+        Assert.Equal(["Northern Fields", "Northern Lights"], (await Run()).Order(StringComparer.Ordinal));
+        Assert.Equal("lookup_not_saved", (await rhea.FailAsync(HttpMethod.Put, $"/api/web/saved-searches/{id}",
+            new { parameters = new Dictionary<string, string> { ["q"] = PacanidoFixture.KnownOsHash } }, HttpStatusCode.BadRequest)).Code);
+        await rhea.PutAsync<JsonObject>($"/api/web/saved-searches/{id}", new { parameters = new Dictionary<string, string> { ["missing"] = "studioIds", ["q"] = "northern" } });
 
         // Rename, then delete.
         var renamed = await rhea.PutAsync<JsonObject>($"/api/web/saved-searches/{id}", new { name = "Studio missing" });
