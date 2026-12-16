@@ -405,6 +405,23 @@ describe('record page', () => {
     expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
   });
 
+  it('keeps Confirm match and Report incorrect match available to a Reader during a lock', async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/records/v-1': json(200, record({ lock: { kind: 'open_submission' } })),
+    });
+    renderApp('/videos/v-1');
+    expect(await screen.findByText('A submission is waiting for review')).toBeInTheDocument();
+    expect(screen.getByText(/You can still confirm or report its matches\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Confirm match of/ })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'More actions for 1080p' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Report incorrect match' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Report an incorrect match' }),
+    ).toBeInTheDocument();
+  });
+
   it('lists the videos that link a studio and opens the full filtered list', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
