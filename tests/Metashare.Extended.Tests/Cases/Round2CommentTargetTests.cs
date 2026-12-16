@@ -67,8 +67,12 @@ public sealed class Round2CommentTargetTests(PostgresFixture postgres, ObjectSto
         using var client = new ContributionClient(share, (await carla.CreateApiKeyAsync("Organizer", "read", "contribute", "manage_submissions")).Secret);
         (await client.PostAsync($"submissions/{id}/comments", new { body = "?", target = new { @ref = "new-1", field = "imageIds", item = "zzz" } }))
             .Expect(HttpStatusCode.UnprocessableEntity, "validation_failed");
-        (await client.PostAsync($"submissions/{id}/comments", new { body = "It is.", parentId = onImage["id"]!.GetValue<string>(),
-            target = new { @ref = "new-1", field = "imageIds", item = gallery[2] } })).Expect(HttpStatusCode.Created);
+        (await client.PostAsync($"submissions/{id}/comments", new
+        {
+            body = "It is.",
+            parentId = onImage["id"]!.GetValue<string>(),
+            target = new { @ref = "new-1", field = "imageIds", item = gallery[2] }
+        })).Expect(HttpStatusCode.Created);
         var read = (await client.GetAsync($"submissions/{id}/comments")).Expect(HttpStatusCode.OK).Json["items"]!.AsArray();
         Assert.Equal(2, read.Count(c => c!["target"]?["item"]?.GetValue<string>() == gallery[2]));
         Assert.Single(read, c => c!["target"]?["item"]?.GetValue<string>() == Oshash);
