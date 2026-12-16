@@ -78,7 +78,10 @@ public sealed class SourceApiModule : IFeatureModule
             (await catalog.QueryAsync(current.Require(), "search", await ReadBodyAsync(request, ct), ct)).ToResult());
     }
 
-    /// <summary>Reads a JSON body of at most 64 KiB. Oversized bodies yield 413 and malformed JSON 400.</summary>
+    /// <summary>
+    /// Reads a JSON body of at most 64 KiB. Oversized bodies and malformed JSON both answer 400, with the codes
+    /// <c>request_too_large</c> and <c>invalid_json</c> (see the Metadata Source API documentation).
+    /// </summary>
     public static async Task<JsonNode?> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
     {
         const int limit = SourceRequests.MaxBatchBodyBytes;
