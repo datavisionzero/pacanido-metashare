@@ -11,7 +11,11 @@ import {
   unknownOshash,
 } from "../../support/catalog";
 import { addVersion, syntheticOshash } from "../../support/hashes";
-import { advanceClock, runScheduledActions } from "../../support/security";
+import {
+  advanceClock,
+  runScheduledActions,
+  serverNow,
+} from "../../support/security";
 
 // M5-09 and M5-10 in the browser: the community totals on Home, the administration dashboard at 7, 30, and 365 days,
 // and the audit log screen with filters, paging, and readable event names. Layout checks at 1360 px and 390 px;
@@ -67,9 +71,11 @@ test("M5-09 Home shows community totals only after the first publication", async
   await expect(totals).toBeVisible();
   await expect(totals.locator('[data-total="videos"]')).toContainText("4");
   await expect(totals.locator('[data-total="versions"]')).toContainText("4");
-  await expect(totals.locator('[data-total="hashes"]')).toContainText(
+  // Four distinct OSHashes, one per published version.
+  await expect(totals.locator('[data-total="hashes"] dt')).toHaveText(
     "OSHashes",
   );
+  await expect(totals.locator('[data-total="hashes"] dd')).toHaveText("4");
   await expect(totals.locator('[data-total="categories"]')).toHaveCount(0);
   await snapshot(reader, "home-statistics", 1360);
 
@@ -134,13 +140,19 @@ test("M5-09 the administration dashboard shows health, backlog, and charts for 7
         .getByTestId("trend-chart-point"),
     ).toHaveCount(1);
 
-  // Hovering a chart names the day and its value.
+  // Hovering a chart names the day and its value: today on the share's clock, with the one API request.
+  const today = new Intl.DateTimeFormat("en", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(await serverNow(share));
   const requests = admin.getByRole("img", { name: /^API requests per day/ });
   const box = (await requests.boundingBox())!;
   await admin.mouse.move(box.x + box.width - 12, box.y + box.height / 2);
-  await expect(admin.locator(".trend-chart-tooltip").first()).toContainText(
-    "1",
-  );
+  const tooltip = admin.locator(".trend-chart-tooltip").first();
+  await expect(tooltip.locator(".text-meta")).toHaveText(today);
+  await expect(tooltip.locator("strong")).toHaveText("1");
   await snapshot(admin, "dashboard-30-days", 1360);
 
   for (const range of [7, 365] as const) {

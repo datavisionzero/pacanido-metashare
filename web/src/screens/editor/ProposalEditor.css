@@ -419,3 +419,22 @@
 .reactivate-found p {
   margin: 0;
 }
+
+.editor-help {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.editor-help h3 {
+  font-size: var(--font-size-title);
+}
+
+.editor-help ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

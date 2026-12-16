@@ -177,6 +177,14 @@ public sealed class M5AuditLogTests(PostgresFixture postgres)
             (await api.GetAsync("contributions/v1/capabilities")).Dispose();
         }
 
+        // A successful sign-in from the same address is routine activity: it starts a session and records no address.
+        using (var signIn = new HttpRequestMessage(HttpMethod.Post, "/api/web/session") { Content = JsonContent.Create(new { username = "carla", password = "carla has a new passphrase" }) })
+        {
+            signIn.Headers.Add(ClientAddressStartupFilter.Header, Marker);
+            using var signedIn = await share.NewMember().Http.SendAsync(signIn);
+            Assert.True(signedIn.IsSuccessStatusCode, $"Sign-in answered {signedIn.StatusCode}.");
+        }
+
         var tables = await StateInspection.DumpTablesAsync(share.Database);
         var holding = tables.Where(t => t.Value.Contains(Marker, StringComparison.Ordinal)).Select(t => t.Key).ToList();
         Assert.Equal(["audit_log"], holding);
@@ -277,6 +285,18 @@ public sealed class M5AuditLogTests(PostgresFixture postgres)
         }
         var help = await share.RunCliAsync(["--help"]);
         Assert.DoesNotContain("audit", help.Out + help.Error, StringComparison.OrdinalIgnoreCase);
+        // None of the eight commands offers to change or remove audit entries, and no audit command exists.
+        string[][] commands = [["setup", "code"], ["setup", "init"], ["status"], ["version"], ["backup", "create"], ["backup", "verify"], ["backup", "restore"], ["admin", "recover"]];
+        foreach (var command in commands)
+        {
+            var text = await share.RunCliAsync([.. command, "--help"]);
+            Assert.True(text.ExitCode == 0, $"{string.Join(' ', command)} --help exited {text.ExitCode}.");
+            Assert.DoesNotMatch(@"(?is)(delete|edit|remove|purge|change)\W+(an?\W+|the\W+)?audit|audit\W+(log\W+)?(entr\w*\W+)?(delete|edit|remove|purge)", text.Out + text.Error);
+        }
+        foreach (var unknown in new[] { new[] { "audit" }, ["audit", "delete"], ["admin", "audit"] })
+        {
+            Assert.NotEqual(0, (await share.RunCliAsync(unknown)).ExitCode);
+        }
         Assert.Equal(JsonSerializer.Serialize(entry), JsonSerializer.Serialize((await admin.AuditAsync("setting.changed")).Items.Single()));
     }
 
