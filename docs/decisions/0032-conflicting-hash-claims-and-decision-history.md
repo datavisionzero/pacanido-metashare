@@ -62,7 +62,7 @@ Restoring an old revision and other proposals a feature builds rather than a mem
 
 ### The history of hash decisions is read from the decision rows
 
-Moderators and Administrators open **Review → Hash history** (`GET /api/web/review/hash-history`). Each match's decision screen also shows **History of this OSHash** (`GET /api/web/review/match-reports/{associationId}/history`). Both routes check the reviewer role first. They name a match by association ID, so an OSHash never enters a path, a query string, or a cache key. The page filters the loaded list in the browser.
+Moderators and Administrators open **Review → Hash history** (`GET /api/web/review/hash-history`). Each match's decision screen also shows **History of this OSHash** (`GET /api/web/review/match-reports/{associationId}/history`). Both routes check the reviewer role first. They name a match by association ID, so an OSHash never enters a path, a query string, or a cache key. The history is paged in PostgreSQL (`page`, `pageSize` up to 100, and `kind` in the query string; added 2026-12-16). A text filter can hold an OSHash, so it travels in the body of `POST /api/web/review/hash-history/search`, which checks the reviewer role first as well. It matches the OSHash, the decision, the videos, the reviewer, and the reason. The page keeps the typed text in memory and numbers each filter it sends, so the text never enters the address, the router state, or the client's cache key.
 
 Every entry states the decision, when it was taken, who took it, the reason, the OSHash, the video and version, and how many reports and claims it closed. `HashDecisionHistory` reads it from the rows the decisions already write, with no new table:
 
@@ -75,7 +75,7 @@ Every entry states the decision, when it was taken, who took it, the reason, the
 
 A Block decision ends the association and creates the block in one step, so it is listed once. A block without an association is listed from `hash_blocks`. A reassignment names the video that received the OSHash: the next association of the same hash. The history of one match is the history of its OSHash, so a later reassignment and a lifted block appear beside the original decision.
 
-The list is newest first and holds at most 500 entries. A former member is shown as "A former member". Where no reason was written, such as a version removed through an approved edit, the reason is absent.
+The list is newest first, one union of these sources ordered and cut into pages in PostgreSQL, with no cap (migration `202612153501_hash_history_paging.sql` indexes ended associations and lifted blocks). A former member is shown as "A former member". Where no reason was written, such as a version removed through an approved edit, the reason is absent.
 
 **Alternative considered:** a separate append-only `hash_decisions` table written by every decision path. It would have had to be backfilled from the same rows and kept consistent across five write paths. The existing rows already hold every field the vision asks for.
 
@@ -83,7 +83,7 @@ The list is newest first and holds at most 500 entries. A former member is shown
 
 - Review sees every explicit claim of a published hash without new tables or screens beyond a label. Reporting and claiming share one row per member and match, so a member cannot inflate the count by doing both.
 - `explanation` is nullable now. Code that reads it must handle claims; the server views and the web types mark it optional.
-- The history needs no migration and covers decisions taken before this change. It shows the latest 500 entries and has no paging. Older decisions stay visible in the history of each match.
+- The history needs no new table and covers decisions taken before this change. It is paged with no cap.
 - A share that wants to treat claims differently from reports later (for example a separate queue) can filter on `kind` without a migration.
 
 ## Proposed product decisions

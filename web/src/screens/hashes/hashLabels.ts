@@ -1,6 +1,5 @@
 import type { BadgeTone } from '../../components';
 import type {
-  HashDecisionEntry,
   HashDecisionKind,
   MatchReportStatus,
   ReportDecisionKind,
@@ -123,18 +122,3 @@ export const HASH_DECISION_LABEL: Record<HashDecisionKind, { label: string; tone
   block_lifted: { label: 'Block lifted', tone: 'success' },
   released: { label: 'Released by retention', tone: 'neutral' },
 };
-
-/** Text a reviewer can filter the history by: the OSHash, the videos, the member, and the reason. */
-export function decisionText(entry: HashDecisionEntry): string {
-  return [
-    entry.oshash,
-    HASH_DECISION_LABEL[entry.kind].label,
-    entry.video?.title,
-    entry.targetVideo?.title,
-    entry.by?.username,
-    entry.reason,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-}

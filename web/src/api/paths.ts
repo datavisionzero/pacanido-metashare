@@ -40,6 +40,7 @@ export const paths = {
   reviewMatchReportHistory: (associationId: number) =>
     `${web}/review/match-reports/${associationId}/history`,
   reviewHashHistory: `${web}/review/hash-history`,
+  reviewHashHistorySearch: `${web}/review/hash-history/search`,
   reviewHashBlocks: `${web}/review/hash-blocks`,
   reviewHashBlockLift: (id: number) => `${web}/review/hash-blocks/${id}/lift`,
   reviewHashContributions: (username: string) =>

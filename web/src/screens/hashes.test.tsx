@@ -436,24 +436,54 @@ describe('the decision on reported matches', () => {
 });
 
 describe('the history of hash decisions', () => {
-  it('reads the history by association ID and never sends an OSHash', async () => {
+  it('reads the history by association ID and never sends an OSHash in an address', async () => {
     const calls = mockFetch({
-      'GET /api/web/review/hash-history': json(200, { items: history }),
-      'GET /api/web/review/match-reports/7/history': json(200, { items: [] }),
+      'GET /api/web/review/hash-history': json(200, {
+        items: history,
+        total: 3,
+        page: 2,
+        pageSize: 25,
+      }),
+      'POST /api/web/review/hash-history/search': json(200, {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+      }),
+      'GET /api/web/review/match-reports/7/history': json(200, {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 0,
+      }),
     });
-    await hashApi.listHashHistory();
+    await hashApi.listHashHistory({ page: 2, pageSize: 25, kind: 'removed' });
+    await hashApi.searchHashHistory(HASH_B, { page: 1, pageSize: 25 });
     await hashApi.getMatchHistory(7);
     expect(calls.map((call) => `${call.method} ${call.path}?${call.query}`)).toEqual([
-      'GET /api/web/review/hash-history?',
+      'GET /api/web/review/hash-history?page=2&pageSize=25&kind=removed',
+      'POST /api/web/review/hash-history/search?',
       'GET /api/web/review/match-reports/7/history?',
     ]);
+    expect(calls[1]?.body).toEqual({ text: HASH_B, page: 1, pageSize: 25 });
   });
 
-  it('shows who decided, when, and why, and filters in the browser only', async () => {
+  it('shows who decided, when, and why, pages on the server, and sends a typed filter in the body only', async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
       ...signedIn('moderator'),
-      'GET /api/web/review/hash-history': json(200, { items: history }),
+      'GET /api/web/review/hash-history': json(200, {
+        items: history,
+        total: 120,
+        page: 1,
+        pageSize: 50,
+      }),
+      'POST /api/web/review/hash-history/search': json(200, {
+        items: [history[1]],
+        total: 1,
+        page: 1,
+        pageSize: 50,
+      }),
     });
     renderApp('/review/hash-history');
     expect(await screen.findByRole('heading', { name: 'Hash history', level: 1 })).toBeVisible();
@@ -470,22 +500,31 @@ describe('the history of hash decisions', () => {
     expect(rows[1]).toHaveTextContent('mona');
     expect(rows[2]).toHaveTextContent('A former member');
     expect(rows[2]).toHaveTextContent('No reason recorded');
+    expect(screen.getByText('1–50 of 120')).toBeVisible();
 
-    const requests = calls.length;
+    await user.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.query === 'page=2&pageSize=50')).toBe(true),
+    );
+
     await user.type(screen.getByRole('searchbox', { name: 'Filter' }), HASH_B);
-    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(3));
-    expect(screen.getByText('2 decisions of 3')).toBeVisible();
-    expect(calls).toHaveLength(requests);
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2),
+    );
+    const search = calls.find((call) => call.method === 'POST');
+    expect(search?.body).toEqual({ text: HASH_B, page: 1, pageSize: 50 });
     for (const call of calls) {
       expect(`${call.path}?${call.query}`).not.toContain(HASH_B);
     }
     expect(window.location.href).not.toContain(HASH_B);
+    expect(JSON.stringify(window.history.state)).not.toContain(HASH_B);
   });
 
   it('is in the Review navigation for reviewers', async () => {
     mockFetch({
       ...signedIn('moderator'),
-      'GET /api/web/review/hash-history': json(200, { items: [] }),
+      'GET /api/web/review/hash-history': json(200, { items: [], total: 0, page: 1, pageSize: 50 }),
     });
     renderApp('/review/hash-history');
     expect(await screen.findByText('No decisions yet')).toBeVisible();
