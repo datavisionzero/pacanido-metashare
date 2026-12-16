@@ -24,6 +24,9 @@ public sealed partial class CatalogFilter
     public const int MaxFacetValues = 25;
     public const int MaxTextLength = 200;
 
+    /// <summary>Whether search text fits <see cref="MaxTextLength"/>, counted in characters as members see them (decision record 0003).</summary>
+    public static bool FitsTextLimit(string text) => Core.Accounts.AccountRules.CountCharacters(text) <= MaxTextLength;
+
     /// <summary>Facet parameter names with the link kind they match in <c>record_links</c>.</summary>
     public static readonly IReadOnlyDictionary<string, string> Facets = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
@@ -115,7 +118,7 @@ public sealed partial class CatalogFilter
             }
             if (name == "q")
             {
-                if (value.Length > MaxTextLength)
+                if (!FitsTextLimit(value))
                 {
                     throw Invalid(name, $"Search text can have at most {MaxTextLength} characters.");
                 }
@@ -404,7 +407,7 @@ public sealed partial class CatalogFilter
                 }
                 return new CustomCondition(field, spec.Kind, minimum, maximum, null, null);
             default:
-                if (value.Length > MaxTextLength)
+                if (!FitsTextLimit(value))
                 {
                     throw Invalid(parameter, $"Use at most {MaxTextLength} characters.");
                 }

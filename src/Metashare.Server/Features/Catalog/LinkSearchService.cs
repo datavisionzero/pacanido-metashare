@@ -48,7 +48,7 @@ public sealed class LinkSearchService(MetashareDbContext db, CatalogQueries quer
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_limit", $"Choose a limit from 1 to {MaxLimit}.");
         }
-        if (string.IsNullOrWhiteSpace(q) || q.Length > Search.CatalogFilter.MaxTextLength)
+        if (string.IsNullOrWhiteSpace(q) || !Search.CatalogFilter.FitsTextLimit(q))
         {
             return new LinkCandidateList([]);
         }

@@ -186,11 +186,11 @@ public sealed class SubmissionCommentService(
         {
             errors.Add("target.ref", "required", "Name the affected record the comment refers to.");
         }
-        if (field is { Length: > MaxFieldLength })
+        if (field is not null && AccountRules.CountCharacters(field) > MaxFieldLength)
         {
             errors.Add("target.field", "length", $"Use at most {MaxFieldLength:D} characters for the field.");
         }
-        if (item is { Length: > MaxItemLength })
+        if (item is not null && AccountRules.CountCharacters(item) > MaxItemLength)
         {
             errors.Add("target.item", "length", $"Use at most {MaxItemLength:D} characters for the item.");
         }
