@@ -117,7 +117,7 @@ public static class SourceRequests
         if (search)
         {
             query = StringOf(root["query"]);
-            if (query is not { Length: > 0 } || query.EnumerateRunes().Count() > MaxQueryLength)
+            if (query is not { Length: > 0 } || Accounts.AccountRules.CountCharacters(query) > MaxQueryLength)
             {
                 throw Invalid($"Send a search query of 1 to {MaxQueryLength} characters.");
             }

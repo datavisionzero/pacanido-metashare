@@ -4,7 +4,7 @@ import { isApiError, useRequestEmailReset, useResetWithCode } from '../../api';
 import { PublicLayout } from '../../app/PublicLayout';
 import { useDocumentTitle, useShare } from '../../app/useSession';
 import { Button, Notice, PasswordField, TabPanel, Tabs, TextField } from '../../components';
-import { MIN_PASSWORD_LENGTH } from '../../lib/forms';
+import { MIN_PASSWORD_LENGTH, passwordTooShort } from '../../lib/forms';
 import {
   fieldMessage,
   securityErrorMessage,
@@ -158,7 +158,7 @@ function CodeMethod() {
     const found: Partial<Record<keyof typeof CODE_IDS, string>> = {};
     if (!username.trim()) found.username = 'Enter your username.';
     if (!code.trim()) found.code = 'Enter a recovery code.';
-    if (password.length < MIN_PASSWORD_LENGTH) {
+    if (passwordTooShort(password)) {
       found.newPassword = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
     }
     setMissing(found);

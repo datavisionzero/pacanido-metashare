@@ -85,6 +85,7 @@ public sealed class CatalogModule : IFeatureModule
         services.AddScoped<HomeService>();
         services.AddScoped<MemberWriteGuard>();
         services.AddScoped<LinkSearchService>();
+        services.AddScoped<SharedRecordReach>();
         services.AddScoped<IdentifyService>();
         services.AddScoped<IMemberLifecycleHandler, CatalogLifecycleHandler>();
     }
@@ -107,6 +108,9 @@ public sealed class CatalogModule : IFeatureModule
             .WithMetadata(new ThrottledActionAttribute(MemberActionKind.Lookup));
         routes.Web.MapGet("/records/{id}", (string id, RequestActor current, CatalogReadService catalog, CancellationToken ct) =>
             catalog.GetAsync(current.Require(), id, ct));
+        // The full reach of a shared record, with the part members cannot see, for reviewers (vision: shared edits).
+        routes.Web.MapGet("/review/records/{id}/reach", (string id, RequestActor current, SharedRecordReach reach, CancellationToken ct) =>
+            reach.GetAsync(current.Require(), id, ct));
         routes.Web.MapPost("/records/{id}/versions", async (
             string id, AddVersionRequest request, RequestActor current, VersionService versions, CancellationToken ct) =>
         {

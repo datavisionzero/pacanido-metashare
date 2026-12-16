@@ -139,6 +139,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/content-reports/{id}"] = [$"/api/web/content-reports/{Guid.Empty}"],
             ["/api/web/review/content-reports/{subjectKey}"] = [.. subjects.Select(s => $"/api/web/review/content-reports/{Uri.EscapeDataString(s)}")],
             ["/api/web/review/content/records/{recordId}"] = [$"/api/web/review/content/records/{harbor}", $"/api/web/review/content/records/{studio}"],
+            ["/api/web/review/records/{id}/reach"] = [$"/api/web/review/records/{studio}/reach", $"/api/web/review/records/{person}/reach"],
             ["/api/web/review/content-decisions"] = [$"/api/web/review/content-decisions?recordId={harbor}"],
             ["/api/web/admin/profile-reports/{subjectKey}"] = [$"/api/web/admin/profile-reports/{Uri.EscapeDataString(profileSubject)}"],
             ["/api/web/admin/profile-decisions"] = ["/api/web/admin/profile-decisions?username=carla"],

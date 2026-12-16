@@ -10,7 +10,7 @@ import {
   type ReportedSubjectDetail,
 } from '../../api';
 import { Button, Checkbox, Dialog, Fieldset, Notice, RadioGroup, TextArea } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
 import { formatCount } from '../../lib/format';
 import { DISMISS_CONSEQUENCE, hideConsequence, reportFieldLabel } from './reportLabels';
 
@@ -69,7 +69,7 @@ export function ContentDecisionForm({
     const text = reason.trim();
     if (!text) found.reason = 'Give a reason for this decision. The reporters see it.';
     else if (characterCount(text) > REASON_MAX) {
-      found.reason = `Use at most ${REASON_MAX.toLocaleString('en-US')} characters.`;
+      found.reason = tooLong(text, REASON_MAX) ?? undefined;
     }
     if (decision === 'hide' && narrowable && scope === 'fields' && fields.length === 0) {
       found.fields = 'Choose at least one field to hide.';
@@ -179,7 +179,7 @@ export function ContentDecisionForm({
             setErrors((current) => ({ ...current, reason: undefined }));
           }}
           error={errors.reason}
-          maxLength={REASON_MAX + 200}
+          limit={REASON_MAX}
         />
         <div className="row">
           <Button type="submit" variant={decision === 'hide' ? 'danger' : 'primary'}>

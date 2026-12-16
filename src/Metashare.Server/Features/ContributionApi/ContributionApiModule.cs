@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Metashare.Core.Access;
 using Metashare.Core.ApiKeys;
 using Metashare.Core.Catalog;
@@ -120,9 +121,9 @@ public sealed class ContributionApiModule : IFeatureModule
             return await receipts.RunAsync(http, digest, async ct =>
             {
                 var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), ApiRequestContext.Of(http), ct);
-                var result = await service.SubmitProposalAsync(current.Require(), inputs, ct, Resolutions(body.Resolutions), body.PreviewToken);
-                return await SubmitWriteAsync(views, result, StatusCodes.Status201Created, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
+                return await KeepingClaimsAsync(async () =>
+                    await SubmitWriteAsync(views, await service.SubmitProposalAsync(current.Require(), inputs, ct, Resolutions(body.Resolutions), body.PreviewToken), StatusCodes.Status201Created, ct));
+            }, (status, receipt, _) => Task.FromResult(SubmitOrClaimReplay(status, receipt)));
         }).WithMetadata(ContributionOperation.All("submitProposal", Contribute, write: true));
 
         // Drafts.
@@ -187,9 +188,9 @@ public sealed class ContributionApiModule : IFeatureModule
             return await receipts.RunAsync(http, digest, async ct =>
             {
                 await RequireDraftVersionAsync(drafts, current.Require(), draftId, version, ct);
-                var result = await service.SubmitDraftAsync(current.Require(), draftId, version, body.PreviewToken, requirePreview: false, ct, Resolutions(body.Resolutions));
-                return await SubmitWriteAsync(views, result, StatusCodes.Status201Created, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
+                return await KeepingClaimsAsync(async () =>
+                    await SubmitWriteAsync(views, await service.SubmitDraftAsync(current.Require(), draftId, version, body.PreviewToken, requirePreview: false, ct, Resolutions(body.Resolutions)), StatusCodes.Status201Created, ct));
+            }, (status, receipt, _) => Task.FromResult(SubmitOrClaimReplay(status, receipt)));
         }).WithMetadata(ContributionOperation.All("submitDraft", Contribute | Manage, write: true));
 
         // Own submissions.
@@ -230,9 +231,9 @@ public sealed class ContributionApiModule : IFeatureModule
                     throw new MetashareException(ErrorKind.Conflict, "preview_outdated",
                         "The submission has a newer revision than the preview. Preview the revision again and confirm it.");
                 }
-                var result = await service.ReviseAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], token, requirePreview: false, ct, resolutions);
-                return await SubmitWriteAsync(views, result, StatusCodes.Status200OK, ct);
-            }, (_, receipt, _) => Task.FromResult<object?>(SubmitReplay(receipt)));
+                return await KeepingClaimsAsync(async () =>
+                    await SubmitWriteAsync(views, await service.ReviseAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], token, requirePreview: false, ct, resolutions), StatusCodes.Status200OK, ct));
+            }, (status, receipt, _) => Task.FromResult(SubmitOrClaimReplay(status, receipt)));
         }).WithMetadata(ContributionOperation.All("reviseSubmission", Contribute | Manage, write: true));
         api.MapPost("/submissions/{submissionId:guid}/withdraw", async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ContributionApiViews views, OperationReceipts receipts) =>
         {
@@ -428,6 +429,52 @@ public sealed class ContributionApiModule : IFeatureModule
 
     /// <summary>The stored outcome in the member order of the original response (the database keeps JSON members sorted).</summary>
     private static ApiSubmitResult? SubmitReplay(JsonObject receipt) => receipt.Deserialize<ApiSubmitResult>(ApiJson.Options);
+
+    /// <summary>
+    /// Runs a submission or revision. A refusal that flagged conflicting OSHash claims (decision record 0032) is the
+    /// operation's outcome: 409 kept with the receipt and the claims, so a retry replays it without a second claim. The
+    /// receipt holds identifiers only: the claims, the holding videos and versions, the client's refs, and field paths.
+    /// </summary>
+    private static async Task<ApiWrite> KeepingClaimsAsync(Func<Task<ApiWrite>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (MetashareException ex) when (ex.Code == ProposalEvaluator.HashConflict && ex.Details?.ContainsKey("reportId") == true)
+        {
+            var conflict = JsonSerializer.SerializeToNode(ex.Details, ApiJson.Options)!.AsObject();
+            return new ApiWrite(StatusCodes.Status409Conflict, new JsonObject { ["conflict"] = conflict }, ProposalConflictBody(conflict));
+        }
+    }
+
+    private static object? SubmitOrClaimReplay(int status, JsonObject receipt) =>
+        status == StatusCodes.Status409Conflict ? ProposalConflictBody(receipt["conflict"]!.AsObject()) : SubmitReplay(receipt);
+
+    /// <summary>The <c>hash_conflict</c> body of a proposal's flagged claims, built from the receipt in one fixed order for the first attempt and every replay.</summary>
+    private static ErrorBody ProposalConflictBody(JsonObject conflict)
+    {
+        var details = new Dictionary<string, object?>();
+        foreach (var key in new[] { "reportId", "videoId", "versionId", "nextStep" })
+        {
+            if (conflict[key] is JsonValue value)
+            {
+                details[key] = value.GetValue<string>();
+            }
+        }
+        details["refs"] = conflict["refs"]?.Deserialize<List<string?>>(ApiJson.Options);
+        details["claims"] = conflict["claims"]?.Deserialize<List<ConflictClaimItem>>(ApiJson.Options);
+        return new ErrorBody(ProposalEvaluator.HashConflict, ConflictClaims.ConflictMessage, null, details, ErrorResults.ContributionErrorDocumentation);
+    }
+
+    /// <summary>One claim of a refused proposal as the API reports it.</summary>
+    private sealed record ConflictClaimItem(
+        string? Ref,
+        string? Field,
+        string ReportId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextStep);
 
     private static JsonObject ImageReceipt(UploadedImageView image) => new()
     {

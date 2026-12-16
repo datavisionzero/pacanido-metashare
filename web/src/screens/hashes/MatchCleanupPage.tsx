@@ -28,7 +28,7 @@ import {
   TextField,
   type Column,
 } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { recordPath } from '../../lib/records';
 import {
@@ -204,7 +204,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
       return;
     }
     if (characterCount(text) > REASON_MAX) {
-      setReasonError(`Use at most ${REASON_MAX.toLocaleString('en-US')} characters.`);
+      setReasonError(tooLong(text, REASON_MAX));
       document.getElementById('cleanup-reason')?.focus();
       return;
     }
@@ -441,7 +441,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
                   setReasonError(null);
                 }}
                 error={reasonError ?? undefined}
-                maxLength={REASON_MAX + 200}
+                limit={REASON_MAX}
               />
               <div className="row">
                 <Button type="submit" variant="danger" icon={<Eraser />}>

@@ -14,6 +14,7 @@ import type {
   HashBlock,
   HashBlockList,
   HashDecisionList,
+  HashHistoryPageQuery,
   MemberHashContributions,
   OwnMatchReport,
   OwnMatchReportList,
@@ -63,8 +64,22 @@ export const hashApi = {
   liftHashBlock: (id: number, reason: string) =>
     apiRequest<HashBlock>('POST', paths.reviewHashBlockLift(id), { body: { reason } }),
 
-  listHashHistory: (signal?: AbortSignal) =>
-    apiRequest<HashDecisionList>('GET', paths.reviewHashHistory, { signal }),
+  listHashHistory: (query: HashHistoryPageQuery = {}, signal?: AbortSignal) =>
+    apiRequest<HashDecisionList>(
+      'GET',
+      withQuery(paths.reviewHashHistory, {
+        page: query.page,
+        pageSize: query.pageSize,
+        kind: query.kind || undefined,
+      }),
+      { signal },
+    ),
+  /** A filtered page. The text may be an OSHash, so it goes in the request body, never in the address. */
+  searchHashHistory: (text: string, query: HashHistoryPageQuery = {}, signal?: AbortSignal) =>
+    apiRequest<HashDecisionList>('POST', paths.reviewHashHistorySearch, {
+      body: { text, kind: query.kind || undefined, page: query.page, pageSize: query.pageSize },
+      signal,
+    }),
   getMatchHistory: (associationId: number, signal?: AbortSignal) =>
     apiRequest<HashDecisionList>('GET', paths.reviewMatchReportHistory(associationId), { signal }),
 
@@ -179,12 +194,30 @@ export function useDecideReports(associationId: number) {
 
 // ---- History of hash decisions ----
 
-/** Every recent decision on OSHash matches, newest first. */
-export function useHashHistory() {
+/** A filter typed on the history page, numbered so that its text never enters a cache key. */
+export interface HashHistoryFilter {
+  text: string;
+  serial: number;
+}
+
+/** One page of the decisions on OSHash matches, newest first, optionally filtered. */
+export function useHashHistory(query: HashHistoryPageQuery, filter: HashHistoryFilter | null) {
   return useQuery({
-    queryKey: queryKeys.hashHistory,
-    queryFn: ({ signal }) => hashApi.listHashHistory(signal),
+    // The text may be an OSHash: only its serial number is part of the key, and a filtered page is not kept.
+    queryKey: [
+      ...queryKeys.hashHistory,
+      query.page ?? 1,
+      query.pageSize ?? 0,
+      query.kind ?? '',
+      filter?.serial ?? 0,
+    ],
+    queryFn: ({ signal }) =>
+      filter
+        ? hashApi.searchHashHistory(filter.text, query, signal)
+        : hashApi.listHashHistory(query, signal),
     staleTime: 0,
+    gcTime: filter ? 0 : undefined,
+    placeholderData: keepPreviousData,
   });
 }
 

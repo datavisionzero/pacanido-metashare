@@ -1,22 +1,22 @@
-import { useState, type ReactNode, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import {
   isApiError,
   useAddVersion,
-  useRecord,
   useRequestReassignment,
   type AddVersionRequest,
   type FileVersion,
 } from '../../api';
 import { Button, Dialog, Notice, TextArea, TextField, useToast } from '../../components';
-import { documentTitle, recordPath, submissionPath } from '../../lib/records';
+import { submissionPath } from '../../lib/records';
 import { REASON_MAX, reasonProblem } from '../archive/archiveLabels';
-import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
+import { splitServerErrors, tooLong, withoutError, type FieldErrors } from '../../lib/forms';
+import { VERSION_LABEL_MAX } from '../../lib/versionCorrections';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { LocalFileHash } from '../identify/LocalFileHash';
 import { VersionSummary } from './VersionList';
 import { GuidelinesLink } from '../documents/GuidelinesLink';
-import { ownReportPath } from '../hashes/hashPaths';
+import { ClaimedElsewhere, type Claimed, type Holder } from '../hashes/ClaimedHashNotice';
 import { ReportMatchDialog } from './ReportMatchDialog';
 
 // Refusals about the hash or the video as a whole, shown above the buttons with the server's explanation.
@@ -28,12 +28,6 @@ const WHOLE_FORM_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** A claim of an OSHash that belongs to another video: the server flagged it for reviewers. */
-interface Claimed {
-  reportId: string;
-  /** The video and version that hold the hash; absent when that video is hidden from members. */
-  videoId: string | null;
-  versionId: string | null;
-}
 
 const FIELD_IDS = {
   oshash: 'version-oshash',
@@ -168,6 +162,8 @@ export function AddVersionDialog({
         found[key] = 'Enter a whole number greater than 0, or leave it blank.';
       }
     }
+    const labelError = tooLong(values.label, VERSION_LABEL_MAX);
+    if (labelError) found.label = labelError;
     return found;
   };
 
@@ -332,7 +328,7 @@ export function AddVersionDialog({
           value={values.label}
           onChange={update('label')}
           error={errors.label}
-          maxLength={100}
+          limit={VERSION_LABEL_MAX}
           autoComplete="off"
         />
         <details className="version-details">
@@ -373,7 +369,14 @@ export function AddVersionDialog({
           </div>
         </details>
         {formError && <Notice tone="danger">{formError}</Notice>}
-        {claimed && <ClaimedElsewhere claimed={claimed} title={title} onReport={setHolder} />}
+        {claimed && (
+          <ClaimedElsewhere
+            claimed={claimed}
+            title={title}
+            outcome="Nothing was added."
+            onReport={setHolder}
+          />
+        )}
         {reserved && !requested && (
           <section className="stack reassignment-request" aria-labelledby="reassignment-heading">
             <h3 id="reassignment-heading">Request reassignment</h3>
@@ -385,7 +388,7 @@ export function AddVersionDialog({
               id="reassignment-reason"
               label="Why does this file belong to this video?"
               value={reason}
-              maxLength={REASON_MAX}
+              limit={REASON_MAX}
               onChange={(event) => {
                 setReason(event.target.value);
                 setReasonError(null);
@@ -419,90 +422,5 @@ export function AddVersionDialog({
         </div>
       </form>
     </Dialog>
-  );
-}
-
-/** The match that holds a claimed OSHash, ready to report. */
-interface Holder {
-  videoId: string;
-  title: string;
-  version: FileVersion;
-}
-
-/**
- * The OSHash belongs to another video. The published match stays, the server flagged this claim for
- * reviewers, and the member learns which video holds the hash and can report that match.
- */
-function ClaimedElsewhere({
-  claimed,
-  title,
-  onReport,
-}: {
-  claimed: Claimed;
-  title: string;
-  onReport: (holder: Holder) => void;
-}) {
-  const follow = <Link to={ownReportPath(claimed.reportId)}>Follow your claim</Link>;
-  if (!claimed.videoId || !claimed.versionId) {
-    return (
-      <Notice tone="warning" title="This OSHash belongs to another video">
-        The published match stays unchanged, and reviewers were told about your claim. {follow}
-      </Notice>
-    );
-  }
-  return (
-    <HolderNotice
-      videoId={claimed.videoId}
-      versionId={claimed.versionId}
-      follow={follow}
-      title={title}
-      onReport={onReport}
-    />
-  );
-}
-
-function HolderNotice({
-  videoId,
-  versionId,
-  follow,
-  title,
-  onReport,
-}: {
-  videoId: string;
-  versionId: string;
-  follow: ReactNode;
-  title: string;
-  onReport: (holder: Holder) => void;
-}) {
-  const holder = useRecord(videoId);
-  const holderTitle = holder.data ? documentTitle(holder.data.document) : null;
-  const version = holder.data?.versions?.find((entry) => entry.id === versionId) ?? null;
-  return (
-    <Notice
-      tone="warning"
-      title="This OSHash belongs to another video"
-      actions={
-        version &&
-        holderTitle && (
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => onReport({ videoId, title: holderTitle, version })}
-          >
-            Report the match
-          </Button>
-        )
-      }
-    >
-      <p>
-        It is a file version of{' '}
-        <Link to={recordPath('video', videoId)}>{holderTitle ?? 'another video'}</Link>
-        {version?.label ? ` (${version.label})` : ''}. Nothing was added. The published match stays
-        unchanged, and reviewers were told about your claim.
-      </p>
-      <p>
-        If the file belongs to <strong>{title}</strong>, report the match and explain why. {follow}
-      </p>
-    </Notice>
   );
 }

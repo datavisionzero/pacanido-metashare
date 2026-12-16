@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 import { paths, withQuery } from './paths';
 import type {
+  SharedRecordReach,
   AddCommentRequest,
   AppNotification,
   CommentList,
@@ -106,6 +107,8 @@ export const api = {
   ) => apiRequest<CatalogPage<NamedSummary>>('GET', catalogPath(collection, query), { signal }),
   getRecord: (id: string, signal?: AbortSignal) =>
     apiRequest<RecordView>('GET', paths.record(id), { signal }),
+  getRecordReach: (id: string, signal?: AbortSignal) =>
+    apiRequest<SharedRecordReach>('GET', paths.recordReach(id), { signal }),
   addVersion: (recordId: string, body: AddVersionRequest) =>
     apiRequest<AddVersionResult>('POST', paths.recordVersions(recordId), { body }),
   identify: (oshash: string, signal?: AbortSignal) =>

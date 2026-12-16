@@ -59,7 +59,9 @@ export function ActiveFilters({
     const children =
       facet.key === 'category' && filters.categoryChildren === 'true'
         ? ' (with child categories)'
-        : '';
+        : facet.key === 'person' && filters.personStudios === 'true'
+          ? ' (with owned studios)'
+          : '';
     const included = listOf(filters[facet.key]);
     const excluded = listOf(filters[`${facet.key}Not`]);
     if (included.length > 0) {

@@ -9,6 +9,7 @@ export const queryKeys = {
   catalogList: (collection: string, query: object) => ['catalog', collection, query] as const,
   record: (id: string) => ['records', id] as const,
   records: ['records'] as const,
+  recordReach: (id: string) => ['review', 'record-reach', id] as const,
   recordSearch: (type: string, q: string) => ['record-search', type, q] as const,
   // OSHash matches. Keys hold IDs and usernames only, never an OSHash.
   ownMatchReports: ['match-reports'] as const,

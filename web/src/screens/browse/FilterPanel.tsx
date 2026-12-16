@@ -477,12 +477,35 @@ function FacetFilter({
           <span>Include child categories</span>
         </label>
       )}
+      {facet === 'person' && (included.length > 0 || excluded.length > 0) && (
+        <label className="filter-children">
+          <input
+            type="checkbox"
+            checked={filters.personStudios === 'true'}
+            onChange={(event) =>
+              onChange(
+                event.target.checked
+                  ? { personStudios: 'true', personRole: null }
+                  : { personStudios: null },
+              )
+            }
+          />
+          <span>Include studios the person owns</span>
+        </label>
+      )}
       {facet === 'person' && included.length > 0 && (
         <label className="filter-role">
           <span>Credit role</span>
           <select
             value={filters.personRole ?? ''}
-            onChange={(event) => onChange({ personRole: event.target.value || null })}
+            onChange={(event) =>
+              // A studio link has no credit role, so choosing a role ends the owned-studios option.
+              onChange(
+                event.target.value
+                  ? { personRole: event.target.value, personStudios: null }
+                  : { personRole: null },
+              )
+            }
           >
             <option value="">Any role</option>
             {CREDIT_ROLES.map((role) => (

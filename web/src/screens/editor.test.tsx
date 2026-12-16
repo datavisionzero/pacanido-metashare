@@ -671,6 +671,48 @@ describe('shared edits', () => {
     expect(new URLSearchParams(list?.query).get('studio')).toBe('s-3');
   });
 
+  it('counts the videos that reach an edited person through a studio the person owns', async () => {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-5': json(200, {
+        id: 'd-5',
+        version: 1,
+        items: [
+          {
+            ref: 'p-5',
+            type: 'person',
+            action: 'edit',
+            baseRevision: 1,
+            document: { name: 'Ada Okoro' },
+          },
+        ],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/p-5': json(200, {
+        id: 'p-5',
+        type: 'person',
+        revision: 1,
+        document: { name: 'Ada Okoro' },
+      }),
+      'GET /api/web/catalog/videos': json(200, { items: [], total: 3, page: 1, pageSize: 25 }),
+    });
+    renderApp('/contributions/drafts/d-5');
+    const usage = await screen.findByText(/Used by/);
+    expect(usage).toHaveTextContent('Used by 3 published videos.');
+    expect(within(usage).getByRole('link', { name: 'Show the videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?person=p-5&personStudios=true',
+    );
+    const list = new URLSearchParams(
+      calls.find((call) => call.path === '/api/web/catalog/videos')?.query,
+    );
+    expect([list.get('person'), list.get('personStudios')]).toEqual(['p-5', 'true']);
+    // A contributor never asks for the reviewers' reach, which includes withheld videos.
+    expect(calls.some((call) => call.path.includes('/reach'))).toBe(false);
+  });
+
   it('says so when no published video uses the edited record yet', async () => {
     mockFetch({
       ...signedIn('contributor'),
