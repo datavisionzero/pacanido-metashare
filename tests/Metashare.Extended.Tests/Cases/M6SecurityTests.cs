@@ -437,10 +437,11 @@ public sealed class M6SecurityTests(PostgresFixture postgres, ObjectStorageFixtu
         var invitation = await admin.InviteAsync("contributor");
         var rhea = await share.RegisterAsync(invitation.Token, "rhea");
         var key = (await rhea.CreateApiKeyAsync("Library", "read", "contribute")).Secret;
-        var recovery = await rhea.PostAsync<RecoveryCodesDto>("/api/web/account/recovery-codes", new { currentPassword = TestShare.PasswordFor("rhea") });
-        var authenticator = await rhea.EnrollTwoFactorAsync(share);
+        // An Administrator issues a code only while the member has no personal codes, so the assisted code comes first.
         var rheaId = await admin.MemberIdAsync("rhea");
         var assisted = await admin.PostAsync<IssuedRecoveryCodeDto>($"/api/web/admin/members/{rheaId}/recovery-code", new { identityVerified = true });
+        var recovery = await rhea.PostAsync<RecoveryCodesDto>("/api/web/account/recovery-codes", new { currentPassword = TestShare.PasswordFor("rhea") });
+        var authenticator = await rhea.EnrollTwoFactorAsync(share);
         var pendingInvitation = await admin.InviteAsync("reader");
         var session = admin.Cookies.GetCookies(TestShare.BaseAddress).Single().Value;
 

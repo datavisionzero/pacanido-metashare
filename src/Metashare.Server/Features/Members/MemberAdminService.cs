@@ -57,7 +57,8 @@ public sealed record MemberDetail(
     bool TwoFactorRequired,
     int ActiveApiKeys,
     SuspensionView? Suspension,
-    DateTimeOffset? DeletionFinalAt);
+    DateTimeOffset? DeletionFinalAt,
+    string? SelfServiceRecovery = null);
 
 public sealed record ChangeRoleRequest(string? Role);
 
@@ -296,15 +297,51 @@ public sealed class MemberAdminService(
                 "Use your own recovery codes or the server console to recover your own account.");
         }
         var member = await FindAsync(id, tracked: false, cancellationToken);
+        await RequireNoSelfServiceRecoveryAsync(member, cancellationToken);
         await RequireIdentityVerifiedAsync(actor, member, request, AuditActions.RecoveryCodeIssued, address, cancellationToken);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // The member may have created recovery codes or verified an address meanwhile; the latest state decides.
+        await RequireNoSelfServiceRecoveryAsync(member, cancellationToken);
         var code = await codes.IssueAsync(member.Id, AccountCodeKinds.Assisted, AssistedCodeLifetime, actor.MemberId, cancellationToken);
         audit.Security(AuditActions.RecoveryCodeIssued, AuditOutcomes.Success, AuditActor.From(actor), address, "member", member.Id.ToString(),
             new { identityVerified = true });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new IssuedRecoveryCode(code, clock.GetUtcNow() + AssistedCodeLifetime);
+    }
+
+    /// <summary>
+    /// The self-service recovery method the member still has, or null: <c>email</c> for a verified address while the
+    /// share can deliver recovery email, <c>recovery_codes</c> for unused personal recovery codes.
+    /// </summary>
+    private async Task<string?> SelfServiceRecoveryAsync(MemberEntity member, CancellationToken cancellationToken)
+    {
+        var verified = await db.Set<MemberEntity>().AsNoTracking()
+            .Where(m => m.Id == member.Id)
+            .Select(m => m.Email != null && m.EmailVerifiedAt != null)
+            .SingleAsync(cancellationToken);
+        if (verified && ShareSettings.EmailRecoveryAvailable(await settings.GetAsync(cancellationToken)))
+        {
+            return "email";
+        }
+        return await codes.CountUsableAsync(member.Id, AccountCodeKinds.Recovery, cancellationToken) > 0 ? "recovery_codes" : null;
+    }
+
+    /// <summary>An Administrator issues a recovery code only when neither self-service method is available (vision, password recovery).</summary>
+    private async Task RequireNoSelfServiceRecoveryAsync(MemberEntity member, CancellationToken cancellationToken)
+    {
+        switch (await SelfServiceRecoveryAsync(member, cancellationToken))
+        {
+            case "email":
+                throw new MetashareException(ErrorKind.Conflict, "email_recovery_available",
+                    "This member has a verified email address and the share can send recovery email. Ask them to use "
+                    + "Forgot password on the sign-in page.");
+            case "recovery_codes":
+                throw new MetashareException(ErrorKind.Conflict, "recovery_codes_available",
+                    "This member still has unused personal recovery codes. Ask them to reset their password with one on the "
+                    + "sign-in page.");
+        }
     }
 
     /// <summary>
@@ -381,7 +418,7 @@ public sealed class MemberAdminService(
             member.Id, member.Username, picture, member.DisplayName, member.Role.ToWire(), StatusOf(member, now), member.Email,
             member.Email is not null && member.EmailVerifiedAt is not null, member.CreatedAt, member.LastSignInAt, member.PasswordChangedAt,
             member.TwoFactorEnabled, TwoFactorRules.RequiredFor(policy, member.Role) || member.TwoFactorResetRequired, keys,
-            SuspensionOf(member, now), member.DeletionDueAt);
+            SuspensionOf(member, now), member.DeletionDueAt, await SelfServiceRecoveryAsync(member, cancellationToken));
     }
 
     public static string StatusOf(MemberEntity member, DateTimeOffset now) => member.Status switch

@@ -352,7 +352,11 @@ function RecoverySection({ member, self }: { member: MemberDetail; self: boolean
           </p>
           <div className="member-sections">
             <div className="member-action-row">
-              <Button variant="secondary" onClick={() => setDialog('code')}>
+              <Button
+                variant="secondary"
+                onClick={() => setDialog('code')}
+                disabled={Boolean(member.selfServiceRecovery)}
+              >
                 Issue a recovery code…
               </Button>
               <Button
@@ -363,6 +367,19 @@ function RecoverySection({ member, self }: { member: MemberDetail; self: boolean
                 Reset two-factor authentication…
               </Button>
             </div>
+            {member.selfServiceRecovery === 'email' && (
+              <p className="text-meta">
+                {name} has a verified email address and can use Forgot password on the sign-in page.
+                Issue a recovery code only when neither email nor personal recovery codes work.
+              </p>
+            )}
+            {member.selfServiceRecovery === 'recovery_codes' && (
+              <p className="text-meta">
+                {name} still has unused personal recovery codes and can reset their password with
+                one on the sign-in page. Issue a recovery code only when neither email nor personal
+                recovery codes work.
+              </p>
+            )}
             {!member.twoFactorEnabled && (
               <p className="text-meta">{name} has no two-factor authentication to reset.</p>
             )}
