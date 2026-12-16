@@ -577,6 +577,38 @@ describe('record pages', () => {
     }
   });
 
+  it('shows each optional section once it has data', async () => {
+    // Positive control for the test above: the same page with data in every optional section shows each heading.
+    const linked = (id: string, type: RecordView['type'], document: RecordView['document']) =>
+      json(200, bareVideo({ id, type, document }));
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('contributor') })),
+      'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+      'GET /api/web/records/v-1': json(
+        200,
+        bareVideo({
+          document: {
+            title: 'Harbor Lights',
+            alternativeTitles: ['Lights of the Harbor'],
+            credits: [{ personId: 'p-1', role: 'Director' }],
+            categoryIds: ['c-1'],
+            sourceUrl: 'https://films.example.org/harbor-lights',
+          },
+        }),
+      ),
+      'GET /api/web/records/p-1': linked('p-1', 'person', { name: 'Ada Brook' }),
+      'GET /api/web/records/c-1': linked('c-1', 'category', { name: 'Documentary' }),
+    });
+    renderApp('/videos/v-1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' })).toBeVisible();
+    for (const name of ['People', 'Classification', 'Source', 'Alternative titles']) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    }
+    expect(await screen.findByRole('link', { name: 'Ada Brook' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Documentary' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
+  });
+
   it('offers no version action to a Reader', async () => {
     show('reader', bareVideo());
     expect(await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' })).toBeVisible();

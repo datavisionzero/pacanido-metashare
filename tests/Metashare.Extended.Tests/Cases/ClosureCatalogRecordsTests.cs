@@ -546,11 +546,9 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
         // In order: a standalone addition during the lock takes the last slot, so the approval is refused and adds nothing.
         var first = await world.Carla.SubmitForReviewAsync(EditAdding(ids["first"], "Tide tables", HashScenario.Hash(500)));
         await world.Cleo.AddVersionAsync(ids["first"], HashScenario.Hash(501));
-        using (var approval = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{first}/approve", new { revision = 1 }))
-        {
-            Assert.False(approval.IsSuccessStatusCode);
-            Assert.Contains("version_limit_reached", await approval.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        }
+        var inOrder = await MemberClient.ReadError(await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{first}/approve", new { revision = 1 }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal($"{ids["first"]}.versions", Assert.Single(inOrder.Fields!, f => f.Code == "version_limit_reached").Field);
         Assert.Equal(100L, await LiveAsync(ids["first"]));
         Assert.Equal(0L, await CountAsync(share, $"SELECT count(*) FROM hash_associations WHERE hash = '{HashScenario.Hash(500)}'"));
 
@@ -560,9 +558,23 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
         var add = world.Cleo.AddVersionAsync(ids["second"], new { oshash = HashScenario.Hash(1501) });
         await Task.WhenAll(approve, add);
         using var approved = await approve;
-        var (addStatus, _, _) = await add;
+        var (addStatus, _, addError) = await add;
         Assert.True(approved.IsSuccessStatusCode ^ addStatus == HttpStatusCode.Created,
             $"approval {approved.StatusCode}, addition {addStatus}");
+        // The losing side is refused with the version limit and names the video, whichever side lost.
+        if (approved.IsSuccessStatusCode)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, addStatus);
+            Assert.Equal("version_limit_reached", addError!.Code);
+            Assert.Equal(ids["second"], addError.Details!["videoId"].GetString());
+        }
+        else
+        {
+            var refusal = await MemberClient.ReadError(approved, HttpStatusCode.UnprocessableEntity);
+            var field = Assert.Single(refusal.Fields!, f => f.Code == "version_limit_reached");
+            Assert.Equal($"{ids["second"]}.versions", field.Field);
+            Assert.Equal("pending", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT status FROM submissions WHERE id = '{second}'"));
+        }
         Assert.Equal(100L, await LiveAsync(ids["second"]));
     }
 

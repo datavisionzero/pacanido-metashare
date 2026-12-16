@@ -141,7 +141,8 @@ public sealed class RequestEvaluator(MetashareDbContext db)
             var count = await db.Set<VideoVersionEntity>().CountAsync(v => v.VideoId == target.Id && v.State == VersionStates.Published, cancellationToken);
             if (!VersionLimit.Fits(count, 1))
             {
-                errors.Add(new PreviewIssue("version_limit_reached", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.", item.Ref, "versions"));
+                errors.Add(new PreviewIssue("version_limit_reached",
+                    $"The target video {target.Id} already has {count} file versions. A video can have at most {CatalogLimits.MaxVersionsPerVideo}, so nothing was changed.", item.Ref, "versions"));
             }
         }
         if (await db.Set<RequestClaimEntity>().AnyAsync(

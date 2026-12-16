@@ -64,6 +64,24 @@ public sealed class ClosureReviewFlowTests(PostgresFixture postgres)
         // Another member's submission does not exist for them.
         using var other = new ContributionClient(share, (await world.Cleo.CreateApiKeyAsync("Organizer", "read", "contribute", "manage_submissions")).Secret);
         (await other.GetAsync($"submissions/{id}/revisions/2")).Expect(HttpStatusCode.NotFound, "submission_not_found");
+
+        // A third revision: the reviewer compares any earlier revision with any later one, not only the last two.
+        await maya.RequestChangesAsync(id, 2, "The release year is 1962, and keep the person after all.");
+        await world.Carla.ReviseAsync(id, 2, Revision("Ferry crossing (1962)", "Harbor Pictures Ltd.", "Signe Varga"));
+        async Task<Dictionary<string, string>> StatusesAsync(string query, int from, int to)
+        {
+            var view = await maya.JsonAsync($"/api/web/review/submissions/{id}/revisions/compare{query}");
+            Assert.Equal((from, to), (view["from"]!.GetValue<int>(), view["to"]!.GetValue<int>()));
+            return view["records"]!.AsArray().ToDictionary(r => r!["ref"]!.GetValue<string>(), r => r!["status"]!.GetValue<string>());
+        }
+        Assert.Equal(new Dictionary<string, string> { [video] = "changed", ["s"] = "changed", ["p"] = "unchanged" }, await StatusesAsync("?from=1&to=3", 1, 3));
+        Assert.Equal(new Dictionary<string, string> { [video] = "changed", ["s"] = "unchanged", ["p"] = "added" }, await StatusesAsync("?from=2", 2, 3));
+        Assert.Equal(new Dictionary<string, string> { [video] = "unchanged", ["s"] = "changed", ["p"] = "removed" }, await StatusesAsync("?to=2", 1, 2));
+        var title = (await maya.JsonAsync($"/api/web/review/submissions/{id}/revisions/compare?from=1&to=3"))["records"]!.AsArray()
+            .Single(r => r!["ref"]!.GetValue<string>() == video)!["changes"]!.AsArray().Single(c => c!["field"]!.GetValue<string>() == "title")!;
+        Assert.Equal(("Ferry crossing (1961)", "Ferry crossing (1962)"), (title["before"]!.GetValue<string>(), title["after"]!.GetValue<string>()));
+        Assert.Equal("from", (await maya.FailAsync(HttpMethod.Get, $"/api/web/review/submissions/{id}/revisions/compare?from=3&to=2", null, HttpStatusCode.UnprocessableEntity)).Fields![0].Field);
+        Assert.Equal(3, (await client.GetAsync($"submissions/{id}/revisions/3")).Expect(HttpStatusCode.OK).Json["comparedWith"]!.GetValue<int>() + 1);
     }
 
     [Fact]

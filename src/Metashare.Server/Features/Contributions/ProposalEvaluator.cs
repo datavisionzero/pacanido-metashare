@@ -1197,7 +1197,11 @@ public sealed class ProposalEvaluator(
             }
             if (!VersionLimit.Fits(current.Count, added, removedIds.Count))
             {
-                errors.Add(new PreviewIssue("version_limit_reached", $"A video can have at most {CatalogLimits.MaxVersionsPerVideo} file versions.", item.Ref, "versions"));
+                // The refusal identifies the affected video (vision: version limit): its title, ID, and the resulting count.
+                var title = item.Document["title"] is JsonValue t && t.TryGetValue<string>(out var text) && text.Length > 0 ? text : item.Ref;
+                errors.Add(new PreviewIssue("version_limit_reached",
+                    $"{title} ({item.Ref}) would have {current.Count - removedIds.Count + added} file versions. A video can have at most {CatalogLimits.MaxVersionsPerVideo}, so nothing was changed.",
+                    item.Ref, "versions"));
             }
             if (item.Action == ProposalAction.Edit && current.Count > 0 && current.Count - removedIds.Count + added == 0)
             {
