@@ -33,4 +33,12 @@ tests/e2e/run.sh --grep "Item comments|Editor quality"
 
 ## Checks
 
-RESULTS
+The final run was on `986a787`. That commit includes the merge of `implementation` at `61e70aa` (`1723960`), and the commits after it change only this record.
+
+| Check | Result |
+|---|---|
+| `scripts/check.sh` | Exit 0. Restore, Release build with warnings as errors, format and analyzers pass. Core unit tests 382 of 382, Server unit tests 180 of 180. Web: ESLint (with `metashare/credited-member`), tsc and Prettier clean; Vitest 418 of 418 in 36 files. Release and nightly script tests 29 of 29 |
+| `scripts/extended-tests.sh integration` | 496 of 496 passed |
+| `scripts/extended-tests.sh e2e` | 181 of 181 passed, including `round2-item-comments.spec.ts`, `round2-editor-quality.spec.ts`, and `m5-dashboards.spec.ts` M5-10 |
+
+Earlier runs after the merge, before the last fixes: integration had 494 of 496. `TextLimitCharacterCountTests` failed on the interaction described above and was fixed in `3c98fb3`. `ConnectionBudgetTests` failed once on the null `backend_type`, then passed alone and in the final run. E2E had 180 of 181: `m5-dashboards.spec.ts:201` (M5-10) found 50 links in the audit table, because the actor then linked to the profile page. That was fixed in `e9addd0`; it passed alone and in the final run.
