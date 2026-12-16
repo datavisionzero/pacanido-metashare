@@ -3527,7 +3527,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "Artwork is disabled, or the image budget of 1 GiB for unpublished work is used up.",
+            "description": "Artwork is disabled, or the image budget of 1 GB (1,073,741,824 bytes) for unpublished work is used up.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
