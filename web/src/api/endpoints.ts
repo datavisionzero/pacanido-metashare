@@ -6,6 +6,7 @@ import type {
   CommentList,
   DecisionResult,
   MemberRef,
+  NextInQueue,
   NotificationPage,
   QueuePreferences,
   QueueQuery,
@@ -176,6 +177,13 @@ export const api = {
   /** Without filters the server applies the reviewer's saved preferences. */
   getReviewQueue: (query: QueueQuery = {}, signal?: AbortSignal) =>
     apiRequest<ReviewQueue>('GET', queuePath(query), { signal }),
+  /** The submission Next in queue opens after `id` under the same filters, across every page of the queue. */
+  getNextInQueue: (id: string, query: QueueQuery = {}, signal?: AbortSignal) =>
+    apiRequest<NextInQueue>(
+      'GET',
+      queuePath({ ...query, page: undefined, pageSize: undefined }, paths.reviewNext(id)),
+      { signal },
+    ),
   getQueuePreferences: (signal?: AbortSignal) =>
     apiRequest<QueuePreferences>('GET', paths.reviewPreferences, { signal }),
   saveQueuePreferences: (preferences: QueuePreferences) =>
@@ -229,10 +237,10 @@ export const api = {
 };
 
 /** The queue path with the filters as query parameters. Absent and null values are left out. */
-export function queuePath(query: QueueQuery): string {
+export function queuePath(query: QueueQuery, base: string = paths.reviewSubmissions): string {
   const flag = (value: boolean | null | undefined) =>
     value === true ? 'true' : value === false ? 'false' : undefined;
-  return withQuery(paths.reviewSubmissions, {
+  return withQuery(base, {
     sort: query.sort,
     contributor: query.contributor?.trim(),
     recordType: query.recordType,

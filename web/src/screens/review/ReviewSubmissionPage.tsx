@@ -4,7 +4,7 @@ import { ArrowLeft, Combine, Eye, FileQuestion, RefreshCw } from 'lucide-react';
 import {
   isApiError,
   useComments,
-  useReviewQueue,
+  useNextInQueue,
   useReviewSubmission,
   type ReviewSubmission,
   type SubmissionStatus,
@@ -31,7 +31,7 @@ import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
 import { hasRole } from '../../app/roles';
 import { DecisionPanel, type Decided } from './DecisionPanel';
-import { nextInQueue, queueQuery, viewFromSearch, withView } from './queueFilters';
+import { queueQuery, viewFromSearch, withView } from './queueFilters';
 import { RevisionComparisonPanel } from './RevisionComparisonPanel';
 import { QualityMessages } from '../contributions/QualityMessages';
 import { placeNotes } from '../contributions/notePlacement';
@@ -99,7 +99,6 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
   const [params] = useSearchParams();
   // The queue view the reviewer came from; without one, the saved preferences decide what comes next.
   const view = viewFromSearch(params);
-  const queue = useReviewQueue(view ? queueQuery(view) : undefined);
   const comments = useComments(data.id, true);
   const queuePath = withView('/review/submissions', view);
   const [decided, setDecided] = useState<Decided | null>(null);
@@ -111,7 +110,8 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
     member.username,
   );
 
-  const next = nextInQueue(queue.data?.items ?? [], data.id);
+  // Asked after the decision, so the server finds the next submission under the same filters on any page.
+  const next = useNextInQueue(data.id, view ? queueQuery(view) : undefined, decided !== null).data;
   const shownStatus: SubmissionStatus = decided?.status ?? data.status;
   const status = SUBMISSION_STATUS[shownStatus];
   const title = data.records[0]?.title || data.comparison[0]?.title || 'Submission';
@@ -380,7 +380,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             {decided.message}
           </Notice>
           <div className="row">
-            {next && (
+            {next?.id && (
               <ButtonLink to={withView(reviewPath(next.id), view)} variant="primary">
                 Next in queue
               </ButtonLink>

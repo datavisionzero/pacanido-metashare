@@ -151,6 +151,12 @@ public sealed class ContributionModule : IFeatureModule
                 page, pageSize));
         review.MapGet("/{id:guid}", (Guid id, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
+        review.MapGet("/{id:guid}/next", (
+            Guid id, string? sort, string? contributor, string? recordType, DateTimeOffset? submittedFrom, DateTimeOffset? submittedTo,
+            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase, bool? returnedToMe,
+            RequestActor current, ReviewQueueService service, CancellationToken ct) =>
+            service.NextAsync(current.Require(), id,
+                new QueuePreferences(sort, contributor, recordType, submittedFrom, submittedTo, potentialDuplicates, resubmission, manualReview, phase, returnedToMe), ct));
         review.MapPost("/{id:guid}/request-changes", (Guid id, RequestChangesRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
             service.RequestChangesAsync(current.Require(), id, request.Revision, request.Reason, ct));
         review.MapPost("/{id:guid}/require-manual-review", (Guid id, RequireManualReviewRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>

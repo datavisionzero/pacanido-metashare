@@ -26,6 +26,19 @@ export function useReviewQueue(query: QueueQuery = {}) {
   });
 }
 
+/**
+ * The submission Next in queue opens after `id`, under the reviewer's filters and across every page. It is asked only
+ * once `enabled`, after a decision, so the answer reflects the queue without the decided submission.
+ */
+export function useNextInQueue(id: string, query: QueueQuery = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.reviewNext(id, query),
+    queryFn: ({ signal }) => api.getNextInQueue(id, query, signal),
+    enabled,
+    staleTime: 0,
+  });
+}
+
 export function useQueuePreferences() {
   return useQuery({
     queryKey: queryKeys.reviewPreferences,

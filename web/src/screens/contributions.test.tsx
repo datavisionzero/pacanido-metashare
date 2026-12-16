@@ -619,6 +619,8 @@ describe('review', () => {
         ],
         total: 2,
       }),
+      // The server finds the next submission across every page of the filtered queue.
+      'GET /api/web/review/submissions/sub-1/next': json(200, { id: 'sub-3' }),
       ...extra,
     });
     renderApp('/review/submissions/sub-1');
@@ -671,6 +673,11 @@ describe('review', () => {
     );
     const approve = calls.find((call) => call.path.endsWith('/approve'));
     expect(approve?.body).toEqual({ revision: 2, comment: 'Thanks!' });
+    // Asked only after the decision, with the queue's filters and without a page.
+    const nextCalls = calls.filter((call) => call.path.endsWith('/next'));
+    expect(nextCalls).toHaveLength(1);
+    expect(calls.indexOf(nextCalls[0]!)).toBeGreaterThan(calls.indexOf(approve!));
+    expect(nextCalls[0]!.query).not.toContain('page');
   });
 
   it('requires a reason to reject', async () => {
