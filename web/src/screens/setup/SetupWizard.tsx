@@ -12,6 +12,7 @@ import {
   DEFAULT_OPTIONS,
   LIMIT_IDS,
   artworkSummary,
+  auditRetentionSummary,
   emailSummary,
   limitsSummary,
   moderationSummary,
@@ -20,13 +21,17 @@ import {
   validateCatalogOptions,
   validateEmailOptions,
   validateLimitOptions,
+  validateRegistrationOptions,
   type SetupOptions,
 } from './setupOptions';
 import { CatalogStep, EmailStep, LimitsStep, RegistrationStep } from './SetupStepForms';
 import { formatWait } from '../../lib/format';
 import {
+  DISPLAY_NAME_MAX,
   MIN_PASSWORD_LENGTH,
+  SHARE_NAME_MAX,
   looksLikeEmail,
+  tooLong,
   splitServerErrors,
   summarize,
   withoutError,
@@ -75,7 +80,7 @@ const FIELD_IDS = {
 const OPTION_FIELD_IDS = {
   'settings.registration': 'setup-registration',
   'settings.defaultRole': 'setup-default-role',
-  'settings.invitationValidityDays': 'setup-registration',
+  'settings.invitationValidityDays': 'setup-invitation-days',
   'settings.emailPolicy': 'setup-email-policy',
   'settings.smtp': 'setup-smtp-host',
   'settings.smtp.host': 'setup-smtp-host',
@@ -95,6 +100,7 @@ function stepOf(field: string): Step {
   }
   if (field.startsWith('settings.invitationValidityDays')) return 'registration';
   if (field.startsWith('settings.dailyApiLimits')) return 'limits';
+  if (field === 'settings.auditRetentionDays') return 'limits';
   if (field in CATALOG_IDS) return 'catalog';
   if (field.startsWith('settings.')) return 'email';
   return 'details';
@@ -113,7 +119,7 @@ const STEP_CHECKS: Record<
   OptionalStep,
   (options: SetupOptions, administratorEmail: string) => FieldErrors
 > = {
-  registration: () => ({}),
+  registration: validateRegistrationOptions,
   email: validateEmailOptions,
   catalog: validateCatalogOptions,
   limits: validateLimitOptions,
@@ -127,6 +133,7 @@ function withStepDefaults(options: SetupOptions, step: OptionalStep): SetupOptio
         ...options,
         registration: DEFAULT_OPTIONS.registration,
         defaultRole: DEFAULT_OPTIONS.defaultRole,
+        invitationValidityDays: DEFAULT_OPTIONS.invitationValidityDays,
       };
     case 'email':
       return {
@@ -146,7 +153,11 @@ function withStepDefaults(options: SetupOptions, step: OptionalStep): SetupOptio
         ...Object.fromEntries(CATALOG_KEYS.map((key) => [key, DEFAULT_OPTIONS[key]])),
       };
     case 'limits':
-      return { ...options, dailyLimits: DEFAULT_OPTIONS.dailyLimits };
+      return {
+        ...options,
+        dailyLimits: DEFAULT_OPTIONS.dailyLimits,
+        auditRetentionDays: DEFAULT_OPTIONS.auditRetentionDays,
+      };
   }
 }
 
@@ -164,6 +175,10 @@ function validate(values: Values): FieldErrors {
   const errors: FieldErrors = {};
   if (!values.setupCode.trim()) errors.setupCode = 'Enter the setup code from the server log.';
   if (!values.shareName.trim()) errors.shareName = 'Enter a name for the share.';
+  const shareNameTooLong = tooLong(values.shareName, SHARE_NAME_MAX);
+  if (shareNameTooLong) errors.shareName = shareNameTooLong;
+  const displayNameTooLong = tooLong(values.displayName, DISPLAY_NAME_MAX);
+  if (displayNameTooLong) errors['administrator.displayName'] = displayNameTooLong;
   if (!values.username.trim()) errors['administrator.username'] = 'Enter a username.';
   if (!values.password) errors['administrator.password'] = 'Enter a password.';
   else if (values.password.length < MIN_PASSWORD_LENGTH) {
@@ -343,16 +358,16 @@ export function SetupWizard() {
           </li>
           <li>
             <a
-              href="/admin/catalog/profile"
+              href="/admin/metadata-profile"
               onClick={(event) => {
                 event.preventDefault();
-                goTo('/admin/catalog/profile');
+                goTo('/admin/metadata-profile');
               }}
             >
               <strong>Customize the metadata profile</strong>
             </a>{' '}
-            in the profile editor under Administration → Catalog, after you sign in. Standard works
-            without changes.
+            in the profile editor under Administration → Metadata Profile, after you sign in.
+            Standard works without changes.
           </li>
         </ol>
         <div className="form-actions">
@@ -498,6 +513,15 @@ export function SetupWizard() {
             </dd>
           </div>
           <div>
+            <dt>Audit log</dt>
+            <dd className="setup-review-row">
+              <span>{auditRetentionSummary(options)}</span>
+              <Button variant="quiet" size="small" onClick={() => setStep('limits')}>
+                Change
+              </Button>
+            </dd>
+          </div>
+          <div>
             <dt>Metadata profile</dt>
             <dd>Standard.</dd>
           </div>
@@ -547,6 +571,7 @@ export function SetupWizard() {
           value={values.shareName}
           onChange={update('shareName')}
           error={errors.shareName}
+          limit={SHARE_NAME_MAX}
           required
         />
         <fieldset className="setup-group">
@@ -601,7 +626,7 @@ export function SetupWizard() {
             onChange={update('displayName')}
             error={errors['administrator.displayName']}
             autoComplete="nickname"
-            maxLength={80}
+            limit={DISPLAY_NAME_MAX}
           />
         </fieldset>
         <div className="form-actions">

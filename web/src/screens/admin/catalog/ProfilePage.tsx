@@ -46,7 +46,7 @@ import {
 } from './profileModel';
 import './CatalogAdmin.css';
 
-/** Administration → Catalog → Metadata profile: the active profile, its download, and the graphical editor. */
+/** Administration → Metadata Profile: the active profile, its download, and the graphical editor. */
 export function ProfilePage() {
   useDocumentTitle('Metadata profile');
   const active = useActiveProfile();

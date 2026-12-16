@@ -23,7 +23,12 @@ describe('setup wizard', () => {
   }
 
   async function skipOptionalSteps(user: ReturnType<typeof userEvent.setup>) {
-    for (const next of ['Email', 'Catalog and moderation', 'API limits', 'Review the defaults']) {
+    for (const next of [
+      'Email',
+      'Catalog and moderation',
+      'API limits and audit log',
+      'Review the defaults',
+    ]) {
       await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
       await screen.findByRole('heading', { name: next });
     }
@@ -114,7 +119,7 @@ describe('setup wizard', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Customize the metadata profile' })).toHaveAttribute(
       'href',
-      '/admin/catalog/profile',
+      '/admin/metadata-profile',
     );
   });
 
@@ -162,11 +167,20 @@ describe('setup wizard', () => {
     );
     await user.clear(screen.getByLabelText('Correction reminder after'));
     await user.type(screen.getByLabelText('Correction reminder after'), '12');
-    await continueTo(user, 'API limits');
+    await continueTo(user, 'API limits and audit log');
 
     await user.clear(screen.getByLabelText('Readers'));
     await user.type(screen.getByLabelText('Readers'), '1000');
+    await user.clear(screen.getByLabelText('Keep audit log entries for'));
+    await user.type(screen.getByLabelText('Keep audit log entries for'), '0');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByLabelText('Keep audit log entries for')).toHaveAccessibleDescription(
+      expect.stringMatching(/Choose 1 to 3,650 days/) as string,
+    );
+    await user.clear(screen.getByLabelText('Keep audit log entries for'));
+    await user.type(screen.getByLabelText('Keep audit log entries for'), '30');
     await continueTo(user, 'Review the defaults');
+    expect(screen.getByText(/Entries are kept for 30 days/)).toBeInTheDocument();
     expect(screen.getByText(/Off\. You can turn it on later/)).toBeInTheDocument();
     expect(screen.getByText(/after 2 independent confirmations/)).toBeInTheDocument();
     expect(
@@ -175,7 +189,9 @@ describe('setup wizard', () => {
     expect(screen.getByText(/Readers: 1,000/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Finish setup' }));
 
-    expect(await screen.findByRole('heading', { name: 'API limits' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'API limits and audit log' }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Moderators')).toHaveAccessibleDescription(
       'Choose 0 to 10,000,000 requests per day.',
     );
@@ -188,6 +204,7 @@ describe('setup wizard', () => {
       automaticApprovalHours: 72,
       correctionReminderHours: 12,
       dailyApiLimits: { reader: 1000 },
+      auditRetentionDays: 30,
     });
   });
 
@@ -214,13 +231,23 @@ describe('setup wizard', () => {
     expect(screen.queryByText('Recommendation')).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /Open registration/ }));
     expect(screen.getByText('Recommendation')).toBeInTheDocument();
+    expect(screen.getByLabelText('Invitations are valid for')).toHaveValue(7);
+    await user.clear(screen.getByLabelText('Invitations are valid for'));
+    await user.type(screen.getByLabelText('Invitations are valid for'), '91');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByLabelText('Invitations are valid for')).toHaveAccessibleDescription(
+      expect.stringMatching(/Choose 1 to 90 days/) as string,
+    );
+    await user.clear(screen.getByLabelText('Invitations are valid for'));
+    await user.type(screen.getByLabelText('Invitations are valid for'), '14');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByRole('heading', { name: 'Email' })).toBeInTheDocument();
     await continueTo(user, 'Catalog and moderation');
-    await continueTo(user, 'API limits');
+    await continueTo(user, 'API limits and audit log');
     await continueTo(user, 'Review the defaults');
     expect(screen.getByText(/Open registration\. New members join as Reader/)).toBeInTheDocument();
+    expect(screen.getByText(/Invitations are valid for 14 days/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Finish setup' }));
 
     expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument();
@@ -229,7 +256,9 @@ describe('setup wizard', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Welcome members', { exact: false })).toBeInTheDocument();
     const post = calls.find((call) => call.method === 'POST');
-    expect(post?.body).toMatchObject({ settings: { registration: 'open' } });
+    expect(post?.body).toMatchObject({
+      settings: { registration: 'open', invitationValidityDays: 14 },
+    });
     expect((post?.body as { settings: object }).settings).not.toHaveProperty('smtp');
   });
 
@@ -270,7 +299,7 @@ describe('setup wizard', () => {
     await user.type(screen.getByLabelText('Sender address'), 'share@example.org');
     await user.type(screen.getByLabelText(/^Password/), 'smtp-secret');
     await continueTo(user, 'Catalog and moderation');
-    await continueTo(user, 'API limits');
+    await continueTo(user, 'API limits and audit log');
     await continueTo(user, 'Review the defaults');
     await user.click(screen.getByRole('button', { name: 'Finish setup' }));
 
@@ -428,7 +457,7 @@ describe('API access', () => {
     status: 'active',
   };
 
-  it('creates a key with only Read preselected and shows the secret once', async () => {
+  it('creates a key with no permission preselected and shows the secret once', async () => {
     const calls = mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/account/api-keys': json(200, {
@@ -447,12 +476,30 @@ describe('API access', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create key' }));
     const dialog = await screen.findByRole('dialog', { name: 'Create an API key' });
-    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).toBeChecked();
+    // Members choose the permissions explicitly; nothing is preselected.
+    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Confirm' })).not.toBeChecked();
     // Readers cannot contribute, so those permissions are not offered.
     expect(within(dialog).queryByRole('checkbox', { name: 'Contribute' })).not.toBeInTheDocument();
 
+    // A pasted name past the limit is kept whole and refused visibly, never cut.
+    const longName = 'x'.repeat(120);
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.paste(longName);
+    expect(within(dialog).getByLabelText('Name')).toHaveValue(longName);
+    expect(
+      within(dialog).getByText(/120 of 100 characters\. Remove 20 to save\./),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(within(dialog).getByText('Choose at least one permission.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
+      expect.stringMatching(/Use at most 100 characters\. This text has 120\./) as string,
+    );
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    await user.clear(within(dialog).getByLabelText('Name'));
     await user.type(within(dialog).getByLabelText('Name'), 'Living room library');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Read' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
 
     const secretDialog = await screen.findByRole('dialog', { name: 'Copy your new key' });

@@ -176,6 +176,11 @@ export interface MemberDetail {
   activeApiKeys: number;
   suspension?: Suspension | null;
   deletionFinalAt?: string | null;
+  /**
+   * The self-service recovery the member still has: a verified address while the share sends recovery email, or
+   * unused personal recovery codes. While one exists, Administrators cannot issue a recovery code.
+   */
+  selfServiceRecovery?: 'email' | 'recovery_codes' | null;
 }
 
 export type OpenSubmissionsPolicy = 'close' | 'keep';

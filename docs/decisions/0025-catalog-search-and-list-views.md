@@ -6,7 +6,7 @@
 
 ## Context
 
-The vision describes [search](../../Vision.md#search-and-browsing): suggestions while typing, exact matches first, primary and alternative names, case, accents, common umlaut spellings, and minor typos, one result per record with the alternative that matched, filters that combine and exclude, private saved searches, a return path that keeps the member's place, and grid or table lists per record type. Acceptance cases M5-02 and M5-03 illustrate it.
+The vision describes [search](../../Vision.md#catalog-search-and-saved-searches): suggestions while typing, exact matches first, primary and alternative names, case, accents, common umlaut spellings, and minor typos, one result per record with the alternative that matched, filters that combine and exclude, private saved searches, a return path that keeps the member's place, and grid or table lists per record type. Acceptance cases M5-02 and M5-03 illustrate it.
 
 Earlier milestones left these seams:
 

@@ -41,7 +41,7 @@ public sealed record MemberListDto(List<MemberListItemDto> Items, int Total, int
 public sealed record MemberDetailDto(
     Guid Id, string Username, string? DisplayName, string Role, string Status, string? Email, bool EmailVerified, DateTimeOffset CreatedAt,
     DateTimeOffset? LastSignInAt, DateTimeOffset PasswordChangedAt, bool TwoFactorEnabled, bool TwoFactorRequired, int ActiveApiKeys,
-    SuspensionDto? Suspension, DateTimeOffset? DeletionFinalAt);
+    SuspensionDto? Suspension, DateTimeOffset? DeletionFinalAt, string? SelfServiceRecovery = null);
 
 public sealed record IssuedRecoveryCodeDto(string Code, DateTimeOffset ExpiresAt);
 

@@ -15,6 +15,7 @@ import {
   communityErrorMessage,
   communityFieldMessage,
 } from './communityText';
+import { tooLong } from '../../lib/forms';
 
 /** The account page's community profile: the short bio other members read, and a link to the public view. */
 export function BioSection({ account }: { account: Account }) {
@@ -62,9 +63,16 @@ function BioForm({ initial, onDone }: { initial: string; onDone: () => void }) {
   const update = useUpdateBio();
   const toast = useToast();
   const [value, setValue] = useState(initial);
+  const [lengthError, setLengthError] = useState<string | null>(null);
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const text = value.trim();
+    const problem = tooLong(text, BIO_LIMIT);
+    setLengthError(problem);
+    if (problem) {
+      document.getElementById('account-bio')?.focus();
+      return;
+    }
     update.mutate(text || null, {
       onSuccess: () => {
         toast.show({
@@ -75,7 +83,7 @@ function BioForm({ initial, onDone }: { initial: string; onDone: () => void }) {
       },
     });
   };
-  const error = communityFieldMessage(update.error, 'bio');
+  const error = lengthError ?? communityFieldMessage(update.error, 'bio');
   return (
     <form noValidate onSubmit={submit} className="stack">
       <TextArea
@@ -83,10 +91,13 @@ function BioForm({ initial, onDone }: { initial: string; onDone: () => void }) {
         label="Bio"
         optional
         rows={3}
-        maxLength={BIO_LIMIT}
+        limit={BIO_LIMIT}
         hint={`Up to ${BIO_LIMIT} characters. Leave it empty to remove it.`}
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setLengthError(null);
+        }}
         error={error}
       />
       {update.isError && !error && (

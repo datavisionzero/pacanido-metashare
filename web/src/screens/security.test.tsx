@@ -300,6 +300,34 @@ describe('two-factor enrollment on the account page', () => {
 });
 
 describe('member administration', () => {
+  it('offers an assisted recovery code only when the member has no self-service method', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, signedIn('administrator')),
+      'GET /api/web/admin/members/m-2': json(
+        200,
+        member({ selfServiceRecovery: 'recovery_codes' }),
+      ),
+      'GET /api/web/admin/members/m-3': json(
+        200,
+        member({ id: 'm-3', selfServiceRecovery: 'email' }),
+      ),
+      'GET /api/web/admin/members/m-4': json(200, member({ id: 'm-4' })),
+    });
+    const first = renderApp('/admin/members/m-2');
+    expect(await screen.findByRole('button', { name: 'Issue a recovery code…' })).toBeDisabled();
+    expect(screen.getByText(/still has unused personal recovery codes/)).toBeInTheDocument();
+    first.unmount();
+
+    const second = renderApp('/admin/members/m-3');
+    expect(await screen.findByRole('button', { name: 'Issue a recovery code…' })).toBeDisabled();
+    expect(screen.getByText(/can use Forgot password on the sign-in page/)).toBeInTheDocument();
+    second.unmount();
+
+    renderApp('/admin/members/m-4');
+    expect(await screen.findByRole('button', { name: 'Issue a recovery code…' })).toBeEnabled();
+    expect(screen.queryByText(/Issue a recovery code only when/)).not.toBeInTheDocument();
+  });
+
   it('preselects closing open submissions and never preselects key revocation', async () => {
     const calls = mockFetch({
       'GET /api/web/bootstrap': json(200, signedIn('administrator')),

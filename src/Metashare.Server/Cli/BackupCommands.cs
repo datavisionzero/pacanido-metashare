@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Text.Json;
 using Metashare.Server.Data.Migrations;
 using Metashare.Server.Features.Backup;
 using Metashare.Server.Features.Health;
@@ -128,6 +129,9 @@ public static class BackupCommands
         return command;
     }
 
+    /// <summary>The code of the warning that a restore may bring back deleted accounts and revoked API keys.</summary>
+    public const string RestoreWarningCode = "removed_access_may_reappear";
+
     public static Command Restore(CliEnvironment environment, Option<bool> json)
     {
         var file = new Argument<string>("file") { Description = "The backup file." };
@@ -145,7 +149,8 @@ public static class BackupCommands
             + "server first (docker compose stop app) and run the restore with docker compose run. The file is verified before "
             + "anything changes, and a failed restore leaves the target as it was. Afterward every restored session has ended, "
             + "restored API keys are revoked unless --keep-api-keys is given, and only Administrators can sign in until one reopens "
-            + "the share in the web app. Accounts deleted and API keys revoked since the backup was created may reappear. "
+            + "the share in the web app. Accounts deleted and API keys revoked since the backup was created may reappear; the "
+            + "command warns about this on standard error before it starts, with --json as one JSON line. "
             + "Exit codes: 0 restored, 1 failed, 2 invalid input, 4 database unavailable, 8 damaged backup, 9 backup from a newer "
             + "version, 10 target not empty and not confirmed, 11 server still running or database busy.");
         command.Arguments.Add(file);
@@ -157,7 +162,14 @@ public static class BackupCommands
             var verification = await VerifyFileAsync(path, null, ct);
             const string warning = "Accounts deleted and API keys revoked since the backup was created may reappear. Review accounts and "
                 + "credentials before reopening the share.";
-            if (!output.Json)
+            // The warning comes before anything changes, in both modes. Standard output keeps the single result document in
+            // JSON mode, so the warning goes to standard error there as one JSON line, and again into the result.
+            if (output.Json)
+            {
+                await output.Error.WriteLineAsync(JsonSerializer.Serialize(
+                    new { warning = new { code = RestoreWarningCode, message = warning } }, CliOutput.JsonOptions));
+            }
+            else
             {
                 await output.Error.WriteLineAsync($"Warning: {warning}");
             }

@@ -27,7 +27,7 @@ test.beforeAll(async () => {
 });
 
 async function openProfile(page: import("@playwright/test").Page) {
-  await page.goto("/admin/catalog/profile");
+  await page.goto("/admin/metadata-profile");
   await expect(page.getByRole("heading", { name: "Metadata profile", level: 1 })).toBeVisible();
 }
 

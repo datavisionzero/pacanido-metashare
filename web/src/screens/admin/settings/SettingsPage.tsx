@@ -316,6 +316,12 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     always kept for 30 days, with a reminder seven days before deletion.
                   </p>
                 )}
+                {group.id === 'email' && stored['registration.email_policy'] === 'required' && (
+                  <p className="text-meta">
+                    Members must verify their email address, so new SMTP settings are saved only
+                    after they deliver a test message to your own address. Saving sends it.
+                  </p>
+                )}
                 {group.id === 'landing' && (
                   <p className="text-meta">
                     Visitors see only published documents. Write and publish them in{' '}

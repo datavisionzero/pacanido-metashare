@@ -25,6 +25,7 @@ import {
   Notice,
   TextArea,
   useToast,
+  creditedName,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { documentTitle, fieldLabel, recordPath, typeLabel } from '../../lib/records';
@@ -358,7 +359,7 @@ function Merge({ first, duplicateId }: { first: RecordView; duplicateId: string 
                     {entry.retiredId} merged into{' '}
                     <Link to={recordPath(entry.type, entry.currentId)}>{entry.survivorId}</Link> on{' '}
                     {formatDateTime(entry.mergedAt)}
-                    {entry.mergedBy && ` by ${entry.mergedBy.username}`}
+                    {entry.mergedBy && ` by ${creditedName(entry.mergedBy)}`}
                   </span>
                   <span className="text-meta archive-reason">{entry.reason}</span>
                 </span>

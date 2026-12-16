@@ -26,6 +26,7 @@ import {
   TabPanel,
   Tabs,
   useToast,
+  creditedName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { draftPath, recordPath, submissionPath, typeLabel } from '../../lib/records';
@@ -330,7 +331,7 @@ function activityText(submission: Submission): string {
     case 'closed':
       return `Closed ${formatDateTime(lastActivity(submission))}`;
     default:
-      return `${submission.decision?.reviewer ? `By ${submission.decision.reviewer.username} · ` : ''}Decided ${formatDateTime(lastActivity(submission))}`;
+      return `${submission.decision?.reviewer ? `By ${creditedName(submission.decision.reviewer)} · ` : ''}Decided ${formatDateTime(lastActivity(submission))}`;
   }
 }
 

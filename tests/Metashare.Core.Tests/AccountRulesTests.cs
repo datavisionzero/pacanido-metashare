@@ -122,6 +122,28 @@ public sealed class PasswordPolicyTests
         Assert.Equal("too_long", Assert.Single(errors.Items).Code);
     }
 
+    [Theory]
+    [InlineData("e\u0301", 1)]
+    [InlineData("\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", 1)]
+    [InlineData("caf\u00E9 \U0001F3AC", 6)]
+    [InlineData("e\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301", 1)]
+    public void Characters_are_counted_as_members_see_them(string text, int expected)
+    {
+        Assert.Equal(expected, AccountRules.CountCharacters(text));
+    }
+
+    [Fact]
+    public void Text_that_stacks_more_code_points_than_a_character_may_hold_counts_by_code_points()
+    {
+        // 41 code points in one text element count as three characters, so no validated text can exceed the database
+        // backstop of 16 code points per character.
+        Assert.Equal(3, AccountRules.CountCharacters("e" + new string('\u0301', 40)));
+        var limit = 100;
+        var accepted = string.Concat(Enumerable.Repeat("e" + new string('\u0301', 40), 39));
+        Assert.True(AccountRules.CountCharacters(accepted) <= limit);
+        Assert.True(accepted.EnumerateRunes().Count() <= limit * AccountRules.MaxCodePointsPerCharacter);
+    }
+
     [Fact]
     public void Embedded_blocklist_is_loaded()
     {

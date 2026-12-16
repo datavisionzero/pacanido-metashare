@@ -129,7 +129,7 @@ public sealed class TestShare : IAsyncDisposable
     }
 
     /// <summary>Runs a CLI command in process with the server's configuration. <c>status</c> reaches this server.</summary>
-    public async Task<CliRun> RunCliAsync(string[] args, string standardInput = "")
+    public async Task<CliRun> RunCliAsync(string[] args, string standardInput = "", Action<IServiceCollection>? configureServices = null)
     {
         var output = new StringWriter();
         var error = new StringWriter();
@@ -143,7 +143,11 @@ public sealed class TestShare : IAsyncDisposable
                 .AddInMemoryCollection([new("STATUS_URL", new Uri(BaseAddress, "readyz").ToString())])
                 .Build(),
             HttpHandlerFactory = () => _factory.Server.CreateHandler(),
-            ConfigureServices = services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)),
+            ConfigureServices = services =>
+            {
+                services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+                configureServices?.Invoke(services);
+            },
         };
         var code = await CliApp.RunAsync(args, environment);
         return new CliRun(code, output.ToString(), error.ToString());

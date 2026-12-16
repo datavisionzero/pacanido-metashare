@@ -172,6 +172,44 @@ public sealed class M2RecoveryTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "M2-03")]
+    public async Task An_Administrator_cannot_issue_a_code_while_the_member_has_a_self_service_method()
+    {
+        var mail = new RecordingEmailTransport();
+        await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = mail.Install });
+        var admin = await share.CompleteSetupAsync();
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+        var rheaId = await admin.MemberIdAsync("rhea");
+        var path = $"/api/web/admin/members/{rheaId}/recovery-code";
+
+        // Unused personal recovery codes are a self-service method: the Administrator is refused and nothing is issued.
+        await rhea.PostAsync<RecoveryCodesDto>("/api/web/account/recovery-codes", new { currentPassword = TestShare.PasswordFor("rhea") });
+        Assert.Equal("recovery_codes", (await admin.GetAsync<MemberDetailDto>($"/api/web/admin/members/{rheaId}")).SelfServiceRecovery);
+        var refused = await admin.FailAsync(HttpMethod.Post, path, new { identityVerified = true }, HttpStatusCode.Conflict);
+        Assert.Equal("recovery_codes_available", refused.Code);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
+            $"SELECT count(*) FROM account_codes WHERE member_id = '{rheaId}' AND kind = 'assisted'"));
+        Assert.DoesNotContain((await admin.AuditAsync("password.recovery_code_issued")).Items, e => e.Outcome == "success");
+
+        // Once the codes are gone (here: deleted, as when the member used them all), the Administrator can help.
+        await M2Scenario.ExecuteAsync(share.Database, $"DELETE FROM account_codes WHERE member_id = '{rheaId}' AND kind = 'recovery'");
+        Assert.Null((await admin.GetAsync<MemberDetailDto>($"/api/web/admin/members/{rheaId}")).SelfServiceRecovery);
+        await admin.PostAsync<IssuedRecoveryCodeDto>(path, new { identityVerified = true });
+
+        // A verified address is a self-service method while the share can send recovery email.
+        await admin.EnableTestedEmailAsync();
+        await rhea.VerifyOwnEmailAsync(mail, "rhea@example.org");
+        Assert.Equal("email", (await admin.GetAsync<MemberDetailDto>($"/api/web/admin/members/{rheaId}")).SelfServiceRecovery);
+        Assert.Equal("email_recovery_available",
+            (await admin.FailAsync(HttpMethod.Post, path, new { identityVerified = true }, HttpStatusCode.Conflict)).Code);
+
+        // Without email delivery the address no longer helps, and the Administrator can issue a code again.
+        await admin.UpdateSettingsAsync(new JsonObject { ["email.smtp.enabled"] = false });
+        Assert.Null((await admin.GetAsync<MemberDetailDto>($"/api/web/admin/members/{rheaId}")).SelfServiceRecovery);
+        await admin.PostAsync<IssuedRecoveryCodeDto>(path, new { identityVerified = true });
+    }
+
+    [Fact]
+    [Trait("Case", "M2-03")]
     public async Task A_2FA_reset_is_a_separate_logged_decision_that_invalidates_the_factor_and_its_backup_codes()
     {
         await using var share = await TestShare.StartAsync(postgres);

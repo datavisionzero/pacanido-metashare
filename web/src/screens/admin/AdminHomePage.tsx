@@ -30,8 +30,8 @@ const AREAS: readonly Area[] = [
     icon: Settings,
   },
   {
-    to: '/admin/catalog/profile',
-    title: 'Catalog',
+    to: '/admin/metadata-profile',
+    title: 'Metadata Profile',
     summary:
       'The metadata profile with its custom fields, external IDs, and codes, and the requirements for new records.',
     icon: FileSliders,

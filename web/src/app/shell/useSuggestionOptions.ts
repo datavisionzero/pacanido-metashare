@@ -34,6 +34,15 @@ function nameOf(item: VideoSummary | NamedSummary): string {
   return 'title' in item ? item.title : item.name;
 }
 
+/** The context under a suggestion: a child category's parent and the alternative name that matched. */
+function metaOf(item: VideoSummary | NamedSummary): string | undefined {
+  const parts = [
+    'parent' in item && item.parent ? `In ${item.parent.name}` : null,
+    item.matchedName ? `Matches “${item.matchedName}”` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
 /** Loads suggestions for the typed text and lays them out as sections of options plus "Show all results". */
 export function useSuggestionOptions(text: string): {
   sections: SuggestionSection[];
@@ -53,7 +62,7 @@ export function useSuggestionOptions(text: string): {
       id: `suggestion-${item.id}`,
       path: recordPath(collection.type, item.id),
       label: nameOf(item),
-      meta: item.matchedName ? `Matches “${item.matchedName}”` : undefined,
+      meta: metaOf(item),
     }));
     if (group.total > group.items.length) {
       options.push({

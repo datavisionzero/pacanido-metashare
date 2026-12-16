@@ -55,7 +55,9 @@ public sealed class M4ContributionOperationsTests(PostgresFixture postgres, Obje
         var image = (await client.GetAsync($"images/{upload.Str("id")}")).Expect(HttpStatusCode.OK);
         Assert.Equal("image/webp", image.MediaType);
         (await client.GetAsync($"images/{upload.Str("id")}/thumbnail")).Expect(HttpStatusCode.OK);
-        (await client.UploadAsync(new byte[21 * 1024 * 1024])).Expect(HttpStatusCode.RequestEntityTooLarge, "image_too_large");
+        var oversized = (await client.UploadAsync(new byte[21 * 1024 * 1024])).Expect(HttpStatusCode.RequestEntityTooLarge, "image_too_large");
+        // The same unit as the web app (decision record 0017): "20 MB".
+        Assert.Contains("at most 20 MB.", oversized.Text, StringComparison.Ordinal);
         (await client.UploadAsync("not an image"u8.ToArray(), mediaType: "text/plain")).Expect(HttpStatusCode.UnprocessableEntity);
         var kept = (await client.UploadAsync(TestImages.Jpeg(800, 600))).Expect(HttpStatusCode.Created).Json;
         (await client.SendAsync(HttpMethod.Delete, $"images/{upload.Str("id")}", null)).Expect(HttpStatusCode.NoContent);

@@ -159,9 +159,8 @@ test("M3-02 a newly required studio is marked for new videos and leaves older vi
   const admin = await share.page(browser, "admin");
   await admin
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Catalog" })
+    .getByRole("link", { name: "Catalog requirements", exact: true })
     .click();
-  await admin.getByRole("link", { name: "Requirements" }).click();
   await expect(admin.getByRole("heading", { name: "Catalog requirements", level: 1 })).toBeVisible();
   await checkLayout(admin, "requirements");
 

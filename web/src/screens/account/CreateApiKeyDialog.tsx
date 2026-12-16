@@ -8,7 +8,13 @@ import {
   type Role,
 } from '../../api';
 import { Button, Checkbox, CopyField, Dialog, Fieldset, Notice, TextField } from '../../components';
-import { characterCount, splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
+import {
+  characterCount,
+  splitServerErrors,
+  tooLong,
+  withoutError,
+  type FieldErrors,
+} from '../../lib/forms';
 import { KEY_BOUNDARY, PERMISSIONS, permissionsFor, selectionNote } from './permissions';
 
 const FIELD_IDS = {
@@ -61,7 +67,7 @@ export function CreateApiKeyDialog({
   const initialPermissions = (): ApiKeyPermission[] =>
     replacing
       ? replacing.permissions.filter((id) => offered.some((permission) => permission.id === id))
-      : ['read'];
+      : [];
   const [name, setName] = useState(() => (replacing ? replacementName(replacing.name) : ''));
   const [permissions, setPermissions] = useState<ApiKeyPermission[]>(initialPermissions);
   const [expiry, setExpiry] = useState('');
@@ -89,7 +95,9 @@ export function CreateApiKeyDialog({
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const found: FieldErrors = {};
+    const nameTooLong = tooLong(name, NAME_MAX);
     if (!name.trim()) found.name = 'Name the key after the application that will use it.';
+    else if (nameTooLong) found.name = nameTooLong;
     if (permissions.length === 0) found.permissions = 'Choose at least one permission.';
     setErrors(found);
     setFormError(null);
@@ -166,7 +174,7 @@ export function CreateApiKeyDialog({
             setErrors((current) => withoutError(current, 'name'));
           }}
           error={errors.name}
-          maxLength={100}
+          limit={NAME_MAX}
           autoComplete="off"
           data-autofocus
           required

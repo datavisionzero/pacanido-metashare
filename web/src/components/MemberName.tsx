@@ -1,12 +1,18 @@
 import { Link } from 'react-router';
+import type { Role } from '../api';
+import { roleLabel } from '../app/roles';
 import { ArtworkImage } from './ArtworkImage';
 import { useMemberLink } from './memberLinkContext';
 import './MemberName.css';
 
-/** A member as views credit them: the username and, while profile pictures are on, the current picture's ID. */
+/**
+ * A member as views credit them: the username, the current picture's ID while profile pictures are on, and the role
+ * while community profiles are off (the profile page shows it otherwise).
+ */
 export interface CreditedMember {
   username: string;
   pictureImageId?: string | null;
+  role?: Role | null;
 }
 
 function initials(name: string): string {
@@ -64,6 +70,7 @@ export function MemberName({
       ) : (
         <Name>{member.username}</Name>
       )}
+      {member.role && <span className="member-role">{roleLabel(member.role)}</span>}
     </span>
   );
 }

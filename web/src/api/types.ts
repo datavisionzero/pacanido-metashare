@@ -84,6 +84,7 @@ export interface SetupSettings {
   correctionCloseHours?: number;
   /** Daily API requests per role. Roles left out keep the default of 10,000. */
   dailyApiLimits?: Partial<Record<SetupLimitRole, number>>;
+  auditRetentionDays?: number;
   smtp?: {
     host: string;
     port?: number;
@@ -241,6 +242,8 @@ export interface NamedSummary extends RecordLink {
   matchedName?: string | null;
   /** In the incomplete view: the fields the share requires that the record still lacks. */
   missing?: string[] | null;
+  /** Categories only: the published top-level parent of a child category, null for a top-level one. */
+  parent?: RecordLink | null;
 }
 
 /**
@@ -303,6 +306,8 @@ export interface MemberRef {
   username: string;
   /** The member's current profile picture while profile pictures are on; absent otherwise. */
   pictureImageId?: string | null;
+  /** The member's role while community profiles are off, so credits show it; absent while profiles are on. */
+  role?: Role | null;
 }
 
 export interface RecordView {

@@ -32,7 +32,7 @@ import { fieldSpec } from '../../../lib/recordSchema';
 import { CatalogNav, PROFILE_PATH } from './CatalogNav';
 import './CatalogAdmin.css';
 
-/** Administration → Catalog → Requirements: additional required fields and relationships per record type. */
+/** Administration → Catalog requirements: additional required fields and relationships per record type. */
 export function RequirementsPage() {
   useDocumentTitle('Catalog requirements');
   const view = useCatalogRequirements();

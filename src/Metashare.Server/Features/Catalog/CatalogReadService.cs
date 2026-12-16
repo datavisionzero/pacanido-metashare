@@ -23,6 +23,14 @@ public sealed record VideoSummary(
 public sealed record NamedSummary(string Id, string Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Missing = null);
 
+/// <summary>
+/// A category in a list. <c>parent</c> is the published top-level category of a child category, so lists and
+/// suggestions can tell "Live" under Music from "Live" under Jazz (vision: show the parent in selectors and search
+/// results); null for a top-level category.
+/// </summary>
+public sealed record CategorySummary(string Id, string Name, LinkedRecordRef? Parent,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
+
 /// <summary>A person in a list; <c>portraitImageId</c> is null without a visible portrait or while artwork is switched off.</summary>
 public sealed record PersonSummary(string Id, string Name, string? PortraitImageId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
@@ -168,6 +176,19 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
                 return (object)new VideoSummary(r.Id, document.Title, document.PublishedOn,
                     [.. (document.StudioIds ?? []).Where(studios.ContainsKey).Select(id => new LinkedRecordRef(id, studios[id]))],
                     versions[r.Id].Count(), images.GetValueOrDefault(r.Id), Matched(r.Id));
+            })];
+        }
+        if (type == RecordType.Category)
+        {
+            var parentIds = documents.Values.OfType<CategoryDocument>().Select(d => d.ParentId).OfType<string>()
+                .Distinct(StringComparer.Ordinal).ToArray();
+            var parents = (await queries.LoadAsync(parentIds, cancellationToken))
+                .ToDictionary(r => r.Id, r => RecordDocuments.Deserialize(RecordType.Category, r.Document).Label, StringComparer.Ordinal);
+            return [.. rows.Select(r =>
+            {
+                var document = (CategoryDocument)documents[r.Id];
+                var parent = document.ParentId is { } id && parents.TryGetValue(id, out var parentName) ? new LinkedRecordRef(id, parentName) : null;
+                return (object)new CategorySummary(r.Id, document.Label, parent, Matched(r.Id));
             })];
         }
         return [.. rows.Select(r =>

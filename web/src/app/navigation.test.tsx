@@ -40,6 +40,13 @@ describe('navigationFor', () => {
     expect(groups.map((group) => group.group)).toEqual(['main', 'review', 'administration']);
     expect(groups[2]?.items).toContain('Invitations');
     expect(groups[2]?.items).toContain('Share settings');
+    // Administration → Metadata Profile, as the vision names it.
+    expect(groups[2]?.items).toContain('Metadata Profile');
+    expect(groups[2]?.items).not.toContain('Catalog');
+    const profile = navigationFor('administrator')[2]?.items.find(
+      (item) => item.label === 'Metadata Profile',
+    );
+    expect(profile?.to).toBe('/admin/metadata-profile');
   });
 });
 

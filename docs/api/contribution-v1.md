@@ -240,9 +240,11 @@ Correction deadlines appear in `deadlines.correctionRemindAt` and `correctionClo
 
 **Revisions.** `GET /submissions/{id}/revisions/{revision}` returns a stored revision in the shape a client sends and what changed since the previous revision (`changes`, record by record with `status` `added`, `removed`, `changed`, or `unchanged`). Use it to show a comment next to the version of the work it was written on. Reviewers compare revisions the same way in the web app.
 
+A credited member (an author, reviewer, or commenter) appears as `{ "username": … }`. While the share has community profiles off, the credit also carries the member's current `role`, as the web app shows it.
+
 ## Artwork
 
-When `uploads.artworkEnabled` is true, a client uploads each image with `POST /images?purpose=video|portrait|logo` as the raw request body (`Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif`, at most 20 MiB). Metashare applies the orientation, removes all metadata including location, and stores a static WebP within the purpose's bounds without cropping or upscaling. `GET /images/{id}` and `/thumbnail` show the optimized result. The upload is private to the member and held for 24 hours until a draft or proposal references its ID in `imageIds`, `coverImageId`, `portraitImageId`, or `logoImageId`. A video holds at most 20 images, the cover included.
+When `uploads.artworkEnabled` is true, a client uploads each image with `POST /images?purpose=video|portrait|logo` as the raw request body (`Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif`, at most 20 MB). Metashare applies the orientation, removes all metadata including location, and stores a static WebP within the purpose's bounds without cropping or upscaling. `GET /images/{id}` and `/thumbnail` show the optimized result. The upload is private to the member and held for 24 hours until a draft or proposal references its ID in `imageIds`, `coverImageId`, `portraitImageId`, or `logoImageId`. A video holds at most 20 images, the cover included.
 
 Errors: 413 `image_too_large`, 422 `unsupported_image_type` or `image_processing_failed`, 409 `artwork_disabled`, 409 `limit_reached` (image budget), and 503 `storage_unavailable` while object storage is unreachable. Published artwork is delivered by the Metadata Source API, not here.
 
@@ -327,7 +329,7 @@ Every error has one JSON shape:
 | 404 | The resource does not exist, is not the caller's, or is not visible to members. Metashare never says which |
 | 409 | A conflict with the current state: stale or unresolved revisions, locks, limits, unique names and external IDs, hash ownership, open requests, a reused operation ID |
 | 410 | An expired status checkpoint |
-| 413 | A body over 1 MiB, or an image over 20 MiB |
+| 413 | A body over 1 MiB, or an image over 20 MB |
 | 422 | Validation failed; `fields` lists every problem |
 | 429 | The daily allowance is exhausted |
 | 503 | Temporarily unavailable; retry after `Retry-After` when present |
@@ -381,7 +383,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `image_in_use` | 409 | A draft or submission still references the image. |
 | `checkpoint_expired` | 410 | The status checkpoint or cursor expired. List `/submissions` again. |
 | `request_too_large` | 413 | The JSON body exceeds 1 MiB. |
-| `image_too_large` | 413 | The image exceeds 20 MiB. |
+| `image_too_large` | 413 | The image exceeds 20 MB. |
 | `validation_failed` | 422 | See `fields` for every problem. |
 | `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
 | `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |

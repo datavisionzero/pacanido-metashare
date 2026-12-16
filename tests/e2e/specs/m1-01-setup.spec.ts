@@ -9,14 +9,15 @@ import {
 } from "../support/share";
 
 /**
- * The registration, email, catalog and moderation, and API limit steps are optional and show their defaults.
+ * The registration, email, catalog and moderation, and API limit and audit log steps are optional and show their
+ * defaults.
  */
 async function skipOptionalSteps(page: Page) {
   const steps = [
     "Registration",
     "Email",
     "Catalog and moderation",
-    "API limits",
+    "API limits and audit log",
   ];
   for (const [index, name] of steps.entries()) {
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
@@ -74,6 +75,8 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expect(defaults).toContainText(
     "10,000 requests per member and day for every role",
   );
+  await expect(defaults).toContainText("Invitations are valid for 7 days");
+  await expect(defaults).toContainText("Entries are kept for 90 days");
   await page.getByRole("button", { name: "Finish setup" }).click();
 
   await expect(
@@ -85,7 +88,7 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expect(page.getByText("Catalog artwork is off")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Customize the metadata profile" }),
-  ).toHaveAttribute("href", "/admin/catalog/profile");
+  ).toHaveAttribute("href", "/admin/metadata-profile");
 
   // Replaying setup through the web API changes nothing.
   const replay = await request.post("/api/web/setup", {

@@ -3,9 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
+import { TextArea, TextField } from './Field';
+import { characterCount, lengthErrors, tooLong } from '../lib/forms';
 import { CopyField } from './CopyField';
 import { ConfirmDialog } from './Dialog';
 import { Menu } from './Menu';
+import { MemberName } from './MemberName';
+import { creditedName } from './creditedName';
 import { Pagination } from './Pagination';
 import { StatusLabel } from './StatusLabel';
 import { MemoryRouter } from 'react-router';
@@ -144,5 +148,69 @@ describe('StatusLabel', () => {
     expect(screen.getByText('Added')).toBeInTheDocument();
     expect(screen.getByText('Changed')).toBeInTheDocument();
     expect(screen.getByText('Removed')).toBeInTheDocument();
+  });
+});
+
+describe('character limits', () => {
+  function Limited({ initial = '' }: { initial?: string }) {
+    const [value, setValue] = useState(initial);
+    return (
+      <>
+        <TextField
+          id="limited-name"
+          label="Name"
+          limit={10}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <TextArea id="limited-bio" label="Bio" limit={10} value={value} readOnly />
+      </>
+    );
+  }
+
+  it('counts characters as members see them', () => {
+    expect(characterCount('e\u0301')).toBe(1);
+    expect(characterCount('\u{1F3AC}\u{1F3AC}')).toBe(2);
+    expect(characterCount('👩‍👩‍👧')).toBe(1);
+    // A letter under 40 combining marks counts as its code points / 16, like the server, so a database backstop of
+    // 16 code points per character can never refuse what the form allowed.
+    expect(characterCount('e' + '\u0301'.repeat(40))).toBe(3);
+    expect(characterCount('e' + '\u0301'.repeat(15))).toBe(1);
+    expect(tooLong(' abc ', 3)).toBeNull();
+    expect(tooLong('abcd', 3)).toBe('Use at most 3 characters. This text has 4.');
+    expect(lengthErrors({ a: ['ab', 1], b: ['b', 1] })).toEqual({
+      a: 'Use at most 1 characters. This text has 2.',
+    });
+  });
+
+  it('never cuts pasted text and shows a counter near and past the limit', async () => {
+    const user = userEvent.setup();
+    render(<Limited />);
+    const input = screen.getByLabelText('Name');
+    expect(input).not.toHaveAttribute('maxLength');
+    expect(screen.getByLabelText('Bio')).not.toHaveAttribute('maxLength');
+    await user.click(input);
+    await user.paste('1234567');
+    expect(screen.queryByText(/of 10 characters/)).not.toBeInTheDocument();
+    await user.paste('8');
+    expect(input).toHaveAccessibleDescription('8 of 10 characters');
+    await user.paste('9012345');
+    expect(input).toHaveValue('123456789012345');
+    expect(input).toHaveAccessibleDescription('15 of 10 characters. Remove 5 to save.');
+  });
+});
+
+describe('MemberName', () => {
+  it('credits the role next to the username when the server sends it', () => {
+    render(
+      <MemoryRouter>
+        <MemberName member={{ username: 'carla', role: 'trusted_contributor' }} />
+        <MemberName member={{ username: 'dana' }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('carla').parentElement).toHaveTextContent('carlaTrusted Contributor');
+    expect(screen.getByText('dana').parentElement).toHaveTextContent(/^dana$/);
+    expect(creditedName({ username: 'carla', role: 'moderator' })).toBe('carla (Moderator)');
+    expect(creditedName({ username: 'dana', role: null })).toBe('dana');
   });
 });

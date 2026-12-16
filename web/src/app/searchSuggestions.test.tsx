@@ -65,6 +65,35 @@ describe('header search suggestions', () => {
     await waitFor(() => expect(testLocation().pathname).toBe('/people/p-1'));
   });
 
+  it('shows the parent of a child category so equal names can be told apart', async () => {
+    mockFetch({
+      ...signedIn(),
+      'GET /api/web/search/suggestions': json(200, {
+        groups: [
+          {
+            collection: 'categories',
+            total: 3,
+            items: [
+              { id: 'c-1', name: 'Live', parent: { id: 'c-music', name: 'Music' } },
+              { id: 'c-2', name: 'Live', parent: { id: 'c-jazz', name: 'Jazz' } },
+              { id: 'c-3', name: 'Live recordings', parent: null, matchedName: 'Live' },
+            ],
+          },
+        ],
+      }),
+    });
+    renderApp('/');
+    const field = await screen.findByRole('combobox', { name: 'Search the catalog' });
+    await userEvent.type(field, 'live');
+    const list = await screen.findByRole('listbox', { name: 'Suggestions' });
+    const categories = await within(list).findByRole('group', { name: 'Categories' });
+    const options = within(categories).getAllByRole('option');
+    expect(options[0]).toHaveTextContent('In Music');
+    expect(options[1]).toHaveTextContent('In Jazz');
+    expect(options[2]).toHaveTextContent('Matches “Live”');
+    expect(options[2]).not.toHaveTextContent('In ');
+  });
+
   it('submits the text as a search when no suggestion is chosen', async () => {
     mockFetch({ ...signedIn(), 'GET /api/web/search/suggestions': json(200, GROUPS) });
     renderApp('/');

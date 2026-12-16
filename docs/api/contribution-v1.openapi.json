@@ -3402,7 +3402,7 @@
       "post": {
         "operationId": "uploadImage",
         "summary": "Upload an image for a proposal",
-        "description": "Uploads one image as the raw request body (JPEG, PNG, WebP, or GIF, at most 20 MiB). Metashare applies the orientation, strips metadata, and stores a static WebP within the purpose's bounds. The upload stays private to the caller and is held for 24 hours until a draft or proposal references it. Byte-identical results are stored once. The operation ID digest covers the raw bytes.\n\n**Key permissions:** Contribute. **Minimum role:** Contributor. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** yes. Send an `Idempotency-Key`; read-only account restrictions refuse it.\n\n**Vision:** [Identity and images](../../Vision.md#identity-and-images), [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications).",
+        "description": "Uploads one image as the raw request body (JPEG, PNG, WebP, or GIF, at most 20 MB). Metashare applies the orientation, strips metadata, and stores a static WebP within the purpose's bounds. The upload stays private to the caller and is held for 24 hours until a draft or proposal references it. Byte-identical results are stored once. The operation ID digest covers the raw bytes.\n\n**Key permissions:** Contribute. **Minimum role:** Contributor. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** yes. Send an `Idempotency-Key`; read-only account restrictions refuse it.\n\n**Vision:** [Identity and images](../../Vision.md#identity-and-images), [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications).",
         "tags": [
           "Images"
         ],
@@ -3556,7 +3556,7 @@
             }
           },
           "413": {
-            "description": "The image exceeds 20 MiB.",
+            "description": "The image exceeds 20 MB.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -7228,6 +7228,10 @@
         "properties": {
           "username": {
             "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The member's current role. Present only while the share has community profiles off, because the profile page shows the role otherwise."
           }
         },
         "required": [

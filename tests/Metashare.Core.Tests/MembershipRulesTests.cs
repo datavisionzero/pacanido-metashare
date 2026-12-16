@@ -129,9 +129,38 @@ public sealed class SettingsRuleTests
         var error = Assert.Single(Run(current, off).Errors.Items);
         Assert.Equal((ShareSettings.SmtpEnabled.Key, "email_required"), (error.Field, error.Code));
 
-        // A changed server keeps working while email stays required; only switching to required needs a fresh test.
+    }
+
+    [Fact]
+    public void The_share_name_limit_counts_characters_as_members_see_them()
+    {
+        // An "e" with a combining accent is two code points but one character, like every other limit.
+        Assert.Null(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("e\u0301", 100))));
+        Assert.Null(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("\U0001F3AC", 100))));
+        Assert.NotNull(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("\U0001F3AC", 101))));
+    }
+
+    [Fact]
+    public void An_smtp_change_while_email_is_required_needs_a_successful_test_of_the_new_settings()
+    {
+        var configured = With(Delivery());
+        var current = With([.. Delivery(), (ShareSettings.SmtpTestedFingerprint, ShareSettings.SmtpFingerprint(configured)), (ShareSettings.EmailPolicy, "required")]);
+
+        // The same checks as switching to required: an untested server is refused.
         var moved = ShareSettingsRules.Apply(current, new Dictionary<string, JsonNode?> { [ShareSettings.SmtpHost.Key] = "other.example.org" });
-        Assert.Empty(Run(current, moved).Errors.Items);
+        var error = Assert.Single(Run(current, moved).Errors.Items);
+        Assert.Equal((ShareSettings.SmtpHost.Key, "smtp_test_required"), (error.Field, error.Code));
+
+        // A test of the new settings lets the change through.
+        var tested = ShareSettingsRules.Apply(moved, new Dictionary<string, JsonNode?>
+        {
+            [ShareSettings.SmtpTestedFingerprint.Key] = ShareSettings.SmtpFingerprint(moved),
+        });
+        Assert.Empty(Run(current, tested).Errors.Items);
+
+        // Changes that leave the SMTP settings alone need no test.
+        var unrelated = ShareSettingsRules.Apply(current, new Dictionary<string, JsonNode?> { [ShareSettings.InvitationValidityDays.Key] = 14 });
+        Assert.Empty(Run(current, unrelated).Errors.Items);
     }
 
     [Fact]

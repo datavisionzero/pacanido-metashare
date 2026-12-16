@@ -124,6 +124,13 @@ public static class ShareSettingsRules
                 check.Errors.Add(ShareSettings.EmailPolicy.Key, "smtp_test_required",
                     "Send a successful test message with the current SMTP settings before requiring verified email addresses.");
             }
+            else if (wasRequired && !ShareSettings.EmailDeliveryTested(proposed)
+                && ShareSettings.SmtpFingerprint(proposed) != ShareSettings.SmtpFingerprint(current))
+            {
+                // A later SMTP change gets the same check as switching to required: the new settings must deliver.
+                check.Errors.Add(ShareSettings.SmtpHost.Key, "smtp_test_required",
+                    "While members must verify their email address, new SMTP settings must deliver a test message before they are saved.");
+            }
         }
     }
 

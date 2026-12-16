@@ -4,7 +4,8 @@ import { looksLikeEmail, type FieldErrors } from '../../lib/forms';
 // The optional setup steps. Their defaults match the server's: invitation-only registration with Reader as the
 // default role, optional email addresses, no SMTP server, artwork whenever object storage is verified, direct
 // publication for trusted roles, no automatic approval, correction reminders after 24 hours and closure after 48,
-// and 10,000 API requests per member and day for every role.
+// 10,000 API requests per member and day for every role, invitations valid for 7 days, and audit log entries kept
+// for 90 days. Unattended setup (`setup init`) accepts the same settings.
 
 export const LIMIT_ROLES: readonly { role: SetupLimitRole; label: string }[] = [
   { role: 'reader', label: 'Readers' },
@@ -17,10 +18,17 @@ export const LIMIT_ROLES: readonly { role: SetupLimitRole; label: string }[] = [
 export const DEFAULT_DAILY_LIMIT = 10_000;
 export const MAX_DAILY_LIMIT = 10_000_000;
 export const MAX_HOURS = 8_760;
+export const DEFAULT_INVITATION_DAYS = 7;
+export const MIN_INVITATION_DAYS = 1;
+export const MAX_INVITATION_DAYS = 90;
+export const DEFAULT_AUDIT_RETENTION_DAYS = 90;
+export const MIN_AUDIT_RETENTION_DAYS = 1;
+export const MAX_AUDIT_RETENTION_DAYS = 3_650;
 
 export interface SetupOptions {
   registration: RegistrationMode;
   defaultRole: 'reader' | 'contributor';
+  invitationValidityDays: string;
   emailPolicy: EmailPolicy;
   smtpEnabled: boolean;
   smtpHost: string;
@@ -38,11 +46,13 @@ export interface SetupOptions {
   correctionReminderHours: string;
   correctionCloseHours: string;
   dailyLimits: Record<SetupLimitRole, string>;
+  auditRetentionDays: string;
 }
 
 export const DEFAULT_OPTIONS: SetupOptions = {
   registration: 'invitation',
   defaultRole: 'reader',
+  invitationValidityDays: String(DEFAULT_INVITATION_DAYS),
   emailPolicy: 'optional',
   smtpEnabled: false,
   smtpHost: '',
@@ -66,6 +76,7 @@ export const DEFAULT_OPTIONS: SetupOptions = {
     moderator: '10000',
     administrator: '10000',
   },
+  auditRetentionDays: String(DEFAULT_AUDIT_RETENTION_DAYS),
 };
 
 /** The option keys of the catalog and moderation step, which its Skip button resets. */
@@ -98,6 +109,9 @@ export function settingsFor(options: SetupOptions): SetupSettings | undefined {
     settings.registration = options.registration;
   if (options.defaultRole !== DEFAULT_OPTIONS.defaultRole)
     settings.defaultRole = options.defaultRole;
+  const invitationDays = wholeNumber(options.invitationValidityDays);
+  if (invitationDays !== null && invitationDays !== DEFAULT_INVITATION_DAYS)
+    settings.invitationValidityDays = invitationDays;
   if (options.emailPolicy !== DEFAULT_OPTIONS.emailPolicy)
     settings.emailPolicy = options.emailPolicy;
   if (options.smtpEnabled || options.emailPolicy === 'required') {
@@ -139,6 +153,9 @@ export function settingsFor(options: SetupOptions): SetupSettings | undefined {
     if (value !== null && value !== DEFAULT_DAILY_LIMIT) limits[role] = value;
   }
   if (Object.keys(limits).length > 0) settings.dailyApiLimits = limits;
+  const retention = wholeNumber(options.auditRetentionDays);
+  if (retention !== null && retention !== DEFAULT_AUDIT_RETENTION_DAYS)
+    settings.auditRetentionDays = retention;
   return Object.keys(settings).length > 0 ? settings : undefined;
 }
 
@@ -178,9 +195,29 @@ export function validateCatalogOptions(options: SetupOptions): FieldErrors {
   return errors;
 }
 
-/** Checks the API limits step before the review. */
+/** Checks the registration step before moving on. The server checks the same rule again. */
+export function validateRegistrationOptions(options: SetupOptions): FieldErrors {
+  const errors: FieldErrors = {};
+  const days = wholeNumber(options.invitationValidityDays);
+  if (days === null || days < MIN_INVITATION_DAYS || days > MAX_INVITATION_DAYS) {
+    errors['settings.invitationValidityDays'] =
+      `Choose ${MIN_INVITATION_DAYS} to ${MAX_INVITATION_DAYS} days.`;
+  }
+  return errors;
+}
+
+/** Checks the limits and audit log step before the review. */
 export function validateLimitOptions(options: SetupOptions): FieldErrors {
   const errors: FieldErrors = {};
+  const retention = wholeNumber(options.auditRetentionDays);
+  if (
+    retention === null ||
+    retention < MIN_AUDIT_RETENTION_DAYS ||
+    retention > MAX_AUDIT_RETENTION_DAYS
+  ) {
+    errors['settings.auditRetentionDays'] =
+      `Choose ${MIN_AUDIT_RETENTION_DAYS} to ${MAX_AUDIT_RETENTION_DAYS.toLocaleString('en-US')} days.`;
+  }
   for (const { role } of LIMIT_ROLES) {
     const value = wholeNumber(options.dailyLimits[role]);
     if (value === null || value > MAX_DAILY_LIMIT) {
@@ -261,9 +298,16 @@ export function validateEmailOptions(
 
 export function registrationSummary(options: SetupOptions): string {
   const role = options.defaultRole === 'contributor' ? 'Contributor' : 'Reader';
+  const days = wholeNumber(options.invitationValidityDays) ?? DEFAULT_INVITATION_DAYS;
+  const validity = ` Invitations are valid for ${days} day${days === 1 ? '' : 's'}.`;
   return options.registration === 'open'
-    ? `Open registration. New members join as ${role}.`
-    : `Invitation only. Members join through a link from an Administrator. Without an invitation the default role would be ${role}.`;
+    ? `Open registration. New members join as ${role}.${validity}`
+    : `Invitation only. Members join through a link from an Administrator. Without an invitation the default role would be ${role}.${validity}`;
+}
+
+export function auditRetentionSummary(options: SetupOptions): string {
+  const days = wholeNumber(options.auditRetentionDays) ?? DEFAULT_AUDIT_RETENTION_DAYS;
+  return `Entries are kept for ${days.toLocaleString('en-US')} day${days === 1 ? '' : 's'}, then deleted with their IP addresses.`;
 }
 
 export function emailSummary(options: SetupOptions, administratorEmail: string): string {
@@ -295,7 +339,10 @@ export const CATALOG_IDS = {
   'settings.correctionCloseHours': 'setup-correction-close',
 };
 
-/** Server field paths of the API limits step, mapped to control ids. */
-export const LIMIT_IDS = Object.fromEntries(
-  LIMIT_ROLES.map(({ role }) => [`settings.dailyApiLimits.${role}`, `setup-limit-${role}`]),
-) as Record<string, string>;
+/** Server field paths of the limits and audit log step, mapped to control ids. */
+export const LIMIT_IDS = {
+  ...(Object.fromEntries(
+    LIMIT_ROLES.map(({ role }) => [`settings.dailyApiLimits.${role}`, `setup-limit-${role}`]),
+  ) as Record<string, string>),
+  'settings.auditRetentionDays': 'setup-audit-retention',
+} as Record<string, string>;

@@ -7,6 +7,7 @@ import {
   type TextareaHTMLAttributes,
 } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { limitCounter } from '../lib/forms';
 import { HelpTip } from './HelpTip';
 import { IconButton } from './IconButton';
 import './Field.css';
@@ -21,15 +22,38 @@ interface FieldMeta {
   help?: ReactNode;
 }
 
-function describedBy(id: string, hint: unknown, error: unknown): string | undefined {
-  const ids = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean);
+interface LimitMeta {
+  /**
+   * The most characters the server accepts. Shows a counter near the limit and a warning past it. Use it instead of
+   * maxLength, which cuts pasted text silently; the form refuses text that is too long, and so does the server.
+   */
+  limit?: number;
+}
+
+function describedBy(
+  id: string,
+  hint: unknown,
+  error: unknown,
+  counter: unknown = null,
+): string | undefined {
+  const ids = [
+    hint ? `${id}-hint` : null,
+    counter ? `${id}-counter` : null,
+    error ? `${id}-error` : null,
+  ].filter(Boolean);
   return ids.length ? ids.join(' ') : undefined;
+}
+
+function counterFor(value: unknown, limit: number | undefined) {
+  return limit === undefined ? null : limitCounter(typeof value === 'string' ? value : '', limit);
 }
 
 export interface FormFieldProps extends FieldMeta {
   id: string;
   children: ReactNode;
   className?: string;
+  /** A character counter under the hint. */
+  counter?: { text: string; over: boolean } | null;
 }
 
 /** Label, hint, inline error, and optional help around one control. */
@@ -42,6 +66,7 @@ export function FormField({
   help,
   children,
   className,
+  counter,
 }: FormFieldProps) {
   return (
     <div className={['field', error && 'field-invalid', className].filter(Boolean).join(' ')}>
@@ -58,6 +83,15 @@ export function FormField({
           {hint}
         </p>
       )}
+      {counter && (
+        <p
+          className={counter.over ? 'field-hint field-counter-over' : 'field-hint'}
+          id={`${id}-counter`}
+          aria-live="polite"
+        >
+          {counter.text}
+        </p>
+      )}
       {error && (
         <p className="field-error" id={`${id}-error`}>
           {error}
@@ -68,7 +102,7 @@ export function FormField({
 }
 
 export interface TextFieldProps
-  extends FieldMeta, Omit<InputHTMLAttributes<HTMLInputElement>, 'children'> {
+  extends FieldMeta, LimitMeta, Omit<InputHTMLAttributes<HTMLInputElement>, 'children'> {
   /** A control shown inside the input on the right, such as a reveal button. */
   trailing?: ReactNode;
 }
@@ -80,12 +114,14 @@ export function TextField({
   optional,
   help,
   trailing,
+  limit,
   id: providedId,
   className,
   ...input
 }: TextFieldProps) {
   const generatedId = useId();
   const id = providedId ?? generatedId;
+  const counter = counterFor(input.value, limit);
   return (
     <FormField
       id={id}
@@ -95,6 +131,7 @@ export function TextField({
       optional={optional}
       help={help}
       className={className}
+      counter={counter}
     >
       <div className={trailing ? 'input-wrap input-wrap-trailing' : 'input-wrap'}>
         <input
@@ -103,7 +140,7 @@ export function TextField({
           id={id}
           className="input"
           aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(id, hint, error)}
+          aria-describedby={describedBy(id, hint, error, counter)}
         />
         {trailing && <span className="input-trailing">{trailing}</span>}
       </div>
@@ -138,7 +175,7 @@ export function PasswordField(props: PasswordFieldProps) {
 }
 
 export interface TextAreaProps
-  extends FieldMeta, Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'children'> {}
+  extends FieldMeta, LimitMeta, Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'children'> {}
 
 export function TextArea({
   label,
@@ -146,6 +183,7 @@ export function TextArea({
   error,
   optional,
   help,
+  limit,
   id: providedId,
   className,
   rows = 4,
@@ -153,6 +191,7 @@ export function TextArea({
 }: TextAreaProps) {
   const generatedId = useId();
   const id = providedId ?? generatedId;
+  const counter = counterFor(textarea.value, limit);
   return (
     <FormField
       id={id}
@@ -162,6 +201,7 @@ export function TextArea({
       optional={optional}
       help={help}
       className={className}
+      counter={counter}
     >
       <textarea
         {...textarea}
@@ -169,7 +209,7 @@ export function TextArea({
         id={id}
         className="input textarea"
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy(id, hint, error)}
+        aria-describedby={describedBy(id, hint, error, counter)}
       />
     </FormField>
   );

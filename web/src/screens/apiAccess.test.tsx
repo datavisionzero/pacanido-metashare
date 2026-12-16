@@ -173,6 +173,9 @@ describe('API access page', () => {
     expect(within(dialog).getByText(/Keys never review other members’ submissions/)).toBeVisible();
     expect(within(dialog).queryByText(/need the Contributor role/)).not.toBeInTheDocument();
 
+    for (const checkbox of within(dialog).getAllByRole('checkbox'))
+      expect(checkbox).not.toBeChecked();
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Read/ }));
     await user.click(within(dialog).getByRole('checkbox', { name: /^Manage submissions/ }));
     expect(within(dialog).getByText(/cannot send revised proposals/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('checkbox', { name: /^Contribute/ }));

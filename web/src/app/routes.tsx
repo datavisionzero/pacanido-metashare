@@ -275,12 +275,13 @@ export function SignedInRoutes() {
         <Route path="admin/documents" element={administrator(<DocumentsAdminPage />)} />
         <Route path="admin/documents/:kind" element={administrator(<DocumentEditorPage />)} />
         <Route path="admin/audit-log" element={administrator(<AuditLogPage />)} />
-        <Route path="admin/catalog" element={<Navigate to="/admin/catalog/profile" replace />} />
-        <Route path="admin/catalog/profile" element={administrator(<ProfilePage />)} />
+        <Route path="admin/metadata-profile" element={administrator(<ProfilePage />)} />
         <Route path="admin/catalog/requirements" element={administrator(<RequirementsPage />)} />
+        {/* Earlier paths of the profile editor keep working. */}
+        <Route path="admin/catalog" element={<Navigate to="/admin/metadata-profile" replace />} />
         <Route
-          path="admin/metadata-profile"
-          element={<Navigate to="/admin/catalog/profile" replace />}
+          path="admin/catalog/profile"
+          element={<Navigate to="/admin/metadata-profile" replace />}
         />
         <Route path="review" element={<Navigate to="/review/submissions" replace />} />
         {PLANNED_ROUTES.map((route) => (

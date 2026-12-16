@@ -29,6 +29,11 @@
   color: var(--color-text-secondary);
 }
 
+.field-counter-over {
+  color: var(--color-danger);
+  font-weight: 560;
+}
+
 .field-error {
   display: flex;
   gap: 6px;

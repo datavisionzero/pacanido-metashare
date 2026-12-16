@@ -9,7 +9,8 @@ import {
   type ReportedMatchDetail,
 } from '../../api';
 import { Button, Dialog, Notice, RadioGroup, TextArea, TextField } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
+import { VERSION_LABEL_MAX } from '../../lib/versionCorrections';
 import { DECISIONS, DECISION_ORDER, archivalText, keepsVideoText } from './hashLabels';
 import { VideoPicker, type PickedVideo } from './VideoPicker';
 
@@ -65,7 +66,10 @@ export function ReportDecisionForm({ detail, onDecided, onSettled }: ReportDecis
     if (decision === 'reassign' && !target) {
       found.target = 'Choose the published video the OSHash belongs to.';
     }
+    const labelError = decision === 'reassign' ? tooLong(label, VERSION_LABEL_MAX) : null;
+    if (labelError) found.label = labelError;
     setErrors(found);
+    if (found.label && !found.reason) document.getElementById('decision-label')?.focus();
     if (found.target && !found.reason) document.getElementById('decision-target')?.focus();
     if (found.reason) document.getElementById('decision-reason')?.focus();
     if (Object.keys(found).length > 0) return;
@@ -163,9 +167,12 @@ export function ReportDecisionForm({ detail, onDecided, onSettled }: ReportDecis
               optional
               hint={detail.label ? `Leave empty to keep “${detail.label}”.` : undefined}
               value={label}
-              onChange={(event) => setLabel(event.target.value)}
+              onChange={(event) => {
+                setLabel(event.target.value);
+                setErrors((current) => ({ ...current, label: undefined }));
+              }}
               error={errors.label}
-              maxLength={100}
+              limit={VERSION_LABEL_MAX}
               autoComplete="off"
             />
           </div>
@@ -186,7 +193,7 @@ export function ReportDecisionForm({ detail, onDecided, onSettled }: ReportDecis
             setErrors((current) => ({ ...current, reason: undefined }));
           }}
           error={errors.reason}
-          maxLength={REASON_MAX + 200}
+          limit={REASON_MAX}
         />
         <div className="row">
           <Button type="submit" variant={spec.variant}>

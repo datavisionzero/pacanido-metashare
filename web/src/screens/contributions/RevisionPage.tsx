@@ -23,6 +23,7 @@ import {
   LoadingState,
   Notice,
   ServiceFailureState,
+  creditedName,
 } from '../../components';
 import { formatDateTime, formatRelative } from '../../lib/format';
 import { itemTitle, normalizeItems, rewriteLinks, serializeItems } from '../../lib/proposal';
@@ -226,7 +227,7 @@ function RevisionEditor({
       {corrections && submission.changesRequested && (
         <Notice
           tone="warning"
-          title={`Changes requested${submission.changesRequested.reviewer ? ` by ${submission.changesRequested.reviewer.username}` : ''}`}
+          title={`Changes requested${submission.changesRequested.reviewer ? ` by ${creditedName(submission.changesRequested.reviewer)}` : ''}`}
         >
           <p className="decision-reason">{submission.changesRequested.reason}</p>
           {submission.correctionCloseAt && (
