@@ -75,3 +75,26 @@
     grid-template-columns: 1fr;
   }
 }
+
+.conflict-keep {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.conflict-keep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict-keep-image {
+  display: grid;
+  gap: var(--space-1);
+  cursor: pointer;
+}

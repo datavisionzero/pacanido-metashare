@@ -7426,7 +7426,8 @@
               "removed_and_changed",
               "order",
               "selection",
-              "base_unavailable"
+              "base_unavailable",
+              "limit"
             ]
           },
           "base": {

@@ -202,7 +202,7 @@ Three numbers guard against overwriting newer work:
 | An own open submission | `revision` (from `GET /submissions/{id}`) | Independent changes combine. Conflicts return 409 `stale_revision`. |
 | An own draft | `version` (from `GET /drafts/{id}`) | Always 409 `draft_conflict` with `details.currentVersion`. Read the draft and send the same change again. |
 
-Combining uses the same rules as the web editor: changes to different fields combine, identical changes apply once, and collections such as credits, studios, tags, alternative names, file versions, and gallery images combine item by item. The following need a decision: both sides changed the same field or item differently (`both_changed`), one removed what the other changed (`removed_and_changed`), incompatible orders (`order`), conflicting selections such as the cover (`selection`), and a base revision whose details history no longer holds (`base_unavailable`).
+Combining uses the same rules as the web editor: changes to different fields combine, identical changes apply once, and collections such as credits, studios, tags, alternative names, file versions, and gallery images combine item by item. The following need a decision: both sides changed the same field or item differently (`both_changed`), one removed what the other changed (`removed_and_changed`), incompatible orders (`order`), conflicting selections such as the cover (`selection`), a base revision whose details history no longer holds (`base_unavailable`), and a combined gallery of more than 20 images (`limit`).
 
 A 409 for a conflict carries `details.conflicts`, each with `ref`, `field`, `item`, `kind`, and the `base`, `proposed`, and `current` values, plus `details.currentRevisions` or `details.currentRevision`. The values come only from the published catalog and the member's own work. To continue, either refresh and rebuild, or send the same proposal again with `resolutions` and a new operation ID:
 
@@ -211,6 +211,12 @@ A 409 for a conflict carries `details.conflicts`, each with `ref`, `field`, `ite
 ```
 
 `choice` is `current` (keep the published or latest value), `proposed` (use the client's value), or `correction` with `value`. Unresolved conflicts block the whole proposal, also for members who publish directly.
+
+**Too many images after combining.** When the client's gallery and the images added to the published video meanwhile together exceed 20, the conflict has `kind` `limit`, `field` `imageIds`, and `item` `limit`. `proposed` lists the combined gallery in its combined order and `current` the published gallery. The member chooses which images to keep: `current` keeps the published gallery, and `correction` sends the images to keep as `value`, at most 20, each from the combined list and each once, in the order to keep. Any other list returns 422 `invalid_selection` on `resolutions`. Keeping the combined list returns the usual `too_many_items` validation error. When the chosen images leave out the cover, a `selection` conflict on `coverImageId` follows.
+
+```json
+{"ref": "exvideo000000002", "field": "imageIds", "item": "limit", "choice": "correction", "value": ["exImage000000000000001", "exImage000000000000002"]}
+```
 
 **Locks.** An open submission locks each published record it edits or reactivates. Another member's lock returns **409** `records_locked` with `details.lockedRecordIds` and nothing about the holder. `GET /records/{id}` shows `lock.locked` and identifies the caller's own lock. Adding a standalone file version, confirming, and reporting work on locked videos.
 
