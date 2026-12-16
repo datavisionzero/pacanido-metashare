@@ -142,7 +142,7 @@ The measurements changed four things:
 - The 400-request probe on a small share never exceeded 50, because small tables never get parallel plans.
 - The server opens no other connections under that name. Migrations, readiness, the worker and every feature use the single data source. Backup and restore use their own names (`metashare-backup`, `metashare-restore`) and one connection each.
 
-`ConnectionBudgetTests` shows this on a small share. It forces parallel plans with `debug_parallel_query` and uses a pool of 4. Client backends peaked at exactly 4, and 3 or 4 workers named `metashare` came on top. The load sampler now reports server connections, parallel workers, the test's own connections, and all client connections separately. The load test fails if server connections ever exceed the pool. The evidence is in [capacity observations](../verification/closure/capacity-observations.md).
+`ConnectionBudgetTests` shows this on a small share. It forces parallel plans with `debug_parallel_query` and uses a pool of 4. Client backends peaked at exactly 4, and 3 or 4 workers named `metashare` came on top. The load sampler now reports server connections, parallel workers, the test's own connections, and all client connections separately. The load test fails if server connections ever exceed the pool. The evidence is in the [M6 record](../verification/M6.md#resolved-observation-connections-above-the-pool-limit) and the [reconciliation](../verification/Reconciliation.md#built-in-the-closure-round).
 
 ## Consequences
 
