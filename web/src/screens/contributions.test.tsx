@@ -301,6 +301,37 @@ describe('preview', () => {
     expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
   });
 
+  it('shows a refusal of the published representation at preview with the field and the affected video', async () => {
+    // Vision 817: the author learns of a document pacanido's schema or size limits refuse before submitting.
+    renderPreview(
+      preview({
+        previewToken: undefined,
+        errors: [
+          {
+            code: 'schema_mismatch',
+            message:
+              "This change would publish a video that pacanido's metadata schema refuses in title.",
+            ref: 'new-1',
+            field: 'title',
+          },
+          {
+            code: 'document_too_large',
+            message: "This change would make a video's document larger than 2 MiB.",
+            recordId: 'v-9',
+          },
+        ],
+      }),
+    );
+    expect(
+      await screen.findByRole('link', { name: /^Title: This change would publish a video/ }),
+    ).toHaveAttribute('href', '/contributions/drafts/d-1');
+    expect(screen.getByRole('link', { name: 'Open the affected video' })).toHaveAttribute(
+      'href',
+      '/videos/v-9',
+    );
+    expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
+  });
+
   it('asks for a fresh look when the preview is outdated', async () => {
     let previews = 0;
     renderPreview(preview(), {

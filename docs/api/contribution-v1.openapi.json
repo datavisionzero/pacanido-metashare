@@ -7534,13 +7534,17 @@
           },
           "target": {
             "$ref": "#/components/schemas/ArchivedTarget"
+          },
+          "recordId": {
+            "$ref": "#/components/schemas/RecordId",
+            "description": "For `schema_mismatch`, `document_too_large`, and `artwork_too_large`: the published record whose document fails, when it is not a record of the proposal, such as a video that a linked person changes."
           }
         },
         "required": [
           "code",
           "message"
         ],
-        "description": "A validation error or warning, located by record reference and field path."
+        "description": "A validation error or warning, located by record reference and field path. Once a proposal has no other problem, the preview also checks the published representation: `schema_mismatch`, `document_too_large`, and `artwork_too_large` issues name the proposal record and field, and `recordId` the published video when the failing document is not a proposal record."
       },
       "MergeConflict": {
         "type": "object",

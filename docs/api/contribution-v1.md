@@ -393,7 +393,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `request_too_large` | 413 | The JSON body exceeds 1 MiB. |
 | `image_too_large` | 413 | The image exceeds 20 MB. |
 | `validation_failed` | 422 | See `fields` for every problem. |
-| `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
+| `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. `details.recordId` names the video and `details.ref` the proposal record, if it is one. |
 | `schema_mismatch` | 422 | A published document would not match pacanido's pinned Metadata Source schema. `details` name the record (`recordId`, `ref`, `type`), the `field`, and the JSON `pointer`. Nothing was published. |
 | `artwork_too_large` | 422 | A published artwork file would exceed 16 MiB. `details` name the record, the `field`, and the `imageId`. Nothing was published. |
 | `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |
@@ -403,6 +403,8 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `storage_unavailable` | 503 | Object storage is unreachable. Records stay available; retry the upload later. |
 
 Some conflicts found by a preview appear as issues in the 200 preview body (for example `name_taken`, `external_id_taken` with a `holder`, `hash_reserved`, `archival_request_open`) and as 409 or 422 at submission when they still apply.
+
+**The published representation.** Once a proposal has no other problem, the preview builds the documents it would publish, the records themselves and every video whose complete document they change, and checks them against pacanido's pinned Metadata Source schema, the 2 MiB document limit, and the 16 MiB limit for each artwork file. A failure is an issue in the 200 preview body with the code `schema_mismatch`, `document_too_large`, or `artwork_too_large`, the `ref` and `field` of the proposal record, and `recordId` when the offending document is a published video the proposal changes through a linked record. Submission, revision, and direct publication run the same check and refuse with 422 and that code, before anything enters review; publication checks again before it commits, because the catalog may have changed since.
 
 ## Privacy
 

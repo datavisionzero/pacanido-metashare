@@ -27,7 +27,8 @@ public sealed record PreviewIssue(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Profiles.ClaimHolder? Holder = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordId = null);
 
 /// <summary>
 /// The archived record a link points to: its ID, type, and primary name (Contributors may open it by ID during a
@@ -160,7 +161,8 @@ public sealed record EvaluationOptions(
     string? ProfileContext = null,
     Guid? AuthorId = null,
     bool MergeRewrite = false,
-    bool SkipPendingDuplicates = false);
+    bool SkipPendingDuplicates = false,
+    bool RepresentationCheckedAfterWrite = false);
 
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
@@ -193,6 +195,13 @@ public sealed record EvaluatedProposal(
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    /// <summary>
+    /// The published document that would break pacanido's schema or a size limit, when that is the proposal's only
+    /// problem. It is also an error; submission refuses with its own code and details, as publication does.
+    /// </summary>
+    [JsonIgnore]
+    public Catalog.RepresentationProblem? Representation { get; init; }
 
     /// <summary>Whether any flagged record carries a potential duplicate.</summary>
     public bool HasPotentialDuplicates => Duplicates.Count > 0;
@@ -260,6 +269,10 @@ public sealed record EvaluatedProposal(
                 Details = new Dictionary<string, object?> { ["refs"] = hashes.Select(h => h.Ref).Distinct().ToList() },
             };
         }
+        if (Representation is { } representation && Errors.Any(e => Catalog.PublishedRepresentationCheck.IsRepresentationCode(e.Code)))
+        {
+            throw representation.ToException();
+        }
         var validation = MetashareException.Validation([.. Errors.Select(e => new FieldError(
             e.Ref is null ? e.Field ?? "items" : e.Field is null ? e.Ref : $"{e.Ref}.{e.Field}", e.Code, e.Message, e.Ref))]);
         var archived = Errors.Where(e => e.Target is not null).Select(e => new { e.Ref, e.Field, e.Target }).ToList();
@@ -287,7 +300,8 @@ public sealed class ProposalEvaluator(
     Archive.RequestEvaluator requests,
     ArtworkReferences artwork,
     Merges.RecordRedirects redirects,
-    ContentReports.ContentRestrictions restrictions)
+    ContentReports.ContentRestrictions restrictions,
+    Catalog.PublishedRepresentationCheck representationCheck)
 {
     public const string ProfileContextChanged = "profile_context_changed";
     public const string NotArchived = "record_not_archived";
@@ -782,10 +796,79 @@ public sealed class ProposalEvaluator(
         // 9. Optional improvements, such as a first OSHash or a cover, kept apart from the share's requirements.
         var improvements = await ImprovementsAsync(normalized, versionViews, rules, cancellationToken);
 
+        // 10. The published representation: once nothing else stands in the way, the documents the proposal would
+        //     publish are checked against pacanido's schema and size limits with the code publication runs again before
+        //     it commits, so the author learns of a refusal at preview and submission, not when a reviewer approves.
+        Catalog.RepresentationProblem? representation = null;
+        if (errors.Count == 0 && !options.RepresentationCheckedAfterWrite)
+        {
+            representation = await CheckRepresentationAsync(normalized, currentDocuments, versionViews, cancellationToken);
+            if (representation is { } problem)
+            {
+                // A video outside the proposal that a grown linked record reaches is named by its ID, so the author can open it.
+                var outsideVideo = problem.Ref is null && (problem.Details.GetValueOrDefault("type") as string ?? "video") == "video";
+                errors.Add(new PreviewIssue(problem.Code, problem.Message, problem.Ref, problem.Field, RecordId: outsideVideo ? problem.RecordId : null));
+            }
+        }
+
         // Comparisons never show links to withheld records or hidden image uses either.
         var redactor = await ContentReports.Redactor.LoadAsync(db, restricted, [], records, cancellationToken);
         records = [.. records.Select(redactor.Record)];
-        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision, improvements);
+        return new EvaluatedProposal(outcome, records, warnings, errors, normalized, conflicts, duplicates, linked, profile.Id, profile.PublisherRevision, improvements)
+        {
+            Representation = representation,
+        };
+    }
+
+    /// <summary>
+    /// Builds the state the proposal would publish, with placeholder IDs for the records it creates and the file versions
+    /// its videos would carry, and checks it (see <see cref="Catalog.PublishedRepresentationCheck"/>).
+    /// </summary>
+    private async Task<Catalog.RepresentationProblem?> CheckRepresentationAsync(
+        IReadOnlyList<ProposalItem> items, IReadOnlyDictionary<string, RecordDocument> currentDocuments,
+        IReadOnlyDictionary<string, IReadOnlyList<ProposedVersionView>> versionViews, CancellationToken cancellationToken)
+    {
+        var written = items.Where(i => i.Action.WritesDocument()).ToList();
+        if (written.Count == 0)
+        {
+            return null;
+        }
+        // A placeholder has the length of a real ID, so the measured document has the size it will have.
+        var created = 0;
+        var ids = written.ToDictionary(i => i.Ref, i => i.Action == ProposalAction.Create ? $"preview{created++:D9}" : i.Ref, StringComparer.Ordinal);
+        var refById = ids.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal);
+        var records = written.Select(i => new Catalog.RepresentedRecord(ids[i.Ref],
+            RecordDocuments.FromJson(i.Type, RecordLinks.Rewrite(i.Type, i.Document, ids)),
+            i.Action == ProposalAction.Create ? null : currentDocuments.GetValueOrDefault(i.Ref))).ToList();
+
+        var videos = written.Where(i => i.Type == RecordType.Video).ToList();
+        var stored = await representationCheck.StoredVersionsAsync([.. videos.Where(i => i.Action.LocksRecord()).Select(i => i.Ref)], cancellationToken);
+        var versions = new Dictionary<string, IReadOnlyList<PublishedVersion>>(StringComparer.Ordinal);
+        var added = 0;
+        foreach (var video in videos)
+        {
+            var list = stored[video.Ref].ToList();
+            foreach (var view in versionViews.GetValueOrDefault(video.Ref) ?? [])
+            {
+                switch (view.Status)
+                {
+                    case ProposedVersionStatuses.Remove:
+                        list.RemoveAll(v => v.Id == view.VersionId);
+                        break;
+                    case ProposedVersionStatuses.Correct:
+                        list = [.. list.Select(v => v.Id == view.VersionId ? v with { Label = view.Label } : v)];
+                        break;
+                    case ProposedVersionStatuses.New:
+                        list.Add(new PublishedVersion($"previewv{added++:D8}", view.Oshash, view.Label));
+                        break;
+                    default:
+                        break;
+                }
+            }
+            versions[ids[video.Ref]] = list;
+        }
+        var state = new Catalog.ProposedState(records.ToDictionary(r => r.RecordId, r => r.Document, StringComparer.Ordinal), versions);
+        return await representationCheck.CheckAsync(records, refById, state, cancellationToken);
     }
 
     /// <summary>The optional improvements of every record the proposal writes (see <see cref="QualityHints"/>).</summary>

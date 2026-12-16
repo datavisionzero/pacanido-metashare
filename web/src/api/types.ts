@@ -553,6 +553,11 @@ export interface PreviewMessage {
   holder?: ClaimHolder | null;
   /** The archived record an `archived_reference` links to. */
   target?: ArchivedReferenceTarget | null;
+  /**
+   * A published video outside the proposal whose document a representation issue (`schema_mismatch`,
+   * `document_too_large`) refuses, reached through a linked record the proposal changes.
+   */
+  recordId?: string | null;
 }
 
 /**

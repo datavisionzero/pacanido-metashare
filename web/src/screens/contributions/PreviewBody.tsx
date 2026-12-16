@@ -136,6 +136,12 @@ export function PreviewBody({
             <ClaimHolderNote holder={message.holder} />
           </>
         )}
+        {message.recordId && (
+          <>
+            {' '}
+            <Link to={recordPath('video', message.recordId)}>Open the affected video</Link>
+          </>
+        )}
       </>
     );
   };
