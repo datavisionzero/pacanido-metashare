@@ -37,9 +37,18 @@ export function MatchReportsPage() {
     },
     {
       key: 'reports',
-      header: 'Open reports',
+      header: 'Open reports and claims',
       align: 'end',
-      render: (item) => <Badge tone="warning">{formatCount(item.openReports, 'report')}</Badge>,
+      render: (item) => (
+        <span className="row">
+          {item.openReports > 0 && (
+            <Badge tone="warning">{formatCount(item.openReports, 'report')}</Badge>
+          )}
+          {item.openClaims > 0 && (
+            <Badge tone="warning">{formatCount(item.openClaims, 'claim')}</Badge>
+          )}
+        </span>
+      ),
     },
     {
       key: 'confirmations',
@@ -81,7 +90,10 @@ export function MatchReportsPage() {
         />
       ) : items.length === 0 ? (
         <EmptyState icon={<Flag />} title="No reported matches">
-          <p>When members report an incorrect match, it appears here with their explanations.</p>
+          <p>
+            When members report an incorrect match, or try to add a file whose OSHash belongs to
+            another video, it appears here.
+          </p>
         </EmptyState>
       ) : (
         <Table

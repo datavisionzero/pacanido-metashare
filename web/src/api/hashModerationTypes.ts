@@ -38,13 +38,22 @@ export interface ReportMatchResult {
 export type MatchReportStatus =
   'open' | 'dismissed' | 'removed' | 'reassigned' | 'blocked' | 'obsolete';
 
+/**
+ * `claim` when the member tried to add the OSHash to another video and the claim was flagged for reviewers; a claim
+ * has no explanation. A report by the same member replaces the claim.
+ */
+export type MatchReportKind = 'report' | 'claim';
+
 /** The member's own report with its outcome and the reviewer's reason. Other reporters are never named. */
 export interface OwnMatchReport {
   id: string;
   videoId: string;
   versionId: string;
   oshash: string;
-  explanation: string;
+  kind: MatchReportKind;
+  /** Absent for a claim. */
+  explanation?: string | null;
+  /** The suggested video, or for a claim the video the member claimed the OSHash for. */
   suggestedVideoId?: string | null;
   status: MatchReportStatus;
   createdAt: string;
@@ -78,6 +87,8 @@ export interface ReportedMatchItem {
   versionId: string;
   label?: string | null;
   openReports: number;
+  /** Members who tried to add this OSHash to another video. */
+  openClaims: number;
   confirmations: number;
   firstReportedAt: string;
   lastReportedAt: string;
@@ -90,7 +101,10 @@ export interface ReportedMatchList {
 export interface MatchReportView {
   id: string;
   reporter?: MemberRef | null;
-  explanation: string;
+  kind: MatchReportKind;
+  /** Absent for a claim. */
+  explanation?: string | null;
+  /** The suggested video, or for a claim the video the member claimed the OSHash for. */
   suggestedVideo?: VideoRef | null;
   createdAt: string;
   updatedAt: string;
@@ -117,6 +131,7 @@ export interface ReportedMatchDetail {
   suppliedAt: string;
   confirmations: number;
   openReports: number;
+  openClaims: number;
   archivesVideo: boolean;
   reports: MatchReportView[];
 }
@@ -153,6 +168,33 @@ export interface HashBlock {
 
 export interface HashBlockList {
   items: HashBlock[];
+}
+
+// ---- History of hash decisions ----
+
+export type HashDecisionKind =
+  'dismissed' | 'removed' | 'reassigned' | 'blocked' | 'block_lifted' | 'released';
+
+/** One decision about an OSHash match: who took it, when, and why. */
+export interface HashDecisionEntry {
+  kind: HashDecisionKind;
+  at: string;
+  /** Absent for a former member and for archive retention. */
+  by?: MemberRef | null;
+  /** Absent where nobody wrote one, such as a version removed through an approved edit. */
+  reason?: string | null;
+  oshash: string;
+  associationId?: number | null;
+  video?: VideoRef | null;
+  versionId?: string | null;
+  /** The video that received the OSHash in a reassignment. */
+  targetVideo?: VideoRef | null;
+  /** Reports and claims the decision closed. */
+  resolvedReports: number;
+}
+
+export interface HashDecisionList {
+  items: HashDecisionEntry[];
 }
 
 // ---- Cleanup after misuse ----

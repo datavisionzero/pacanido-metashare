@@ -37,7 +37,23 @@ public static class HashReportStatuses
     public const string Obsolete = "obsolete";
 }
 
-/// <summary>A member's report that an OSHash identifies the wrong video or version, with an optional suggestion.</summary>
+public static class HashReportKinds
+{
+    /// <summary>A member's report with an explanation and an optional suggestion.</summary>
+    public const string Report = "report";
+
+    /// <summary>
+    /// A member tried to add the OSHash to another video. The conflict was refused, the published match stayed, and the
+    /// claim was flagged for reviewers without an explanation; the suggestion is the video the member claimed it for.
+    /// </summary>
+    public const string Claim = "claim";
+}
+
+/// <summary>
+/// A member's report that an OSHash identifies the wrong video or version, with an optional suggestion, or a flagged
+/// conflicting claim (<see cref="HashReportKinds.Claim"/>). One open row per member and association: a report replaces
+/// the member's open claim.
+/// </summary>
 public sealed class HashReportEntity
 {
     public Guid Id { get; set; }
@@ -46,7 +62,10 @@ public sealed class HashReportEntity
 
     public Guid? ReporterId { get; set; }
 
-    public string Explanation { get; set; } = "";
+    public string Kind { get; set; } = HashReportKinds.Report;
+
+    /// <summary>The reporter's explanation; null for a claim.</summary>
+    public string? Explanation { get; set; }
 
     public string? SuggestedVideoId { get; set; }
 

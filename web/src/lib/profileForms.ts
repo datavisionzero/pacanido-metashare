@@ -1,7 +1,7 @@
 import type { ActiveProfile, FormFieldView, FormView, RecordType } from '../api';
 import { characterCount } from './forms';
 import { fieldLabel as genericFieldLabel } from './records';
-import { groupsOf, type FieldGroup, type FieldSpec } from './recordSchema';
+import { fieldSpec, groupsOf, type FieldGroup, type FieldSpec } from './recordSchema';
 
 // How the active profile shapes the editor and the record pages: labels, profile slots, code tables, and the
 // share's additional requirements. The server decides every rule; this only lays out what it reports.
@@ -153,7 +153,37 @@ export function describeProfileValue(field: FormFieldView, value: unknown): stri
   return null;
 }
 
-/** The field groups of the editor: the schema's groups and, when the profile defines fields, More details. */
-export function editorGroups(type: RecordType, hasProfileFields: boolean): FieldGroup[] {
-  return hasProfileFields ? [...groupsOf(type), 'profile'] : groupsOf(type);
+/**
+ * The field groups of the editor: the schema's groups and, when the profile defines fields, More details. Required
+ * fields come first (vision: "Show required fields and common optional details first"), so a group that holds a
+ * field the share requires follows the basics directly; the other groups keep their usual order.
+ */
+export function editorGroups(
+  type: RecordType,
+  hasProfileFields: boolean,
+  requiredGroups: ReadonlySet<FieldGroup> = new Set(),
+): FieldGroup[] {
+  const groups: FieldGroup[] = hasProfileFields ? [...groupsOf(type), 'profile'] : groupsOf(type);
+  const [basics, ...rest] = groups;
+  if (!basics) return groups;
+  return [
+    basics,
+    ...rest.filter((group) => requiredGroups.has(group)),
+    ...rest.filter((group) => !requiredGroups.has(group)),
+  ];
+}
+
+/** The editor's groups for a record type under the active profile, with the groups of share requirements first. */
+export function editorGroupsFor(
+  profile: ActiveProfile | undefined,
+  type: RecordType,
+): FieldGroup[] {
+  const profileFields = profileFieldsOf(formFor(profile, type));
+  const required = new Set<FieldGroup>();
+  for (const name of profile?.requirements[type] ?? []) {
+    const spec = fieldSpec(type, name);
+    if (spec) required.add(spec.group);
+    else if (profileFields.some((field) => field.field === name)) required.add('profile');
+  }
+  return editorGroups(type, profileFields.length > 0, required);
 }

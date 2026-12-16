@@ -261,3 +261,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- Hash history ---- */
+
+.history-filter {
+  max-width: 420px;
+}

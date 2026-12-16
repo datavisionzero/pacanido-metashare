@@ -78,6 +78,8 @@ Collect these before you start. An agent receives them from the operator; nothin
 
 The commands below use exactly these example values. Replace them with your own and nothing else. Passwords and the setup code are created on the server and never need to be typed.
 
+**Run each command block as one unit.** A block exits 0 only when every command in it succeeded: its commands are joined with `&&`, and the waiting loops end with a check of the result. Paste a block as a whole or run it with `sh -c`, and act on that one exit status. Do not add `set -e`, which closes an interactive shell at the first error.
+
 ## 1. Get the deployment files
 
 Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](Releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
@@ -127,10 +129,10 @@ Secrets reach the containers as Compose secrets, which are files mounted at `/ru
 
 <!-- ops-test: protected-files -->
 ```sh
-install -d -m 0700 secrets
-[ -s secrets/db_password ] || (umask 022 && openssl rand -hex 24 > secrets/db_password)
-[ -e secrets/setup_code ] || (umask 022 && : > secrets/setup_code)
-sudo install -d -m 0700 -o 1654 -g 1654 backups
+install -d -m 0700 secrets &&
+  { [ -s secrets/db_password ] || (umask 022 && openssl rand -hex 24 > secrets/db_password); } &&
+  { [ -e secrets/setup_code ] || (umask 022 && : > secrets/setup_code); } &&
+  sudo install -d -m 0700 -o 1654 -g 1654 backups
 ```
 
 Each line leaves an existing file alone, so the block is safe to repeat. Never generate `secrets/db_password` a second time: PostgreSQL stores the password in its volume at the first start, and a new file breaks the connection.
@@ -240,11 +242,11 @@ In existing proxy mode the first line is `COMPOSE_FILE=compose.yaml:compose.prox
 
 <!-- ops-test: storage-keys -->
 ```sh
-(umask 022 && cp /path/to/s3-access-key secrets/s3_access_key)
-(umask 022 && cp /path/to/s3-secret-key secrets/s3_secret_key)
+{ cmp -s /path/to/s3-access-key secrets/s3_access_key || (umask 022 && cp /path/to/s3-access-key secrets/s3_access_key); } &&
+  { cmp -s /path/to/s3-secret-key secrets/s3_secret_key || (umask 022 && cp /path/to/s3-secret-key secrets/s3_secret_key); }
 ```
 
-To type a key instead, run `(umask 022 && cat > secrets/s3_secret_key)`, paste the key, and press Ctrl-D. Both forms write into an existing file in place. Do not replace a secret file with a new one (for example with `install` or `mv`) while the share runs: Docker mounts the file itself, and the running containers keep seeing the old, deleted file. After changing a key, run `docker compose up -d --force-recreate app`.
+The block copies a key only when it differs from the protected file, so a rerun leaves the file alone. To type a key instead, run `(umask 022 && cat > secrets/s3_secret_key)`, paste the key, and press Ctrl-D. Both forms write into an existing file in place. Do not replace a secret file with a new one (for example with `install` or `mv`) while the share runs: Docker mounts the file itself, and the running containers keep seeing the old, deleted file. After changing a key, run `docker compose up -d --force-recreate app`.
 
 | Input | Meaning |
 |---|---|
@@ -264,8 +266,7 @@ Compose stops with a message naming the variable when one of the three values is
 
 <!-- ops-test: start -->
 ```sh
-docker compose pull
-docker compose up -d
+docker compose pull && docker compose up -d
 ```
 
 `docker compose up -d` returns once the containers are created. The application then waits for PostgreSQL, applies all pending database migrations, and prepares the setup code before it listens. A failed migration stops the application with a nonzero status and one log line naming the migration and the cause (`docker compose logs app`). Logs never contain secrets, setup codes, or lookup hashes.
@@ -276,10 +277,18 @@ docker compose up -d
 
 <!-- ops-test: wait -->
 ```sh
-until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
+app=$(docker compose ps -q app) && restarts=$(docker inspect -f '{{.RestartCount}}' "$app") && rc=4 || rc=1
+i=0
+while [ "$rc" -eq 4 ] && [ "$i" -lt 120 ]; do
+  [ "$i" -eq 0 ] || sleep 5; i=$((i + 1))
+  docker compose exec -T app metashare status --json; rc=$?
+  [ "$(docker inspect -f '{{.RestartCount}}' "$app")" = "$restarts" ] || { echo "The application restarted: see docker compose logs app" >&2; rc=1; }
+done
+[ "$rc" -ne 4 ] || echo "Still starting after 10 minutes: see docker compose logs app" >&2
+[ "$rc" -eq 0 ] || [ "$rc" -eq 6 ]
 ```
 
-The loop repeats while the server is starting and stops at the first other result. Then look at the exit code of one more `docker compose exec -T app metashare status --json`:
+The block asks every 5 seconds while the server is starting (exit 4), for at most 10 minutes. It exits 0 when the share is ready or awaiting setup. It exits nonzero when the application container restarts, for example after a failed migration, when `status` reports anything else, or when the share is still starting after 10 minutes. The last JSON line shows the state:
 
 | Exit code | `state` in JSON | Meaning | Next step |
 |---|---|---|---|
@@ -313,8 +322,7 @@ With an empty `secrets/setup_code`, retrieve the generated code explicitly. It i
 
 <!-- ops-test: setup-code -->
 ```sh
-umask 077
-docker compose exec -T app metashare setup code > setup-code.new && mv setup-code.new setup-code
+umask 077 && docker compose exec -T app metashare setup code > setup-code.new && mv setup-code.new setup-code
 ```
 
 With a code in `secrets/setup_code`, use that file instead (`cp secrets/setup_code setup-code`). `setup code` never reveals a configured code (exit 5), and after setup it exits 3 and leaves `setup-code` as it was.
@@ -323,8 +331,7 @@ With a code in `secrets/setup_code`, use that file instead (`cp secrets/setup_co
 
 <!-- ops-test: admin-password -->
 ```sh
-umask 077
-[ -s admin-password ] || openssl rand -base64 24 > admin-password
+umask 077 && { [ -s admin-password ] || openssl rand -base64 24 > admin-password; }
 ```
 
 Use your own password file instead if you prefer. Keep the password in your password manager.
@@ -345,18 +352,18 @@ The document has the same fields as the web wizard: `setupCode`, `shareName`, `a
 
 ### Option B: files
 
-Mount the files read-only into a one-off container. The files must be readable by the container user, so place them, mode 0644, in a directory that only you can read.
+Mount the files read-only into a one-off container. The files must be readable by the container user, so place them, mode 0644, in a directory that only you can read. Each file is mounted on its own. Docker resolves the path as root, so the directory can stay closed to other users; a mount of the whole directory would need the container user to read the directory itself. The block copies a file only when its content changed, so a rerun mounts files that nothing has touched. A Docker engine that runs in a virtual machine, such as Docker Desktop or OrbStack, may show a file replaced a moment earlier to a new container late.
 
 <!-- ops-test: setup-files -->
 ```sh
-install -d -m 0700 setup-input
-install -m 0644 setup-code setup-input/code
-install -m 0644 admin-password setup-input/password
-docker compose run --rm --no-deps -T \
-  -v "$PWD/setup-input/code:/run/setup/code:ro" \
-  -v "$PWD/setup-input/password:/run/setup/password:ro" \
-  app setup init --setup-code-file /run/setup/code --share-name "My Share" \
-  --admin-username admin --admin-password-file /run/setup/password --json
+install -d -m 0700 setup-input &&
+  { cmp -s setup-code setup-input/code || install -m 0644 setup-code setup-input/code; } &&
+  { cmp -s admin-password setup-input/password || install -m 0644 admin-password setup-input/password; } &&
+  docker compose run --rm --no-deps -T \
+    -v "$PWD/setup-input/code:/run/setup/code:ro" \
+    -v "$PWD/setup-input/password:/run/setup/password:ro" \
+    app setup init --setup-code-file /run/setup/code --share-name "My Share" \
+    --admin-username admin --admin-password-file /run/setup/password --json
 ```
 
 Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`optional` or `disabled`). Any file option accepts `-` for standard input, once per command.
@@ -375,16 +382,18 @@ Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`op
 | 4 | The server is still starting. Wait and retry |
 | 5 | The setup code is not valid |
 
+`setup init` checks its input before it looks at the share. A missing or unreadable file, an empty setup code, or an invalid value exits 2, even on a configured share. With complete input, a configured share answers 3 and nothing changes. To learn whether setup is complete, use `status` (exit 0), not `setup init`.
+
 Afterwards `status` exits 0 and `setup code` exits 3. Delete `setup-code`, `setup-code.new`, and `setup-input/` once you have verified the share.
 
 ## 9. Verify over HTTPS
 
 <!-- ops-test: verify -->
 ```sh
-docker compose exec -T app metashare status
-docker compose exec -T app metashare version
-curl -fsS https://metashare.example.com/readyz
-curl -fsS https://metashare.example.com/api/web/bootstrap
+docker compose exec -T app metashare status &&
+  docker compose exec -T app metashare version &&
+  curl -fsS https://metashare.example.com/readyz &&
+  curl -fsS https://metashare.example.com/api/web/bootstrap
 ```
 
 `/readyz` reports `"setup":"complete"` and the bootstrap document the share name. Then sign in at the public address as the Administrator.
@@ -395,14 +404,14 @@ curl -fsS https://metashare.example.com/api/web/bootstrap
 ```sh
 jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
   | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
-      https://metashare.example.com/api/web/session > session.json
-curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys | jq '{apiBaseUrl}'
-curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
-  -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations | jq '{link: (.link | split("#")[0] + "#…")}'
-curl -fsS -b cookies https://metashare.example.com/api/web/admin/storage | jq '{state, artworkEnabled, profilePicturesEnabled}'
-curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
-  https://metashare.example.com/api/web/session
-rm cookies session.json
+      https://metashare.example.com/api/web/session > session.json &&
+  curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys | jq -e '{apiBaseUrl}' &&
+  curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+    -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations | jq -e '{link: (.link | split("#")[0] + "#…")}' &&
+  curl -fsS -b cookies https://metashare.example.com/api/web/admin/storage | jq -e '{state, artworkEnabled, profilePicturesEnabled}' &&
+  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+    https://metashare.example.com/api/web/session
+rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 ```
 
 The second command prints `apiBaseUrl`, the third creates a Reader invitation and prints its link without the secret token, the fourth prints the object storage state and whether artwork and profile pictures are on, and the last signs out again. If an address shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it. With object storage, `state` must be `available`; `not_configured` means `compose.storage.yaml` is missing from `COMPOSE_FILE`, and `unverified` or `unreachable` means the [connection](#5-object-storage-for-member-images) needs attention.
@@ -413,10 +422,10 @@ An agent that finds an existing installation, or comes back to one, checks it be
 
 <!-- ops-test: check-configured -->
 ```sh
-docker compose ps
-docker compose exec -T app metashare status --json
-docker compose exec -T app metashare version --json
-curl -fsS https://metashare.example.com/readyz
+docker compose ps &&
+  docker compose exec -T app metashare status --json &&
+  docker compose exec -T app metashare version --json &&
+  curl -fsS https://metashare.example.com/readyz
 ```
 
 `status` exit 0 with `"setup":"complete"` means the share is configured: skip [setup](#8-complete-setup-without-a-browser) entirely. Running it anyway changes nothing (exit 3), but there is no reason to. Exit 6 means setup is still pending; exit 4 means wait. Never run `docker compose down --volumes` to "start fresh": it deletes the database.
@@ -425,11 +434,11 @@ curl -fsS https://metashare.example.com/readyz
 
 Every step of this guide can be repeated against a configured share without changing it. The ops suites repeat steps 2 to 9 and compare the accounts, password hashes, settings, and setup state before and after.
 
-- Steps 2 and 3 and the password step keep existing files.
+- Steps 2, 3, and 5 and the password step keep existing files. Key files and setup input files are copied only when their content changed, so a rerun never replaces a file that a container mounts.
 - `docker compose up -d` again only recreates containers whose configuration changed. The database volume stays.
 - `docker compose restart`, `docker compose down` followed by `docker compose up -d`, or a new image never reopens setup, even when `secrets/setup_code` still holds a code.
 - `setup code` against a configured share exits 3 and keeps `setup-code` as it was.
-- `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code.
+- `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code. It needs readable input, because `setup init` checks its input first: after you have deleted `setup-code` and `setup-input/`, the setup blocks exit 2. Check with `status` instead.
 - The checks of step 9 create one more invitation each time and change nothing else.
 
 `docker compose down --volumes` deletes the database. Never use it on a share you want to keep.
@@ -490,9 +499,8 @@ When an Administrator has lost their password and their recovery codes, and no o
 
 <!-- ops-test: admin-recover -->
 ```sh
-umask 077
-[ -s new-password ] || openssl rand -base64 24 > new-password
-docker compose exec -T app metashare admin recover --username admin --password-file - --json < new-password
+umask 077 && { [ -s new-password ] || openssl rand -base64 24 > new-password; } &&
+  docker compose exec -T app metashare admin recover --username admin --password-file - --json < new-password
 ```
 
 The password travels on standard input, so it stays out of the process list and the shell history. The command:
@@ -514,8 +522,8 @@ The authenticator stays enrolled, so the next sign-in still asks for the second 
 
 <!-- ops-test: backup -->
 ```sh
-docker compose exec -T app metashare backup create --json > backup.json
-docker compose run --rm --no-deps -T app backup verify "$(jq -r .file backup.json)" --sha256 "$(jq -r .sha256 backup.json)" --json
+docker compose exec -T app metashare backup create --json > backup.json &&
+  docker compose run --rm --no-deps -T app backup verify "$(jq -r .file backup.json)" --sha256 "$(jq -r .sha256 backup.json)" --json
 ```
 
 `backup create` prints the file name, size, SHA-256, creation time, version, and row counts, and nothing secret; `backup.json` keeps them for the later commands. Options: `--output-dir DIR` (default `/data/backups`; the file is named `metashare-backup-<UTC time>.zip`) or `--output-file PATH`; `--output-file -` writes the file to standard output for a pipe into your own tool, with messages on standard error:
@@ -532,9 +540,9 @@ A restore replaces the entire share with the backup and never merges. It needs t
 
 <!-- ops-test: restore -->
 ```sh
-docker compose stop app
-docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json
-docker compose up -d app
+docker compose stop app &&
+  docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json &&
+  docker compose up -d app
 ```
 
 Then wait with the loop of [step 7](#7-wait-for-the-right-state); `status` exits 0.
@@ -578,17 +586,23 @@ Image tags carry the version without the leading `v` of the Git tag. The moving 
 
 <!-- ops-test: update -->
 ```sh
-docker compose pull app
-docker compose up -d
-until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
-docker compose exec -T app metashare version
+docker compose pull app && docker compose up -d &&
+  app=$(docker compose ps -q app) && restarts=$(docker inspect -f '{{.RestartCount}}' "$app") && rc=4 || rc=1
+i=0
+while [ "$rc" -eq 4 ] && [ "$i" -lt 120 ]; do
+  [ "$i" -eq 0 ] || sleep 5; i=$((i + 1))
+  docker compose exec -T app metashare status --json; rc=$?
+  [ "$(docker inspect -f '{{.RestartCount}}' "$app")" = "$restarts" ] || { echo "The application restarted: see docker compose logs app" >&2; rc=1; }
+done
+[ "$rc" -ne 4 ] || echo "Still starting after 10 minutes: see docker compose logs app" >&2
+[ "$rc" -eq 0 ] && docker compose exec -T app metashare version
 ```
 
-The new container applies every pending migration **before** it listens, so neither `/readyz` nor the web app or the APIs answer until the schema is complete: `status` reports `starting` (exit 4) and the proxy answers 502 meanwhile. Then `status` exits 0 and `version` shows the new version. A release that changes the PostgreSQL major version says so in its release notes; follow [Moving to a new PostgreSQL major version](#moving-to-a-new-postgresql-major-version-or-a-new-server) instead.
+The new container applies every pending migration **before** it listens, so neither `/readyz` nor the web app or the APIs answer until the schema is complete: `status` reports `starting` (exit 4) and the proxy answers 502 meanwhile. Then `status` exits 0 and `version` shows the new version. The block waits for at most 10 minutes. It exits 0 and prints the version only when `status` exits 0. It exits nonzero as soon as the application container restarts, which is what a failed migration causes, and when the share is still starting after 10 minutes. A release that changes the PostgreSQL major version says so in its release notes; follow [Moving to a new PostgreSQL major version](#moving-to-a-new-postgresql-major-version-or-a-new-server) instead.
 
 ### If an update fails
 
-When a migration fails, the application stops with a nonzero exit status, and Docker restarts it again and again without success; the share stays unavailable and never serves requests on a half-migrated database. `status` exits 1 because the container is not running, `docker compose ps app` shows `restarting`, and the log names the migration and the cause, without credentials:
+When a migration fails, the application stops with a nonzero exit status, and the `update` block exits nonzero with `The application restarted: see docker compose logs app`. Docker restarts the application again and again without success; the share stays unavailable and never serves requests on a half-migrated database. `status` exits 1 because the container is not running, `docker compose ps app` shows `restarting`, and the log names the migration and the cause, without credentials:
 
 ```sh
 docker compose logs --tail 50 app
@@ -615,11 +629,18 @@ If you updated by replacing the deployment files, put back those of the earlier 
 
 <!-- ops-test: rollback -->
 ```sh
-docker compose stop app
-docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json
-docker compose up -d app
-until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
-docker compose exec -T app metashare version
+docker compose stop app &&
+  docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --replace-existing --json &&
+  docker compose up -d app &&
+  app=$(docker compose ps -q app) && restarts=$(docker inspect -f '{{.RestartCount}}' "$app") && rc=4 || rc=1
+i=0
+while [ "$rc" -eq 4 ] && [ "$i" -lt 120 ]; do
+  [ "$i" -eq 0 ] || sleep 5; i=$((i + 1))
+  docker compose exec -T app metashare status --json; rc=$?
+  [ "$(docker inspect -f '{{.RestartCount}}' "$app")" = "$restarts" ] || { echo "The application restarted: see docker compose logs app" >&2; rc=1; }
+done
+[ "$rc" -ne 4 ] || echo "Still starting after 10 minutes: see docker compose logs app" >&2
+[ "$rc" -eq 0 ] && docker compose exec -T app metashare version
 ```
 
 `backup.json` describes the backup from before the update. The earlier release refuses a backup that a newer release created (exit 9). After the restore the share is [under review](#restore) until an Administrator reopens it.
@@ -635,18 +656,25 @@ Each release pins the PostgreSQL major version in `compose.yaml`. A release that
 
    <!-- ops-test: pg-major-remove -->
    ```sh
-   docker compose down
-   docker volume rm "$(docker compose config --format json | jq -r .name)_pgdata"
+   docker compose down && docker volume rm "$(docker compose config --format json | jq -r .name)_pgdata"
    ```
 
 3. Put the deployment files of the release with the new PostgreSQL version in place (keep `.env`, `secrets/`, and `backups/`), or set its `METASHARE_IMAGE`. Then start PostgreSQL on a fresh volume, restore, and start the share:
 
    <!-- ops-test: pg-major-restore -->
    ```sh
-   docker compose up -d --wait postgres
-   docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --keep-api-keys --json
-   docker compose up -d
-   until docker compose exec -T app metashare status --json; [ $? -ne 4 ]; do sleep 5; done
+   docker compose up -d --wait --wait-timeout 300 postgres &&
+     docker compose run --rm --no-deps -T app backup restore "$(jq -r .file backup.json)" --keep-api-keys --json &&
+     docker compose up -d &&
+     app=$(docker compose ps -q app) && restarts=$(docker inspect -f '{{.RestartCount}}' "$app") && rc=4 || rc=1
+   i=0
+   while [ "$rc" -eq 4 ] && [ "$i" -lt 120 ]; do
+     [ "$i" -eq 0 ] || sleep 5; i=$((i + 1))
+     docker compose exec -T app metashare status --json; rc=$?
+     [ "$(docker inspect -f '{{.RestartCount}}' "$app")" = "$restarts" ] || { echo "The application restarted: see docker compose logs app" >&2; rc=1; }
+   done
+   [ "$rc" -ne 4 ] || echo "Still starting after 10 minutes: see docker compose logs app" >&2
+   [ "$rc" -eq 0 ]
    ```
 
 4. Reopen the share for all members as described under [After a restore](#restore).
@@ -681,8 +709,8 @@ After `docker compose up -d`, copy the root certificate and use it for every req
 
 <!-- ops-test: trust-local-ca -->
 ```sh
-until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./root.crt 2>/dev/null; do sleep 1; done
-curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/healthz
+for i in $(seq 60); do docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./root.crt 2>/dev/null && break; sleep 1; done
+[ -s root.crt ] && curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/healthz
 ```
 
 Before testing a build that has no published image yet, build it from the checkout (`docker build -t metashare:local .`) and set `METASHARE_IMAGE=metashare:local`. Remove the trial with `docker compose down --volumes`.
@@ -697,7 +725,7 @@ Before testing a build that has no published image yet, build it from the checko
 
 Three extended suites perform this guide in disposable Compose projects on a development machine with Docker alone, with a locally trusted certificate and an S3-compatible storage container instead of a VPS, a public domain, and a storage provider. In CI they run only in the nightly workflow.
 
-**Marked blocks run word for word.** Every command block preceded by an `ops-test` marker in the source of this page is extracted and executed by the suites, so the guide and the tests cannot drift apart: a renamed, removed, or broken block fails the run. The suites apply only these substitutions, which stand for the operator's inputs and the local environment:
+**Marked blocks run word for word.** Every command block preceded by an `ops-test` marker in the source of this page is extracted and executed by the suites, so the guide and the tests cannot drift apart: a renamed, removed, or broken block fails the run. Each block runs as one script without `set -e`, as `sh -c` runs it for an operator or an agent, so the suites check the block's own exit status. The suites apply only these substitutions, which stand for the operator's inputs and the local environment:
 
 | In the guide | In the test |
 |---|---|

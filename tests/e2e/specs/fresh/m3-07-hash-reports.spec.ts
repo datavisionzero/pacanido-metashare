@@ -86,7 +86,9 @@ test("M3-07 a version added while the metadata is locked survives the later publ
     page.getByText("A submission is waiting for review"),
   ).toBeVisible();
   await expect(
-    page.getByText("You can still add file versions."),
+    page.getByText(
+      "You can still add file versions, and confirm or report its matches.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit" })).toBeDisabled();
   await page.getByRole("button", { name: "Add first version" }).click();

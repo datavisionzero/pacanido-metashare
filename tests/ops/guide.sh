@@ -84,15 +84,15 @@ docker() {
 SHIMS
 }
 
-# guide_run <capture-name> <block> [timeout-seconds]: runs the block with bash -e in the share directory. Output goes to
-# $OUT_DIR/<capture-name>.out and .err, the exit code to RC.
+# guide_run <capture-name> <block> [timeout-seconds]: runs the block in the share directory as one bash script without
+# set -e, -u, or pipefail, the way `sh -c` runs it for an operator or an agent, so RC is the block's own exit status
+# (decision record 0030). Output goes to $OUT_DIR/<capture-name>.out and .err.
 guide_run() {
   local name=$1 block=$2 timeout=${3:-300} script="$WORK/guide-$1.sh" body
   body=$(guide_block "$block")
   {
-    printf '%s\n' 'set -euo pipefail'
     guide_shims
-    printf 'cd %q\n' "$CURRENT_SHARE"
+    printf 'cd %q || exit 99\n' "$CURRENT_SHARE"
     guide_substitute "$body"
     printf '\n'
   } >"$script"

@@ -300,11 +300,23 @@ public sealed class ContributionApiModule : IFeatureModule
             var (body, digest) = await ApiJson.ReadAsync<AddVersionBody>(http);
             return await receipts.RunAsync(http, digest, async ct =>
             {
-                var result = await versions.AddAsync(current.Require(), videoId, new AddVersionRequest(body.Oshash, body.Label, body.FileSize, body.Width, body.Height, body.DurationSeconds), ct);
+                AddVersionResult result;
+                try
+                {
+                    result = await versions.AddAsync(current.Require(), videoId, new AddVersionRequest(body.Oshash, body.Label, body.FileSize, body.Width, body.Height, body.DurationSeconds), ct);
+                }
+                catch (MetashareException ex) when (ex.Code == ProposalEvaluator.HashConflict && ex.Details?.ContainsKey("reportId") == true)
+                {
+                    // The claim was flagged for reviewers: it is committed with the receipt, and a retry replays the
+                    // conflict without a second claim. The receipt keeps identifiers only, never the hash.
+                    var conflict = new JsonObject { ["conflict"] = new JsonObject([.. ex.Details!.Select(d => KeyValuePair.Create(d.Key, (JsonNode?)JsonValue.Create(d.Value?.ToString())))]) };
+                    return new ApiWrite(StatusCodes.Status409Conflict, conflict, ConflictBody(ex.Details!));
+                }
                 var status = result.Outcome == "added" ? StatusCodes.Status201Created : StatusCodes.Status200OK;
                 return new ApiWrite(status, new JsonObject { ["outcome"] = result.Outcome, ["videoId"] = videoId, ["versionId"] = result.Version.Id }, AddVersionView(result.Outcome, result.Version));
-            }, async (_, receipt, ct) =>
-                AddVersionView(receipt["outcome"]!.GetValue<string>(), await records.VersionAsync(current.Require(), receipt["videoId"]!.GetValue<string>(), receipt["versionId"]!.GetValue<string>(), ct)));
+            }, async (status, receipt, ct) => status == StatusCodes.Status409Conflict
+                ? ConflictBody(receipt["conflict"]!.AsObject().ToDictionary(d => d.Key, d => (object?)d.Value!.GetValue<string>()))
+                : AddVersionView(receipt["outcome"]!.GetValue<string>(), await records.VersionAsync(current.Require(), receipt["videoId"]!.GetValue<string>(), receipt["versionId"]!.GetValue<string>(), ct)));
         }).WithMetadata(ContributionOperation.All("addVersion", Contribute, write: true));
         api.MapPost("/videos/{videoId}/versions/{versionId}/confirmations", async (string videoId, string versionId, HttpContext http, RequestActor current, MatchService matches, ContributionRecords records, OperationReceipts receipts) =>
         {
@@ -454,6 +466,15 @@ public sealed class ContributionApiModule : IFeatureModule
     /// Per-detail consent: a technical detail may be sent only when its consent flag is true, so a client can never
     /// share a value the member did not agree to share.
     /// </summary>
+    /// <summary>
+    /// The <c>hash_conflict</c> error body of a flagged claim, the same on the first attempt and on a replay. The
+    /// receipt's <c>jsonb</c> does not keep key order, so the details are written in one fixed order.
+    /// </summary>
+    private static ErrorBody ConflictBody(IReadOnlyDictionary<string, object?> details) =>
+        new(ProposalEvaluator.HashConflict, ConflictClaims.ConflictMessage, null,
+            new[] { "reportId", "videoId", "versionId", "nextStep" }.Where(details.ContainsKey).ToDictionary(k => k, k => details[k]),
+            ErrorResults.ContributionErrorDocumentation);
+
     private static ConfirmMatchRequest ConfirmRequestOf(ConfirmBody body)
     {
         if (body.Consent is not { FileSize: { } sizeConsent, Resolution: { } resolutionConsent, DurationSeconds: { } durationConsent })
