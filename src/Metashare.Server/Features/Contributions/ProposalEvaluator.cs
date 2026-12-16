@@ -151,8 +151,8 @@ public static class DuplicateKinds
 /// Inputs beyond the items: the submission whose own locks and names do not count, the comparison data of a draft
 /// per reference, the author's conflict resolutions, and the author, whose own uploads the proposal may reference
 /// (for a submission the evaluator reads its author when none is given). <c>MergeRewrite</c> marks the moderation write
-/// of a merge of published duplicates: it rewrites links of records other submissions may lock, and asks for no
-/// duplicate explanations (decision record 0020).
+/// of a merge of published duplicates: it asks for no duplicate explanations and respects record locks like every
+/// other write, so a locked record is never rewritten (decision record 0020).
 /// </summary>
 public sealed record EvaluationOptions(
     Guid? Submission = null,
@@ -624,7 +624,7 @@ public sealed class ProposalEvaluator(
                         errors.Add(new PreviewIssue(BaseRevisionOutdated,
                             "This record changed after the proposal started. Compare it with the latest published record.", item.Ref));
                     }
-                    if (locks.TryGetValue(item.Ref, out var owner) && owner != options.Submission && !options.MergeRewrite)
+                    if (locks.TryGetValue(item.Ref, out var owner) && owner != options.Submission)
                     {
                         errors.Add(new PreviewIssue(RecordLocked,
                             "Another open submission is changing this record. It can be edited again after that submission is decided.", item.Ref));

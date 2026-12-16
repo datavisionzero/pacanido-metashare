@@ -12,6 +12,7 @@ import {
   type MergeField,
   type MergePreview,
   type MergeSide,
+  type PreviewMessage,
   type RecordType,
   type RecordView,
 } from '../../api';
@@ -260,20 +261,12 @@ function Merge({ first, duplicateId }: { first: RecordView; duplicateId: string 
         <>
           {data.errors.length > 0 && (
             <Notice tone="danger" title="This merge cannot be applied now">
-              <ul className="message-list">
-                {data.errors.map((error, index) => (
-                  <li key={`${error.code}-${index}`}>{error.message}</li>
-                ))}
-              </ul>
+              <MergeMessages messages={data.errors} />
             </Notice>
           )}
           {data.warnings.length > 0 && (
             <Notice tone="warning" title="Check before you merge">
-              <ul className="message-list">
-                {data.warnings.map((warning, index) => (
-                  <li key={`${warning.code}-${index}`}>{warning.message}</li>
-                ))}
-              </ul>
+              <MergeMessages messages={data.warnings} />
             </Notice>
           )}
 
@@ -403,6 +396,35 @@ function SideCard({
   );
 }
 
+/**
+ * Refusals and warnings of the merge preview. A message about one record (a link between the two records, a record
+ * locked by an open submission, a linked record the merge would make invalid) links to that record, so the reviewer
+ * can open what has to change first.
+ */
+function MergeMessages({ messages }: { messages: readonly PreviewMessage[] }) {
+  const { records } = useRecords(messages.flatMap((message) => (message.ref ? [message.ref] : [])));
+  return (
+    <ul className="message-list">
+      {messages.map((message, index) => {
+        const record = message.ref ? records.get(message.ref) : undefined;
+        return (
+          <li key={`${message.code}-${index}`}>
+            {message.message}
+            {record && (
+              <>
+                {' '}
+                <Link to={recordPath(record.type, record.id)}>
+                  Open {documentTitle(record.document)}
+                </Link>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function IncomingRecords({ ids }: { ids: readonly string[] }) {
   const { records } = useRecords(ids);
   return (
@@ -445,7 +467,9 @@ function FieldTable({
   describe: (field: string, value: unknown) => string;
   singular: string;
 }) {
-  const fields = preview.fields.filter((field) => field.status !== 'same' || field.result != null);
+  const fields = preview.fields.filter(
+    (field) => field.status !== 'same' || field.result != null || (field.dropped?.length ?? 0) > 0,
+  );
   return (
     <table className="merge-table">
       <caption className="visually-hidden">Field by field comparison of the two records</caption>
@@ -542,7 +566,11 @@ function FieldRow({
           />
         )}
         {(field.dropped?.length ?? 0) > 0 && (
-          <span className="text-meta"> Links between the two records are dropped.</span>
+          <span className="text-meta">
+            {' '}
+            A link between the two records would become a link to itself, so the merge is refused
+            until it is removed.
+          </span>
         )}
         {field.keepRequired && Array.isArray(field.result) && (
           <KeepItems field={field} choices={choices} onChoose={onChoose} describe={describe} />
