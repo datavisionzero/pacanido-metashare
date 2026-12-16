@@ -130,7 +130,8 @@ public sealed class ContributionService(
     ContentReports.ContributionRedaction redaction,
     Archive.RequestClaims requestClaims,
     MemberReferences members,
-    SubmissionEvents events)
+    SubmissionEvents events,
+    HashModeration.ConflictClaims conflictClaims)
 {
     public const string NoEligibleReviewer = "no_eligible_reviewer";
 
@@ -160,6 +161,7 @@ public sealed class ContributionService(
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
         var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), Resolutions: resolutions, ProfileContext: draft.ProfileId, AuthorId: actor.MemberId), cancellationToken);
+        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
@@ -178,6 +180,7 @@ public sealed class ContributionService(
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), new EvaluationOptions(Resolutions: resolutions, AuthorId: actor.MemberId), cancellationToken);
+        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reusesWork: false);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(ProposalPayload(actor.MemberId, evaluation.ComparisonDigest()))
@@ -201,7 +204,7 @@ public sealed class ContributionService(
         {
             expectedDigest = ReadToken(previewToken, TokenPayload(draft.Id, draft.Version, actor.MemberId, "")) ?? throw PreviewOutdated();
         }
-        return await SubmitAsync(actor, Proposals.FromJson(draft.Proposal), draft, expectedDigest, cancellationToken, resolutions: resolutions);
+        return await ClaimingConflictsAsync(actor, () => SubmitAsync(actor, Proposals.FromJson(draft.Proposal), draft, expectedDigest, cancellationToken, resolutions: resolutions), cancellationToken);
     }
 
     /// <summary>
@@ -215,7 +218,7 @@ public sealed class ContributionService(
         actor.Require(Permission.ContributeChanges);
         var proposal = Proposals.Parse(items);
         var expectedDigest = previewToken is null ? null : ReadToken(previewToken, ProposalPayload(actor.MemberId, "")) ?? throw PreviewOutdated();
-        return await SubmitAsync(actor, proposal, null, expectedDigest, cancellationToken, resolutions: resolutions, permissions: ProposePermissions);
+        return await ClaimingConflictsAsync(actor, () => SubmitAsync(actor, proposal, null, expectedDigest, cancellationToken, resolutions: resolutions, permissions: ProposePermissions), cancellationToken);
     }
 
     /// <summary>Previews a revision of the author's open submission and returns a token bound to its current revision.</summary>
@@ -226,6 +229,7 @@ public sealed class ContributionService(
         DraftService.RequireContributor(actor);
         var submission = await LoadOwnOpenAsync(actor, submissionId, revision, cancellationToken);
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id, Resolutions: resolutions), cancellationToken);
+        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(RevisionPayload(submission.Id, submission.CurrentRevision, actor.MemberId, evaluation.ComparisonDigest()))
             : null;
@@ -240,9 +244,48 @@ public sealed class ContributionService(
     /// timestamp, and moves the locks to exactly the records it edits; a lock held elsewhere leaves it unapplied.
     /// Two racing revisions serialize on the submission row, and the second fails with <c>stale_revision</c>.
     /// </summary>
-    public async Task<SubmitResult> ReviseAsync(
+    public Task<SubmitResult> ReviseAsync(
         Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, string? previewToken, bool requirePreview,
-        CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
+        CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null) =>
+        ClaimingConflictsAsync(actor, () => ReviseCoreAsync(actor, submissionId, revision, items, previewToken, requirePreview, cancellationToken, resolutions), cancellationToken);
+
+    /// <summary>
+    /// A preview's <c>hash_conflict</c> issues are explicit claims of another video's OSHash: they are flagged for
+    /// reviewers like a standalone addition, and each issue names the claim and the holding match (decision record 0032).
+    /// </summary>
+    private async Task<EvaluatedProposal> WithClaimsAsync(Actor actor, EvaluatedProposal evaluation, CancellationToken cancellationToken)
+    {
+        var flagged = (await conflictClaims.FlagProposalAsync(actor, evaluation.Errors, cancellationToken))
+            .ToDictionary(f => (f.Ref, f.Field));
+        return flagged.Count == 0
+            ? evaluation
+            : evaluation with
+            {
+                Errors = [.. evaluation.Errors.Select(e => e.Code == ProposalEvaluator.HashConflict && flagged.TryGetValue((e.Ref, e.Field), out var claim) ? claim : e)],
+            };
+    }
+
+    /// <summary>
+    /// Runs a submission or revision. When it is refused because it carries another video's OSHash, its transaction has
+    /// already rolled back, so nothing else of it stays (a submitted draft, for example, is kept); the claims are then
+    /// flagged for reviewers and the refusal names them (decision record 0032).
+    /// </summary>
+    private async Task<SubmitResult> ClaimingConflictsAsync(Actor actor, Func<Task<SubmitResult>> submit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await submit();
+        }
+        catch (HashModeration.ProposalHashConflictException refusal) when (refusal.Conflicts.Count > 0)
+        {
+            db.ChangeTracker.Clear();
+            throw await conflictClaims.ConflictOfProposalAsync(actor, refusal, cancellationToken);
+        }
+    }
+
+    private async Task<SubmitResult> ReviseCoreAsync(
+        Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, string? previewToken, bool requirePreview,
+        CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions)
     {
         DraftService.RequireContributor(actor);
         var proposal = Proposals.Parse(items);

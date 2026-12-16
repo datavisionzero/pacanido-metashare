@@ -553,6 +553,16 @@ export interface PreviewMessage {
   holder?: ClaimHolder | null;
   /** The archived record an `archived_reference` links to. */
   target?: ArchivedReferenceTarget | null;
+  /** For `hash_conflict`: the claim flagged for reviewers and the match that holds the OSHash (decision record 0032). */
+  claim?: HashClaim | null;
+}
+
+/** A conflicting OSHash claim. The holding video and version are absent when that video is hidden from members. */
+export interface HashClaim {
+  reportId: string;
+  videoId?: string | null;
+  versionId?: string | null;
+  nextStep?: 'report_match' | null;
 }
 
 /**

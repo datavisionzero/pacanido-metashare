@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { Draft, Preview, ProposalItem, Role, ReviewSubmission } from '../api';
+import type { Draft, Preview, ProposalItem, RecordView, Role, ReviewSubmission } from '../api';
 import { bootstrap, json, mockFetch, renderApp, session, testLocation } from '../test/utils';
 import { formatDateTime } from '../lib/format';
 
@@ -263,6 +263,103 @@ describe('preview', () => {
     ).toContain('/contributions?tab=pending');
     const submit = calls.find((call) => call.path.endsWith('/submit'));
     expect(submit?.body).toEqual({ version: 1, previewToken: 'token-1' });
+  });
+
+  it('names the video that holds a claimed OSHash, links the claim, and reports the match', async () => {
+    const user = userEvent.setup();
+    const holder: RecordView = {
+      id: 'v-9',
+      type: 'video',
+      revision: 2,
+      document: { title: 'Harbor at Dusk' },
+      versions: [
+        {
+          id: 'fv-1',
+          oshash: '0123456789abcdef',
+          label: '1080p',
+          confirmations: 1,
+          confidence: 'exact',
+          addedAt: '2026-11-01T10:00:00Z',
+        },
+      ],
+      lock: null,
+      attribution: { publishedAt: '2026-11-01T10:00:00Z', kind: 'direct' },
+    };
+    const message =
+      'This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.';
+    const calls = renderPreview(
+      preview({
+        previewToken: null,
+        errors: [
+          {
+            code: 'hash_conflict',
+            message,
+            ref: 'new-1',
+            field: 'versions[0].oshash',
+            claim: { reportId: 'r-1', videoId: 'v-9', versionId: 'fv-1', nextStep: 'report_match' },
+          },
+        ],
+      }),
+      {
+        'GET /api/web/records/v-9': json(200, holder),
+        'POST /api/web/records/v-9/versions/fv-1/reports': json(200, {
+          id: 'r-1',
+          outcome: 'updated',
+        }),
+      },
+    );
+    const notice = await screen.findByText(/It is a file version of/);
+    expect(await within(notice).findByRole('link', { name: 'Harbor at Dusk' })).toHaveAttribute(
+      'href',
+      '/videos/v-9',
+    );
+    expect(notice).toHaveTextContent(
+      'This proposal cannot be submitted with it. The published match stays unchanged, and reviewers were told about your claim.',
+    );
+    expect(screen.getByRole('link', { name: 'Follow your claim' })).toHaveAttribute(
+      'href',
+      '/contributions/match-reports/r-1',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Report the match' }));
+    const report = await screen.findByRole('dialog', { name: 'Report an incorrect match' });
+    await user.type(
+      within(report).getByLabelText('Why is this match wrong?'),
+      'It is the new cut.',
+    );
+    await user.click(within(report).getByRole('button', { name: 'Send report' }));
+    expect(
+      await screen.findByText(
+        'Report sent. It replaces your claim, and the match stays available until a Moderator decides.',
+      ),
+    ).toBeVisible();
+    // A new video is not published yet, so no correct video is suggested.
+    expect(
+      calls.find((call) => call.path === '/api/web/records/v-9/versions/fv-1/reports')?.body,
+    ).toEqual({ explanation: 'It is the new cut.' });
+  });
+
+  it('keeps a hidden holder unnamed in the preview and still links the flagged claim', async () => {
+    renderPreview(
+      preview({
+        previewToken: null,
+        errors: [
+          {
+            code: 'hash_conflict',
+            message: 'This OSHash already belongs to another video.',
+            ref: 'new-1',
+            field: 'versions[0].oshash',
+            claim: { reportId: 'r-2' },
+          },
+        ],
+      }),
+    );
+    expect(await screen.findByText('This OSHash belongs to another video')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Follow your claim' })).toHaveAttribute(
+      'href',
+      '/contributions/match-reports/r-2',
+    );
+    expect(screen.queryByRole('button', { name: 'Report the match' })).not.toBeInTheDocument();
   });
 
   it('offers Publish now when the outcome is direct publication', async () => {
