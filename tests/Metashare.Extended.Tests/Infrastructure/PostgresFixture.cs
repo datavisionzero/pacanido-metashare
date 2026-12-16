@@ -53,6 +53,24 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 
+    /// <summary>
+    /// Runs a psql script inside the container against one test database, as an operator runs a documented script with
+    /// <c>docker compose exec postgres psql</c>. Returns the exit code and both output streams.
+    /// </summary>
+    public async Task<(long ExitCode, string Stdout, string Stderr)> RunPsqlAsync(TestDatabase database, string script, params (string Name, string Value)[] variables)
+    {
+        var path = $"/tmp/script-{Guid.NewGuid():N}.sql";
+        await _container.CopyAsync(System.Text.Encoding.UTF8.GetBytes(script), path);
+        List<string> command = ["psql", "-X", "-U", database.User, "-d", database.Name];
+        foreach (var (name, value) in variables)
+        {
+            command.AddRange(["-v", $"{name}={value}"]);
+        }
+        command.AddRange(["-f", path]);
+        var result = await _container.ExecAsync(command);
+        return (result.ExitCode ?? -1, result.Stdout, result.Stderr);
+    }
+
     /// <summary>Creates a new empty database with a unique name.</summary>
     public async Task<TestDatabase> CreateDatabaseAsync()
     {

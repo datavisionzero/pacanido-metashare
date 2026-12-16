@@ -23,6 +23,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server, ve
 - [When a step fails](#when-a-step-fails)
 - [The eight commands](#the-eight-commands)
 - [Emergency Administrator recovery](#emergency-administrator-recovery)
+- [Personal data requests](#personal-data-requests)
 - [Backups and restore](#backups-and-restore)
 - [Updates](#updates)
 - [Rollback to an earlier release](#rollback-to-an-earlier-release)
@@ -366,7 +367,7 @@ install -d -m 0700 setup-input &&
     --admin-username admin --admin-password-file /run/setup/password --json
 ```
 
-Options: `--admin-email`, `--registration` (`invitation`), `--email-policy` (`optional` or `disabled`). Any file option accepts `-` for standard input, once per command.
+Options: `--admin-email`, `--registration` (`invitation` or `open`), `--default-role` (`reader` or `contributor`, the role of members who join through open registration), `--email-policy` (`disabled`, `optional`, or `required`), and `--smtp-password-file`. Every other setting of the web wizard goes in the `settings` object of an `--input` document, which the options above extend: `invitationValidityDays`, `smtp` (`host`, `port`, `security`, `username`, `senderAddress`), `minimumConfirmations`, `auditRetentionDays`, `artworkEnabled`, `directPublication`, `automaticApprovalEnabled`, `automaticApprovalHours`, `automaticApprovalWithPotentialDuplicates`, `correctionReminderHours`, `correctionCloseHours`, and `dailyApiLimits` per role (10,000 requests for every role by default). `metashare setup init --help` lists the fields. With `required`, setup sends a test message to the Administrator's email address and exits 2 without creating anything when it fails. Any file option accepts `-` for standard input, once per command.
 
 ### Result
 
@@ -437,6 +438,7 @@ Every step of this guide can be repeated against a configured share without chan
 - Steps 2, 3, and 5 and the password step keep existing files. Key files and setup input files are copied only when their content changed, so a rerun never replaces a file that a container mounts.
 - `docker compose up -d` again only recreates containers whose configuration changed. The database volume stays.
 - `docker compose restart`, `docker compose down` followed by `docker compose up -d`, or a new image never reopens setup, even when `secrets/setup_code` still holds a code.
+- A restart or a new application container resets the throttle counters, because they live only in the application's memory: failed sign-ins, recovery and verification attempts, registrations, password recovery emails, 2FA codes, and the per-member action limits start from zero. A member locked out for 15 minutes can try again at once, and a restart gives an attacker one more short allowance at most. Daily API allowances are stored in the database and survive restarts.
 - `setup code` against a configured share exits 3 and keeps `setup-code` as it was.
 - `setup init` against a configured share exits 3 and changes nothing: no second Administrator, no reset credentials, no changed settings or catalog data. This holds with the original code, with a code from the configuration, and with a wrong code. It needs readable input, because `setup init` checks its input first: after you have deleted `setup-code` and `setup-input/`, the setup blocks exit 2. Check with `status` instead.
 - The checks of step 9 create one more invitation each time and change nothing else.
@@ -511,6 +513,62 @@ The password travels on standard input, so it stays out of the process list and 
 - notifies the other Administrators.
 
 The authenticator stays enrolled, so the next sign-in still asks for the second factor. Add `--reset-2fa` only when the authenticator is lost too: the old authenticator stops working and the Administrator must enroll and verify a new one at the next sign-in before reaching anything else, even when 2FA is optional on the share. Exit codes: 0 recovered, 1 not an existing Administrator, 2 invalid input or a password that breaks the password rules, 4 database unavailable, 6 setup still pending. Give the new password to the Administrator through a safe channel and delete `new-password`.
+
+## Personal data requests
+
+Metashare has no self-service export. When a member asks which personal data the share holds about them, an operator with access to the server answers the request with a read-only database query. The query never changes data and works while the share runs.
+
+1. **Confirm who is asking.** Accept the request only from the member themselves: a reply in an administrative conversation, which they can only write while signed in, or a message from the account's verified email address. Never send the result to an address the account has not verified.
+2. **Save the query** below as `data-request.sql` in the deployment directory.
+3. **Run it** with the member's exact username, and keep the result in a file only you can read:
+
+   ```sh
+   umask 077 && docker compose exec -T postgres psql -U metashare -d metashare -v username='carla' -f - \
+     < data-request.sql > data-request-carla.txt
+   ```
+
+4. **Review the result** before you send it, and deliver it through the channel from step 1. Delete both files afterwards.
+
+The result lists the account row and every row in another table that refers to the account, such as sessions, API keys, saved searches, notifications, drafts, submissions, comments, OSHash submissions and confirmations, content reports, and administrative messages. Each row is shown as JSON under a `table.column` heading. Password, code, token, key, and 2FA secrets are left out; they are stored only as hashes or in protected form and are of no use to the member. The administration log adds the member's security events and the changes made to the account. Where an Administrator acted on the account, the Administrator's IP address is left out. The member's profile picture and any images they uploaded are referenced by their image IDs; open them in the web app or fetch them from object storage. A username that does not exist, or a deleted account, prints `No such member.` and nothing else, because a deleted account no longer holds personal data.
+
+<!-- data-request-query -->
+```sql
+\set ON_ERROR_STOP on
+\set QUIET on
+\pset tuples_only on
+\pset format unaligned
+\pset fieldsep '\n'
+SELECT count(*) = 1 AS found, min(id::text) AS member FROM members
+WHERE username = :'username' AND status <> 'deleted' \gset
+\if :found
+WITH refs AS (
+    SELECT 'members' AS tbl, 'id' AS col
+    UNION
+    SELECT c.conrelid::regclass::text, a.attname::text
+    FROM pg_constraint c
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+    WHERE c.contype = 'f' AND c.confrelid = 'members'::regclass
+), secrets AS (
+    SELECT table_name::text AS tbl, array_agg(column_name::text) AS cols
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND column_name ~ '(_hash(es)?$|password|secret|token|_protected$)'
+    GROUP BY table_name
+)
+SELECT format(
+    'SELECT %L, coalesce(jsonb_pretty(jsonb_agg(to_jsonb(t) - %L::text[])), ''[]'') FROM %I t WHERE %I = %L',
+    r.tbl || '.' || r.col, coalesce(s.cols, '{}'), r.tbl, r.col, :'member')
+FROM refs r LEFT JOIN secrets s ON s.tbl = r.tbl
+ORDER BY r.tbl, r.col
+\gexec
+SELECT 'audit_log', coalesce(jsonb_pretty(jsonb_agg(
+    CASE WHEN a.actor_id IS NULL OR a.actor_id = :'member' THEN to_jsonb(a) ELSE to_jsonb(a) - 'client_address' END
+    ORDER BY a.id)), '[]')
+FROM audit_log a
+WHERE a.actor_id = :'member' OR (a.subject_type = 'member' AND a.subject_id = :'member');
+\else
+\echo 'No such member.'
+\endif
+```
 
 ## Backups and restore
 
