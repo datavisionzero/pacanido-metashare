@@ -457,7 +457,7 @@ describe('API access', () => {
     status: 'active',
   };
 
-  it('creates a key with no permission preselected and shows the secret once', async () => {
+  it('creates a key with only Read preselected and shows the secret once', async () => {
     const calls = mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/account/api-keys': json(200, {
@@ -476,8 +476,8 @@ describe('API access', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create key' }));
     const dialog = await screen.findByRole('dialog', { name: 'Create an API key' });
-    // Members choose the permissions explicitly; nothing is preselected.
-    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).not.toBeChecked();
+    // Only Read is selected by default; members choose every other permission explicitly.
+    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Confirm' })).not.toBeChecked();
     // Readers cannot contribute, so those permissions are not offered.
     expect(within(dialog).queryByRole('checkbox', { name: 'Contribute' })).not.toBeInTheDocument();
@@ -490,6 +490,8 @@ describe('API access', () => {
     expect(
       within(dialog).getByText(/120 of 100 characters\. Remove 20 to save\./),
     ).toBeInTheDocument();
+    // A key without any permission is refused too.
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Read' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
     expect(within(dialog).getByText('Choose at least one permission.')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
