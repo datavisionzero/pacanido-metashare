@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { RecordView, Role, VideoSummary } from '../api';
+import { formatCalendarDate } from '../lib/format';
 import {
   bootstrap,
   emptyHome,
@@ -80,6 +81,14 @@ describe('browse', () => {
       '/videos/v-1',
     );
     expect(within(row).getAllByText('North Pier').length).toBeGreaterThan(0);
+    // Each row reads as release date, studio, and how many file versions the video has.
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual(['Title', 'Released', 'Studio', 'Versions']);
+    expect(within(row).getByText(formatCalendarDate('2024-05-17'))).toBeInTheDocument();
+    expect(within(row).getByLabelText('2 file versions')).toHaveTextContent('2');
     expect(screen.getByText('60 videos')).toBeInTheDocument();
     expect(screen.getByText('1–50 of 60')).toBeInTheDocument();
     expect(testLocation().pathname).toBe('/browse/videos');
@@ -115,6 +124,22 @@ describe('browse', () => {
     await waitFor(() => expect(testLocation().search).toBe('?sort=recent'));
   });
 
+  it('keeps both changes when a second one follows before the first has rendered', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 120)),
+    });
+    renderApp('/browse/videos');
+    const sort = await screen.findByLabelText('Sort videos');
+    const next = await screen.findByRole('button', { name: 'Next page' });
+    // Both events are dispatched in one task, so the router has not rendered the sort when the page changes.
+    act(() => {
+      fireEvent.change(sort, { target: { value: 'releaseDate' } });
+      fireEvent.click(next);
+    });
+    await waitFor(() => expect(testLocation().search).toBe('?sort=releaseDate&page=2'));
+  });
+
   it('offers a reset when the server rejects the list options', async () => {
     mockFetch({
       ...signedIn('reader'),
@@ -128,6 +153,35 @@ describe('browse', () => {
       await screen.findByText('This list cannot be shown with these options'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset sorting and paging' })).toBeInTheDocument();
+  });
+
+  it('shows release date, studio, and version count on each grid card', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(
+        200,
+        bootstrap({
+          session: session('reader'),
+          share: {
+            name: 'Test Share',
+            hasLogo: false,
+            registration: 'invitation',
+            emailPolicy: 'optional',
+            artworkEnabled: true,
+          },
+        }),
+      ),
+      'GET /api/web/catalog/videos': json(200, videoPage([{ ...VIDEO, coverImageId: 'img-1' }])),
+    });
+    const { container } = renderApp('/browse/videos');
+    const link = await screen.findByRole('link', { name: 'Harbor Lights' });
+    const card = link.closest('article');
+    expect(card).not.toBeNull();
+    const inCard = within(card as HTMLElement);
+    expect(inCard.getByLabelText('2 file versions')).toHaveTextContent('2');
+    expect(inCard.getByText('North Pier')).toBeInTheDocument();
+    expect(inCard.getByText(formatCalendarDate('2024-05-17'))).toBeInTheDocument();
+    expect(card?.querySelector('img')?.getAttribute('src')).toBe('/api/web/images/img-1/thumbnail');
+    expect(container.querySelector('table')).toBeNull();
   });
 
   it('remembers the page size for the member on the server', async () => {

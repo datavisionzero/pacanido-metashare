@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Metashare.Extended.Tests.Infrastructure;
+using Metashare.Testing;
 
 namespace Metashare.Extended.Tests.Cases;
 
@@ -134,6 +135,56 @@ public sealed class M5ListViewTests(PostgresFixture postgres, ObjectStorageFixtu
         {
             Assert.True(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"Suspended member got {response.StatusCode}.");
         }
+    }
+
+    [Fact]
+    [Trait("Case", "M5-02")]
+    public async Task Artwork_filters_and_the_built_in_views_count_only_images_members_can_see()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var admin = await share.CompleteSetupAsync();
+        var carla = await share.AddMemberAsync(admin, "contributor", "carla");
+        var rhea = await share.AddMemberAsync(admin, "reader", "rhea");
+        Assert.True((await admin.VerifyStorageAsync()).Verified);
+        await admin.SetArtworkAsync(true);
+
+        var shown = await carla.UploadAsync(TestImages.Jpeg(1280, 720));
+        var later = await carla.UploadAsync(TestImages.Jpeg(1280, 720));
+        await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Harbor Lights", shown.Id);
+        await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Salt Marsh", later.Id);
+        var portrait = await carla.UploadAsync(TestImages.Png(300, 400), "portrait");
+        var person = await carla.CreateDraftAsync(new { @ref = "new-1", type = "person", action = "create", document = new JsonObject { ["name"] = "Ada Example", ["portraitImageId"] = portrait.Id } });
+        var submitted = await carla.PreviewAndSubmitAsync(person);
+        if (submitted.Outcome != "published")
+        {
+            await admin.ApproveAsync(submitted.SubmissionId!.Value, 1);
+        }
+        await admin.PublishDirectlyAsync(
+            M2Scenario.Create("v", "video", new { title = "Paper Moon" }),
+            M2Scenario.Create("p", "person", new { name = "Bea Lindqvist" }));
+
+        // "total: names" of a list, so a count and its rows are compared together.
+        async Task<string> List(string collection, string query)
+        {
+            var page = await rhea.GetAsync<CatalogPageDto>($"/api/web/catalog/{collection}?{query}");
+            return $"{page.Total}: " + string.Join(", ", page.Items.Select(i => i[collection == "videos" ? "title" : "name"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+        }
+
+        // The built-in views "Videos without covers" and "People without portraits" use artwork=without.
+        Assert.Equal("2: Harbor Lights, Salt Marsh", await List("videos", "artwork=with"));
+        Assert.Equal("1: Paper Moon", await List("videos", "artwork=without"));
+        Assert.Equal("1: Ada Example", await List("people", "artwork=with"));
+        Assert.Equal("1: Bea Lindqvist", await List("people", "artwork=without"));
+
+        // A hidden image no longer counts as a cover: the video moves to the view without covers.
+        await admin.SetVisibilityAsync(later.Id, hidden: true);
+        Assert.Equal("1: Harbor Lights", await List("videos", "artwork=with"));
+        Assert.Equal("2: Paper Moon, Salt Marsh", await List("videos", "artwork=without"));
+        await admin.SetVisibilityAsync(portrait.Id, hidden: true);
+        Assert.Equal("0: ", await List("people", "artwork=with"));
+        Assert.Equal("2: Ada Example, Bea Lindqvist", await List("people", "artwork=without"));
+        Assert.Equal("invalid_filter", (await rhea.FailAsync(HttpMethod.Get, "/api/web/catalog/tags?artwork=with", null, HttpStatusCode.BadRequest)).Code);
     }
 
     /// <summary>Similar generated titles are distinct videos; the duplicate check asks for this explanation.</summary>

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecordView, Role } from '../api';
@@ -114,6 +114,85 @@ describe('Identify a video', () => {
     expect(sent).not.toContain('200000');
     expect(calls.every((call) => !call.query.includes('e19d5212c9812cd6'))).toBe(true);
     expect(window.location.href).not.toContain('e19d5212c9812cd6');
+  });
+
+  it('accepts a dropped file like a chosen one', async () => {
+    const calls = render(
+      'reader',
+      json(200, { outcome: 'match', videoId: 'vid1', versionId: 'ver1' }),
+    );
+    const drop = await screen.findByTestId('identify-drop');
+    expect(within(drop).getByText('or drop the file here')).toBeInTheDocument();
+    const file = syntheticFile();
+    fireEvent.dragOver(drop, { dataTransfer: { files: [file] } });
+    expect(drop).toHaveClass('identify-drop-active');
+    fireEvent.drop(drop, { dataTransfer: { files: [file] } });
+    expect(await screen.findByRole('heading', { name: 'Match found' })).toBeInTheDocument();
+    const identify = calls.filter((call) => call.path === '/api/web/identify');
+    expect(identify.map((call) => call.body)).toEqual([{ oshash: await computeOshash(file) }]);
+  });
+
+  it('shows progress while reading and cancels without asking the share', async () => {
+    const calls = render('reader', json(200, { outcome: 'no_match' }));
+    const drop = await screen.findByTestId('identify-drop');
+    // A slow disk: reading the first block waits until the test lets it finish.
+    let release: (buffer: ArrayBuffer) => void = () => undefined;
+    const slow = syntheticFile();
+    Object.defineProperty(slow, 'slice', {
+      value: () => ({
+        arrayBuffer: () =>
+          new Promise<ArrayBuffer>((resolve) => {
+            release = resolve;
+          }),
+      }),
+    });
+    fireEvent.drop(drop, { dataTransfer: { files: [slow] } });
+
+    const progress = await screen.findByRole('progressbar', {
+      name: 'Calculating the fingerprint',
+    });
+    expect(Number(progress.getAttribute('max'))).toBeGreaterThan(0);
+    expect(progress).toHaveAttribute('value', '0');
+    expect(
+      screen.getByText('Your file stays on this device. Only its fingerprint is sent.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Choose a video file' })).toBeVisible();
+
+    // The read finishing after the cancel changes nothing, and the share is never asked.
+    release(new ArrayBuffer(65_536));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('button', { name: 'Choose a video file' })).toBeVisible();
+    expect(calls.some((call) => call.path === '/api/web/identify')).toBe(false);
+  });
+
+  it('explains the OSHash behind a help icon', async () => {
+    render('reader', json(200, { outcome: 'no_match' }));
+    await userEvent.click(await screen.findByText('Paste an OSHash'));
+    await userEvent.click(screen.getByRole('button', { name: 'Help about What is an OSHash?' }));
+    expect(screen.getByRole('note')).toHaveTextContent('16-character fingerprint of a video file');
+  });
+
+  it('tells the member who supplied the match that another member must confirm it', async () => {
+    const user = userEvent.setup();
+    const supplied = {
+      ...VIDEO,
+      versions: [{ ...VIDEO.versions![0], suppliedByYou: true }],
+    } as unknown as RecordView;
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('contributor') })),
+      'GET /api/web/home': json(200, emptyHome()),
+      'POST /api/web/identify': json(200, { outcome: 'match', videoId: 'vid1', versionId: 'ver1' }),
+      'GET /api/web/records/vid1': json(200, supplied),
+    });
+    renderApp('/identify');
+    await screen.findByRole('button', { name: 'Choose a video file' });
+    await user.upload(fileInput(), syntheticFile());
+    expect(await screen.findByText('You supplied this match')).toBeInTheDocument();
+    expect(screen.getByText(/Your own match does not count/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm match' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Report incorrect match' })).toBeInTheDocument();
+    expect(calls.some((call) => call.path.endsWith('/confirm'))).toBe(false);
   });
 
   it('explains a file that is too small and offers a catalog search without asking the share', async () => {

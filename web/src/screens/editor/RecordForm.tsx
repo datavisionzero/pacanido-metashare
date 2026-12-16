@@ -6,7 +6,15 @@ import {
   type ProposedVersionInput,
   type RecordType,
 } from '../../api';
-import { Badge, Button, FormField, IconButton, TextArea, TextField } from '../../components';
+import {
+  Badge,
+  Button,
+  FormField,
+  HelpTip,
+  IconButton,
+  TextArea,
+  TextField,
+} from '../../components';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { itemTitle, moveCredit, orderCredits, setField } from '../../lib/proposal';
 import { typeLabel } from '../../lib/records';
@@ -717,7 +725,14 @@ function VersionsSection({
       aria-labelledby={`${sectionId(item.ref, group)}-h`}
       tabIndex={-1}
     >
-      <Heading id={`${sectionId(item.ref, group)}-h`}>File versions</Heading>
+      <div className="row">
+        <Heading id={`${sectionId(item.ref, group)}-h`}>File versions</Heading>
+        <HelpTip label="File versions">
+          Each file of this video is a version. Two files of different resolutions, such as a 1080p
+          and a 2160p encode, belong to the same video as separate versions. Each version is
+          identified by its OSHash, a fingerprint calculated from the file.
+        </HelpTip>
+      </div>
       {content}
     </section>
   );
