@@ -207,34 +207,34 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 
 **Tier 1. Built in a way that differs from the vision.** Each needs a choice: change the code, or change the vision.
 
-| Record | Item | Decision | Assumption now |
+| Record | Item | Assumption the code follows | Reason or recommendation in the record |
 |---|---|---|---|
-| [0026](../decisions/0026-identification-navigation-and-home.md) | #1 | Web identification does not count toward the daily API allowance | No separate web throttle until abuse appears (vision 999 requires one now; decision 0031 adds it on the security branch) |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #5 | Profiles off also hides roles in credits | Names stay plain text and no role is shown (vision 484 asks for the role) |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #1 | Profile pictures behind their own setting | `profiles.pictures_enabled`, off by default, switched on by setup when storage verifies (vision 896: whenever the connection is verified) |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #6 | Reuse of published images | A reused image keeps its use ID on both records, so hiding it on one hides it on both (vision 815 and 930: one ID per approved use) |
-| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #1 | A deleted member's own security entries keep the client address until retention removes them | The address belongs to the event (vision 742 and 744: deleted with the entry, no personal identifiers retained) |
-| [0025](../decisions/0025-catalog-search-and-list-views.md) | #2 | "Incomplete" means the share's requirements; without requirements, release date, studio, and people for videos | Other types without requirements are never incomplete (vision 274 names the views for every type) |
-| [0014](../decisions/0014-review-policy-timers-retention-and-notifications.md) | decision text | Explained potential duplicates from a trusted role | They publish directly when direct publication is on (`ReviewPolicy`: duplicates rule out the timer, never direct publication). Vision 679 says flagged duplicates require manual review, and 624 says a required manual decision rules out direct publication |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #1 | Web identification has no separate throttle and does not count toward the daily allowance (vision 999 requires a throttle; decision 0031 adds it on the security branch) | — |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #5 | With profiles off, credits show plain names without roles (vision 484 asks for the role) | — |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #1 | Profile pictures follow `profiles.pictures_enabled`, off by default and switched on by setup when storage verifies (vision 896: whenever the connection is verified) | — |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #6 | A reused image keeps its use ID on both records, so hiding it on one hides it on both (vision 815 and 930: one ID per approved use) | — |
+| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #1 | A deleted member's own security entries keep the client address until audit retention removes them (vision 742 and 744: deleted with the entry, no personal identifiers retained) | The address belongs to the event, not to the account |
+| [0025](../decisions/0025-catalog-search-and-list-views.md) | #2 | Without share requirements only videos can be incomplete (release date, studio, people); other types never are (vision 274 names the views for every type) | — |
+| [0014](../decisions/0014-review-policy-timers-retention-and-notifications.md) | decision text | An explained potential duplicate from a trusted role publishes directly when direct publication is on (`ReviewPolicy`: duplicates rule out the timer, never direct publication) | Vision 679 says flagged duplicates require manual review, and 624 says a required manual decision rules out direct publication by Trusted Contributors |
 
 **Tier 2. Data, security, operations, and the API contract.** These shape stored data, recovery, or what clients depend on once the contract leaves draft.
 
-| Record | Item | Decision | Assumption now |
+| Record | Item | Assumption the code follows | Reason or recommendation in the record |
 |---|---|---|---|
-| [0030](../decisions/0030-deployment-verification-upgrades-and-recovery.md) | P1 | Guard against an empty database after a PostgreSQL major change | The guide's warning is enough for this release; the first release that changes the major version names the volume after it |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #2 | At most once rather than at least once | An email interrupted after it was claimed is not retried; the notice stays in the app |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #7 | Switching retention to 0 does not stop deletions that are already scheduled | A deadline that members and moderators have seen never moves, as stated above, and the settings page says the change applies to later archivals |
-| [0018](../decisions/0018-backup-and-restore.md) | P1 | Automatic approval waits for the reopening | Automatic approval of non-Administrator work does not run while a restored share is under review |
-| [0018](../decisions/0018-backup-and-restore.md) | P2 | Invitations and email links survive a restore | They are restored and work after the reopening, within their own expiry |
-| [0018](../decisions/0018-backup-and-restore.md) | P3 | A backup taken before setup completion | It restores with setup pending and a new setup code |
-| [0022](../decisions/0022-contribution-api-contract.md) | #1 | Discovery under a full restriction | Discovery is refused with 403 `acknowledgment_required` like every other request |
-| [0022](../decisions/0022-contribution-api-contract.md) | #3 | Checkpoint lifetime of 7 days | Its next poll gets 410 and lists submissions again (one or a few requests) |
+| [0030](../decisions/0030-deployment-verification-upgrades-and-recovery.md) | P1 | The guide's warning and its failure entry are enough for this release | Recommendation: in the first release that changes the major version, name the volume after it |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #2 | An email interrupted after it was claimed is not retried (at most once); the notice stays in the app | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #7 | Switching retention to 0 leaves deletions already scheduled in place; the settings page says the change applies to later archivals | — |
+| [0018](../decisions/0018-backup-and-restore.md) | P1 | Automatic approval of non-Administrator work does not run while a restored share is under review | — |
+| [0018](../decisions/0018-backup-and-restore.md) | P2 | Invitation tokens and email links are restored and work after the reopening, within their own expiry | — |
+| [0018](../decisions/0018-backup-and-restore.md) | P3 | A backup taken before setup restores with setup pending and a new setup code | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #1 | Discovery is refused with 403 `acknowledgment_required` like every other request | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #3 | A checkpoint older than 7 days answers 410, and the client lists its submissions again | — |
 | [0022](../decisions/0022-contribution-api-contract.md) | #4 | A stale submission revision merges | The revision succeeds and keeps both changes |
-| [0022](../decisions/0022-contribution-api-contract.md) | #5 | Per-value consent flags | The client sends `consent` with three flags, and a value without its flag is 422 `consent_required` |
-| [0022](../decisions/0022-contribution-api-contract.md) | #7 | Readers and the record endpoints | Allowed, because any key may read what its member can browse, and Confirm keys need version details |
-| [0022](../decisions/0022-contribution-api-contract.md) | #8 | Polling guidance | 15 minutes while corrections are outstanding, hourly otherwise, with no server minimum |
-| [0022](../decisions/0022-contribution-api-contract.md) | #9 | Replaying draft and comment writes | A retry returns the original status with the current draft, because receipts keep identifiers only |
-| [0022](../decisions/0022-contribution-api-contract.md) | #10 | Where a revision came from | Each revision records `web` or `api` |
+| [0022](../decisions/0022-contribution-api-contract.md) | #5 | The client sends one consent flag per value; a value without its flag is 422 `consent_required` | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #7 | A Reader's key may call the record endpoints | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #8 | The guide recommends polling every 15 minutes while corrections are outstanding and hourly otherwise; the server sets no minimum | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #9 | A retried draft or comment write returns the original status with the current draft; receipts keep identifiers only | — |
+| [0022](../decisions/0022-contribution-api-contract.md) | #10 | Each submission revision records whether it came from `web` or `api` | — |
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #1 | Discovery and artwork count against the allowance and can answer 429 and 503 | The vision counts every authenticated request, and a client treats unexpected statuses as failures |
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #2 | A role with a zero allowance answers 403, not 429 | 0 means the role has no API access, which is not a temporary condition |
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #3 | Refused requests are not counted | Counting refusals would only move the reset further away for a client that keeps retrying |
@@ -249,52 +249,52 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #4 | Updating an open report moves its revision to the latest | The update means the member reports what they see now |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #5 | A reversal does not notify the reporters | The reporters already heard the outcome, and a reversal is an internal correction that reviewers can see |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #6 | The hidden display name is enforced where other members see display names | Uses are moderated individually, as in 0017 |
-| [0021](../decisions/0021-content-reports-and-restrictions.md) | #7 | Duplicate checks never name withheld records, even to reviewers in the submission preview | Reviewers inspect restricted material in the content review only |
+| [0021](../decisions/0021-content-reports-and-restrictions.md) | #7 | Reviewers inspect restricted material in the content review only | — |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #8 | The rate limit is fixed at 20 new reports per member per hour | 20 covers a member who reports a burst of spam records and stops a flood of reports |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #9 | Version labels cannot be reported as a field | A version label belongs to a file version, not to the record document the vision's field reports name, and version corrections already offer a reviewed fix with |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #10 | A withheld record that holds a claim is not identified | The record's ID would let her find out that the record exists and is withheld |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #11 | Review screens leave hidden content out for Moderators too | Consistent with decision 7, reviewers inspect restricted material in the content review only |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #12 | Contributors see which fields are restricted, never what was hidden | The fact of a restriction is not restricted content |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #1 | Restoration rights and route | Only Moderators and Administrators restore, and the direct publication setting applies to restorations like any edit |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #2 | Who sees history | Every reader sees who changed a published record and when; revision documents and comparisons are for reviewers |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #3 | Base revisions of open submissions | A revision keeps its detail while an open submission is based on it |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #4 | Incoming records locked by other submissions | A merge repoints published links without taking the lock; the open edit merges at approval |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #5 | Defaults of the plan | Empty survivor fields are filled from the duplicate, and the duplicate's name becomes an alternative, unless the reviewer chooses otherwise |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #6 | What an approved submission keeps after 30 days | Status, record IDs, reviewer, and times, without documents, comparisons, or comments |
-| [0020](../decisions/0020-history-restoration-and-merges.md) | #7 | Requests that target the retired record | They close with `record_merged` and the author is notified |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #1 | Direct removal of any version | The direct endpoint removes any live version with a reason and archives the video only on the last one with `expectArchival` |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #2 | A Moderator's own reactivation proposal | Like every request it needs another reviewer, because the reactivation kind is always manual |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #3 | Who may see archived records | Contributors see permitted details by ID through the duplicate check, and cannot browse the archive |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #4 | Deleted records as tombstones | The row stays with state `deleted` and no metadata, so IDs are never reused |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #5 | Expiry before cleanup runs | New reactivations are refused at once (`archive_expired`) |
-| [0019](../decisions/0019-archival-reactivation-retention.md) | #6 | A reactivation submitted while cleanup deletes the record | The request stays pending until a reviewer opens it |
-| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #1 | Who supplies a reassigned match | The reviewer becomes the supplier with their role at the decision, and the match starts with zero confirmations |
-| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #3 | Confirming the consequence the reviewer saw | The decision fails with `consequence_changed` unless `expectArchival` matches |
-| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #4 | Moderators carrying out their own last-version removal | It publishes directly and archives the video |
-| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #6 | Reports and confirmations of deleted members | Final deletion sets the reporter and confirming member to `NULL` |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #1 | Only Moderators and Administrators restore, and the direct publication setting applies to restorations like any edit | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #2 | Every reader sees who changed a published record and when; revision documents and comparisons are for reviewers | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #3 | A superseded revision keeps its detail while an open submission is based on it | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #4 | A merge repoints published links without taking the lock; the open edit merges at approval | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #5 | A merge fills empty survivor fields from the duplicate and keeps the duplicate's name as an alternative, unless the reviewer chooses otherwise | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #6 | After 30 days an approved submission keeps its status, record IDs, reviewer, and times, without documents, comparisons, or comments | — |
+| [0020](../decisions/0020-history-restoration-and-merges.md) | #7 | Requests that target a retired record close with `record_merged`, and the author is notified | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #1 | The direct endpoint removes any live version with a reason and archives the video only on the last one with `expectArchival` | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #2 | A Moderator's own reactivation request needs another reviewer; the direct reactivation is the single-record shortcut | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #3 | Contributors see the permitted details of an archived record by ID through the duplicate check, and cannot browse the archive | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #4 | Deleted records stay as tombstones with state `deleted` and no metadata, so IDs are never reused | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #5 | After the archive deadline, new reactivations are refused at once (`archive_expired`) | — |
+| [0019](../decisions/0019-archival-reactivation-retention.md) | #6 | The request stays pending; at review the record no longer exists and the reviewer rejects it | — |
+| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #1 | The reviewer becomes the supplier of a reassigned match, and it starts with zero confirmations | — |
+| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #3 | A decision fails with `consequence_changed` unless `expectArchival` matches what the reviewer saw | — |
+| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #4 | A Moderator's own removal of a video's last version publishes directly and archives the video | — |
+| [0016](../decisions/0016-hash-moderation-and-archival-primitive.md) | #6 | Final deletion clears the reporter and confirming member; open reports stay anonymously and confirmations keep counting | — |
 | [0015](../decisions/0015-catalog-rules-external-ids-profiles.md) | #1 | Switching to an identical definition under a new ID is blocked too | Any change of the active ID is blocked while profile-dependent values exist |
 | [0015](../decisions/0015-catalog-rules-external-ids-profiles.md) | #2 | Discovery requires the current publisher revision | `profileRevisions` always names the current revision, and documents name it too |
-| [0015](../decisions/0015-catalog-rules-external-ids-profiles.md) | #3 | Changing the requirements revalidates open proposals | Yes, as for profile publication |
-| [0030](../decisions/0030-deployment-verification-upgrades-and-recovery.md) | P2 | `setup init` without a code on a configured share | Exit 2 before the database is read is acceptable; the documented rerun exits 3 |
-| [M4 record](M4.md) | change feed | The Contribution API has no change feed for content decisions and reversals | Restrictions apply when reading, so both APIs hide restricted content at once; a client learns of a decision only by reading again |
+| [0015](../decisions/0015-catalog-rules-external-ids-profiles.md) | #3 | Changing the requirements revalidates open proposals | As for profile publication |
+| [0030](../decisions/0030-deployment-verification-upgrades-and-recovery.md) | P2 | Exit 2 before the database is read is acceptable; the documented rerun exits 3 | — |
+| [M4 record](M4.md) | change feed | The Contribution API has no change feed for content decisions and reversals; a client learns of one only by reading again | Restrictions apply when reading, so both APIs hide restricted content at once |
 
 **Tier 3. Defaults, wording, and display.** The code follows the recommendation in the record; a maintainer can confirm them together.
 
-| Record | Item | Decision | Assumption now |
+| Record | Item | Assumption the code follows | Reason or recommendation in the record |
 |---|---|---|---|
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #2 | MB means MiB | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #3 | What the budget counts | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #4 | Input formats | Keep for this release |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #5 | Hidden means hidden for the uploader too | Keep, so a hidden image cannot be shared by its uploader's link |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #7 | Archived and historical images | Keep until a public history view exists |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #9 | Earlier artwork of the same record is available to every edit | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #10 | Merges carry hidden uses and ignore the artwork switch | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #11 | Restoration refuses every hidden image of the revision | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #12 | The budget lag after removing an image | Keep the hold, which protects an upload that the editor has not saved yet, and do not change behaviour |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #13 | Restoration and files lost from the bucket | Keep |
-| [0017](../decisions/0017-image-storage-and-artwork.md) | #14 | The missing list covers optimized images only | Keep for this release |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #2 | MB means MiB | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #3 | The budget counts the optimized file and thumbnail once each, only the current revision of a pending submission, and fresh uploads for 24 hours | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #4 | JPEG, PNG, WebP, and GIF are accepted; HEIC, AVIF, and others are refused | Recommendation: keep for this release |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #5 | Hidden means hidden for the uploader too | Recommendation: keep, so a hidden image cannot be shared by its uploader's link |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #7 | Only moderators and reviewers open images found only on an archived record or an older revision | Recommendation: keep until a public history view exists |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #9 | Earlier artwork of the same record is available to every edit | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #10 | Merges carry hidden uses and ignore the artwork switch | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #11 | Restoration refuses every hidden image of the revision | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #12 | An upload that never reached a saved draft counts against the budget until its 24-hour hold ends | Recommendation: keep the hold, which protects an upload that the editor has not saved yet, and do not change behaviour |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #13 | Restoration does not check the bucket; a lost file leaves the record readable and appears in the missing list | Recommendation: keep |
+| [0017](../decisions/0017-image-storage-and-artwork.md) | #14 | The missing list covers optimized images only | Recommendation: keep for this release |
 | [0024](../decisions/0024-api-documentation-and-api-access-page.md) | #1 | The API documentation is public on every share | The files reveal nothing about the share |
-| [0024](../decisions/0024-api-documentation-and-api-access-page.md) | #2 | "Nearly used up" starts at the last tenth of the daily limit | Keep |
+| [0024](../decisions/0024-api-documentation-and-api-access-page.md) | #2 | "Nearly used up" starts at the last tenth of the daily limit | Recommendation: keep |
 | [0024](../decisions/0024-api-documentation-and-api-access-page.md) | #3 | Replacing a key never revokes the old key automatically | The vision's "verifying a replacement before revoking" means the member decides |
 | [0025](../decisions/0025-catalog-search-and-list-views.md) | #1 | Typo tolerance starts at five characters | Short words match too many records by similarity |
 | [0025](../decisions/0025-catalog-search-and-list-views.md) | #3 | With artwork disabled, every list is a table, and the member's grid choice is kept | A grid without images is worse than a table, and the choice should survive a temporary change |
@@ -307,15 +307,15 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 | [0026](../decisions/0026-identification-navigation-and-home.md) | #5 | Pasting an OSHash is offered but collapsed | The vision names files first, but some members already have hashes from their media tools |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #2 | Per-key daily match and miss counts have no reader | Drop the two columns in M6 unless the API access page starts to use them |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #3 | The members total counts active and suspended accounts | A suspended member is still a member of the community |
-| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #4 | Statistics are kept for 400 days and restored with backups | Keep them in backups |
+| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #4 | Statistics are kept for 400 days and restored with backups | Recommendation: keep them in backups |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #5 | No backup age on the dashboard | Show the time of the last backup in M6 if the backup command starts to record it in the database |
-| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #7 | Counter table if Home is too slow at scale | Run the M6 load test with 100,000 videos first |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #1 | Daily summary time | One fixed time, 07:00 UTC, shown on the settings page |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #3 | Members cannot start administrative conversations | Members answer but do not start them |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #4 | All Administrators read every administrative conversation | Every Administrator reads and answers |
-| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #6 | Accounts pending deletion have no profile page | Their profile answers 404 like a deleted one |
-| [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #1 | A re-run of a scheduled run counts as manual | A re-run changes no issue; the next scheduled run closes it |
-| [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #2 | A failure in a run that was canceled later is reported | It opens or comments, and never closes |
+| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #7 | No counter table; the totals are counted when Home loads | Recommendation: measure with the M6 load test at 100,000 videos first |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #1 | The daily summary goes out at one fixed time, 07:00 UTC, shown on the settings page | — |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #3 | Members answer administrative conversations but do not start them | — |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #4 | Every Administrator reads and answers every administrative conversation | — |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #6 | An account pending deletion has no profile page (404, like a deleted one) | — |
+| [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #1 | A re-run of a scheduled run changes no issue; the next scheduled run closes it | — |
+| [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #2 | A failure in a run canceled later opens or comments on the issue, and never closes it | — |
 
 **M5-05 usability observations** ([M5 record](M5.md#observations-that-need-a-product-decision)), each with a recommendation there: 1 notifications do not name their subject; 2 "Your tasks" lists a Contributor's own pending submissions; 3 "Add my file here" publishes at once without a hint; 4 "Exact match" beside every version reads like the member's own check; 5 similar 16 px icons; 6 "Continue editing" against "Revise and resubmit"; 7 different sharing defaults (no change recommended); 8 the "Propose a new person" dialog shows every field; 9 "Reactivate an archived record" in every edit; 10 "You already confirmed this match" right after confirming; 11 a Moderator sees their own presence.
 
