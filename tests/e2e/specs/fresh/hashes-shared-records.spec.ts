@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
-import { publishRecord } from "../../support/archive";
+import { publishRecord, saveDraft } from "../../support/archive";
 import {
   addVersion,
   publishVideo,
@@ -10,8 +10,8 @@ import {
 
 // OSHash moderation and shared records in the browser: adding another video's OSHash flags a claim for reviewers and
 // leads to Report the match; the reviewer decides and finds the decision in the hash history; a search hint hands an
-// OSHash to Identify without putting it in the address; and the editor of a shared record shows how many published
-// videos use it.
+// OSHash to Identify without putting it in the address; a proposal in the editor claims another video's OSHash the
+// same way; and the editor of a shared record shows how many published videos a change reaches.
 
 const share = useFreshShare();
 let admin: APIRequestContext;
@@ -129,6 +129,15 @@ test("A claim of another video's OSHash names the holder, reaches review, and th
     .click();
   const table = reviewer.getByRole("table", { name: "Hash history" });
   await reviewer.getByRole("searchbox", { name: "Filter" }).fill(hash);
+  // The filter applies on submit and travels in a POST body, never in the address.
+  const search = reviewer.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      request.url().endsWith("/api/web/review/hash-history/search"),
+  );
+  await reviewer.getByRole("searchbox", { name: "Filter" }).press("Enter");
+  expect((await search).postDataJSON()).toMatchObject({ text: hash });
+  await expect(table.getByRole("row")).toHaveCount(2);
   const entry = table.getByRole("row", { name: /Reports dismissed/ });
   await expect(entry).toContainText("e2e-admin");
   await expect(entry).toContainText(
@@ -138,6 +147,12 @@ test("A claim of another video's OSHash names the holder, reaches review, and th
   await expect(entry).toContainText("Saltmarsh Evening");
   expect(reviewer.url()).not.toContain(hash);
   expect(requests.filter((url) => url.includes(hash))).toEqual([]);
+  // Clearing the filter shows every decision again.
+  await reviewer.getByRole("button", { name: "Clear filter" }).click();
+  await expect(reviewer.getByRole("searchbox", { name: "Filter" })).toHaveValue(
+    "",
+  );
+  await expect(entry).toBeVisible();
 
   // The claimant follows the outcome under their own match reports.
   await page.goto("/contributions/match-reports");
@@ -198,4 +213,90 @@ test("The editor of a shared record shows how many published videos use it", asy
   const list = page.getByRole("link", { name: "Show the videos" });
   await expect(list).toHaveAttribute("target", "_blank");
   await expect(list).toHaveAttribute("href", new RegExp(studioId));
+});
+
+test("A proposal in the editor that carries another video's OSHash names the holder and offers Report the match", async ({
+  browser,
+}) => {
+  const holder = await publishVideo(admin, "Tidewater Evening");
+  const hash = syntheticOshash();
+  await addVersion(admin, holder, hash, { label: "Broadcast" });
+  const draftId = await saveDraft(contributor, [
+    {
+      ref: "new-1",
+      type: "video",
+      action: "create",
+      document: { title: "Tidewater Morning" },
+      versions: [{ oshash: hash }],
+    },
+  ]);
+
+  const page = await share.page(browser, "contributor");
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.goto(`/contributions/drafts/${draftId}/preview`);
+  await expect(
+    page.getByText("This OSHash belongs to another video"),
+  ).toBeVisible();
+  await expect(page.getByText(/It is a file version of/)).toContainText(
+    "It is a file version of Tidewater Evening (Broadcast). This proposal cannot be submitted with it.",
+  );
+  await expect(
+    page.getByRole("link", { name: "Follow your claim" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Report the match" }).click();
+  const report = page.getByRole("dialog", {
+    name: "Report an incorrect match",
+  });
+  await expect(report).toContainText("Tidewater Evening");
+  await report
+    .getByRole("textbox", { name: "Why is this match wrong?" })
+    .fill("The file is the morning episode.");
+  await report.getByRole("button", { name: "Send report" }).click();
+  await expect(
+    page.getByText(
+      "Report sent. It replaces your claim, and the match stays available until a Moderator decides.",
+    ),
+  ).toBeVisible();
+  // The OSHash stayed in request bodies: no address the browser loaded holds it.
+  expect(page.url()).not.toContain(hash);
+  expect(requests.filter((url) => url.includes(hash))).toEqual([]);
+});
+
+test("The editor of a person counts the videos of the studio the person owns", async ({
+  browser,
+}) => {
+  const personId = await publishRecord(admin, "person", {
+    name: "Ada Brightwater",
+  });
+  const studioId = await publishRecord(admin, "studio", {
+    name: "Ada's Pictures",
+    ownerPersonId: personId,
+  });
+  await publishRecord(admin, "video", {
+    title: "Credited Work",
+    credits: [{ personId, role: "Director" }],
+  });
+  await publishRecord(admin, "video", {
+    title: "Studio Work",
+    studioIds: [studioId],
+  });
+
+  const page = await share.page(browser, "contributor");
+  await page.goto(`/people/${personId}`);
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  const usage = page.getByText(/Used by 2 published videos/);
+  await expect(usage).toBeVisible();
+  const list = page.getByRole("link", { name: "Show the videos" });
+  await expect(list).toHaveAttribute("href", /personStudios=true/);
+
+  // The list it opens shows both videos and names the option in the summary.
+  await page.goto((await list.getAttribute("href"))!);
+  await expect(
+    page.getByText("Person (with owned studios): Ada Brightwater", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Credited Work" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Studio Work" })).toBeVisible();
 });
