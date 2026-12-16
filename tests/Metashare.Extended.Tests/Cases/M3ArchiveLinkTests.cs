@@ -116,9 +116,12 @@ public sealed class M3ArchiveLinkTests(PostgresFixture postgres)
         var barePreview = await world.Carla.PostAsync<JsonObject>($"/api/web/contributions/drafts/{bare.Id}/preview", new { version = bare.Version });
         Assert.Contains(barePreview["errors"]!.AsArray(), e => e!["code"]!.GetValue<string>() == "oshash_required");
         Assert.Contains("oshash_required", (await ArchiveScenario.ExpectAsync(world.Admin.TryReactivateAsync(videoId), HttpStatusCode.UnprocessableEntity)).Fields!.Select(f => f.Code));
+        // A reactivation draft claims its record like an edit draft, so each attempt starts after discarding the last.
+        await world.Carla.DiscardDraftAsync(bare.Id);
         // An invalid hash does not count.
         var invalid = await world.Carla.CreateDraftAsync(ArchiveScenario.Reactivate(videoId, "video", revision, versions: new[] { new { oshash = "not-a-hash" } }));
         Assert.NotEmpty((await world.Carla.PostAsync<JsonObject>($"/api/web/contributions/drafts/{invalid.Id}/preview", new { version = invalid.Version }))["errors"]!.AsArray());
+        await world.Carla.DiscardDraftAsync(invalid.Id);
 
         // With a new valid hash, the request returns the video after a decision.
         var fresh = HashScenario.Hash(931);

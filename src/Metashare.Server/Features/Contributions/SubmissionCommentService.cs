@@ -10,7 +10,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
 
-/// <summary>What a targeted comment refers to: an affected record by proposal reference, and optionally a field, relationship, or item.</summary>
+/// <summary>
+/// What a targeted comment refers to: an affected record by proposal reference, optionally a field or relationship of
+/// it (a document field such as <c>title</c>, <c>studioIds</c>, or <c>imageIds</c>, or the proposal's <c>versions</c>), and
+/// optionally one item of that field by its key: an image ID, a linked record ID, a credit, or an OSHash.
+/// </summary>
 public sealed record CommentTarget(string? Ref, string? Field = null, string? Item = null);
 
 public sealed record AddCommentRequest(string? Body, Guid? ParentId = null, CommentTarget? Target = null);
@@ -93,9 +97,13 @@ public sealed class SubmissionCommentService(
         {
             var revision = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
                 .SingleAsync(r => r.SubmissionId == submission.Id && r.Revision == submission.CurrentRevision, cancellationToken);
-            if (!Proposals.FromJson(revision.Proposal).Any(i => i.Ref == target.Ref))
+            var item = Proposals.FromJson(revision.Proposal).FirstOrDefault(i => i.Ref == target.Ref)
+                ?? throw MetashareException.Validation([new FieldError("target.ref", "unknown_reference", "Choose a record of the current revision.")]);
+            // A field, relationship, or image list of the record's type, or a proposal member such as its file versions.
+            // An item, such as one image, credit, or linked record, is named by its key within such a field.
+            if (target.Field is { } field && RecordFields.Find(item.Type, field) is null && !RevisionComparison.ProposalMembers.Contains(field))
             {
-                throw MetashareException.Validation([new FieldError("target.ref", "unknown_reference", "Choose a record of the current revision.")]);
+                throw MetashareException.Validation([new FieldError("target.field", "unknown_field", "Choose a field, relationship, or image of this record.")]);
             }
         }
         if (request.ParentId is { } parent
@@ -185,6 +193,10 @@ public sealed class SubmissionCommentService(
         if (item is { Length: > MaxItemLength })
         {
             errors.Add("target.item", "length", $"Use at most {MaxItemLength:D} characters for the item.");
+        }
+        if (item is not null && field is null)
+        {
+            errors.Add("target.field", "required", "Name the field, relationship, or image list the item belongs to.");
         }
         return new CommentTarget(reference, field, item);
     }

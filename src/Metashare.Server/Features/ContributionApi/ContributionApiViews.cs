@@ -25,7 +25,8 @@ public sealed record ApiPreview(
     IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords,
     IReadOnlyDictionary<string, int> CurrentRevisions,
     ApiProfileRef Profile,
-    string? PreviewToken);
+    string? PreviewToken,
+    IReadOnlyList<PreviewIssue>? Improvements = null);
 
 public sealed record ApiSubmitResult(
     string Outcome,
@@ -68,6 +69,20 @@ public sealed record ApiSubmissionSummary(
     int FeedbackCount);
 
 public sealed record ApiRevisionSummary(int Revision, DateTimeOffset CreatedAt, string? Source);
+
+/// <summary>
+/// One revision of an own submission: its items in the shape a client sends, and what changed since the previous
+/// revision (<c>comparedWith</c> is null for the first revision, which has no <c>changes</c>).
+/// </summary>
+public sealed record ApiSubmissionRevision(
+    Guid SubmissionId,
+    int Revision,
+    DateTimeOffset CreatedAt,
+    string Source,
+    IReadOnlyList<JsonObject> Items,
+    int? ComparedWith,
+    IReadOnlyList<RevisionRecordView>? Changes,
+    IReadOnlyDictionary<string, LinkedRecordView> LinkedRecords);
 
 public sealed record ApiChangesRequested(string Reason, MemberRef? Reviewer, DateTimeOffset At, int Count);
 
@@ -174,7 +189,8 @@ public sealed class ContributionApiViews(
             view.LinkedRecords ?? new Dictionary<string, LinkedRecordView>(),
             await proposals.CurrentRevisionsAsync(items, cancellationToken),
             profile,
-            view.PreviewToken);
+            view.PreviewToken,
+            view.Improvements ?? []);
     }
 
     public static ApiReviewRoute RouteOf(ReviewRouteView? route) => route is null
@@ -263,6 +279,30 @@ public sealed class ContributionApiViews(
             detail.ChangesRequested is { } changes ? new ApiChangesRequested(changes.Reason, changes.Reviewer, changes.At, changes.Count) : null,
             [.. detail.Revisions.Select(r => new ApiRevisionSummary(r.Revision, r.CreatedAt, sources.GetValueOrDefault(r.Revision) ?? "web"))],
             detail.Status == SubmissionStatuses.Pending ? await proposals.CurrentRevisionsAsync(items, cancellationToken) : new Dictionary<string, int>());
+    }
+
+    /// <summary>A stored revision of the author's own submission and what changed since the previous one.</summary>
+    public async Task<ApiSubmissionRevision> RevisionAsync(Actor actor, Guid submissionId, int revision, RevisionComparisonService comparisons, CancellationToken cancellationToken)
+    {
+        var (stored, items) = await comparisons.OwnRevisionAsync(actor, submissionId, revision, cancellationToken);
+        RevisionComparisonView? changes = null;
+        if (revision > 1)
+        {
+            try
+            {
+                changes = await comparisons.CompareAsync(actor, submissionId, revision - 1, revision, asReviewer: false, cancellationToken);
+            }
+            catch (Metashare.Core.Errors.MetashareException ex) when (ex.Code == "revision_not_found")
+            {
+                // The previous revision is no longer kept; the revision itself still reads.
+            }
+        }
+        return new ApiSubmissionRevision(
+            submissionId, revision, stored.CreatedAt, stored.Source ?? "web",
+            await proposals.ToApiAsync(items, cancellationToken),
+            changes?.From,
+            changes?.Records,
+            changes?.LinkedRecords ?? new Dictionary<string, LinkedRecordView>());
     }
 
     /// <summary>The items of the author's submission at a revision, for revisions sent against an older revision.</summary>

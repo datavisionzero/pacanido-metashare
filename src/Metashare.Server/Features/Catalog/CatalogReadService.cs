@@ -16,18 +16,22 @@ public sealed record LinkedRecordRef(string Id, string Name);
 /// <summary>A video in a list; <c>coverImageId</c> is null without a visible cover or while artwork is switched off.</summary>
 public sealed record VideoSummary(
     string Id, string Title, string? PublishedOn, IReadOnlyList<LinkedRecordRef> Studios, int VersionCount, string? CoverImageId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Missing = null);
 
 /// <summary>A record in a list. <c>matchedName</c> is the alternative name that matched a search instead of the primary one.</summary>
-public sealed record NamedSummary(string Id, string Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
+public sealed record NamedSummary(string Id, string Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Missing = null);
 
 /// <summary>A person in a list; <c>portraitImageId</c> is null without a visible portrait or while artwork is switched off.</summary>
 public sealed record PersonSummary(string Id, string Name, string? PortraitImageId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Missing = null);
 
 /// <summary>A studio in a list; <c>logoImageId</c> is null without a visible logo or while artwork is switched off.</summary>
 public sealed record StudioSummary(string Id, string Name, string? LogoImageId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MatchedName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Missing = null);
 
 public sealed record CatalogPage(IReadOnlyList<object> Items, int Total, int Page, int PageSize);
 
@@ -45,7 +49,15 @@ public sealed record VersionView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SuppliedByYou = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ConfirmedByYou = null);
 
-public sealed record LockView(string Kind);
+/// <summary>
+/// The open submission that locks a record. <c>yours</c> says whether the viewer wrote it, and only then
+/// <c>submissionId</c> names it, so the author is sent to revise their own submission; nothing identifies another
+/// member's submission.
+/// </summary>
+public sealed record LockView(
+    string Kind,
+    bool Yours = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SubmissionId = null);
 
 public sealed record AttributionView(DateTimeOffset PublishedAt, string Kind, MemberRef? Author, MemberRef? Reviewer);
 
@@ -115,7 +127,21 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         var result = await search.RunAsync(type, filter, order, offset, size, cancellationToken);
         var rows = await queries.LoadAsync([.. result.Hits.Select(h => h.Id)], cancellationToken);
         var matched = result.Hits.ToDictionary(h => h.Id, h => h.MatchedName, StringComparer.Ordinal);
-        return new CatalogPage(await SummariesAsync(type, rows, matched, cancellationToken), result.Total, number, size);
+        var summaries = await SummariesAsync(type, rows, matched, cancellationToken);
+        if (filter.Incomplete)
+        {
+            // Each row of the Incomplete records view says which of the share's requirements it misses.
+            var missing = result.Hits.ToDictionary(h => h.Id, h => h.Missing ?? [], StringComparer.Ordinal);
+            summaries = [.. summaries.Select(s => s switch
+            {
+                VideoSummary v => v with { Missing = missing.GetValueOrDefault(v.Id, []) },
+                PersonSummary p => p with { Missing = missing.GetValueOrDefault(p.Id, []) },
+                StudioSummary t => t with { Missing = missing.GetValueOrDefault(t.Id, []) },
+                NamedSummary n => n with { Missing = missing.GetValueOrDefault(n.Id, []) },
+                _ => s,
+            })];
+        }
+        return new CatalogPage(summaries, result.Total, number, size);
     }
 
     /// <summary>
@@ -196,7 +222,11 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
                 ConfirmedByYou = confirmedByViewer.Contains(v.Association.Id),
             })];
         }
-        var locked = await db.Set<RecordLockEntity>().AnyAsync(l => l.RecordId == record.Id, cancellationToken);
+        var holder = await db.Set<RecordLockEntity>().AsNoTracking()
+            .Where(l => l.RecordId == record.Id)
+            .Join(db.Set<SubmissionEntity>(), l => l.SubmissionId, s => s.Id, (l, s) => new { l.SubmissionId, s.AuthorId })
+            .SingleOrDefaultAsync(cancellationToken);
+        var yours = holder is not null && holder.AuthorId == actor.MemberId;
         var revision = await db.Set<RecordRevisionEntity>().AsNoTracking()
             .SingleAsync(r => r.RecordId == record.Id && r.Revision == record.Revision, cancellationToken);
         var names = await members.LoadAsync([revision.AuthorId, revision.ReviewerId], cancellationToken);
@@ -208,7 +238,7 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             record.Revision,
             await content.FilterAsync(record.Id, type, stored.DeepClone().AsObject(), cancellationToken),
             versions,
-            locked ? new LockView("open_submission") : null,
+            holder is null ? null : new LockView("open_submission", yours, yours ? holder.SubmissionId : null),
             new AttributionView(revision.PublishedAt, revision.Kind ?? RevisionKinds.Direct, Ref(revision.AuthorId), Ref(revision.ReviewerId)),
             resolvedFrom,
             threshold,

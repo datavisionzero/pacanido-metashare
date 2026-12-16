@@ -56,6 +56,7 @@ public sealed class ContributionModule : IFeatureModule
         services.AddScoped<SubmissionTimers>();
         services.AddScoped<ReviewPolicyService>();
         services.AddScoped<ReviewQueueService>();
+        services.AddScoped<RevisionComparisonService>();
         services.AddScoped<OpenSubmissionRecheck>();
         services.AddScoped<SubmissionCommentService>();
         services.AddScoped<MemberReferences>();
@@ -142,10 +143,11 @@ public sealed class ContributionModule : IFeatureModule
         var review = routes.Web.MapGroup("/review/submissions");
         review.MapGet("", (
             string? sort, string? contributor, string? recordType, DateTimeOffset? submittedFrom, DateTimeOffset? submittedTo,
-            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase,
+            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase, bool? returnedToMe, int? page, int? pageSize,
             RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.ListQueueAsync(current.Require(),
-                new QueuePreferences(sort, contributor, recordType, submittedFrom, submittedTo, potentialDuplicates, resubmission, manualReview, phase), ct));
+                new QueuePreferences(sort, contributor, recordType, submittedFrom, submittedTo, potentialDuplicates, resubmission, manualReview, phase, returnedToMe), ct,
+                page, pageSize));
         review.MapGet("/{id:guid}", (Guid id, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
         review.MapPost("/{id:guid}/request-changes", (Guid id, RequestChangesRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
@@ -154,6 +156,8 @@ public sealed class ContributionModule : IFeatureModule
             service.RequireManualReviewAsync(current.Require(), id, request.Revision, ct));
         review.MapPost("/{id:guid}/close", (Guid id, CloseSubmissionRequest request, RequestActor current, ReviewService service, CancellationToken ct) =>
             service.CloseAsync(current.Require(), id, request.Revision, request.Reason, ct));
+        review.MapGet("/{id:guid}/revisions/compare", (Guid id, int? from, int? to, RequestActor current, RevisionComparisonService service, CancellationToken ct) =>
+            service.CompareAsync(current.Require(), id, from, to, asReviewer: true, ct));
         review.MapGet("/{id:guid}/comments", (Guid id, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>
             service.ListAsync(current.Require(), id, asReviewer: true, ct));
         review.MapPost("/{id:guid}/comments", async (Guid id, AddCommentRequest request, RequestActor current, SubmissionCommentService service, CancellationToken ct) =>

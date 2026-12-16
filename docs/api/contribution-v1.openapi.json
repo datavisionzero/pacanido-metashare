@@ -2083,6 +2083,128 @@
         }
       }
     },
+    "/submissions/{submissionId}/revisions/{revision}": {
+      "get": {
+        "operationId": "getSubmissionRevision",
+        "summary": "Get one revision of an own submission",
+        "description": "Returns a stored revision of the caller's submission in the shape a client sends, and what changed since the previous revision, record by record and field by field. Use it to show a reviewer's comment, which names the revision it was written on, beside the version of the work it refers to. The first revision has no `changes`. Thirty days after approval only the decided revision is kept; earlier ones answer 404 `revision_not_found`.\n\n**Key permissions:** Manage submissions. **Minimum role:** Contributor. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contributing and reviewing](../../Vision.md#contributing-and-reviewing), [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications).",
+        "tags": [
+          "Submissions"
+        ],
+        "x-metashare-permissions": {
+          "all": [
+            "manage_submissions"
+          ]
+        },
+        "x-metashare-minimum-role": "contributor",
+        "x-metashare-write": false,
+        "parameters": [
+          {
+            "name": "submissionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "3f0c2a8e-0000-4000-8000-000000000001",
+            "description": "A submission of the caller."
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 2,
+            "description": "A revision number from the submission's `revisions`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision and its changes since the previous revision.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionRevision"
+                },
+                "examples": {
+                  "secondRevision": {
+                    "$ref": "#/components/examples/SecondRevision"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Not found, not the caller's, or a revision that does not exist or is no longer kept. The response never says whose submission it is.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "x-metashare-error-codes": [
+              "submission_not_found",
+              "revision_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "submission_not_found": {
+                    "value": {
+                      "code": "submission_not_found",
+                      "message": "This submission does not exist.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+                    }
+                  },
+                  "revision_not_found": {
+                    "value": {
+                      "code": "revision_not_found",
+                      "message": "This revision does not exist or is no longer kept.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/submission-changes": {
       "get": {
         "operationId": "listSubmissionChanges",
@@ -7133,7 +7255,8 @@
                   "enum": [
                     "added",
                     "changed",
-                    "removed"
+                    "removed",
+                    "moved"
                   ]
                 },
                 "before": {},
@@ -7143,7 +7266,8 @@
                 "key",
                 "kind"
               ]
-            }
+            },
+            "description": "For a collection field, the changed items one by one by key. `moved` marks an item of an ordered list, such as a credit, that only changed its position."
           }
         },
         "required": [
@@ -7620,7 +7744,15 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Issue"
-            }
+            },
+            "description": "Problems that do not block acceptance, such as an unmet share requirement that an older record already lacked (`requirement_unmet`)."
+          },
+          "improvements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "description": "Optional improvements, kept apart from the share's requirements: `improvement_first_oshash` (a video without a file version), and while artwork is on `improvement_cover`, `improvement_portrait`, and `improvement_logo`. They never block acceptance or change a record."
           },
           "conflicts": {
             "type": "array",
@@ -8165,20 +8297,23 @@
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "A field or relationship of the record's type, such as `title`, `studioIds`, `credits`, or `imageIds`, or the proposal's `versions`. Another value is refused with `unknown_field`."
           },
           "item": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "One item of `field` by its key: an image ID, a linked record ID, a credit, or an OSHash. Requires `field`."
           }
         },
         "required": [
           "ref"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "What a targeted comment refers to: a record of the revision, optionally a field, relationship, or image list, and optionally one item of it."
       },
       "CommentList": {
         "type": "object",
@@ -9877,6 +10012,128 @@
           "message",
           "documentation"
         ]
+      },
+      "RevisionRecordChange": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "type": {
+            "$ref": "#/components/schemas/RecordType"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ProposalAction"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "New",
+              "Edit",
+              "Reactivate",
+              "Archive",
+              "Reassign"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "changed",
+              "unchanged"
+            ],
+            "description": "`added`: the later revision added the record to the proposal; `removed`: it no longer contains it; `changed` or `unchanged` otherwise."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "description": "The earlier proposal against the later one: `before` is the earlier revision's value, `after` the later one's. The proposal members `versions`, `removedVersions`, `versionCorrections`, and `explanation` compare like fields."
+          },
+          "previousAction": {
+            "$ref": "#/components/schemas/ProposalAction",
+            "description": "Set when the action changed, for example from `edit` to `reactivate`."
+          }
+        },
+        "required": [
+          "ref",
+          "type",
+          "action",
+          "label",
+          "title",
+          "status",
+          "changes"
+        ],
+        "description": "One record of a comparison between two revisions of a submission."
+      },
+      "SubmissionRevision": {
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "web",
+              "api"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalItem"
+            },
+            "description": "The revision's records in the shape a client sends."
+          },
+          "comparedWith": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The previous revision the changes compare with. Absent for the first revision or when the previous revision is no longer kept."
+          },
+          "changes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RevisionRecordChange"
+            },
+            "description": "Each record of either revision with its status and field changes. Absent together with comparedWith."
+          },
+          "linkedRecords": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LinkedRecord"
+            },
+            "description": "Names of the published records either revision links to, by record ID."
+          }
+        },
+        "required": [
+          "submissionId",
+          "revision",
+          "createdAt",
+          "source",
+          "items",
+          "linkedRecords"
+        ],
+        "description": "A stored revision of an own submission and what changed since the previous revision."
       }
     },
     "examples": {
@@ -11744,6 +12001,45 @@
           },
           "hasPotentialDuplicates": false,
           "feedbackCount": 2
+        }
+      },
+      "SecondRevision": {
+        "summary": "Revision 2 after a request for changes",
+        "value": {
+          "submissionId": "3f0c2a8e-0000-4000-8000-000000000001",
+          "revision": 2,
+          "createdAt": "2027-03-02T10:15:00Z",
+          "source": "api",
+          "items": [
+            {
+              "ref": "new-1",
+              "type": "studio",
+              "action": "create",
+              "document": {
+                "name": "Harbor Pictures Ltd."
+              }
+            }
+          ],
+          "comparedWith": 1,
+          "changes": [
+            {
+              "ref": "new-1",
+              "type": "studio",
+              "action": "create",
+              "label": "New",
+              "title": "Harbor Pictures Ltd.",
+              "status": "changed",
+              "changes": [
+                {
+                  "field": "name",
+                  "kind": "changed",
+                  "before": "Harbour Pictures",
+                  "after": "Harbor Pictures Ltd."
+                }
+              ]
+            }
+          ],
+          "linkedRecords": {}
         }
       }
     }

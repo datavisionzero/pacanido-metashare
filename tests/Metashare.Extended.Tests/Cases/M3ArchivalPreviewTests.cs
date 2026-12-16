@@ -22,7 +22,10 @@ public sealed class M3ArchivalPreviewTests(PostgresFixture postgres)
     private static async Task<JsonObject> DraftPreviewAsync(MemberClient member, params object[] items)
     {
         var draft = await member.CreateDraftAsync(items);
-        return await member.PostAsync<JsonObject>($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version });
+        var preview = await member.PostAsync<JsonObject>($"/api/web/contributions/drafts/{draft.Id}/preview", new { version = draft.Version });
+        // A reactivation draft claims its record like an edit, so the next attempt needs this draft gone.
+        await member.DiscardDraftAsync(draft.Id);
+        return preview;
     }
 
     private static JsonNode ArchivedReference(JsonObject preview) =>
