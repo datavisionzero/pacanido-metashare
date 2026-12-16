@@ -174,9 +174,9 @@ Not requirement gaps, but worth a maintainer's attention. None was changed in th
 | Web UI text | The proposal editor's shared-record note said "after the whole proposal is approved", which is wrong for trusted direct publication. The Draft glossary entry. The profile warning sent members to the profile page, which is for Administrators; it now names API access and Help → Connect pacanido | `ceab5eb` |
 | `docs/verification/M1.md` | The open review findings and remaining-work cells are replaced by the fix and its test | `fb7dbb1` |
 | `docs/verification/M3.md`, `M4.md` | Stale open points (the video list built in M5, the change feed carried twice) are corrected and point here | `fb7dbb1` |
-| `docs/verification/M6.md` | Assembled in the format of M5.md from the release fragment and, after the merge, the security and capacity fragment; both fragments were removed | `89c8393`, `fb7dbb1`, {{C2}} |
-| `README.md` `load` row | Said "Planned"; now describes the suite and its settings | {{C2}} |
-| Decision 0031 | Its link to the removed security fragment points to the M6 record | {{C2}} |
+| `docs/verification/M6.md` | Assembled in the format of M5.md from the release fragment and, after the merge, the security and capacity fragment; both fragments were removed | `89c8393`, `fb7dbb1`, `c478961` |
+| `README.md` `load` row | Said "Planned"; now describes the suite and its settings | `c478961` |
+| Decision 0031 | Its link to the removed security fragment points to the M6 record | `c478961` |
 
 Checked and found correct: the connection guides recommend the weekly recheck and explain why a first version reaches a library late (Help → Connect pacanido step 4, [metadata-source.md](../api/metadata-source.md#connect-pacanido), [integration guide](../api/integration-guide.md#client-limitations), and the API access page); client limitations are in the same places; the six required API examples exist and `ApiDocumentationTests` enforces them; every README command exists and matches the CLI help; `Releases.md` matches the three workflows.
 
