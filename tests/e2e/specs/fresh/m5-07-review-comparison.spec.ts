@@ -288,11 +288,12 @@ test("M5-07: a submission thread stays private to its author and the reviewers",
   // The author and an Administrator read it, and both are told who else can.
   const author = await share.page(browser, "contributor");
   await author.goto(`/contributions/submissions/${multi}`);
-  await expect(author.getByText(secret)).toBeVisible();
+  // The thread shows the comment; it also appears beside the field it is about.
+  await expect(author.locator(".comment-body", { hasText: secret })).toBeVisible();
   await expect(author.getByText("Only you, Moderators, and Administrators can read these comments.")).toBeVisible();
   const administrator = await share.page(browser, "admin");
   await administrator.goto(`/review/submissions/${multi}`);
-  await expect(administrator.getByText(secret)).toBeVisible();
+  await expect(administrator.locator(".comment-body", { hasText: secret })).toBeVisible();
   await expect(
     administrator.getByText("Only the contributor, Moderators, and Administrators can read these comments."),
   ).toBeVisible();

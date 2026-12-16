@@ -43,17 +43,19 @@ test("Editing a published video previews the changed fields and locks the video 
     }),
   ).toBeVisible();
 
-  // The published video is unchanged and locked for edits; adding a file version stays possible.
+  // The published video is unchanged and locked for edits; its author is pointed to their own submission, and adding
+  // a file version stays possible.
   await contributor.goto(`/videos/${recordId}`);
   await expect(
-    contributor.getByText("A submission is waiting for review"),
+    contributor.getByText("Your submission is waiting for review"),
   ).toBeVisible();
   await expect(contributor.getByText("Fog lifts over the marsh.")).toHaveCount(
     0,
   );
+  await expect(contributor.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await expect(
-    contributor.getByRole("button", { name: "Edit" }),
-  ).toBeDisabled();
+    contributor.getByRole("link", { name: "Revise your submission" }),
+  ).toHaveAttribute("href", /\/contributions\/submissions\/.+\/revise$/);
   await expect(
     contributor.getByRole("button", { name: "Add first version" }),
   ).toBeEnabled();
