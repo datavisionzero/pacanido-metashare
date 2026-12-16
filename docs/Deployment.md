@@ -540,7 +540,7 @@ docker compose up -d app
 Then wait with the loop of [step 7](#7-wait-for-the-right-state); `status` exits 0.
 
 - `--replace-existing` confirms that the database already holds a share. Without it the command exits 10 and changes nothing. An empty database, or one where setup is still pending, needs no confirmation.
-- The command first warns that **accounts deleted and API keys revoked since the backup was created may reappear**. Review them before reopening the share.
+- The command first warns that **accounts deleted and API keys revoked since the backup was created may reappear**. Review them before reopening the share. The warning goes to standard error before anything changes; with `--json` it is one JSON line with the code `removed_access_may_reappear`, and the final result repeats it under `warnings`.
 - A backup from the same or an older version restores and is migrated forward in the same step; the report lists `migrationsApplied`. A backup from a newer version, or from a different build of the same version, is refused with exit 9. Update Metashare first.
 - If anything fails, the restore changes nothing: it runs in one database transaction.
 

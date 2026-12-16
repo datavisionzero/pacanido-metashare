@@ -326,6 +326,13 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
 
         var refused = await OperatorCli.RunAsync(target, ["backup", "restore", path, "--json"]);
         Assert.Equal((10, "confirmation_required"), (refused.ExitCode, refused.ErrorCode));
+        // In JSON mode the warning also comes before anything changes: one JSON line on standard error, so standard
+        // output keeps the single result document.
+        using (var warning = System.Text.Json.JsonDocument.Parse(refused.Error.Trim()))
+        {
+            Assert.Equal("removed_access_may_reappear", warning.RootElement.GetProperty("warning").GetProperty("code").GetString());
+            Assert.Contains("may reappear", warning.RootElement.GetProperty("warning").GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
         var text = await OperatorCli.RunAsync(target, ["backup", "restore", path]);
         Assert.Equal(10, text.ExitCode);
         Assert.Contains("Warning: Accounts deleted and API keys revoked since the backup was created may reappear", text.Error, StringComparison.Ordinal);
