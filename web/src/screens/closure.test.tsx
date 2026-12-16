@@ -1,14 +1,16 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ActiveProfile, Submission } from '../api';
+import type { ActiveProfile, ProposalItem, RecordView, Role, Submission } from '../api';
 import { ArtworkImage } from '../components/ArtworkImage';
 import { ListThumbnail } from '../components/ListThumbnail';
 import { RecordCard } from '../components/RecordCard';
 import { ToastProvider } from '../components/Toast';
 import { useToast } from '../components/toastContext';
+import { computeOshash } from '../lib/oshash';
 import { editorGroups, editorGroupsFor } from '../lib/profileForms';
 import {
   bootstrap,
@@ -19,6 +21,7 @@ import {
   session,
   testLocation,
 } from '../test/utils';
+import { LocalFileHash } from './identify/LocalFileHash';
 
 // Vitest does not load styles, so the style rules are read as files.
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -420,5 +423,150 @@ describe('the landing page', () => {
     renderApp('/');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(testLocation().pathname).toBe('/');
+  });
+});
+
+describe('record pages', () => {
+  function bareVideo(overrides: Partial<RecordView> = {}): RecordView {
+    return {
+      id: 'v-1',
+      type: 'video',
+      revision: 1,
+      document: { title: 'Harbor Lights' },
+      versions: [],
+      lock: null,
+      attribution: { publishedAt: '2026-11-01T10:00:00Z', kind: 'direct' },
+      ...overrides,
+    };
+  }
+
+  function show(role: Role, record: RecordView) {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
+      'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+      'GET /api/web/records/v-1': json(200, record),
+    });
+    renderApp('/videos/v-1');
+  }
+
+  it('hides empty optional sections and offers a Contributor Add first version', async () => {
+    // Vision, record pages: hide empty optional sections; "Add first version" for Contributors.
+    show('contributor', bareVideo());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
+    for (const name of ['People', 'Classification', 'Source', 'Details']) {
+      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('offers no version action to a Reader', async () => {
+    show('reader', bareVideo());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Harbor Lights' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Add (first )?version/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('credits in the editor', () => {
+  it('moves a person within a role and saves that order', async () => {
+    // Vision: "Contributors can reorder credits within a role. Keep that order in reviews and published documents."
+    const person = (ref: string, name: string): ProposalItem => ({
+      ref,
+      type: 'person',
+      action: 'create',
+      document: { name },
+    });
+    const video: ProposalItem = {
+      ref: 'new-1',
+      type: 'video',
+      action: 'create',
+      document: {
+        title: 'Harbor Lights',
+        credits: [
+          { personId: 'new-2', role: 'Actor' },
+          { personId: 'new-3', role: 'Actor' },
+          { personId: 'new-4', role: 'Director' },
+        ],
+      },
+    };
+    const draft = (version: number, items: ProposalItem[]) => ({
+      id: 'd-1',
+      version,
+      items,
+      updatedAt: '2026-12-01T10:00:00Z',
+      expiresAt: '2026-12-31T10:00:00Z',
+    });
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('contributor') })),
+      'GET /api/web/notifications/unread-count': json(200, { unread: 0 }),
+      'GET /api/web/profile': json(200, PROFILE),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/contributions/drafts/d-1': json(
+        200,
+        draft(1, [
+          video,
+          person('new-2', 'Ada Brook'),
+          person('new-3', 'Bea Quay'),
+          person('new-4', 'Cy Pier'),
+        ]),
+      ),
+      'PUT /api/web/contributions/drafts/d-1': (call) =>
+        json(200, draft(2, (call.body as { items: ProposalItem[] }).items)),
+    });
+    renderApp('/contributions/drafts/d-1');
+
+    const actors = await screen.findByRole('list', { name: 'Actors' });
+    const names = () =>
+      within(actors)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(names()[0]).toContain('Ada Brook');
+    expect(within(actors).getByRole('button', { name: 'Move Ada Brook up' })).toBeDisabled();
+    expect(within(actors).getByRole('button', { name: 'Move Bea Quay down' })).toBeDisabled();
+
+    await userEvent.click(within(actors).getByRole('button', { name: 'Move Bea Quay up' }));
+    expect(names()[0]).toContain('Bea Quay');
+    expect(names()[1]).toContain('Ada Brook');
+
+    fireEvent.keyDown(document, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+    const saved = (calls.find((call) => call.method === 'PUT')?.body as { items: ProposalItem[] })
+      .items[0];
+    expect(saved?.document.credits).toEqual([
+      { personId: 'new-3', role: 'Actor' },
+      { personId: 'new-2', role: 'Actor' },
+      { personId: 'new-4', role: 'Director' },
+    ]);
+  });
+});
+
+describe('a dropped local file', () => {
+  it('fills the OSHash like a chosen file and sends nothing', async () => {
+    // Vision: "Type or paste the hash, pick a local file, or drag it in. ... File, name and path stay on the device."
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const data = new Uint8Array(200_000);
+    for (let i = 0; i < data.length; i++) data[i] = i % 251;
+    const file = new File([data], 'private-holiday-2026.mp4', { type: 'video/mp4' });
+    const onResult = vi.fn();
+    render(
+      <LocalFileHash onResult={onResult}>
+        <p>Version fields</p>
+      </LocalFileHash>,
+    );
+    const area = screen.getByText('Version fields').parentElement!;
+
+    // A file dragged over the area is accepted (the browser's default of opening it is prevented).
+    expect(fireEvent.dragOver(area, { dataTransfer: { types: ['Files'], files: [file] } })).toBe(
+      false,
+    );
+    expect(fireEvent.drop(area, { dataTransfer: { types: ['Files'], files: [file] } })).toBe(false);
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1));
+    const result = onResult.mock.calls[0]?.[0] as {
+      oshash: string;
+      details: { fileSize?: number };
+    };
+    expect(result.oshash).toBe(await computeOshash(file));
+    expect(result.details.fileSize).toBe(200_000);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
