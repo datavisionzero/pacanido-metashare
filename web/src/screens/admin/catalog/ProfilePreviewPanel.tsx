@@ -1,6 +1,11 @@
 import { Link } from 'react-router';
 import { ArrowRight } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
 import {
+  api,
+  archiveApi,
+  archiveKeys,
+  queryKeys,
   useRecords,
   type DependentSet,
   type FieldError,
@@ -8,10 +13,13 @@ import {
   type ProfileIdentity,
   type ProfilePreview,
 } from '../../../api';
+import { hasRole } from '../../../app/roles';
+import { useMember } from '../../../app/useSession';
 import { Badge, Notice } from '../../../components';
 import { formatCount } from '../../../lib/format';
 import { profileFieldLabel } from '../../../lib/profileForms';
 import { documentTitle, fieldLabel, recordPath, typeLabel } from '../../../lib/records';
+import { ARCHIVE_PATH } from '../../archive/archiveLabels';
 
 function revisionText(identity: ProfileIdentity): string {
   if (identity.builtIn) return 'built in, no revision';
@@ -42,13 +50,21 @@ const SECTION_NAMES: Record<string, string> = {
   codes: 'Code',
 };
 
+const SHOWN = 10;
+
+/** The rest of a dependent set beyond the linked entries. */
+function More({ set, shown }: { set: DependentSet; shown: number }) {
+  if (set.count <= shown) return null;
+  return <li className="text-meta">and {(set.count - shown).toLocaleString('en')} more</li>;
+}
+
 /** Up to ten published records of a dependent set, linked by name. */
 function DependentLinks({ set }: { set: DependentSet }) {
-  const shown = set.ids.slice(0, 10);
+  const shown = set.ids.slice(0, SHOWN);
   const { records } = useRecords(shown);
   if (shown.length === 0) return null;
   return (
-    <ul className="dependent-links">
+    <ul className="dependent-links" aria-label="Affected published records">
       {shown.map((id) => {
         const record = records.get(id);
         return (
@@ -63,9 +79,98 @@ function DependentLinks({ set }: { set: DependentSet }) {
           </li>
         );
       })}
-      {set.count > shown.length && (
-        <li className="text-meta">and {(set.count - shown.length).toLocaleString('en')} more</li>
-      )}
+      <More set={set} shown={shown.length} />
+    </ul>
+  );
+}
+
+/**
+ * Up to ten archived records, linked to the archive by name for members who may open it (Moderators and
+ * Administrators, vision: profile preview); others see the record IDs only.
+ */
+function ArchivedLinks({ set, permitted }: { set: DependentSet; permitted: boolean }) {
+  const shown = set.ids.slice(0, SHOWN);
+  const archived = useQueries({
+    queries: shown.map((id) => ({
+      queryKey: archiveKeys.archiveRecord(id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => archiveApi.getArchived(id, signal),
+      enabled: permitted,
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  if (shown.length === 0) return null;
+  return (
+    <ul className="dependent-links" aria-label="Affected archived records">
+      {shown.map((id, index) => {
+        const archival = archived[index]?.data?.archival;
+        if (!permitted) {
+          return (
+            <li key={id}>
+              <code>{id}</code>
+            </li>
+          );
+        }
+        return (
+          <li key={id}>
+            <Link to={`${ARCHIVE_PATH}/${encodeURIComponent(id)}`}>
+              {archival ? (
+                <>
+                  {archival.title || 'Untitled'} ({typeLabel(archival.type).toLowerCase()},
+                  archived)
+                </>
+              ) : (
+                <code>{id}</code>
+              )}
+            </Link>
+          </li>
+        );
+      })}
+      <More set={set} shown={shown.length} />
+    </ul>
+  );
+}
+
+/**
+ * Up to ten open proposals, linked to their review page by the first proposed record's title for members who review
+ * (Moderators and Administrators); others see the count only.
+ */
+function ProposalLinks({ set, permitted }: { set: DependentSet; permitted: boolean }) {
+  const shown = permitted ? set.ids.slice(0, SHOWN) : [];
+  const proposals = useQueries({
+    queries: shown.map((id) => ({
+      queryKey: queryKeys.reviewSubmission(id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.getReviewSubmission(id, signal),
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  if (shown.length === 0) return null;
+  return (
+    <ul className="dependent-links" aria-label="Affected open proposals">
+      {shown.map((id, index) => {
+        const submission = proposals[index]?.data;
+        const first = submission?.records[0];
+        return (
+          <li key={id}>
+            <Link to={`/review/submissions/${encodeURIComponent(id)}`}>
+              {submission && first ? (
+                <>
+                  {first.title || 'Untitled'}
+                  {submission.records.length > 1 &&
+                    ` and ${formatCount(submission.records.length - 1, 'more record')}`}{' '}
+                  (proposal by {submission.author.username})
+                </>
+              ) : (
+                <>
+                  Proposal <code>{id}</code>
+                </>
+              )}
+            </Link>
+          </li>
+        );
+      })}
+      <More set={set} shown={shown.length} />
     </ul>
   );
 }
@@ -124,6 +229,8 @@ export function ProfilePreviewPanel({ preview, blocked, otherErrors }: ProfilePr
   const errors = blocked ?? preview.errors;
   const { publishedRecords, archivedRecords, openProposals, requirements } = preview.impact;
   const affected = publishedRecords.count + archivedRecords.count + openProposals.count;
+  // The editor is for Administrators, but each list still follows the permission of the page it links to.
+  const moderator = hasRole(useMember()?.role, 'moderator');
   return (
     <section className="profile-preview" aria-labelledby="profile-preview-heading">
       <h2 id="profile-preview-heading" tabIndex={-1}>
@@ -215,6 +322,8 @@ export function ProfilePreviewPanel({ preview, blocked, otherErrors }: ProfilePr
             <p className="text-secondary">No record or proposal uses the changed fields.</p>
           )}
           <DependentLinks set={publishedRecords} />
+          <ArchivedLinks set={archivedRecords} permitted={moderator} />
+          <ProposalLinks set={openProposals} permitted={moderator} />
           {requirements.length > 0 && (
             <ul className="message-list">
               {requirements.map((entry) => (
