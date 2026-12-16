@@ -151,8 +151,11 @@ export const api = {
     apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status }), { signal }),
   getSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<SubmissionDetail>('GET', paths.submission(id), { signal }),
-  previewRevision: (id: string, revision: number, items: ProposalItem[]) =>
-    apiRequest<Preview>('POST', paths.submissionPreview(id), { body: { revision, items } }),
+  previewRevision: (id: string, revision: number, items: ProposalItem[], signal?: AbortSignal) =>
+    apiRequest<Preview>('POST', paths.submissionPreview(id), {
+      body: { revision, items },
+      signal,
+    }),
   reviseSubmission: (id: string, revision: number, items: ProposalItem[], previewToken: string) =>
     apiRequest<SubmitResult>('POST', paths.submissionRevise(id), {
       body: { revision, items, previewToken },

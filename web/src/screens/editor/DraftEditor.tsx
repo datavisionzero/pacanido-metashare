@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Link, useBeforeUnload, useBlocker, useNavigate } from 'react-router';
 import { Eye, Save } from 'lucide-react';
 import {
+  useDraftQuality,
   useRecords,
   type CatalogChange,
   type MergeConflict,
@@ -25,6 +26,7 @@ import { useDraftSession, type SavedDraftState } from './useDraftSession';
 import { useProposalNames } from './useProposalNames';
 import type { SaveStatus } from './useAutosave';
 import { GuidelinesLink } from '../documents/GuidelinesLink';
+import { EditorQuality } from './EditorQuality';
 
 export interface DraftEditorProps {
   draft: SavedDraftState | null;
@@ -57,6 +59,11 @@ export function DraftEditor({ draft, items, mainRef, catalogChanges, focus }: Dr
   const { nameOf } = useProposalNames(session.items);
   const [previewProblem, setPreviewProblem] = useState<string | null>(null);
   const unsaved = session.dirty || session.saving;
+  // Warnings and improvements of the saved version, checked again after every confirmed save.
+  const quality = useDraftQuality(
+    session.saved?.id ?? null,
+    unsaved || session.tabConflict ? null : (session.saved?.version ?? null),
+  ).data;
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -147,6 +154,7 @@ export function DraftEditor({ draft, items, mainRef, catalogChanges, focus }: Dr
               .map((item) => (
                 <HiddenFieldsNotice key={item.ref} recordId={item.ref} type={item.type} />
               ))}
+            <EditorQuality quality={quality} items={session.items} />
             {session.formError && <Notice tone="danger">{session.formError}</Notice>}
             {session.limitError && <LimitNotice error={session.limitError} />}
             {session.otherDraft && (

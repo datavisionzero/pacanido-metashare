@@ -25,6 +25,10 @@ export const queryKeys = {
   drafts: ['contributions', 'drafts'] as const,
   draft: (id: string) => ['contributions', 'drafts', id] as const,
   preview: (id: string, version: number) => ['contributions', 'preview', id, version] as const,
+  draftQuality: (id: string, version: number) =>
+    ['contributions', 'quality', 'draft', id, version] as const,
+  revisionQuality: (id: string, revision: number, content: string) =>
+    ['contributions', 'quality', 'revision', id, revision, content] as const,
   submissions: ['contributions', 'submissions'] as const,
   submission: (id: string) => ['contributions', 'submissions', id] as const,
   reviewQueue: ['review', 'submissions'] as const,

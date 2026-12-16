@@ -205,6 +205,53 @@ describe('video editor', () => {
     );
   });
 
+  it('shows warnings and improvements while the member works, not only after Preview', async () => {
+    const calls = renderDraft({
+      'POST /api/web/contributions/drafts/d-1/preview': (call) =>
+        json(
+          200,
+          preview({
+            warnings:
+              (call.body as { version: number }).version === 1
+                ? [
+                    {
+                      code: 'requirement_missing',
+                      message: 'This share asks for a release date.',
+                      ref: 'new-1',
+                      field: 'publishedOn',
+                    },
+                  ]
+                : [],
+            improvements: [
+              {
+                code: 'improvement_cover',
+                message: 'Add a cover so members recognize the video.',
+                ref: 'new-1',
+                field: 'coverImageId',
+              },
+            ],
+          }),
+        ),
+    });
+    // The saved version is checked as soon as the editor opens.
+    const improvements = await screen.findByText('Add a cover so members recognize the video.');
+    expect(improvements.closest('.editor')).not.toBeNull();
+    expect(screen.getByText('This share asks for a release date.')).toBeInTheDocument();
+    expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
+    // After the next confirmed save the editor checks the saved version again.
+    await userEvent.type(screen.getByRole('textbox', { name: /Description/ }), 'More');
+    await userEvent.click(screen.getByRole('button', { name: 'Save as Draft' }));
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.path.endsWith('/preview')).map((call) => call.body),
+      ).toContainEqual({ version: 2 }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('This share asks for a release date.')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Add a cover so members recognize the video.')).toBeInTheDocument();
+  });
+
   it('saves before opening the preview', async () => {
     const calls = renderDraft({
       'POST /api/web/contributions/drafts/d-1/preview': json(200, preview()),
@@ -214,8 +261,17 @@ describe('video editor', () => {
 
     await waitFor(() => expect(testLocation().pathname).toBe('/contributions/drafts/d-1/preview'));
     expect(await screen.findByRole('heading', { name: 'Preview changes' })).toBeInTheDocument();
-    const previewCall = calls.find((call) => call.path.endsWith('/preview'));
-    expect(previewCall?.body).toEqual({ version: 2 });
+    // The draft is saved first, and the version just saved is previewed. The editor checks the saved version while
+    // the member works, so earlier preview requests name version 1.
+    const put = calls.findIndex((call) => call.method === 'PUT');
+    const saved = calls.findIndex(
+      (call, index) =>
+        index > put &&
+        call.path.endsWith('/preview') &&
+        (call.body as { version: number }).version === 2,
+    );
+    expect(put).toBeGreaterThanOrEqual(0);
+    expect(saved).toBeGreaterThan(put);
   });
 });
 

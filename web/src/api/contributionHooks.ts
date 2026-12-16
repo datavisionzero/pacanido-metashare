@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { looksLikeOshash } from '../lib/oshash';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
@@ -110,6 +111,52 @@ export function useResolveDraft() {
       queryClient.setQueryData(queryKeys.draft(draft.id), draft);
       void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
     },
+  });
+}
+
+/**
+ * The requirement warnings and optional improvements of a saved draft version, so the editor shows them while the
+ * member works (vision: "Warnings are visible in the editor"). Asks after each confirmed save; the last answer stays
+ * shown while the next one loads. Previewing changes nothing on the server.
+ */
+export function useDraftQuality(draftId: string | null, version: number | null) {
+  return useQuery({
+    queryKey: queryKeys.draftQuality(draftId ?? '', version ?? -1),
+    queryFn: ({ signal }) => api.previewDraft(draftId ?? '', version ?? -1, signal),
+    enabled: draftId !== null && version !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** How long the revision editor waits after the last change before it checks the revision again. */
+export const QUALITY_DELAY_MS = 1_500;
+
+/**
+ * The requirement warnings and optional improvements of a revision being edited, checked a moment after the last
+ * change. The revision lives only in the page, so the check sends its items; nothing is stored.
+ */
+export function useRevisionQuality(
+  submissionId: string,
+  revision: number,
+  items: readonly ProposalItem[],
+  enabled: boolean,
+) {
+  const content = JSON.stringify(items);
+  const [settled, setSettled] = useState(content);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(content), QUALITY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [content]);
+  return useQuery({
+    queryKey: queryKeys.revisionQuality(submissionId, revision, settled),
+    queryFn: ({ signal }) =>
+      api.previewRevision(submissionId, revision, JSON.parse(settled) as ProposalItem[], signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
   });
 }
 
