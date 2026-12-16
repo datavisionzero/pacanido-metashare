@@ -50,6 +50,9 @@ public static class ImageRules
     /// <summary>The largest accepted upload: 20 MB, counted as 20 × 1024 × 1024 bytes.</summary>
     public const long MaxUploadBytes = 20L * 1024 * 1024;
 
+    /// <summary>The largest artwork file pacanido accepts and publication allows: 16 MiB.</summary>
+    public const long MaxPublishedArtworkBytes = 16L * 1024 * 1024;
+
     /// <summary>Static WebP quality of every optimized image and thumbnail.</summary>
     public const int WebpQuality = 85;
 

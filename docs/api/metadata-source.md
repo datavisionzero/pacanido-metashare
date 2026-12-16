@@ -96,6 +96,8 @@ With artwork on, a person's `portrait` and each entry of a video's `previewImage
 
 Publication keeps every video's complete document within the single-result limit. A shared edit that would push a linked video past it is refused with `document_too_large` and names the video.
 
+Before it commits, publication also validates each written record and every affected video document against the pinned pacanido contract and sidecar schema, which the server embeds from `docs/api/vendor/`, and refuses a document the schema does not accept with `schema_mismatch`, naming the record and field. String limits are counted in code points, as JSON Schema defines them. Each published artwork file must fit 16 MiB; a larger stored file is refused with `artwork_too_large`, naming the image.
+
 ## Limits
 
 | Limit | Value |

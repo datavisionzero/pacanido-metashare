@@ -380,6 +380,8 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `image_too_large` | 413 | The image exceeds 20 MiB. |
 | `validation_failed` | 422 | See `fields` for every problem. |
 | `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
+| `schema_mismatch` | 422 | A published document would not match pacanido's pinned Metadata Source schema. `details` name the record (`recordId`, `ref`, `type`), the `field`, and the JSON `pointer`. Nothing was published. |
+| `artwork_too_large` | 422 | A published artwork file would exceed 16 MiB. `details` name the record, the `field`, and the `imageId`. Nothing was published. |
 | `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |
 | `image_processing_failed` | 422 | The image could not be decoded or optimized. |
 | `daily_limit_reached` | 429 | Wait until `X-RateLimit-Reset`. |
