@@ -67,10 +67,19 @@ prepare_old_release() {
   pending_count=$(printf '%s\n' "$PENDING_MIGRATIONS" | grep -c . || true)
   ((pending_count >= 2)) || fail "the update from $OLD_COMMIT must apply at least two migrations (found $pending_count); choose an earlier OPS_UPGRADE_FROM"
   pass "the update applies $pending_count migrations ($OLD_MIGRATIONS to $NEW_MIGRATIONS)"
-  FAILING_MIGRATION=$(printf '%s\n' "$PENDING_MIGRATIONS" | tail -n 1)
-  CONFLICT_TABLE=$(sed -n 's/^CREATE TABLE \([a-z_][a-z0-9_]*\).*/\1/p' "$REPO_ROOT/src/Metashare.Server/Data/Migrations/$FAILING_MIGRATION" | head -n 1)
-  [[ -n "$CONFLICT_TABLE" ]] || fail "the last pending migration $FAILING_MIGRATION creates no table the suite can pre-empt"
-  pass "the failing update will stop at $FAILING_MIGRATION, which creates table $CONFLICT_TABLE"
+  # The update is made to fail in the latest pending migration that creates a table, by creating a table of that name
+  # first. Later migrations need not create one; they are simply never reached.
+  FAILING_MIGRATION="" CONFLICT_TABLE=""
+  local candidate table
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    table=$(sed -n 's/^CREATE TABLE \([a-z_][a-z0-9_]*\).*/\1/p' "$REPO_ROOT/src/Metashare.Server/Data/Migrations/$candidate" | head -n 1)
+    if [[ -n "$table" ]]; then FAILING_MIGRATION=$candidate CONFLICT_TABLE=$table; fi
+  done <<<"$PENDING_MIGRATIONS"
+  [[ -n "$CONFLICT_TABLE" ]] || fail "no pending migration after $OLD_COMMIT creates a table the suite can pre-empt; choose an earlier OPS_UPGRADE_FROM"
+  # Migrations apply in name order and stop at the first failure, so exactly those sorted before it stay applied.
+  APPLIED_BEFORE_FAILING=$(awk -v stop="$FAILING_MIGRATION" '$0 < stop' "$WORK/new-migrations" | grep -c . || true)
+  pass "the failing update will stop at $FAILING_MIGRATION, which creates table $CONFLICT_TABLE, after $APPLIED_BEFORE_FAILING applied migrations"
 }
 
 # The earlier release whose backups the current build must read (OPS_SEALED_FROM): the first commit that writes sealed
@@ -326,7 +335,7 @@ scenario_upgrade() {
   expect_unavailable up-fail "the share serves no requests on the half-migrated database"
   local applied
   applied=$(psql_q "SELECT count(*) FILTER (WHERE name = '$FAILING_MIGRATION') || ' ' || count(*) FROM schema_migrations")
-  expect_eq "$applied" "0 $((NEW_MIGRATIONS - 1))" "the failed migration left no trace; the migrations before it stay applied"
+  expect_eq "$applied" "0 $APPLIED_BEFORE_FAILING" "the failed migration left no trace; the migrations before it stay applied"
   backup_listing >"$WORK/upgrade-backups-after-fail"
   if cmp -s "$listing_before" "$WORK/upgrade-backups-after-fail"; then
     pass "the update made no automatic backup ($(wc -l <"$listing_before" | tr -d ' ') files unchanged)"
