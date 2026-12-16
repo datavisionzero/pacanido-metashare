@@ -15,8 +15,9 @@ public enum MergeFieldKind
 }
 
 /// <summary>
-/// How one field merges. A collection names its item key, an optional group (credits are ordered per role), and
-/// whether order matters. A selection names the collection it selects from; its value is an item key there.
+/// How one field merges. A collection names its item key, an optional group (credits are ordered per role), whether
+/// order matters, and an optional item limit the combined list must respect. A selection names the collection it
+/// selects from; its value is an item key there.
 /// </summary>
 public sealed record MergeField(
     string Name,
@@ -25,7 +26,8 @@ public sealed record MergeField(
     Func<JsonNode, string>? Group = null,
     bool Ordered = false,
     string? SelectsFrom = null,
-    Action<string, JsonNode>? CheckCorrection = null);
+    Action<string, JsonNode>? CheckCorrection = null,
+    int MaxItems = 0);
 
 /// <summary>The merge rules of a document shape. Fields missing from the schema merge as single values.</summary>
 public sealed class MergeSchema
@@ -70,7 +72,7 @@ public sealed class MergeSchema
             Key: n => Text(n["personId"]) is { } person && Text(n["role"]) is { } role ? $"{role}:{person}" : null,
             Group: n => Text(n["role"]) ?? "",
             Ordered: true),
-        FieldKind.ImageList => new MergeField(spec.Name, MergeFieldKind.Collection, Key: Text, Ordered: true),
+        FieldKind.ImageList => new MergeField(spec.Name, MergeFieldKind.Collection, Key: Text, Ordered: true, MaxItems: spec.MaxItems),
         FieldKind.ImageSelection => new MergeField(spec.Name, MergeFieldKind.Selection, SelectsFrom: spec.SelectsFrom),
         _ => new MergeField(spec.Name, MergeFieldKind.Scalar),
     };

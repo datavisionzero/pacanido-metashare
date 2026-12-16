@@ -81,6 +81,16 @@ public sealed class RecordRevisionEntity
     /// expires with the document.
     /// </summary>
     public string? VersionChanges { get; set; }
+
+    /// <summary>
+    /// The metadata profile the document was written under, or null for a revision published before the share recorded
+    /// it and before its last profile switch, whose profile is unknown. A database trigger fills in the active profile
+    /// when a writer leaves it empty.
+    /// </summary>
+    public string? ProfileId { get; set; }
+
+    /// <summary>The publisher revision of <see cref="ProfileId"/> when known; null for Standard and for backfilled revisions.</summary>
+    public long? ProfileRevision { get; set; }
 }
 
 public sealed class RecordNameEntity

@@ -789,7 +789,9 @@
             },
             "x-metashare-error-codes": [
               "validation_failed",
-              "document_too_large"
+              "document_too_large",
+              "schema_mismatch",
+              "artwork_too_large"
             ],
             "content": {
               "application/json": {
@@ -1853,7 +1855,9 @@
             },
             "x-metashare-error-codes": [
               "validation_failed",
-              "document_too_large"
+              "document_too_large",
+              "schema_mismatch",
+              "artwork_too_large"
             ],
             "content": {
               "application/json": {
@@ -2737,7 +2741,9 @@
             },
             "x-metashare-error-codes": [
               "validation_failed",
-              "document_too_large"
+              "document_too_large",
+              "schema_mismatch",
+              "artwork_too_large"
             ],
             "content": {
               "application/json": {
@@ -7561,7 +7567,8 @@
               "removed_and_changed",
               "order",
               "selection",
-              "base_unavailable"
+              "base_unavailable",
+              "limit"
             ]
           },
           "base": {

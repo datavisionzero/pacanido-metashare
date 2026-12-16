@@ -187,6 +187,43 @@ test("M3-14 a large cover is optimized and served by the application; the 21st i
   await contributorApi.dispose();
 });
 
+test("M3-14 a picture added twice is flagged after the draft is reopened, and a paste anywhere in the artwork section joins the gallery", async ({
+  browser,
+}) => {
+  const contributor = await share.page(browser, "contributor");
+  await startVideo(contributor, "Breakwater Study");
+  const artwork = contributor.getByRole("region", { name: "Artwork" });
+  const picture = pngFile("breakwater.png", 640, 360, 70);
+  await chooseImages(contributor, [picture]);
+  await expect(artwork.getByRole("listitem", { name: "Image 1, cover" })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // Saved and reopened, the editor no longer knows which file each image came from; the server still does.
+  await saveDraft(contributor);
+  await contributor.reload();
+  await expect(artwork.getByText("1 of 20 images")).toBeVisible();
+  await chooseImages(contributor, [picture]);
+  await expect(artwork.getByText("2 of 20 images")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    artwork.getByText("Image 2 is the same picture as image 1. Remove one of them."),
+  ).toBeVisible();
+  const duplicate = artwork.getByRole("listitem", { name: "Image 2, same picture as image 1" });
+  await expect(duplicate).toContainText("Duplicate");
+  await artwork.getByRole("button", { name: "Remove image 2", exact: true }).click();
+  await expect(artwork.getByText("The gallery shows the same picture more than once")).toHaveCount(0);
+
+  // A pasted image lands on the section heading, outside the drop zone, and is uploaded like a chosen one.
+  const pasted = png(320, 180, 71).toString("base64");
+  await artwork.getByRole("heading", { name: "Artwork" }).evaluate((heading, data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], "clipboard.png", { type: "image/png" }));
+    heading.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true }));
+  }, pasted);
+  await expect(artwork.getByText("2 of 20 images")).toBeVisible({ timeout: 30_000 });
+});
+
 test("M3-15 a new video and its image are reviewed and published together; a rejected one publishes neither", async ({
   browser,
 }) => {

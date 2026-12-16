@@ -165,7 +165,8 @@ public sealed class M3ImageUseTests(PostgresFixture postgres, ObjectStorageFixtu
             Assert.Contains((await MemberClient.ReadError(wrongPurpose, HttpStatusCode.UnprocessableEntity)).Fields!, f => f.Code == "image_purpose_mismatch");
         }
 
-        // Once published, the image may be reused by others for the same purpose; the use stays one row.
+        // Once published, the image may be reused by others for the same purpose. Publication then gives the new record its
+        // own use of the same file (ClosureImageUseTests).
         await ImageScenario.PublishVideoWithImagesAsync(carla, admin, "Original", carlas.Id);
         var reuse = await cleo.CreateDraftAsync(ImageScenario.VideoWithImages("Reuse", "new-1", [carlas.Id]));
         Assert.Empty((await cleo.PreviewAsync(reuse)).Errors);

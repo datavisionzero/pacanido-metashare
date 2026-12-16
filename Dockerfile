@@ -45,6 +45,8 @@ RUN dotnet restore src/Metashare.Server/Metashare.Server.csproj --locked-mode
 FROM restore AS server-build
 ARG METASHARE_VERSION=0.1.0-dev
 COPY src/ src/
+# The pinned pacanido contracts the server embeds to validate published documents.
+COPY docs/api/vendor/ docs/api/vendor/
 RUN dotnet publish src/Metashare.Server/Metashare.Server.csproj \
       --no-restore --configuration Release --output /out/app \
       -p:Version="${METASHARE_VERSION}" -p:UseAppHost=false
@@ -56,6 +58,7 @@ ARG METASHARE_VERSION=0.1.0-dev
 COPY tests/Metashare.TestHost/Metashare.TestHost.csproj tests/Metashare.TestHost/packages.lock.json tests/Metashare.TestHost/
 RUN dotnet restore tests/Metashare.TestHost/Metashare.TestHost.csproj --locked-mode
 COPY src/ src/
+COPY docs/api/vendor/ docs/api/vendor/
 COPY tests/Metashare.TestHost/ tests/Metashare.TestHost/
 RUN dotnet publish tests/Metashare.TestHost/Metashare.TestHost.csproj \
       --no-restore --configuration Release --output /out/testhost \

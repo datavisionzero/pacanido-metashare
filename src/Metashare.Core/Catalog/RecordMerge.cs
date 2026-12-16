@@ -25,6 +25,14 @@ public enum MergeConflictKind
     /// <summary>The common base is no longer available, so the differing value needs an explicit choice.</summary>
     [JsonStringEnumMemberName("base_unavailable")]
     BaseUnavailable,
+
+    /// <summary>
+    /// Combining both sides would exceed the field's item limit, such as 20 gallery images; the author chooses which
+    /// items to keep (vision: compare collections item by item). <see cref="MergeConflict.Item"/> is
+    /// <see cref="RecordMerge.LimitItem"/>, <see cref="MergeConflict.Draft"/> the combined list.
+    /// </summary>
+    [JsonStringEnumMemberName("limit")]
+    Limit,
 }
 
 /// <summary>
@@ -110,6 +118,9 @@ public sealed record MergeOutcome(JsonObject Merged, IReadOnlyList<MergeConflict
 /// </summary>
 public static class RecordMerge
 {
+    /// <summary>The item name of a <see cref="MergeConflictKind.Limit"/> conflict, apart from every item key of the list.</summary>
+    public const string LimitItem = "limit";
+
     /// <summary>Merges one record document of a known type.</summary>
     public static MergeOutcome Merge(RecordType type, string reference, MergeBase @base, JsonObject draft, JsonObject current, IReadOnlyList<MergeResolution>? resolutions = null) =>
         MergeObject(MergeSchema.ForRecord(type), reference, @base, draft, current, resolutions);
@@ -143,6 +154,7 @@ public static class RecordMerge
                 result = @base.IsAvailable
                     ? MergeCollection(context, field, Meaningful(@base.Get(name)) as JsonArray, d as JsonArray, c as JsonArray)
                     : ScalarWithoutBase(context, name, d, c);
+                result = WithinLimit(context, field, Meaningful(@base.Get(name)), c, result);
                 collections[name] = result as JsonArray;
             }
             else
@@ -207,6 +219,31 @@ public static class RecordMerge
             kind ?? (d is null || c is null ? MergeConflictKind.RemovedAndChanged : MergeConflictKind.BothChanged),
             b?.DeepClone(), d?.DeepClone(), c?.DeepClone());
         return context.Settle(conflict);
+    }
+
+    /// <summary>
+    /// A combined list longer than the field allows needs the author's choice of the items to keep: the published list,
+    /// or a correction that lists at most the limit, each item once and each from the combined list. Keeping the
+    /// combined list as it is leaves the record invalid, which validation then reports.
+    /// </summary>
+    private static JsonNode? WithinLimit(Context context, MergeField field, JsonNode? b, JsonNode? c, JsonNode? combined)
+    {
+        if (field.MaxItems <= 0 || combined is not JsonArray list || list.Count <= field.MaxItems)
+        {
+            return combined;
+        }
+        var keys = list.Select(i => field.Key!(i!)).ToHashSet(StringComparer.Ordinal);
+        var conflict = new MergeConflict(context.Reference, field.Name, LimitItem, MergeConflictKind.Limit, b?.DeepClone(), list.DeepClone(), c?.DeepClone());
+        return context.Settle(conflict, correction =>
+        {
+            if (correction is not JsonArray chosen || chosen.Count > field.MaxItems
+                || chosen.Any(i => i is null || field.Key!(i) is not { } key || !keys.Contains(key))
+                || chosen.Select(i => field.Key!(i!)).Distinct(StringComparer.Ordinal).Count() != chosen.Count)
+            {
+                throw new MergeCorrectionException("invalid_selection",
+                    $"Choose at most {field.MaxItems} of the combined items, each once.");
+            }
+        });
     }
 
     private static JsonNode? ScalarWithoutBase(Context context, string name, JsonNode? d, JsonNode? c)
