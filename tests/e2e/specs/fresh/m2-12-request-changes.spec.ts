@@ -47,7 +47,7 @@ test("M2-12 request changes, revise, and approve, with the comment thread betwee
   );
 
   // It leaves the review list and waits under "Waiting for corrections" with its deadline.
-  await admin.getByRole("link", { name: "Back to the queue" }).first().click();
+  await admin.getByRole("link", { name: "Back to results" }).first().click();
   await expect(admin.getByRole("row").filter({ hasText: "Lantern Row" })).toHaveCount(0);
   await admin.getByRole("combobox", { name: "Show" }).selectOption("awaiting_corrections");
   await expect(admin.getByRole("row").filter({ hasText: "Lantern Row" })).toContainText(

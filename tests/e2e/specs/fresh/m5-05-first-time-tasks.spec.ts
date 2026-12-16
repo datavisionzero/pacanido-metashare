@@ -372,7 +372,7 @@ test("M5-05 task 4: a Moderator handles a submission, returns to the filtered qu
   await shot(page, "task4-06-approved");
   // Never moves on by itself: the decided submission stays open until the Moderator chooses.
   await expect(page.getByRole("heading", { level: 1, name: "Northern Ferry" })).toBeVisible();
-  await page.getByRole("link", { name: "Back to the queue" }).first().click();
+  await page.getByRole("link", { name: "Back to results" }).first().click();
   await expect(page.getByLabel("Contributor")).toHaveValue("e2e-contributor");
   await expect(page.getByRole("link", { name: "Northern Ferry" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Elsewhere Lane" })).toHaveCount(0);

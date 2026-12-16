@@ -12,7 +12,7 @@ import { changeRole, requestChanges } from "../../support/review";
 // M5-07 in the browser, against a share with a private bucket of the suite's storage container: a reviewer filters
 // the queue, opens a multi-record submission that edits a video's gallery and adds a studio, reads the changed fields
 // first with before/after images and the whole record on request, comments on one field, and moves on with "Next in
-// queue" and "Back to the queue" without losing the filters. After the author revises, the comment still names the
+// queue" and "Back to results" without losing the filters. After the author revises, the comment still names the
 // revision and the field it was written on. Every image is generated in code.
 
 const share = useFreshShare({ storage: true });
@@ -157,8 +157,8 @@ test("M5-07: the reviewer compares a multi-record change with images and keeps t
   await next.click();
   await expect(page.getByRole("heading", { level: 1, name: SECOND })).toBeVisible();
 
-  // Back to the queue keeps the filter.
-  await page.getByRole("link", { name: "Back to the queue" }).first().click();
+  // Back to results keeps the filter.
+  await page.getByRole("link", { name: "Back to results" }).first().click();
   await expect(page).toHaveURL(/contributor=e2e-contributor/);
   await expect(page.getByLabel("Contributor")).toHaveValue("e2e-contributor");
   await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
@@ -237,7 +237,7 @@ test("M5-07: Returned to me lists only resubmissions that come back to this revi
   await expect(page.getByLabel("Returned to me")).toBeChecked();
   await returned.getByRole("link", { name: HARBOR, exact: false }).first().click();
   await expect(page).toHaveURL(new RegExp(`/review/submissions/${multi}\\?.*mine=1`));
-  await page.getByRole("link", { name: "Back to the queue" }).first().click();
+  await page.getByRole("link", { name: "Back to results" }).first().click();
   await expect(page.getByLabel("Returned to me")).toBeChecked();
   await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
 
