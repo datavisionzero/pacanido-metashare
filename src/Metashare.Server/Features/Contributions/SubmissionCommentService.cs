@@ -105,6 +105,12 @@ public sealed class SubmissionCommentService(
             {
                 throw MetashareException.Validation([new FieldError("target.field", "unknown_field", "Choose a field, relationship, or image of this record.")]);
             }
+            if (target.Item is { } key && !await HasItemAsync(item, target.Field!, key, cancellationToken))
+            {
+                // An item names one entry of the field in this revision, or one the revision removes from the published
+                // record, so the comment can be shown beside it.
+                throw MetashareException.Validation([new FieldError("target.item", "unknown_item", "Choose an item of this field in the current revision.")]);
+            }
         }
         if (request.ParentId is { } parent
             && !await db.Set<SubmissionCommentEntity>().AnyAsync(c => c.Id == parent && c.SubmissionId == submission.Id, cancellationToken))
@@ -150,6 +156,24 @@ public sealed class SubmissionCommentService(
         await transaction.CommitAsync(cancellationToken);
         var names = await members.LoadAsync([actor.MemberId], cancellationToken);
         return ViewOf(comment, submission, names);
+    }
+
+    private async Task<bool> HasItemAsync(ProposalItem item, string field, string key, CancellationToken cancellationToken)
+    {
+        if (!CommentTargets.HasItems(item.Type, field))
+        {
+            return false;
+        }
+        if (CommentTargets.Contains(item, field, key))
+        {
+            return true;
+        }
+        if (!item.Action.LocksRecord())
+        {
+            return false;
+        }
+        var published = await db.Set<RecordEntity>().AsNoTracking().Where(r => r.Id == item.Ref).Select(r => r.Document).SingleOrDefaultAsync(cancellationToken);
+        return published is not null && CommentTargets.Contains(item, field, key, System.Text.Json.Nodes.JsonNode.Parse(published)!.AsObject());
     }
 
     private async Task<SubmissionEntity> LoadVisibleAsync(Actor actor, Guid submissionId, bool asReviewer, CancellationToken cancellationToken)
