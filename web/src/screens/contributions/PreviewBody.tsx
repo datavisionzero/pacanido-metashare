@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
   ArchivedRecordView,
@@ -13,6 +13,8 @@ import { itemTitle } from '../../lib/proposal';
 import { fieldLabel, recordPath, typeLabel } from '../../lib/records';
 import { ProposalComparison } from './comparison';
 import { comparisonNames } from './comparisonData';
+import { ClaimedElsewhere, type Holder } from '../hashes/ClaimedHashNotice';
+import { ReportMatchDialog } from '../record/ReportMatchDialog';
 import { ClaimHolderNote } from './ClaimHolder';
 import { ConflictSummary, type RecordName } from './ConflictResolver';
 import { DuplicateReview } from './DuplicateReview';
@@ -71,6 +73,8 @@ export function PreviewBody({
   onIncludeForReactivation,
   showExplanationErrors,
 }: PreviewBodyProps) {
+  // Reporting the match that holds an OSHash this proposal claims.
+  const [holder, setHolder] = useState<(Holder & { claimedFor: string | null }) | null>(null);
   const nameOf = comparisonNames(preview.records, preview.linkedRecords, items);
   const conflicts = preview.conflicts ?? [];
   const duplicates = preview.duplicates ?? [];
@@ -113,6 +117,26 @@ export function PreviewBody({
         </>
       );
     }
+    if (message.code === 'hash_conflict' && message.claim) {
+      const compared = preview.records.find((entry) => entry.ref === message.ref);
+      // The member's video is suggested as the correct one when it is published (an edit).
+      const claimedFor = compared?.action === 'edit' ? compared.ref : null;
+      return (
+        <>
+          {prefix}
+          <ClaimedElsewhere
+            claimed={{
+              reportId: message.claim.reportId,
+              videoId: message.claim.videoId ?? null,
+              versionId: message.claim.versionId ?? null,
+            }}
+            title={record?.title ?? 'this video'}
+            outcome="This proposal cannot be submitted with it."
+            onReport={(found) => setHolder({ ...found, claimedFor })}
+          />
+        </>
+      );
+    }
     if (RECORD_ISSUES.has(message.code)) {
       const compared = preview.records.find((entry) => entry.ref === message.ref);
       return (
@@ -146,6 +170,21 @@ export function PreviewBody({
 
   return (
     <>
+      {holder && (
+        <ReportMatchDialog
+          open
+          videoId={holder.videoId}
+          title={holder.title}
+          version={holder.version}
+          initialSuggestion={
+            holder.claimedFor
+              ? { id: holder.claimedFor, title: recordOf(holder.claimedFor)?.title ?? 'This video' }
+              : undefined
+          }
+          replacesClaim
+          onClose={() => setHolder(null)}
+        />
+      )}
       {errors.length > 0 && (
         <div className="error-summary" role="alert">
           <h2>Fix these before you continue</h2>

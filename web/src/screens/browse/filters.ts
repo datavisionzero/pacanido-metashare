@@ -87,6 +87,7 @@ export const MISSING_FIELDS: Partial<
 const SINGLE_KEYS = [
   'personRole',
   'categoryChildren',
+  'personStudios',
   'releasedFrom',
   'releasedTo',
   'resolution',
@@ -144,6 +145,7 @@ export function withFilters(
   }
   if (!merged.get('person')) merged.delete('personRole');
   if (!merged.get('category') && !merged.get('categoryNot')) merged.delete('categoryChildren');
+  if (!merged.get('person') && !merged.get('personNot')) merged.delete('personStudios');
   return Object.fromEntries(merged);
 }
 
@@ -224,6 +226,19 @@ export function savedSearchPath(search: SavedSearch): string {
 }
 
 /** The address of a collection list with parameters, in a stable order. */
+/**
+ * The video filter that lists every published video a change to a shared record reaches, as the member may see
+ * them: direct links, plus videos that link a studio a person owns or a child of a category, because the complete
+ * video response includes the owner and the parent too (vision: shared edits, complete video responses).
+ */
+export function reachFilters(type: RecordType, id: string): Record<string, string> {
+  const facet = FACETS.find((candidate) => candidate.type === type);
+  if (!facet) return {};
+  if (type === 'person') return { person: id, personStudios: 'true' };
+  if (type === 'category') return { category: id, categoryChildren: 'true' };
+  return { [facet.key]: id };
+}
+
 export function browsePath(collection: CatalogCollection, params: Record<string, string>): string {
   const search = new URLSearchParams();
   for (const key of Object.keys(params).sort()) {

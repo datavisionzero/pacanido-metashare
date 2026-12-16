@@ -351,6 +351,20 @@ public sealed class SourceRequestTests
     }
 
     [Fact]
+    public void A_search_query_counts_characters_as_members_see_them()
+    {
+        // Accented letters (two code points each) and family emoji (seven each): 200 characters fit, 201 do not.
+        foreach (var unit in new[] { "e\u0301", "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466" })
+        {
+            var fits = string.Concat(Enumerable.Repeat(unit, SourceRequests.MaxQueryLength));
+            var body = new JsonObject { ["collection"] = "videos", ["limit"] = 10, ["query"] = fits };
+            Assert.Equal(fits, SourceRequests.ParseQuery("search", body).Query);
+            body["query"] = fits + unit;
+            Assert.Equal("invalid_request", Assert.Throws<MetashareException>(() => SourceRequests.ParseQuery("search", body)).Code);
+        }
+    }
+
+    [Fact]
     public void Cursors_round_trip_only_for_the_same_selection()
     {
         var selection = new SourceQuery("catalog", RecordType.Video, 10, null, new DateOnly(2026, 1, 1), null, null);

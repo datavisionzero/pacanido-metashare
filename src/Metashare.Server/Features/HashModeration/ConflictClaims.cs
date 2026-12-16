@@ -19,7 +19,8 @@ namespace Metashare.Server.Features.HashModeration;
 /// flagged claim, so the member can report the match or follow the claim. The same rule serves the web app and the
 /// Contribution API.
 /// </summary>
-public sealed class ConflictClaims(MetashareDbContext db, TimeProvider clock, ContentReports.ContentRestrictions restrictions, Notifications.INotifier notifier)
+public sealed class ConflictClaims(
+    MetashareDbContext db, TimeProvider clock, ContentReports.ContentRestrictions restrictions, Notifications.INotifier notifier, HashGuard hashes)
 {
     public const string ReportMatchStep = "report_match";
 
@@ -32,6 +33,73 @@ public sealed class ConflictClaims(MetashareDbContext db, TimeProvider clock, Co
     /// throwing the returned exception, so the claim stays while the addition is refused.
     /// </summary>
     public async Task<MetashareException> FlagAsync(Actor actor, HashAssociationEntity association, string claimedVideoId, CancellationToken cancellationToken)
+    {
+        var claim = await FlagClaimAsync(actor, association, claimedVideoId, cancellationToken);
+        return Conflict(claim.ReportId, claim.VideoId, claim.VersionId);
+    }
+
+    /// <summary>
+    /// Flags the claims of a proposal: each <c>hash_conflict</c> issue of the editor path (a new video, an edit, or a
+    /// revision that carries another published video's OSHash) is the same explicit claim as adding the version on its
+    /// own (vision: videos and file versions). Runs in its own transaction, or a savepoint of the caller's, after the
+    /// hash locks, and rechecks each association: one that ended or whose video was archived meanwhile is no claim. The
+    /// claimed video is the edited video, or none for a new video. Returns each flagged issue with its
+    /// <see cref="PreviewIssue.Claim"/> and the claim's wording.
+    /// </summary>
+    public async Task<IReadOnlyList<PreviewIssue>> FlagProposalAsync(Actor actor, IEnumerable<PreviewIssue> issues, CancellationToken cancellationToken)
+    {
+        var conflicts = issues.Where(i => i.Code == ProposalEvaluator.HashConflict && i.ConflictAssociation is not null).ToList();
+        if (conflicts.Count == 0)
+        {
+            return [];
+        }
+        var ids = conflicts.Select(c => c.ConflictAssociation!.Value).Distinct().ToArray();
+        await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
+        await hashes.LockAsync(await db.Set<HashAssociationEntity>().AsNoTracking().Where(a => ids.Contains(a.Id)).Select(a => a.Hash).Distinct().ToListAsync(cancellationToken), cancellationToken);
+        var live = await db.Set<HashAssociationEntity>().AsNoTracking()
+            .Where(a => ids.Contains(a.Id) && a.State == AssociationStates.Live)
+            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published), a => a.VideoId, r => r.Id, (a, _) => a)
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
+        var refs = conflicts.Select(c => c.Ref).OfType<string>().Distinct().ToArray();
+        var videos = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => refs.Contains(r.Id) && r.Type == "video").Select(r => r.Id).ToListAsync(cancellationToken);
+        var flagged = new List<PreviewIssue>();
+        foreach (var issue in conflicts)
+        {
+            if (!live.TryGetValue(issue.ConflictAssociation!.Value, out var association) || association.VideoId == issue.Ref)
+            {
+                continue;
+            }
+            var claimed = issue.Ref is { } reference && videos.Contains(reference) ? reference : null;
+            var claim = await FlagClaimAsync(actor, association, claimed, cancellationToken);
+            flagged.Add(issue with { Message = ConflictMessage, Claim = claim });
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return flagged;
+    }
+
+    /// <summary>
+    /// The refusal of a submission or revision that carries another video's OSHash. The caller's transaction was rolled
+    /// back, so nothing else of the submission stays; the claims are flagged in a new transaction (or a savepoint of the
+    /// Contribution API's operation, which keeps them with its receipt). The answer names the first conflicting match
+    /// like the standalone addition, lists every claim, and keeps <c>refs</c>. With nothing left to flag the original
+    /// refusal stands.
+    /// </summary>
+    public async Task<MetashareException> ConflictOfProposalAsync(Actor actor, ProposalHashConflictException refusal, CancellationToken cancellationToken)
+    {
+        var flagged = await FlagProposalAsync(actor, refusal.Conflicts, cancellationToken);
+        if (flagged.Count == 0)
+        {
+            return refusal;
+        }
+        var first = flagged[0].Claim!;
+        var details = Conflict(first.ReportId, first.VideoId, first.VersionId).Details!.ToDictionary(d => d.Key, d => d.Value);
+        details["refs"] = refusal.Details?.GetValueOrDefault("refs");
+        details["claims"] = flagged.Select(f => new ProposalClaim(f.Ref, f.Field, f.Claim!.ReportId, f.Claim.VideoId, f.Claim.VersionId, f.Claim.NextStep)).ToList();
+        return new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict, ConflictMessage) { Details = details };
+    }
+
+    private async Task<HashClaim> FlagClaimAsync(Actor actor, HashAssociationEntity association, string? claimedVideoId, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var firstForMatch = !await db.Set<HashReportEntity>()
@@ -48,13 +116,13 @@ public sealed class ConflictClaims(MetashareDbContext db, TimeProvider clock, Co
             RETURNING id
             """, r => r.GetGuid(0), cancellationToken,
             RawSql.Param("id", Guid.CreateVersion7(now)), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
-            RawSql.Param("claimed", claimedVideoId), RawSql.Param("now", now));
+            RawSql.Param("claimed", NpgsqlTypes.NpgsqlDbType.Text, claimedVideoId), RawSql.Param("now", now));
         if (firstForMatch)
         {
             await NotifyReviewersAsync(association.Id, actor.MemberId, now, cancellationToken);
         }
         var hidden = (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(association.VideoId);
-        return Conflict(rows[0], hidden ? null : association.VideoId, hidden ? null : association.VersionId);
+        return hidden ? new HashClaim(rows[0], null, null, null) : new HashClaim(rows[0], association.VideoId, association.VersionId, ReportMatchStep);
     }
 
     /// <summary>The conflict a member receives: the claim, and the match that holds the hash unless it is hidden from members.</summary>
@@ -86,4 +154,34 @@ public sealed class ConflictClaims(MetashareDbContext db, TimeProvider clock, Co
         }
         await db.SaveChangesAsync(cancellationToken);
     }
+}
+
+/// <summary>
+/// A conflicting OSHash claim flagged for reviewers: the member's claim, and the published match that holds the hash
+/// with <c>nextStep: report_match</c>. A video withheld from members is not named.
+/// </summary>
+public sealed record HashClaim(
+    Guid ReportId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? VideoId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? VersionId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? NextStep);
+
+/// <summary>One claim of a refused proposal: the version it came from and the claim.</summary>
+public sealed record ProposalClaim(
+    string? Ref,
+    string? Field,
+    Guid ReportId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? VideoId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? VersionId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? NextStep);
+
+/// <summary>
+/// The refusal of a proposal whose OSHash belongs elsewhere, is blocked, or is reserved. It carries the
+/// <c>hash_conflict</c> issues so the member's entry points can flag the claims after rolling back
+/// (<see cref="ConflictClaims.ConflictOfProposalAsync"/>); every other caller reports it as it is.
+/// </summary>
+public sealed class ProposalHashConflictException(string code, string message, IReadOnlyList<PreviewIssue> conflicts)
+    : MetashareException(ErrorKind.Conflict, code, message)
+{
+    public IReadOnlyList<PreviewIssue> Conflicts { get; } = conflicts;
 }

@@ -4,7 +4,7 @@ import { isApiError, useRefreshBootstrap, useResetWithEmailToken } from '../../a
 import { PublicLayout } from '../../app/PublicLayout';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, ButtonLink, Notice, PasswordField } from '../../components';
-import { MIN_PASSWORD_LENGTH } from '../../lib/forms';
+import { MIN_PASSWORD_LENGTH, passwordTooShort } from '../../lib/forms';
 import {
   fieldMessage,
   securityErrorMessage,
@@ -44,7 +44,7 @@ export function ResetPasswordPage() {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (password.length < MIN_PASSWORD_LENGTH) {
+    if (passwordTooShort(password)) {
       setMissing(true);
       document.getElementById('reset-password-new')?.focus();
       return;

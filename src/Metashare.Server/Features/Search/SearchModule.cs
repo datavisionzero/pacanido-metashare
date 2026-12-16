@@ -35,7 +35,7 @@ public sealed class SuggestionService(CatalogSearch search, CatalogQueries queri
         }
         var text = q?.Trim() ?? "";
         // A complete OSHash is a lookup, which belongs to Identify a video; it is neither searched nor suggested.
-        if (text.Length == 0 || text.Length > CatalogFilter.MaxTextLength || CatalogFilter.ContainsLookupHash(text))
+        if (text.Length == 0 || !CatalogFilter.FitsTextLimit(text) || CatalogFilter.ContainsLookupHash(text))
         {
             return new SuggestionList([]);
         }

@@ -28,7 +28,7 @@ import { CatalogStep, EmailStep, LimitsStep, RegistrationStep } from './SetupSte
 import { formatWait } from '../../lib/format';
 import {
   DISPLAY_NAME_MAX,
-  MIN_PASSWORD_LENGTH,
+  passwordTooShort,
   SHARE_NAME_MAX,
   looksLikeEmail,
   tooLong,
@@ -181,7 +181,7 @@ function validate(values: Values): FieldErrors {
   if (displayNameTooLong) errors['administrator.displayName'] = displayNameTooLong;
   if (!values.username.trim()) errors['administrator.username'] = 'Enter a username.';
   if (!values.password) errors['administrator.password'] = 'Enter a password.';
-  else if (values.password.length < MIN_PASSWORD_LENGTH) {
+  else if (passwordTooShort(values.password)) {
     errors['administrator.password'] = 'Use at least 10 characters for the password.';
   }
   if (values.password && values.passwordConfirmation !== values.password) {

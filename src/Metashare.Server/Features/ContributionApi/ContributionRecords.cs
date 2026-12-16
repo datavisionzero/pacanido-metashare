@@ -34,7 +34,7 @@ public sealed class ContributionRecords(
         {
             errors.Add("type", "invalid_type", "Choose video, person, studio, category, genre, tag, or source.");
         }
-        if (string.IsNullOrWhiteSpace(q) || q.Length > 255)
+        if (string.IsNullOrWhiteSpace(q) || Core.Accounts.AccountRules.CountCharacters(q) > 255)
         {
             errors.Add("q", "invalid_query", "Send search text of 1 to 255 characters.");
         }

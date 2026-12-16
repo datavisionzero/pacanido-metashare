@@ -27,7 +27,19 @@ public sealed record PreviewIssue(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Profiles.ClaimHolder? Holder = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArchivedReferenceTarget? Target = null)
+{
+    /// <summary>
+    /// For a <c>hash_conflict</c>: the live association that holds the hash. Internal only; the entry points flag the
+    /// member's claim on it (<see cref="HashModeration.ConflictClaims"/>) and report <see cref="Claim"/> instead.
+    /// </summary>
+    [JsonIgnore]
+    public long? ConflictAssociation { get; init; }
+
+    /// <summary>For a <c>hash_conflict</c> in a preview: the claim flagged for reviewers and the match that holds the hash.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashModeration.HashClaim? Claim { get; init; }
+}
 
 /// <summary>
 /// The archived record a link points to: its ID, type, and primary name (Contributors may open it by ID during a
@@ -250,12 +262,12 @@ public sealed record EvaluatedProposal(
         if (hashes.Count > 0)
         {
             var code = hashes[0].Code;
-            throw new MetashareException(ErrorKind.Conflict, code, code switch
+            throw new HashModeration.ProposalHashConflictException(code, code switch
             {
                 HashModeration.HashGuard.Blocked => "An OSHash of this proposal is blocked as a known collision. It cannot be assigned while the block is active.",
                 HashModeration.HashGuard.Reserved => "An OSHash of this proposal is reserved for a file version of an archived video.",
                 _ => "An OSHash of this proposal already belongs to another video. The published match stays unchanged.",
-            })
+            }, [.. hashes.Where(h => h.ConflictAssociation is not null)])
             {
                 Details = new Dictionary<string, object?> { ["refs"] = hashes.Select(h => h.Ref).Distinct().ToList() },
             };
@@ -1019,7 +1031,7 @@ public sealed class ProposalEvaluator(
         var hashes = parsed.Select(p => p.Version.Oshash).Distinct().ToArray();
         var live = await db.Set<HashAssociationEntity>().AsNoTracking()
             .Where(a => a.Algorithm == OsHash.Algorithm && hashes.Contains(a.Hash) && a.State == AssociationStates.Live)
-            .ToDictionaryAsync(a => a.Hash, a => (a.VideoId, a.VersionId), StringComparer.Ordinal, cancellationToken);
+            .ToDictionaryAsync(a => a.Hash, a => (a.VideoId, a.VersionId, Association: a.Id), StringComparer.Ordinal, cancellationToken);
         var ownerIds = live.Values.Select(v => v.VideoId).Distinct().ToArray();
         var archivedOwners = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => ownerIds.Contains(r.Id) && r.State == RecordStates.Archived).Select(r => r.Id).ToListAsync(cancellationToken);
@@ -1098,7 +1110,10 @@ public sealed class ProposalEvaluator(
                     else
                     {
                         errors.Add(new PreviewIssue(HashConflict,
-                            "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.", item.Ref, $"versions[{index}].oshash"));
+                            "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.", item.Ref, $"versions[{index}].oshash")
+                        {
+                            ConflictAssociation = owner.Association,
+                        });
                     }
                 }
                 else if (blocked.Contains(version.Oshash))

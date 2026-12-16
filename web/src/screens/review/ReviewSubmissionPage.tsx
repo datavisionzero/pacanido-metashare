@@ -305,6 +305,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
                       type={target.type}
                       id={target.id}
                       consequence="Approving the change applies it to all of them."
+                      reviewer
                     />
                   )}
                   {item ? <FullRecord item={item} nameOf={nameOf} /> : null}

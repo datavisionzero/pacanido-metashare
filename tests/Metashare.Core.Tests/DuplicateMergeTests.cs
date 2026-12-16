@@ -28,6 +28,37 @@ public sealed class DuplicateMergeTests
 
     [Fact]
     [Trait("Case", "M3-13")]
+    public void Two_uses_of_one_stored_file_count_as_one_picture()
+    {
+        // Each record has its own use of a reused picture (decision record 0017): uses A1 and B3 show file F.
+        var files = new Dictionary<string, string> { ["useA1"] = "F", ["useA2"] = "G", ["useB3"] = "F", ["useB4"] = "H" };
+        const string survivor = """{"title":"Harbour","imageIds":["useA1","useA2"],"coverImageId":"useA1"}""";
+        const string retired = """{"title":"Harbour","imageIds":["useB3","useB4"],"coverImageId":"useB3"}""";
+
+        var plan = DuplicateMerge.Plan(RecordType.Video, "vidSurvivor1", Doc(survivor), "vidRetired01", Doc(retired), null, files);
+        Assert.True(plan.IsResolved);
+        Assert.Equal("""["useA1","useA2","useB4"]""", plan.Merged["imageIds"]!.ToJsonString());
+        Assert.Equal(["useB4"], Field(plan, "imageIds").Added!);
+        Assert.Equal(MergeFieldStatus.Same, Field(plan, "coverImageId").Status);
+        Assert.Equal("useA1", plan.Merged["coverImageId"]!.GetValue<string>());
+
+        // Without the stored files the IDs differ: four pictures and a cover to choose.
+        var unaware = Video(survivor, retired);
+        Assert.Equal(4, unaware.Merged["imageIds"]!.AsArray().Count);
+        Assert.Equal(MergeFieldStatus.Conflict, Field(unaware, "coverImageId").Status);
+
+        // The same logo on two studios is no conflict; a different file still is.
+        var logos = new Dictionary<string, string> { ["logoA"] = "F", ["logoB"] = "F", ["logoC"] = "G" };
+        var same = DuplicateMerge.Plan(RecordType.Studio, "stuSurvivor1", Doc("""{"name":"Gull","logoImageId":"logoA"}"""),
+            "stuRetired01", Doc("""{"name":"Gull","logoImageId":"logoB"}"""), null, logos);
+        Assert.Equal((MergeFieldStatus.Same, "logoA"), (Field(same, "logoImageId").Status, same.Merged["logoImageId"]!.GetValue<string>()));
+        var different = DuplicateMerge.Plan(RecordType.Studio, "stuSurvivor1", Doc("""{"name":"Gull","logoImageId":"logoA"}"""),
+            "stuRetired01", Doc("""{"name":"Gull","logoImageId":"logoC"}"""), null, logos);
+        Assert.Equal(MergeFieldStatus.Conflict, Field(different, "logoImageId").Status);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-13")]
     public void Choosing_the_retired_title_swaps_the_names_and_the_alternative_can_be_omitted()
     {
         var swapped = Video("""{"title":"Signal Study"}""", """{"title":"Signal Study (Remaster)"}""",

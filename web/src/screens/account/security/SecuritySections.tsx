@@ -20,7 +20,7 @@ import {
   useToast,
 } from '../../../components';
 import { formatCount, formatDate } from '../../../lib/format';
-import { MIN_PASSWORD_LENGTH } from '../../../lib/forms';
+import { MIN_PASSWORD_LENGTH, passwordTooShort } from '../../../lib/forms';
 import { OneTimeCodes } from './OneTimeCodes';
 import { ReauthDialog } from './ReauthDialog';
 import { fieldMessage, POLICY_LABELS, securityErrorMessage } from './securityMessages';
@@ -72,10 +72,9 @@ function PasswordSection() {
     event.preventDefault();
     const found = {
       currentPassword: current ? undefined : 'Enter your current password.',
-      newPassword:
-        next.length >= MIN_PASSWORD_LENGTH
-          ? undefined
-          : `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
+      newPassword: !passwordTooShort(next)
+        ? undefined
+        : `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
     };
     setMissing(found);
     if (found.currentPassword || found.newPassword) {
