@@ -67,7 +67,8 @@ export function CreateApiKeyDialog({
   const initialPermissions = (): ApiKeyPermission[] =>
     replacing
       ? replacing.permissions.filter((id) => offered.some((permission) => permission.id === id))
-      : [];
+      : // Only Read is selected by default; members add the other permissions themselves.
+        ['read'];
   const [name, setName] = useState(() => (replacing ? replacementName(replacing.name) : ''));
   const [permissions, setPermissions] = useState<ApiKeyPermission[]>(initialPermissions);
   const [expiry, setExpiry] = useState('');

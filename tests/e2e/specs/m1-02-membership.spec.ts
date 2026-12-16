@@ -126,9 +126,11 @@ test("M1-02 invitations assign roles once and a Reader key can call discovery", 
   await dialog.getByLabel("Name").fill("Living room library");
   // Readers may choose only Read and Confirm.
   await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  // Members choose permissions explicitly; nothing is preselected.
-  await expect(dialog.getByRole("checkbox", { name: "Read" })).not.toBeChecked();
-  await dialog.getByRole("checkbox", { name: "Read" }).check();
+  // Only Read is selected by default; members choose every other permission explicitly.
+  await expect(dialog.getByRole("checkbox", { name: "Read" })).toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "Confirm" }),
+  ).not.toBeChecked();
   await dialog.getByRole("button", { name: "Create key" }).click();
 
   const secretDialog = reader.getByRole("dialog", {
