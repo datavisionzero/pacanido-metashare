@@ -4,7 +4,7 @@ This is the result of the M6-09 review. It maps every requirement of the [vision
 
 The review started on 2026-12-16 from the `implementation` branch at `baa8afc` (M5 complete, M6 in progress) on the branch `t3/m6-acceptance-reconciliation`. Seven read-only searches mapped the vision's sections to code and tests. Every claim that something was missing was then checked again by hand. Requirements that were missing but contained were built in this review, with tests (see [built in this review](#built-in-this-review)).
 
-Not part of this state: the security and load strand (decision 0031, M6-03, M6-08) and the operations strand's last changes (decision 0030, `tests/ops/`, parts of `docs/Deployment.md`) are on other branches. Their rows say so. See [notes for the strands still in work](#notes-for-the-strands-still-in-work).
+After the first pass, `implementation` was merged again at `9003db4`. It brought the security and load strand (decision 0031, M6-03, M6-08) and a follow-up of the M5 audit that added tests for about 20 requirements and moved the M5-05 observations into decisions 0025, 0026, and 0028. The tables and lists below describe the merged state. Still outside it: the operations strand's fix of two timing faults in the guide and upgrade scenarios. See [notes for the strands still in work](#notes-for-the-strands-still-in-work).
 
 ## How to read the tables
 
@@ -27,22 +27,22 @@ Not part of this state: the security and load strand (decision 0031, M6-03, M6-0
 
 | Status | Requirements |
 |---|---|
-| Verified by test | 472 |
+| Verified by test | 492 |
 | Outside the agreed release | 7 |
 | Verified by review | 18 |
-| Built, no dedicated test | 47 |
+| Built, no dedicated test | 29 |
 | Partly built | 16 |
-| Not built | 3 |
+| Not built | 1 |
 | Client dependency | 3 |
 | Total | 566 |
 
 A row can name a second status in its text (for example "Verified by test (Client dependency for M4-11)"); the count uses the first. Six rows marked "built in this review" are counted as Verified by test.
 
 The most consequential findings:
-1. **Two requirements remain unbuilt on this branch** and are in work elsewhere: the per-member throttle on rapid web actions (999) and the nightly capacity scenario (991). Both are on the security and load branch (decision 0031).
-2. **Reviewers cannot compare submission revisions** (646). After a resubmission a reviewer sees only the latest revision against the published record.
-3. **Four proposed decisions contradict the vision as written** and are built that way: roles are not shown in credits when profiles are off (0028 #5), profile pictures sit behind their own setting (0017 #1), one image use ID is shared when a published image is reused (0017 #6), and a deleted member's security entries keep the client address (0027 #1). A fifth, web identification without a throttle (0026 #1), is resolved by decision 0031 once merged. A sixth reading conflict concerns trusted direct publication of explained duplicates (decision 0014 against vision 624 and 679). They lead [list (c)](#c-proposed-decisions-awaiting-a-maintainer).
-4. **Six gaps were built in this review**, the largest being the moderation rules, artwork, and daily API limits in both setup paths (17).
+1. **One requirement is not built at all:** reviewers cannot compare submission revisions (646). After a resubmission a reviewer sees only the latest revision against the published record.
+2. **Sixteen are partly built.** The most consequential: a claim of another video's hash is refused but never reaches reviewers (296), hash decisions have no reviewer-visible history (327), the editor and review do not show how many videos a shared record affects (98), and restoration ignores the profile a historical revision was written under (156).
+3. **Five proposed decisions contradict the vision as written** and are built that way: roles are not shown in credits when profiles are off (0028 #5), profile pictures sit behind their own setting (0017 #1), one image use ID is shared when a published image is reused (0017 #6), a deleted member's security entries keep the client address (0027 #1), and without share requirements only videos can be incomplete (0025 #2). A sixth reading conflict concerns trusted direct publication of explained duplicates (decision 0014 against vision 624 and 679). They lead [list (c)](#c-proposed-decisions-awaiting-a-maintainer).
+4. **Six gaps were built in this review**, and the merged strands closed two more (the per-member throttle, 999, and the capacity scenario, 991). The largest built here is the moderation rules, artwork, and daily API limits in both setup paths (17).
 
 ## Requirements not built or partly built
 
@@ -57,6 +57,14 @@ The most consequential findings:
 | Renaming offers to keep the old primary name as an alternative (104) | The member had to retype the old name; only the merge screen offered it | `9ff3095` | Vitest `editor.test.tsx` "renaming a published record" |
 | Category searches can include child categories (96) | A filter on a top-level category found only videos linked to it directly | `9aa1a29` | `M5SearchTests.A_category_filter_can_include_the_child_categories`; Vitest `catalog.test.tsx` |
 
+Built by other strands and merged during this review:
+
+| Requirement | Where | Evidence |
+|---|---|---|
+| Throttle unusually rapid web writes, lookups, and uploads per member; a throttled lookup is a temporary failure, never an unknown hash (999) | `MemberActionThrottle`, decision 0031 | M6-03, `M6SecurityTests` ([M6 record](M6.md#m6-03)) |
+| Validate capacity with 100,000 videos, 100 sessions, batch lookups, sign-ins, searches, submissions, and reviews (991) | `load` suite, decision 0031 | M6-08, `M6LoadTests` ([M6 record](M6.md#m6-08)) |
+| A help icon beside **File versions** and guides that open without leaving the form (M5 follow-up) | `d09daaa` | `editor.test.tsx` ([M5 record](M5.md#closed-in-the-follow-up)) |
+
 `ceab5eb` also adds the maintainer step for a PostgreSQL major change in the release notes (970) to [Releases.md](../Releases.md#starting-a-release-maintainers).
 
 ### Still open
@@ -65,41 +73,39 @@ Ordered by consequence. Each was searched for twice; the search terms are in the
 
 | # | Requirement | What is missing | Example | Recorded before |
 |---|---|---|---|---|
-| 1 | Throttle unusually rapid web writes, lookups, and uploads per member (999) | No per-member limit except content reports (20 per hour) | A signed-in Reader scripts `POST /api/web/identify` thousands of times a minute and never gets a 429 | Decision 0026 #1 deferred it. Built on the security and load branch (`MemberActionThrottle`, decision 0031), not merged |
-| 2 | Nightly capacity scenario with 100,000 videos and 100 sessions (991) | No `load` suite here | No run records search latency at that size. `Deployment.md` says the figures follow | M6-08. Built on the security and load branch, not merged |
-| 3 | Reviewers can compare revisions (646) | `ReviewDetail.Revisions` holds only numbers and times; no route returns an earlier revision's proposal | After a resubmission the reviewer sees revision 2 against the published record, not what changed since revision 1 | Nowhere |
-| 4 | A claim of a hash that belongs to another video is flagged for reviewers (296) | The published match is kept and the claim is refused with 409 `hash_conflict`, but nothing appears in Review, the response does not name the video, and `AddVersionDialog` offers no Report link | A Contributor adds hash H to video B while H belongs to A. Match reports stay empty and the member cannot tell which video to report. A submission that was already pending when H went live is flagged | Nowhere |
-| 5 | History of hash decisions, including who lifted a block and when (327) | Decisions are stored in their rows, and the Hash blocks page shows lifted blocks, but no reviewer screen shows who dismissed, removed, reassigned, or blocked a match, or why | A Moderator wants to know why a match was removed last week; only the reporter's My reports and the database hold the answer | Nowhere |
-| 6 | Shared edits show how many published videos use the record, before submission and during review (98) | The record page lists linked videos (M5), but the editor and the review show no count | A Contributor edits studio "North Pier", used by 12 videos; the standalone edit page says nothing about the 12 videos | M3 open points (stale, corrected in this review) |
-| 7 | Historical revisions keep their profile context during restoration (156) | Revisions store no profile; restoration validates the old values against the current profile | Profile A maps `people.externalId1` to IMDb. The share switches to profile B, which maps it to TMDb. Restoring a revision from under A publishes the IMDb value as a TMDb ID, without `profile_context_changed` | Nowhere (0015 covers drafts only) |
-| 8 | General and targeted comments on a field, image, or relationship, shown beside the item (640) | The server stores a free-text item target, but the web form offers only record and field, and the editor shows no comment beside its item | A reviewer cannot attach "wrong photo" to the third gallery image, and the contributor revising the cover sees no comment next to it | Nowhere |
-| 9 | Incomplete records view shows the missing requirements; review shows requirement warnings and optional improvements (610) | List rows do not say what is missing; `ReviewDetail` carries no warnings; no optional-improvement hints exist | A reviewer approving a title fix on a video that lacks a required studio sees no warning | Decision 0025 #2 covers the default fields only |
-| 10 | Closed work can be reused in a new reactivation request (363) | A copied submission keeps its `edit` action, which the evaluator refuses for an archived record | A member's edit of studio S closes because S was archived. The copy says the record does not exist, so the member retypes the changes in a new reactivation | Nowhere |
-| 11 | Built-in views for recently added and incomplete records of every type (274) | The Views menu has video views only. Without share requirements, "Only incomplete records" matches nothing for other types | A person with no description, portrait, or alternative names never appears under People with "Only incomplete records" | Decision 0025 #2 (videos only) |
-| 12 | Validate the published representation against pacanido's schema; each artwork file at most 16 MiB; name the offending image (817) | Publication checks only the 2 MiB document limit and names the video | If the field rules drift from the pinned schema, the change publishes and the first sign is a pacanido import failure. The 16 MiB limit holds by construction (2560 px WebP at quality 85) | Nowhere |
-| 13 | Flag duplicates in the gallery (902) | The flag works only for a file dropped twice in one editor session | A contributor reopens a saved draft with image A and drops A again; it shows twice without a warning | Nowhere |
-| 14 | Link to affected records in the profile preview where permitted (146) | Published records are linked; archived records and open proposals that block a switch appear as counts | An Administrator who must correct an archived record cannot reach it from the preview | Nowhere |
-| 15 | Category parent in search results (89) | Shown in Browse and the link picker, not in header search suggestions | "Live" under Music and "Live" under Jazz look identical in suggestions | Nowhere |
-| 16 | Roles shown wherever a member is credited while profiles are off (484) | Credits show the username and picture only | With profiles off, a video's change history shows "carla" without "Contributor" | Decision 0028 #5 (conflicts with the vision) |
-| 17 | Profile pictures whenever the storage connection is verified, independent of the artwork policy (896) | Pictures depend on their own setting, off by default and switched on by setup when storage verifies | A share that adds and verifies storage after setup has no profile pictures until an Administrator switches them on | Decision 0017 #1 |
-| 18 | One opaque ID and one review status per approved use (815, 930) | Reusing a published image puts the same use ID on a second record | A report hides a reused logo on studio B, and it disappears from studio A too | Decision 0017 #6 (the conflict is not noted there) |
-| 19 | IP addresses deleted with the entry; deleted members retain no personal identifiers (742, 744) | A deleted member's own security entries keep the client address until audit retention removes them | A failed sign-in entry shows Deleted User and the address for up to 90 days. The deletion preview says nothing that identifies the member remains | Decision 0027 #1, M5-10 |
-| 20 | Unattended setup offers the same settings as the wizard (17) | `auditRetentionDays` is accepted by `setup init` but not offered by the wizard | An operator using the wizard sets the audit retention in Administration after setup | Nowhere (minor) |
-| 21 | OSHash actions while a video is locked (587) | Reporting and supplying technical details during a lock are built; only adding and confirming are asserted | — | Nowhere (test gap) |
-| 22 | No self-service export of personal data; the operator answers from the database (538) | Correctly not built, but the operator procedure is not documented | An operator receiving an access request has no guide section to follow | Nowhere |
+| 1 | Reviewers can compare revisions (646) | `ReviewDetail.Revisions` holds only numbers and times; no route returns an earlier revision's proposal | After a resubmission the reviewer sees revision 2 against the published record, not what changed since revision 1 | Nowhere |
+| 2 | A claim of a hash that belongs to another video is flagged for reviewers (296) | The published match is kept and the claim is refused with 409 `hash_conflict`, but nothing appears in Review, the response does not name the video, and `AddVersionDialog` offers no Report link | A Contributor adds hash H to video B while H belongs to A. Match reports stay empty and the member cannot tell which video to report. A submission that was already pending when H went live is flagged | Nowhere |
+| 3 | History of hash decisions, including who lifted a block and when (327) | Decisions are stored in their rows, and the Hash blocks page shows lifted blocks, but no reviewer screen shows who dismissed, removed, reassigned, or blocked a match, or why | A Moderator wants to know why a match was removed last week; only the reporter's My reports and the database hold the answer | Nowhere |
+| 4 | Shared edits show how many published videos use the record, before submission and during review (98) | The record page lists linked videos (M5), but the editor and the review show no count | A Contributor edits studio "North Pier", used by 12 videos; the standalone edit page says nothing about the 12 videos | M3 open points (stale, corrected in this review) |
+| 5 | Historical revisions keep their profile context during restoration (156) | Revisions store no profile; restoration validates the old values against the current profile | Profile A maps `people.externalId1` to IMDb. The share switches to profile B, which maps it to TMDb. Restoring a revision from under A publishes the IMDb value as a TMDb ID, without `profile_context_changed` | Nowhere (0015 covers drafts only) |
+| 6 | General and targeted comments on a field, image, or relationship, shown beside the item (640) | The server stores a free-text item target, but the web form offers only record and field, and the editor shows no comment beside its item | A reviewer cannot attach "wrong photo" to the third gallery image, and the contributor revising the cover sees no comment next to it | Nowhere |
+| 7 | Incomplete records view shows the missing requirements; review shows requirement warnings and optional improvements (610) | List rows do not say what is missing; `ReviewDetail` carries no warnings; no optional-improvement hints exist | A reviewer approving a title fix on a video that lacks a required studio sees no warning | Decision 0025 #2 covers the default fields only |
+| 8 | Closed work can be reused in a new reactivation request (363) | A copied submission keeps its `edit` action, which the evaluator refuses for an archived record | A member's edit of studio S closes because S was archived. The copy says the record does not exist, so the member retypes the changes in a new reactivation | Nowhere |
+| 9 | Built-in views for recently added and incomplete records of every type (274) | The Views menu has video views only. Without share requirements, "Only incomplete records" matches nothing for other types | A person with no description, portrait, or alternative names never appears under People with "Only incomplete records" | Decision 0025 #2 (videos only) |
+| 10 | Validate the published representation against pacanido's schema; each artwork file at most 16 MiB; name the offending image (817) | Publication checks only the 2 MiB document limit and names the video | If the field rules drift from the pinned schema, the change publishes and the first sign is a pacanido import failure. The 16 MiB limit holds by construction (2560 px WebP at quality 85) | Nowhere |
+| 11 | Flag duplicates in the gallery (902) | The flag works only for a file dropped twice in one editor session | A contributor reopens a saved draft with image A and drops A again; it shows twice without a warning | Nowhere |
+| 12 | Link to affected records in the profile preview where permitted (146) | Published records are linked; archived records and open proposals that block a switch appear as counts | An Administrator who must correct an archived record cannot reach it from the preview | Nowhere |
+| 13 | Category parent in search results (89) | Shown in Browse and the link picker, not in header search suggestions | "Live" under Music and "Live" under Jazz look identical in suggestions | Nowhere |
+| 14 | Roles shown wherever a member is credited while profiles are off (484) | Credits show the username and picture only | With profiles off, a video's change history shows "carla" without "Contributor" | Decision 0028 #5 (conflicts with the vision) |
+| 15 | Profile pictures whenever the storage connection is verified, independent of the artwork policy (896) | Pictures depend on their own setting, off by default and switched on by setup when storage verifies | A share that adds and verifies storage after setup has no profile pictures until an Administrator switches them on | Decision 0017 #1 |
+| 16 | One opaque ID and one review status per approved use (815, 930) | Reusing a published image puts the same use ID on a second record | A report hides a reused logo on studio B, and it disappears from studio A too | Decision 0017 #6 (the conflict is not noted there) |
+| 17 | IP addresses deleted with the entry; deleted members retain no personal identifiers (742, 744) | A deleted member's own security entries keep the client address until audit retention removes them | A failed sign-in entry shows Deleted User and the address for up to 90 days. The deletion preview says nothing that identifies the member remains | Decision 0027 #1, M5-10 |
+| 18 | Unattended setup offers the same settings as the wizard (17) | `auditRetentionDays` is accepted by `setup init` but not offered by the wizard | An operator using the wizard sets the audit retention in Administration after setup | Nowhere (minor) |
+| 19 | OSHash actions while a video is locked (587) | Reporting and supplying technical details during a lock are built; only adding and confirming are asserted | — | Nowhere (test gap) |
+| 20 | No self-service export of personal data; the operator answers from the database (538) | Correctly not built, but the operator procedure is not documented | An operator receiving an access request has no guide section to follow | Nowhere |
 
 ## Built without a dedicated test
 
 These behaviours exist and were confirmed in the code, but no test asserts them. Most are cheap to add; none was added in this review, which spent its time on the missing requirements above. The per-section tables mark each one.
 
-- **Membership and security:** password-recovery throttles per address and per username and the email request limits; the registration throttle per address (only the per-invitation rule is tested); the persistent session cookie's `Expires` and its renewal (M6-03); the `admin recover` notice containing no credentials; unattended `setup init` refusing Required email after a failing SMTP test (the shared web path is tested); a dismissed onboarding checklist leaving the mandatory 2FA enrollment in force; the daily limit default of 10,000 for every role (only Contributor is asserted).
+- **Membership and security:** the email request limits of password recovery; the registration throttle per address (only the per-invitation rule is tested); the `admin recover` notice containing no credentials; unattended `setup init` refusing Required email after a failing SMTP test (the shared web path is tested); the daily limit default of 10,000 for every role (only Contributor is asserted).
 - **Review settings:** switching automatic approval off cancels pending timers; withdrawing the duplicate allowance or direct publication cancels them; re-enabling never restarts a timer; a new delay applies to future work only (`ReviewSettingsChangeHandler`). The duplicate recheck inside the automatic approval handler. The `potentialDuplicates` queue filter and "Save as my default view".
 - **Catalog rules:** size, resolution, and duration cannot be made mandatory; a reactivation that adds versions past 100; the duplicate check's `archived_record` match with `request_reactivation` (`M3ArchiveLinkTests` asserts only the name rule); pending reports do not change confidence (the test runs at threshold 0); confirmations never resolve a report; 2,000-character limits on comments, explanations, reports, and reasons; announcement and message bodies of 5,000; saved search names of 100 and the limit of 100 saved searches; a private draft claims no external ID; social links survive a profile switch; a preview token goes stale after a profile publication.
 - **Images:** the no-disk guarantee for the Contribution API upload, profile pictures, the share logo, and a failed decode (the watcher test covers `POST /api/web/images`); paste, drag and drop, and drag reordering in the gallery; the session duplicate flag; the published image staying deliverable while a replacement is pending; a 21st image refused through the Contribution API.
-- **Web interface:** the 13 colors, the 16 px system font, and tabular numbers against `tokens.css`; the sticky editor bar; the return path restoring filters, sort, and page; release date and version count in video lists; lazy thumbnails with reserved space; grid order equal to table order; a missing image keeping the text link; the category, genre, source, and artwork filters; drag and drop, progress, cancel, and the help icon in Identify; jump links in the editor; the link picker portrait; the deadline time zone; the version help icon; editing a saved search's filters.
+- **Web interface:** the 13 colors, the 16 px system font, and tabular numbers against `tokens.css`; the sticky editor bar; an admin page never changing the landing page; lazy thumbnails with reserved space; a missing image keeping the text link in lists; required and common fields first in the editor; errors staying visible until resolved; the deadline time zone.
 - **APIs:** alias search and ranking through `POST v1/search`; `requiredBy: "share"` in capabilities; the blocked-hash explanation through the Contribution API.
 
-The M5 record's [untested Vision requirements](M5.md#vision-requirements-without-an-asserting-test) were checked; all are confirmed except two corrections: the success page's link is asserted (only its explanation text is not), and the drafts list asserts the affected record and Resume (only last activity and status are not).
+The M5 audit's list of untested requirements was closed by its follow-up, which the [M5 record](M5.md#closed-in-the-follow-up) lists with the new tests. The merged security strand added tests for the password-recovery throttles, the persistent session cookie, the offline blocklist, and the credential checks (M6-03).
 
 ## Product boundary checks
 
@@ -150,7 +156,7 @@ Not requirement gaps, but worth a maintainer's attention. None was changed in th
 - **Help icons are sparse** (three screens), and the Identify help icon sits inside the collapsed paste section.
 - **Record history is shown to every member** (decision 0020 #2) where vision 223 names Moderators and Administrators for history; revision detail stays with reviewers.
 - **Moderation actions also appear in the audit log** besides their own histories (vision 748 says they remain in their histories). Not forbidden.
-- **Throttle counters live in memory** and reset when the container restarts. Acceptable for one instance; the deployment guide does not say it.
+- **Throttle counters live in memory** and reset when the container restarts (decision 0031, proposed decision 3, for one application container). The deployment guide does not say it.
 - **Decision 0028** says profile pictures follow both profile switches; the code follows `profiles.pictures_enabled` only, which matches the vision.
 - **A stale code comment** in `SourceApiModule.ReadBodyAsync` says oversized bodies yield 413; the code and the documentation answer 400 `request_too_large`.
 
@@ -158,17 +164,19 @@ Not requirement gaps, but worth a maintainer's attention. None was changed in th
 
 | Document | Correction | Commit |
 |---|---|---|
-| `README.md` | The `setup init` row lists `--registration`, `--default-role`, `--email-policy`, `--smtp-password-file`, and the moderation and limit settings. The status paragraph describes what can be run now | `89c8393`, this commit |
+| `README.md` | The `setup init` row lists `--registration`, `--default-role`, `--email-policy`, `--smtp-password-file`, and the moderation and limit settings. The status paragraph describes what can be run now | `89c8393`, `fb7dbb1` |
 | `docs/Releases.md` | Two anchors pointed to headings that no longer exist (`#selecting-a-version` and the downgrade section). New maintainer step 4: announce a PostgreSQL major change first in the release notes | `ceab5eb` |
 | `docs/api/metadata-source.md` | A match carries the share's confidence, `exact` or `probable`, not always `exact`. The 403 table gains `acknowledgment_required`, `two_factor_enrollment_required`, `email_verification_required`, and `share_under_review` | `31f1cd6` |
 | Decision records 0009, 0011, 0012, 0013, 0014, 0016, 0019, 0021, 0023 | Links to vision headings that had been renamed | `31f1cd6` |
 | Decision 0015 #4, 0016 #5 | Marked *Settled* (by the image integration and by 0019) | `31f1cd6` |
 | Decision 0021 #6 | Update note: the M5 profile pages enforce the hidden display name too | `31f1cd6` |
-| Decision 0023 #5 | Note that lookups answer with a 5-second retry hint | this commit |
+| Decision 0023 #5 | Note that lookups answer with a 5-second retry hint | `fb7dbb1` |
 | Web UI text | The proposal editor's shared-record note said "after the whole proposal is approved", which is wrong for trusted direct publication. The Draft glossary entry. The profile warning sent members to the profile page, which is for Administrators; it now names API access and Help → Connect pacanido | `ceab5eb` |
-| `docs/verification/M1.md` | The open review findings and remaining-work cells are replaced by the fix and its test | this commit |
-| `docs/verification/M3.md`, `M4.md` | Stale open points (the video list built in M5, the change feed carried twice) are corrected and point here | this commit |
-| `docs/verification/M6.md` | Assembled in the format of M5.md from the release fragment, which was removed | `89c8393`, this commit |
+| `docs/verification/M1.md` | The open review findings and remaining-work cells are replaced by the fix and its test | `fb7dbb1` |
+| `docs/verification/M3.md`, `M4.md` | Stale open points (the video list built in M5, the change feed carried twice) are corrected and point here | `fb7dbb1` |
+| `docs/verification/M6.md` | Assembled in the format of M5.md from the release fragment and, after the merge, the security and capacity fragment; both fragments were removed | `89c8393`, `fb7dbb1`, {{C2}} |
+| `README.md` `load` row | Said "Planned"; now describes the suite and its settings | {{C2}} |
+| Decision 0031 | Its link to the removed security fragment points to the M6 record | {{C2}} |
 
 Checked and found correct: the connection guides recommend the weekly recheck and explain why a first version reaches a library late (Help → Connect pacanido step 4, [metadata-source.md](../api/metadata-source.md#connect-pacanido), [integration guide](../api/integration-guide.md#client-limitations), and the API access page); client limitations are in the same places; the six required API examples exist and `ApiDocumentationTests` enforces them; every README command exists and matches the CLI help; `Releases.md` matches the three workflows.
 
@@ -179,16 +187,18 @@ Each open point appears here once. The verification records point here instead o
 ### (a) Evidence still pending
 
 1. **Every Nightly cell is Pending.** The branch has never been pushed, so the nightly workflow has never run. A maintainer starts it manually only on explicit request.
-2. **M6-03 security checks and M6-08 load scenario** are on the security and load branch (decision 0031), not merged.
-3. **M6-01, parts not runnable locally:** a published image from GHCR, `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
-4. **M6-06 and M6-07:** the release workflow and the nightly `failure-issue` job have never run on GitHub (GHCR push, generated notes, `--latest`, the rerun path, package visibility, `ci.yml` as a called workflow, label creation, issue commands).
-5. **M6-10:** the reference provider check ran once on the image strand's tree. The nightly workflow has no credentials, so it stays pending there.
-6. **M4-01 and M4-08:** the Contribution API contract stays 1.0.0-draft.1 until a real client completes the M4-08 flow.
-7. **M2-16:** releasing images when an unsuccessful submission expires has no dedicated test.
-8. **M3-20:** no browser spec for unreachable storage, because setup always verifies it.
-9. **M5:** no first-time participants (M5-05); viewport emulation only, no real devices (M5-06); an unreadable file simulated with `NotReadableError` (M5-04); the untested requirements of M5-02, M5-08, and M5-10 in the [M5 record](M5.md#vision-requirements-without-an-asserting-test).
-10. **The behaviours in [built without a dedicated test](#built-without-a-dedicated-test).**
-11. **The operations rows** in [M6-ops.rows.md](M6-ops.rows.md) are assembled into M6.md after the operations strand's fixes are merged.
+2. **M6-03 and M6-08** passed locally on the security strand's branch (`71b9d8d`, the load run on `35dd1fc`) before its merge. The capacity figures come from one development machine with requests in process and no TLS, proxy, or network; 10,000 members are not simulated.
+3. **Open observation from the load run:** the server held up to 56 PostgreSQL connections (57 in an earlier run) against a pool cap of 50. No request failed and the count stayed below PostgreSQL's 100; the cause is unexplained ([M6 record](M6.md#open-observation-connections-above-the-pool-limit)).
+4. **Open observation from the load run:** an approval rechecks every similar pending submission inside its transaction. With hundreds of near-identical pending titles, approvals took seconds and held locks ([0031, proposed decision 5](../decisions/0031-security-verification-and-load-suite.md#proposed-product-decisions)).
+5. **M6-01, parts not runnable locally:** a published image from GHCR, `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
+6. **M6-06 and M6-07:** the release workflow and the nightly `failure-issue` job have never run on GitHub (GHCR push, generated notes, `--latest`, the rerun path, package visibility, `ci.yml` as a called workflow, label creation, issue commands).
+7. **M6-10:** the reference provider check ran once on the image strand's tree. The nightly workflow has no credentials, so it stays pending there.
+8. **M4-01 and M4-08:** the Contribution API contract stays 1.0.0-draft.1 until a real client completes the M4-08 flow.
+9. **M2-16:** releasing images when an unsuccessful submission expires has no dedicated test.
+10. **M3-20:** no browser spec for unreachable storage, because setup always verifies it.
+11. **M5:** no first-time participants (M5-05); viewport emulation only, no real devices (M5-06); an unreadable file simulated with `NotReadableError` (M5-04); the remaining work of M5-08 and M5-10 (both in list (c)) and the points [still open](M5.md#still-open) in the M5 record.
+12. **The behaviours in [built without a dedicated test](#built-without-a-dedicated-test).**
+13. **The operations rows** in [M6-ops.rows.md](M6-ops.rows.md) are assembled into M6.md after the operations strand's fixes are merged.
 
 ### (b) pacanido dependencies and client limitations
 
@@ -203,13 +213,12 @@ Pinned client: pacanido 0.1.0-rc.29 (`daa6dab`), contract 1.0.0-draft.8. The sha
 
 ### (c) Proposed decisions awaiting a maintainer
 
-Grouped by consequence and ordered within each group. Each line gives the assumption the code follows now. Items marked settled in their records, items that are notes rather than product questions (0016 #2, 0017 #8, 0027 #6), and decisions without open items are left out.
+Grouped by consequence and ordered within each group. Each line gives the assumption the code follows now. Items marked settled in their records, items that are notes rather than product questions (0016 #2, 0017 #8), and decisions without open items are left out.
 
 **Tier 1. Built in a way that differs from the vision.** Each needs a choice: change the code, or change the vision.
 
 | Record | Item | Assumption the code follows | Reason or recommendation in the record |
 |---|---|---|---|
-| [0026](../decisions/0026-identification-navigation-and-home.md) | #1 | Web identification has no separate throttle and does not count toward the daily allowance (vision 999 requires a throttle; decision 0031 adds it on the security branch) | — |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #5 | With profiles off, credits show plain names without roles (vision 484 asks for the role) | — |
 | [0017](../decisions/0017-image-storage-and-artwork.md) | #1 | Profile pictures follow `profiles.pictures_enabled`, off by default and switched on by setup when storage verifies (vision 896: whenever the connection is verified) | — |
 | [0017](../decisions/0017-image-storage-and-artwork.md) | #6 | A reused image keeps its use ID on both records, so hiding it on one hides it on both (vision 815 and 930: one ID per approved use) | — |
@@ -222,6 +231,7 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 | Record | Item | Assumption the code follows | Reason or recommendation in the record |
 |---|---|---|---|
 | [0030](../decisions/0030-deployment-verification-upgrades-and-recovery.md) | P1 | The guide's warning and its failure entry are enough for this release | Recommendation: in the first release that changes the major version, name the volume after it |
+| [0031](../decisions/0031-security-verification-and-load-suite.md) | #5 | Each approval rechecks every pending submission with a similar name inside its transaction, so its cost grows with near-duplicate pending work | Hundreds of near-duplicates of one name are unusual with 20 open submissions per member |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #2 | An email interrupted after it was claimed is not retried (at most once); the notice stays in the app | — |
 | [0019](../decisions/0019-archival-reactivation-retention.md) | #7 | Switching retention to 0 leaves deletions already scheduled in place; the settings page says the change applies to later archivals | — |
 | [0018](../decisions/0018-backup-and-restore.md) | P1 | Automatic approval of non-Administrator work does not run while a restored share is under review | — |
@@ -242,6 +252,10 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #5 | Outages answer 503 with a 30-second retry hint on every route, including the web API | Every outage is temporary to the caller |
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #6 | Artwork IDs are image use IDs | Uses are moderated individually (0017) |
 | [0023](../decisions/0023-metadata-source-completion-and-quotas.md) | #7 | A dangling reference is dropped instead of refusing the document | The client cannot resolve the ID anyway, and the rest of the document stays useful |
+| [0025](../decisions/0025-catalog-search-and-list-views.md) | #8 | The Metadata Source API and Contribution API record searches keep the older matcher, without umlaut spellings or typo tolerance | Keeps the source side compatible with the pinned conformance suite |
+| [0031](../decisions/0031-security-verification-and-load-suite.md) | #1 | Per member, web writes are limited to 60 a minute and 1,000 an hour, lookups to 30 a minute and 600 an hour, and uploads to 60 in 10 minutes | No person reaches them interactively |
+| [0031](../decisions/0031-security-verification-and-load-suite.md) | #2 | The bearer APIs have no short-interval limit; the daily allowance is their only limit | The vision's daily limit forbids shorter quotas on the APIs |
+| [0031](../decisions/0031-security-verification-and-load-suite.md) | #3 | The limits are kept in memory while a share runs one application container | Recommendation: move them to PostgreSQL in the change that adds multi-instance support |
 | [0024](../decisions/0024-api-documentation-and-api-access-page.md) | #4 | No minimum deprecation period | Agree on at least one minor release between announcement and removal, and add it to the vision |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #1 | A field report hides every value of the field at the reported revision | Field-level granularity, as the vision names "an individual field" |
 | [0021](../decisions/0021-content-reports-and-restrictions.md) | #2 | A hidden scalar cannot be emptied by an edit | Preservation protects against edits that could not see the content |
@@ -301,28 +315,39 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 | [0025](../decisions/0025-catalog-search-and-list-views.md) | #4 | A saved search keeps filter values that name records the member can no longer see | The member decides whether to edit the search |
 | [0025](../decisions/0025-catalog-search-and-list-views.md) | #5 | A member can keep up to 100 saved searches | Enough for heavy use and a bound on storage |
 | [0025](../decisions/0025-catalog-search-and-list-views.md) | #6 | The record page lists linked videos by release date, oldest first, twelve at a time | The same order as Browse's release date sort keeps one meaning for that order |
-| [0026](../decisions/0026-identification-navigation-and-home.md) | #2 | "Help improve the catalog" links on Home wait for built-in Browse views | Home already leads with corrections and tasks, which are the most common actions |
+| [0025](../decisions/0025-catalog-search-and-list-views.md) | #7 | "Publication date range" filters by the video's release date | The vision uses "publication date" for the release date elsewhere |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #1 | Web identification does not count toward the daily API allowance; the per-member web throttle of 0031 limits it | The vision counts API requests made with keys |
 | [0026](../decisions/0026-identification-navigation-and-home.md) | #3 | Readers get no add-file actions after a missed lookup | Adding a version is a contribution and needs the Contributor role |
 | [0026](../decisions/0026-identification-navigation-and-home.md) | #4 | The handoff to Add → Video does not survive a reload | Keeping the hash out of storage is worth a lost step in a rare case |
 | [0026](../decisions/0026-identification-navigation-and-home.md) | #5 | Pasting an OSHash is offered but collapsed | The vision names files first, but some members already have hashes from their media tools |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #6 | "Your tasks" lists a Contributor's own submissions that wait for review | Recommendation: label it "Waiting for review" and place it after the tasks |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #7 | "Add my file here" publishes the version at once, with no hint before the click | Recommendation: add one line under the title search saying it publishes at once |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #8 | "Exact match" beside each version reads like the member's own check | Recommendation: label it "Confidence: exact" on record pages |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #9 | Some icons look alike at 16 px | Recommendation: choose more distinct icons in a design pass |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #10 | Adding a version prefills the file details, while confirming a match shares nothing unless the member opts in | Recommendation: no change |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #11 | "Propose a new person" shows every person field | Recommendation: show only the name, with "More details" collapsed |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #12 | "Reactivate an archived record" sits in the In this proposal panel of every edit | Recommendation: move it to Add, or behind a less prominent link |
+| [0026](../decisions/0026-identification-navigation-and-home.md) | #13 | "You already confirmed this match" appears right after the first confirmation | Recommendation: say "You confirmed this match" during the same visit |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #2 | Per-key daily match and miss counts have no reader | Drop the two columns in M6 unless the API access page starts to use them |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #3 | The members total counts active and suspended accounts | A suspended member is still a member of the community |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #4 | Statistics are kept for 400 days and restored with backups | Recommendation: keep them in backups |
 | [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #5 | No backup age on the dashboard | Show the time of the last backup in M6 if the backup command starts to record it in the database |
-| [0027](../decisions/0027-statistics-dashboards-and-audit-log.md) | #7 | No counter table; the totals are counted when Home loads | Recommendation: measure with the M6 load test at 100,000 videos first |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #1 | The daily summary goes out at one fixed time, 07:00 UTC, shown on the settings page | — |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #3 | Members answer administrative conversations but do not start them | — |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #4 | Every Administrator reads and answers every administrative conversation | — |
 | [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #6 | An account pending deletion has no profile page (404, like a deleted one) | — |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #7 | Notifications do not name their subject | Recommendation: show the first affected record's title, read when the list is shown |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #8 | Home says "Continue editing" while the submission and the notice say "Revise and resubmit" | Recommendation: use "Continue editing" in the notice as well |
+| [0028](../decisions/0028-community-communication-and-notification-delivery.md) | #9 | A Moderator sees their own presence in the queue | Recommendation: say "You are reviewing this" for the viewer's own presence |
 | [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #1 | A re-run of a scheduled run changes no issue; the next scheduled run closes it | — |
 | [0029](../decisions/0029-release-workflow-and-nightly-failure-issue.md) | #2 | A failure in a run canceled later opens or comments on the issue, and never closes it | — |
 
-**M5-05 usability observations** ([M5 record](M5.md#observations-that-need-a-product-decision)), each with a recommendation there: 1 notifications do not name their subject; 2 "Your tasks" lists a Contributor's own pending submissions; 3 "Add my file here" publishes at once without a hint; 4 "Exact match" beside every version reads like the member's own check; 5 similar 16 px icons; 6 "Continue editing" against "Revise and resubmit"; 7 different sharing defaults (no change recommended); 8 the "Propose a new person" dialog shows every field; 9 "Reactivate an archived record" in every edit; 10 "You already confirmed this match" right after confirming; 11 a Moderator sees their own presence.
+The eleven M5-05 usability observations are the rows 0026 #6 to #13 and 0028 #7 to #9 above. Proposed decision 7 of 0027 (a counter table for the Home totals) is resolved by 0031 proposed decision 4: the exact query takes about 17 ms with 100,000 videos, so no counter table is needed.
 
 ### (d) Before the first push and release
 
 1. **The stand-in commits must reach the remote.** The upgrade suite builds the earlier releases from `7f817d6` (the M4 milestone commit) and `924f8c5` (the merge that introduced the backup seal) and fetches them by SHA from `origin` when the checkout lacks them. Both are ancestors of this branch. Merge into the default branch without squashing or rebasing, or push a tag on each, so the nightly `upgrade` job can fetch them. After the first real release, point `OPS_UPGRADE_FROM` and `OPS_SEALED_FROM` at release tags.
-2. **Merge the strands still in work** (security and load, operations) and finish M6-03, M6-08, and the M6 rows in the merged state.
+2. **Merge the operations strand's fix** of the two timing faults and assemble its rows ([M6-ops.rows.md](M6-ops.rows.md)) into M6.md.
 3. **Pin the Compose file before tagging.** `deploy/compose.yaml` pins `0.1.0-rc.1`. Run `node scripts/ci/pin-compose.mjs --pin ghcr.io/datavisionzero/pacanido-metashare:<version> deploy/compose.yaml` and commit it on the release branch; the release workflow's `plan` job refuses a tag whose version does not match the pin. See [Starting a release](../Releases.md#starting-a-release-maintainers).
 4. **Make the GHCR package public after the first publication,** so operators can pull without signing in. A new package's visibility is set on GitHub, not by the workflow.
 5. **Run the nightly workflow once on request** after the push, to fill the Nightly cells. Its results do not gate the release.
@@ -330,9 +355,9 @@ Grouped by consequence and ordered within each group. Each line gives the assump
 
 ## Notes for the strands still in work
 
-- **Security and load strand:** decision 0026 #1 conflicts with vision 999; mark it settled by 0031 when it merges. The README `load` row and the capacity sentence in `Deployment.md` ("Capacity figures follow with the load scenario") need the measured figures.
+- **Decisions 0026 and 0027 (M5 strand):** 0031 resolves 0027's proposed decision 7 (no counter table) and adds the web throttle that 0026's proposed decision 1 deferred ("a separate web rate limit can follow if abuse appears"). Both records should say so.
 - **Operations strand:** `Deployment.md` step 8 lists only `--registration invitation`; the CLI also accepts `open`, and `setup init` now accepts the moderation and limit settings. The guide could mention that throttle counters reset on restart.
-- **M5 strand:** M5.md links use `../Vision.md`, which resolves outside `docs/`; they need `../../Vision.md`. Decision 0025 links to `#search-and-browsing`, which is not a vision heading (now "Catalog search and saved searches").
+- **M5 record:** M5.md links use `../Vision.md`, which resolves outside `docs/`; they need `../../Vision.md`. Decision 0025 links to `#search-and-browsing`, which is not a vision heading (now "Catalog search and saved searches").
 
 ## Reconciliation by Vision section
 
@@ -552,7 +577,7 @@ Vision: [Navigation](../../Vision.md#navigation)
 | Members with extra roles keep the same community experience | `navigationFor` keeps the main group | `navigation.test.tsx` (administrator gets main+review+administration) | Verified by test |
 | Stable links for records, submissions and review items; they work in a new tab and after sign-in; a shared link grants no access | `routes.tsx` (`SignedOutRoutes` renders sign-in at any path) | `App.test.tsx` "returns to the requested page after sign-in"; M5-03 `M5ListViewTests.A_shared_record_link_is_authorized_again_after_sign_in`; `m5-03-list-views.spec.ts` | Verified by test |
 | Return to previous results with search, scroll position and focus | URL + `browse/resultPosition.ts` (sessionStorage) | M5-02 `m5-02-search.spec.ts` "returning from a record restores the place…" (q, scrollY>200, focus, Back button) | Verified by test |
-| …with filters, sorting and page intact | All three live in the URL (`BrowsePage.tsx` `update`/`setFilters`) | none (the spec uses `q` only) | Built, no dedicated test |
+| …with filters, sorting and page intact | All three live in the URL (`BrowsePage.tsx` `update`/`setFilters`) | `m5-02-search.spec.ts` "returning from a record restores the filters, the sort, and the page" | Verified by test |
 | Temporary browsing context is separate from saved searches | sessionStorage vs `saved_searches` table | none | Verified by review |
 | **Never** put a lookup hash or local file info in a URL, browser history or persistent search history (213) | `SearchBox.tsx` OSHASH_PATTERN; `BrowsePage.tsx` ListSearch `looksLikeOshash`; POST `/api/web/identify`; `identifyHandoff.ts` (memory only); `RequestLogging.cs` logs the route pattern only; `SavedSearches.cs` `lookup_not_saved` | M5-02 `m5-02-search.spec.ts` (header and list search: `url()` lacks hash), `catalog.test.tsx` "never puts an OSHash… into the address", `searchSuggestions.test.tsx` "never asks for suggestions for an OSHash"; M5-04 `m5-04-identify.spec.ts` (no file name, folder or marker in any URL or body), `identify.test.tsx`; `M5SearchTests.A_lookup_never_creates_a_saved_search_and_leaves_no_trace_of_the_hash` (every table scanned) | Verified by test |
 
@@ -564,13 +589,13 @@ Vision: [Browsing and reading records](../../Vision.md#browsing-and-reading-reco
 |---|---|---|---|
 | Browse opens Videos | `routes.tsx` `browse` → `/browse/videos` | `catalog.test.tsx` "lists videos…" (`/browse` → `/browse/videos`) | Verified by test |
 | With artwork on, videos, people and studios start as a grid; without it, a table; choice kept per member per type (server side); other types use compact lists | `BrowsePage.tsx` `hasViewChoice`; `Search/ListPreferences.cs` | M5-03 `M5ListViewTests.List_preferences_are_kept_per_member_and_record_type_and_default_by_artwork`; `m5-03-list-views.spec.ts` | Verified by test |
-| Name first; videos show release date, studio and version count | `browse/CatalogViews.tsx` | `catalog.test.tsx` asserts title and studio ("North Pier") only | Built, no dedicated test (release date and version count unasserted) |
+| Name first; videos show release date, studio and version count | `browse/CatalogViews.tsx` | `catalog.test.tsx` table test and "shows release date, studio, and version count on each grid card" | Verified by test |
 | Searching, filtering and sorting run on the server | `Search/CatalogSearch.cs`, `CatalogFilter.cs` | M5-02 `M5SearchTests` | Verified by test |
 | Result count, visible range, explicit paging | `components/Pagination.tsx`, `BrowsePage` count | `components.test.tsx` "shows the range and total…"; `catalog.test.tsx` ("60 videos", "1–50 of 60") | Verified by test |
 | Page size 50 by default; 25, 50 or 100 offered; remembered | `CatalogReadService.PageSizes/DefaultPageSize`; `lib/paging.ts`; `list_preferences` | M5-03 `M5ListViewTests.Page_sizes_of_25_50_and_100_show_one_consistent_order`; `catalog.test.tsx` "remembers the page size for the member on the server" | Verified by test |
 | Thumbnails load as they near the viewport, with reserved space | `components/ArtworkImage.tsx` (`loading="lazy"`, `--artwork-ratio`), `ListThumbnail.tsx`, `RecordCard.css` aspect-ratio | none | Built, no dedicated test |
-| Grid and table use the same result order | Same query feeds both views | none | Built, no dedicated test |
-| Changing the view keeps the first visible result in sight | `BrowsePage.tsx` `keepInSight`/`firstVisibleResult` | none | Built, no dedicated test |
+| Grid and table use the same result order | Same query feeds both views | `m5-03-list-views.spec.ts` "changing the view keeps the first visible result in sight and the same order" | Verified by test |
+| Changing the view keeps the first visible result in sight | `BrowsePage.tsx` `keepInSight`/`firstVisibleResult` | `m5-03-list-views.spec.ts` (same test) | Verified by test |
 | Record page in reading mode: header (title, cover, release date, studios), then description, people by role, classifications, gallery, versions; **More details** for rare profile fields and external IDs | `record/RecordPage.tsx` VideoRecord, `MoreDetails` | `editor.test.tsx` "record page shows studios, people by role in order, classifications…"; `catalog.test.tsx` "shows the video, its versions…" | Verified by test |
 | Related records have their own pages, linking back to their videos | `record/LinkedVideos.tsx` | `catalog.test.tsx` "lists the videos that link a studio and opens the full filtered list"; `m5-02-search.spec.ts` (person page "Videos (1)") | Verified by test |
 | Empty optional sections are hidden; **Add first version** for Contributors | `DetailSection` returns null; `RecordPage.tsx:397` | none for "Add first version" label | Built, no dedicated test |
@@ -588,9 +613,9 @@ Vision: [Identifying and contributing](../../Vision.md#identifying-and-contribut
 | Requirement | Implementation | Case and test | Status |
 |---|---|---|---|
 | Leads with **Choose a video file** and the exact reassurance line; offers **Paste an OSHash** | `identify/IdentifyPage.tsx:82,285,323` | `identify.test.tsx` "leads with the file chooser and the reassurance line" | Verified by test |
-| Drag-and-drop | `IdentifyPage.tsx` `onDrop` | none | Built, no dedicated test |
-| OSHash explanation behind a help icon | `HelpTip` "What is an OSHash?" (inside the collapsed paste section only) | none | Built, no dedicated test |
-| Progress and cancel during calculation | `IdentifyPage.tsx` `<progress>` + Cancel; `lib/oshash.ts` | `oshash.test.ts` "reports progress", "stops when cancelled" (library only) | Built, no dedicated test (UI) |
+| Drag-and-drop | `IdentifyPage.tsx` `onDrop` | `identify.test.tsx` (M5 follow-up) | Verified by test |
+| OSHash explanation behind a help icon | `HelpTip` "What is an OSHash?" (inside the collapsed paste section only) | `identify.test.tsx` (M5 follow-up) | Verified by test (the help icon stays inside the collapsed paste section) |
+| Progress and cancel during calculation | `IdentifyPage.tsx` `<progress>` + Cancel; `lib/oshash.ts` | `identify.test.tsx` (M5 follow-up); `oshash.test.ts` | Verified by test |
 | Unreadable file or one under 131,072 bytes: explain and offer catalog search | `UnusableFile`, `OSHASH_MIN_BYTES` | `identify.test.tsx` "explains a file that is too small…"; `m5-04-identify.spec.ts` (unreadable simulated) | Verified by test |
 | **Never** treat a failed calculation or request as an unknown hash | step `lookup-failed` | `identify.test.tsx` "treats an unreachable share as a failed check…"; `m5-04-identify.spec.ts` second test | Verified by test |
 | Match: video, version, confidence, confirmation count; compare first; explain "already confirmed" / "supplied it" | `MatchResult`, `VersionList` | `identify.test.tsx` "…shows the match with its confirmation state" (compare table); supplied/confirmed only on the record page in `corrections.test.tsx` | Verified by test (supplied/confirmed notice in Identify unasserted) |
@@ -599,7 +624,7 @@ Vision: [Identifying and contributing](../../Vision.md#identifying-and-contribut
 | Add starts with record type and a search for existing matches; reuses the search text | `editor/AddPages.tsx` | `contributions.test.tsx` "searches existing videos first and reuses the search text as the title" | Verified by test |
 | Creating a video without a file gets equal access | `AddPages.tsx` | `home.test.tsx` "offers a Contributor the first video without a file…"; `m5-04` third test; M5-05 task 3 | Verified by test |
 | Required and common fields first; groups by purpose | `editor/RecordForm.tsx` groups | none dedicated | Built, no dedicated test |
-| Jump directly to a section | `ProposalEditor.tsx:201-222` jump links | none | Built, no dedicated test |
+| Jump directly to a section | `ProposalEditor.tsx:201-222` jump links | `editor.test.tsx` "jumps to a section, explains versions, and opens guides and rules in a new tab" | Verified by test |
 | Newly required fields easy to find, including profile fields | `REQUIRED_HINT` in `RecordForm.tsx` / `ProfileFields.tsx` | `profile.test.tsx` "marks a share requirement…" | Verified by test |
 | Link search for people, studios and classifications with context (portrait, alternative name, parent) | `editor/LinkPicker.tsx`, `Catalog/LinkSearchService.cs` | `editor.test.tsx` "requires choosing one of several matches…" ("Owned by…"); `M5SearchTests.The_editors_link_search…`; portrait unasserted | Verified by test (portrait: no test) |
 | Explicit selection when several match; propose a missing record in a short form and return to the same place | `LinkPicker.tsx` | `editor.test.tsx` same test; `m5-04-identify.spec.ts` "adds a missing person…same place" | Verified by test |
@@ -610,11 +635,11 @@ Vision: [Identifying and contributing](../../Vision.md#identifying-and-contribut
 | Warns before leaving with unsaved changes (brief) | `DraftEditor.tsx` `useBlocker`+`useBeforeUnload`; `RevisionPage.tsx` | `contributions.test.tsx` "asks before leaving with unsaved changes"; `m5-04` "returns from reviewer feedback…" | Verified by test |
 | Preview names the affected records; button is **Submit for review** or **Publish now** by actual outcome | `contributions/PreviewPage.tsx` | `contributions.test.tsx` "shows the new record in full…", "offers Publish now…" | Verified by test |
 | After success: link to the submission or record | `PreviewPage.tsx:407-460` | same tests assert "View the submission" and "Open the published record" hrefs | Verified by test |
-| …and explain what happens next | same | none (text unasserted) | Built, no dedicated test |
+| …and explain what happens next | same | `contributions.test.tsx` "shows the new record in full with text labels and submits it for review" | Verified by test |
 | Failed submission keeps the work and leads to the affected fields | `PreviewPage.tsx` focusField | `contributions.test.tsx` "links errors back to the field…", "keeps the draft when the records are locked" | Verified by test |
 | Correction requests first, with reason, due time and **Continue editing** | `home/HomePage.tsx`, `ContributionsPage.tsx:407` | `home.test.tsx` order test; `m5-01-navigation.spec.ts` (Continue editing → revision) | Verified by test |
 | Drafts separate from submissions awaiting review | ContributionsPage tabs | `m5-01` spec; `contributions.test.tsx` "lists drafts…" | Verified by test |
-| Each item shows affected records, last activity, status and next action | `ContributionsPage.tsx` (`lastActivity`, "Last saved…", Resume/Revise) | `contributions.test.tsx` "lists drafts…" asserts record and Resume only | Built, no dedicated test (last activity and status unasserted) |
+| Each item shows affected records, last activity, status and next action | `ContributionsPage.tsx` (`lastActivity`, "Last saved…", Resume/Revise) | `contributions.test.tsx` "names affected records, last activity, status, and the next step of each submission" | Verified by test |
 | A notification about a correction opens the feedback | `notifications/NotificationsPage.tsx` | `review.test.tsx` "opens the subject of a notification…"; M5-05 task 2 | Verified by test |
 | Deadlines in local time with exact date, time and time zone next to a relative countdown | `lib/format.ts` `formatDeadline` (`timeZoneName:'short'`) | `review.test.tsx` "names the next relevant deadline…" (date + "in 2 days"); time zone never asserted | Verified by test (time zone part unasserted) |
 | Reviewer queue with counts, filters and a decision summary | `review/ReviewQueuePage.tsx`, `RequestSummary.tsx` | `contributions.test.tsx` "lists the queue with its count"; `community.test.tsx` "review queue view"; M5-07 | Verified by test |
@@ -632,9 +657,9 @@ Vision: [Feedback and usability checks](../../Vision.md#feedback-and-usability-c
 | Errors and decisions stay visible until resolved or dismissed | `Toast.tsx` (successes only, auto-dismiss); errors inline in `Notice` | none | Built, no dedicated test |
 | Confirm destructive actions with names and consequences | `components/Dialog.tsx` ConfirmDialog | `components.test.tsx` "names the consequence…"; `corrections.test.tsx` ("Archive “Harbor Lights”?") | Verified by test |
 | Prevent duplicate submissions while a request runs | `components/Button.tsx` loading | `components.test.tsx` "prevents duplicate submission while loading" | Verified by test |
-| Short explanations beside unfamiliar terms; help icon beside **Version** | `HelpTip` "File versions" in `RecordPage.tsx:384` | none for the icon (`help.test.tsx` covers the glossary entry "Version" only) | Built, no dedicated test |
+| Short explanations beside unfamiliar terms; help icon beside **Version** | `HelpTip` "File versions" in `RecordPage.tsx:384` | `editor.test.tsx` "jumps to a section, explains versions, …" (help beside **File versions**, built in `d09daaa`) | Verified by test |
 | Help links walkthroughs: identify, correction, feedback, connect pacanido | `help/HelpPage.tsx`, `TaskGuidePages.tsx` | `help.test.tsx` "links the walkthroughs…" | Verified by test |
-| Open a guide or the rules and return to the same form without losing work | `documents/GuidelinesLink.tsx` (new tab); editor blocker + autosave | none | Built, no dedicated test |
+| Open a guide or the rules and return to the same form without losing work | `documents/GuidelinesLink.tsx` (new tab); editor blocker + autosave | `editor.test.tsx` (guides and rules open in a new tab); Vitest `catalog.test.tsx` guidelines link | Verified by test |
 | Usability walk of the 4 tasks as a first-time desktop user, no participants | — | M5-05 review section in `docs/verification/M5.md` | Verified by review |
 | The 4 workflows run in the nightly desktop suite; tablet browse+correction; phone checks | `m5-05-first-time-tasks.spec.ts`, `m5-06-devices.spec.ts`, `phone-reading.spec.ts`; `.github/workflows/nightly.yml` | `WorkflowScheduleTests` (matrix) | Verified by test |
 
@@ -654,12 +679,12 @@ Vision: [Catalog search and saved searches](../../Vision.md#catalog-search-and-s
 | Active-filter summary in plain words: "Any of these studios", "Exclude these tags"; each condition removable | `browse/ActiveFilters.tsx` | `m5-02` spec: "Any of these studios: Amberline, Bluecrest", "Exclude this tag: Trailer", removal button | Verified by test (plural "Exclude these tags" form unasserted) |
 | No results: clear filters but keep text; a separate reset clears everything | `BrowsePage.tsx` ResultsState ("Clear filters, keep the search", "Reset search") | `m5-02` spec | Verified by test |
 | Filters: studio, people + credit role, date range, tags, resolution, duration, file versions, missing metadata, custom fields | `CatalogFilter.cs`, `CatalogSearch.cs` AddFiltersAsync | `M5SearchTests.Filters_combine_any_all_and_exclusion…`, `External_ids…custom_fields…` | Verified by test |
-| Filters: categories, genres (and sources) | same | none positive | Built, no dedicated test |
-| Filter: artwork availability | same (`VisibleImage`) | only `artwork_disabled` 400 is tested | Built, no dedicated test |
+| Filters: categories, genres (and sources) | same | `M5SearchTests.Filters_combine_any_all_and_exclusion_and_every_order_pages_without_overlap` | Verified by test |
+| Filter: artwork availability | same (`VisibleImage`) | `M5ListViewTests.Artwork_filters_and_the_built_in_views_count_only_images_members_can_see` | Verified by test |
 | AND/OR/exclude in a multi-select; every filter must hold; the Vision example | `CatalogSearch.cs` | `M5SearchTests.Filters_combine…:114` (exact example); `m5-02` spec | Verified by test |
 | Nested filter groups out of scope | flat `CatalogFilter` | — | Outside the agreed release (nothing built) |
 | Built-in views: recently added, incomplete, videos without OSHash, videos without studio | `browse/filters.ts` BUILT_IN_VIEWS (Views menu) | `M5SearchTests` (`incomplete`, `missing=studioIds`); `m5-01` spec (`versions=without` via Home link); `home.test.tsx` hrefs | Partly built (videos only; other types have no built-in view, see [the gaps list](#requirements-not-built-or-partly-built)) |
-| Built-in views with artwork: videos without covers, people without portraits | `filters.ts` `no-cover`, `no-portrait` (`artworkOnly`) | none run | Built, no dedicated test |
+| Built-in views with artwork: videos without covers, people without portraits | `filters.ts` `no-cover`, `no-portrait` (`artworkOnly`) | `M5ListViewTests.Artwork_filters…`; `home.test.tsx` "adds the lists of videos without a cover and people without a portrait while artwork is on" | Verified by test |
 | Personal saved searches: name, rerun, edit, delete; saved only on explicit request; run against the current catalog (shrinking list); private; unknown OSHashes never saved | `Search/SavedSearches.cs`, `browse/SavedSearchControls.tsx` | `M5SearchTests.Saved_searches_are_private_and_reopen_against_the_current_catalog` (exact "without a studio" shrink example, rename, delete, 404 for others); `m5-02` spec; `A_lookup_never_creates…` | Verified by test (editing filters is not exercised) |
 
 ### Videos and file versions
@@ -818,7 +843,7 @@ Vision: [Community profiles](../../Vision.md#community-profiles)
 | Requirement | Implementation | Case and test | Status |
 |---|---|---|---|
 | `Enable community profiles` switch (on by default). Only signed-in members see profiles and pictures (481) | `ShareSettings.CommunityProfilesEnabled`, `Community/MemberProfileService.cs`, image delivery `RequireWeb` | M5-08: `M5CommunicationTests.Profiles_show_only_public_parts_to_signed_in_members_and_follow_the_share_switch` | Verified by test |
-| Enabled: username, role, join date, display name, picture, bio, and three counts (483) | `MemberProfileService`, `web/src/screens/community/MemberProfilePage.tsx` | Same test plus `community.test.tsx`. The picture is not asserted (M5 open point) | Verified by test (picture: Built, no dedicated test) |
+| Enabled: username, role, join date, display name, picture, bio, and three counts (483) | `MemberProfileService`, `web/src/screens/community/MemberProfilePage.tsx` | Same test plus `community.test.tsx`; picture: `M5ProfilePictureTests` | Verified by test |
 | Disabled: others see only username, optional picture, and role wherever the member is credited. Profile pages and statistics are unavailable (484) | 404 `profiles_disabled`. `web/src/components/MemberName.tsx` shows avatar and username, **with no role** | 404 is tested. Credits with profiles off are untested (M5 open point) | Partly built |
 | Never shows email, library details, API usage, rejected submissions, or hash lists (486) | `MemberProfileService` view | Same M5 test (response has no extra fields) | Verified by test |
 
@@ -849,7 +874,7 @@ Vision: [Staying signed in](../../Vision.md#staying-signed-in)
 
 | Requirement | Implementation | Case and test | Status |
 |---|---|---|---|
-| Session survives browser restarts (persistent cookie) (515) | `SessionCookies.Write` (`Expires`), refreshed in `SurfaceFilters.cs:40` | None asserts `Expires`. M6-03 is Pending with no evidence | Built, no dedicated test |
+| Session survives browser restarts (persistent cookie) (515) | `SessionCookies.Write` (`Expires`), refreshed in `SurfaceFilters.cs:40` | M6-03 e2e `session-expiry.spec.ts` (browser restart, 29 idle days, expiry after 30); `M6SecurityTests.The_session_survives_a_browser_restart_and_ends_after_30_days_without_activity` | Verified by test |
 | Expires after 30 idle days, each visit extends it, sign-out at any time (515) | `SessionService.IdleTimeout`, `TouchInterval` (5 min) | `SessionTests.Sessions_slide_with_activity_and_expire_after_30_idle_days`, `.Sign_out_ends_the_session_on_the_server`, `session-expiry.spec.ts` | Verified by test |
 | Changing or resetting a password ends the other sessions (515) | `ChangePasswordAsync` → `EndAllAsync(except current)`, `ApplyResetAsync` → `EndAllAsync(all)` | `AccountSecurityTests.Changing_the_password_needs_the_current_one_and_ends_only_the_other_sessions`. Reset: `M2RecoveryTests` | Verified by test |
 
@@ -987,8 +1012,8 @@ Vision: [Dashboards](../../Vision.md#dashboards)
 | Drafts private to the author. Submissions visible to the author and reviewers (717) | Contribution services | M1-03: `M1CatalogWorkflowTests.A_draft_stays_private…` | Verified by test |
 | Empty share: explanation, Reader guidance, **Add the first video**, another record type, invite shortcut for Administrators, empty lists and zero totals hidden (719) | `HomePage.tsx` (`EmptyShareWelcome`), `CommunityStatistics.tsx` | `home.test.tsx` (3 empty-share tests), `statistics.test.tsx` "stays hidden until the first publication", `m5-05-first-time-tasks.spec.ts` | Verified by test |
 | Onboarding checklist: optional, permanent dismissal, saved per member, steps filtered by role and settings (721–727) | `Community/OnboardingService.cs`, `web/src/screens/community/HomeCommunity.tsx`, `communityText.ts` | M5-08: `M5CommunicationTests.Onboarding_is_optional_saved_per_member…`, `community.test.tsx` "onboarding", `m5-08-communication.spec.ts` | Verified by test |
-| Each item links to a screen or instructions (721) | `communityText.ts` (`/account`, `/help`, `/help/connect-pacanido`, `/add`) | Untested (M5 open point) | Built, no dedicated test |
-| Dismissing never waives mandatory 2FA or required acknowledgments. Using the web app needs no key (729) | Enforcement is independent (`TwoFactorEnrollmentCheck`, ack checks) | The acknowledgment part is in the M5 onboarding test. The 2FA part is untested (M5 open point) | Verified by test (acknowledgment); the 2FA part: Built, no dedicated test |
+| Each item links to a screen or instructions (721) | `communityText.ts` (`/account`, `/help`, `/help/connect-pacanido`, `/add`) | `community.test.tsx` "links each open step to the place where the member completes it" | Verified by test |
+| Dismissing never waives mandatory 2FA or required acknowledgments. Using the web app needs no key (729) | Enforcement is independent (`TwoFactorEnrollmentCheck`, ack checks) | The M5 onboarding test in `M5CommunicationTests` (acknowledgments and mandatory 2FA) | Verified by test |
 | Admin dashboard (Administrators only): 7/30/365-day charts of growth, registrations, active members, API requests, hashes checked, hit rate. Also backlog, database and image storage, health, background tasks (731) | `Statistics/AdminDashboard.cs` (`Ranges = [7,30,365]`), `web/src/screens/admin/dashboard/*` (`TrendChart.tsx`) | M5-09: `M5StatisticsTests.Only_Administrators_read_the_dashboard…`, `.Charts_cover_7_30_and_365_days…`, `.The_dashboard_reports_backlog_storage_health…`, `statistics.test.tsx`, `m5-dashboards.spec.ts` | Verified by test |
 | A batch is one request, each item one check. Hit rate is matches ÷ (matches + misses), failures excluded. Only aggregates, no hashes (733) | `Statistics/UsageCounters.cs` (`api_usage_totals_daily`) | `M5StatisticsTests.One_batch_of_80_matches_and_20_misses…`, `statistics.test.tsx` "computes the hit rate…", M1-08 `M1PrivacyTests` | Verified by test |
 
@@ -1232,7 +1257,7 @@ Vision: [Operating a public share](../../Vision.md#operating-a-public-share)
 | Domain root only. Path prefix unsupported (987) | `MetashareOptions` site-root check | `OptionsAndThrottleTests.Rejects_public_urls_that_are_not_a_site_root` | Verified by test |
 | Invitation links, redirects and API base URL use the public HTTPS address. The guide explains how to verify them (989) | `MetashareOptions.PublicUrl/ApiBaseUrl`; guide `verify-urls` | ops `guide` (`verify-urls`, both modes); `OptionsAndThrottleTests.Public_url_defines_the_api_base…` | Verified by test |
 | Concurrency: one lock winner, all locks or none, no double publication by moderator and timer, one consistent match under concurrent hashes, using DB constraints and transactions (991) | `Contributions`, `Catalog/PublicationService.cs`, unique constraints | M2-10 `M2LockTests.Racing_proposals_over_overlapping_records…`; M2-13 `M2ReviewDecisionTests`; `ConcurrencyTests.Simultaneous_approvals_publish_exactly_once`, `Simultaneous_additions_of_one_hash_leave_exactly_one_association` | Verified by test |
-| Design for 10,000 members. Validate capacity nightly with 100,000 videos, 100 active sessions, parallel batch lookups, sign-ins, searches, submissions and reviews. Record latency, errors, storage, concurrency, hardware. Report capacity separately (991) | none on this branch (`PLANNED_SUITES=(load)`) | M6-08 Pending | Not built (in progress on another branch) |
+| Design for 10,000 members. Validate capacity nightly with 100,000 videos, 100 active sessions, parallel batch lookups, sign-ins, searches, submissions and reviews. Record latency, errors, storage, concurrency, hardware. Report capacity separately (991) | `tests/Metashare.Extended.Tests/Load` (`M6LoadTests`, `CatalogGenerator`), `METASHARE_DATABASE_MAX_CONNECTIONS` (decision 0031) | M6-08 `M6LoadTests` in the `load` suite and the nightly matrix; report in [M6.md](M6.md#m6-08) | Verified by test (one development machine; 10,000 members not simulated; open observation on connections above the pool limit) |
 | Protect first-admin setup. Invitations expire and are single-use (995) | `SetupModule.cs` (`SetupPerAddress`), `Features/Invitations` | M1-07 throttle test; M1-02 `Concurrent_redemption_of_one_invitation_registers_one_account`; M2-01 (7-day expiry) | Verified by test |
 | Bundled blocklist with no external call. Long passphrases and password managers work. Salted adaptive hash (996) | `Core/Accounts/PasswordPolicy.cs` + embedded `common-passwords.txt`; `Members/MemberPasswords.cs` (PBKDF2-SHA512) | `AccountRulesTests.Rejects_weak_passwords`, `Accepts_long_unusual_passwords`, `Embedded_blocklist_is_loaded`; `MemberPasswordsTests.Hashes_use_pbkdf2_sha512_with_at_least_210000_iterations_and_a_salt` | Verified by test ("no outbound request" asserted only by in-memory design; an offline ops test is on the other branch) |
 | The server enforces the 2FA policy (996) | `Features/Account/TwoFactorService.cs`, `Access/MemberAccessGate.cs` | M2-02 `M2TwoFactorTests` | Verified by test |
@@ -1242,9 +1267,9 @@ Vision: [Operating a public share](../../Vision.md#operating-a-public-share)
 | Protect browser sessions against forgery (997) | `Access/SurfaceFilters.cs` (`X-Metashare-CSRF`), `SessionCookies.cs` (`SameSite=Lax`, `__Host-`) | `SessionTests.Unsafe_web_requests_need_the_forgery_token`, `Session_cookie_is_host_only_http_only_and_secure` | Verified by test |
 | Enforce permissions on the server (997) | `Access/MemberAccessGate.cs`, per-feature checks | M1-06, M4-02, M3-15 `M3ContentRestrictionSweepTests`, M3-19 etc. No sweep over all routes yet (M6-03 pending) | Verified by test (per feature; full route sweep on another branch) |
 | Client address only from the configured proxy. Other forwarded headers ignored. Guide explains both modes. Bundled Caddy writes no access log (998) | `Hosting/MetashareHost.cs` (`KnownProxies` cleared, `ForwardLimit=1`), `METASHARE_TRUSTED_PROXIES` in both compose files, `deploy/Caddyfile` (no `log`) | ops `caddy.sh` (forged XFF → 31st attempt 429; "Caddy writes no access log by default"), `proxy.sh` (untrusted and trusted sender); `OptionsAndThrottleTests.Parses_trusted_proxies_and_networks` | Verified by test |
-| Throttle unusually rapid web writes, lookups and uploads per member, separate from the daily allowance. A throttled lookup is a temporary failure, never an unknown hash (999) | none on this branch | M6-03 Pending | Not built (in progress on another branch) |
+| Throttle unusually rapid web writes, lookups and uploads per member, separate from the daily allowance. A throttled lookup is a temporary failure, never an unknown hash (999) | `Features/Access/MemberActionThrottle.cs` (decision 0031) | M6-03 `M6SecurityTests.Rapid_web_writes_are_throttled_per_member…`, `Rapid_uploads_are_throttled_per_member…`, `A_throttled_web_lookup_is_a_temporary_failure_never_an_unknown_hash…` | Verified by test (merged from the security and load strand) |
 | Only verifiers are stored for API keys, recovery codes and backup codes (1000) | `Features/ApiKeys`, `Account/AccountCodeStore.cs` | M1-08 `M1CredentialPrivacyTests.Passwords_recovery_codes_tokens_sessions_and_api_keys_leave_no_trace…` | Verified by test |
-| Throttle recovery attempts (1000) | `Account/PasswordRecoveryService.cs` (RecoveryPerAddress/PerUsername, EmailRequestsPer…), `TwoFactorService` codes | 2FA codes: `AccountSecurityTests.A_member_disables_2FA_only_where_the_policy_allows_and_wrong_codes_are_throttled`. Password recovery: no test | Built, no dedicated test (password-recovery part) |
+| Throttle recovery attempts (1000) | `Account/PasswordRecoveryService.cs` (RecoveryPerAddress/PerUsername, EmailRequestsPer…), `TwoFactorService` codes | `M6SecurityTests.Password_recovery_attempts_are_throttled_per_address_and_per_username`; 2FA codes: `AccountSecurityTests.A_member_disables_2FA_only_where_the_policy_allows_and_wrong_codes_are_throttled`. Email request limits: no test | Verified by test (email request limits: Built, no dedicated test) |
 | A used code is invalidated atomically (1000) | `AccountCodeStore` | M2-03 `M2RecoveryTests.Personal_recovery_codes_work_once_even_concurrently…` | Verified by test |
 | Secrets stay out of URLs and logs (1000) | `RequestLogging.cs` (route template only), invitation token in `#` fragment | M1-08 privacy tests; ops `guide` (link printed without token) | Verified by test |
 | Disabling an account ends its sessions and blocks its keys (1000) | `Features/Members` suspension | M2-06 `M2SuspensionTests` | Verified by test |
