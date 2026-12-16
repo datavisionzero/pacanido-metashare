@@ -219,6 +219,75 @@
       }
     },
     {
+      "name": "A hash that belongs to another video is flagged for reviewers",
+      "operationId": "addVersion",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/videos/exvideo000000001/versions",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000a8"
+        },
+        "body": {
+          "oshash": "1122334455667788"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9990",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "hash_conflict",
+          "message": "This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.",
+          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "details": {
+            "videoId": "exvideo000000002",
+            "versionId": "exver00002",
+            "reportId": "7a1c3e55-0000-4000-8000-000000000003",
+            "nextStep": "report_match"
+          }
+        }
+      }
+    },
+    {
+      "name": "The claim appears among the member's reports",
+      "operationId": "getMatchReport",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/match-reports/7a1c3e55-0000-4000-8000-000000000003",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9989",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "id": "7a1c3e55-0000-4000-8000-000000000003",
+          "videoId": "exvideo000000002",
+          "versionId": "exver00002",
+          "oshash": "1122334455667788",
+          "kind": "claim",
+          "suggestedVideoId": "exvideo000000001",
+          "status": "open",
+          "createdAt": "2026-12-15T14:20:00Z",
+          "updatedAt": "2026-12-15T14:20:00Z",
+          "decidedAt": null,
+          "videoTitle": "Harbor at dusk",
+          "versionLabel": "720p",
+          "noLongerPublished": false
+        }
+      }
+    },
+    {
       "name": "Report an incorrect match",
       "operationId": "reportMatch",
       "request": {

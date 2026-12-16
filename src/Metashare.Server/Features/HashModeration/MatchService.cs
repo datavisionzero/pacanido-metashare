@@ -6,7 +6,6 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Catalog;
-using Metashare.Server.Features.Members;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.HashModeration;
@@ -29,7 +28,9 @@ public sealed record ReportMatchRequest(string? Explanation, string? SuggestedVi
 public sealed record ReportMatchResult(Guid Id, string Outcome);
 
 /// <summary>
-/// A member's own report with its outcome and the reviewer's reason, without other reporters. While the video is
+/// A member's own report or flagged claim (<c>kind</c>; a claim has no explanation and names the video the member
+/// claimed the OSHash for as <c>suggestedVideoId</c>) with its outcome and the reviewer's reason, without other
+/// reporters. While the video is
 /// published, <c>videoTitle</c> and <c>versionLabel</c> name what was reported. Once the video left publication
 /// (archived or deleted), <c>noLongerPublished</c> is true and neither is given: the member learns no archive details.
 /// </summary>
@@ -38,7 +39,8 @@ public sealed record OwnReportView(
     string VideoId,
     string VersionId,
     string Oshash,
-    string Explanation,
+    string Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Explanation,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedVideoId,
     string Status,
     DateTimeOffset CreatedAt,
@@ -62,7 +64,7 @@ public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
 /// explanation and suggestion. Pending reports change neither availability nor confidence.
 /// </summary>
 public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck,
-    ContentReports.ContentRestrictions restrictions, Notifications.INotifier notifier)
+    ContentReports.ContentRestrictions restrictions, ConflictClaims claims)
 {
     public const string OwnMatch = "own_match";
     public const string MatchNotFound = "match_not_found";
@@ -148,24 +150,14 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             INSERT INTO hash_reports (id, association_id, reporter_id, explanation, suggested_video_id, status, created_at, updated_at)
             VALUES (@id, @association, @reporter, @explanation, @suggestion, 'open', @now, @now)
             ON CONFLICT (association_id, reporter_id) WHERE status = 'open' AND reporter_id IS NOT NULL
-            DO UPDATE SET explanation = excluded.explanation, suggested_video_id = excluded.suggested_video_id, updated_at = excluded.updated_at
+            DO UPDATE SET kind = 'report', explanation = excluded.explanation, suggested_video_id = excluded.suggested_video_id, updated_at = excluded.updated_at
             RETURNING id, (xmax = 0) AS inserted
             """, r => (Id: r.GetGuid(0), Inserted: r.GetBoolean(1)), cancellationToken,
             RawSql.Param("id", id), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
             RawSql.Param("explanation", explanation), RawSql.Param("suggestion", NpgsqlTypes.NpgsqlDbType.Text, suggestion), RawSql.Param("now", now));
         if (firstForMatch)
         {
-            // Moderators and Administrators learn of a newly reported conflict once per match, by its ID only: the
-            // notice carries no OSHash and no explanation.
-            foreach (var handler in await db.Set<MemberEntity>().AsNoTracking()
-                .Where(m => m.Status == MemberStatus.Active && (m.Role == Role.Moderator || m.Role == Role.Administrator) && m.Id != actor.MemberId
-                    && (m.SuspendedAt == null || (m.SuspendedUntil != null && m.SuspendedUntil <= now)))
-                .OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(cancellationToken))
-            {
-                notifier.Notify(handler, Notifications.NotificationKinds.ReviewHashReport, Notifications.NotificationSubjects.HashReview,
-                    association.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            await db.SaveChangesAsync(cancellationToken);
+            await claims.NotifyReviewersAsync(association.Id, actor.MemberId, now, cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
         return new ReportMatchResult(rows[0].Id, rows[0].Inserted ? "created" : "updated");
@@ -194,7 +186,7 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         {
             var published = videos.TryGetValue(x.a.VideoId, out var title);
             return new OwnReportView(
-                x.r.Id, x.a.VideoId, x.a.VersionId, x.a.Hash, x.r.Explanation, x.r.SuggestedVideoId, x.r.Status, x.r.CreatedAt, x.r.UpdatedAt, x.r.DecidedAt, x.r.DecisionReason,
+                x.r.Id, x.a.VideoId, x.a.VersionId, x.a.Hash, x.r.Kind, x.r.Explanation, x.r.SuggestedVideoId, x.r.Status, x.r.CreatedAt, x.r.UpdatedAt, x.r.DecidedAt, x.r.DecisionReason,
                 published ? title : null,
                 published ? labels.GetValueOrDefault((x.a.VideoId, x.a.VersionId)) : null,
                 !published);

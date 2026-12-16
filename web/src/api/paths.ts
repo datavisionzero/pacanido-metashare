@@ -37,6 +37,9 @@ export const paths = {
   reviewMatchReport: (associationId: number) => `${web}/review/match-reports/${associationId}`,
   reviewMatchReportDecide: (associationId: number) =>
     `${web}/review/match-reports/${associationId}/decide`,
+  reviewMatchReportHistory: (associationId: number) =>
+    `${web}/review/match-reports/${associationId}/history`,
+  reviewHashHistory: `${web}/review/hash-history`,
   reviewHashBlocks: `${web}/review/hash-blocks`,
   reviewHashBlockLift: (id: number) => `${web}/review/hash-blocks/${id}/lift`,
   reviewHashContributions: (username: string) =>

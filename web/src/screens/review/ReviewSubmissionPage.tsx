@@ -24,6 +24,7 @@ import { recordPath, reviewPath, typeLabel } from '../../lib/records';
 import { SUBMISSION_STATUS } from '../contributions/submissionStatus';
 import { CommentThread } from '../contributions/CommentThread';
 import { ProposalComparison } from '../contributions/comparison';
+import { SharedRecordUsage } from '../record/SharedRecordUsage';
 import { comparisonNames } from '../contributions/comparisonData';
 import { DuplicateReview } from '../contributions/DuplicateReview';
 import { FullRecord } from '../contributions/FullRecord';
@@ -258,7 +259,21 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
             }}
             renderExtra={(record) => {
               const item = items.find((entry) => entry.ref === record.ref);
-              return item ? <FullRecord item={item} nameOf={nameOf} /> : null;
+              const edited = edits.find((entry) => entry.ref === record.ref);
+              const target =
+                published.get(record.ref) ?? (edited && { type: edited.type, id: edited.ref });
+              return (
+                <>
+                  {target && target.type !== 'video' && (
+                    <SharedRecordUsage
+                      type={target.type}
+                      id={target.id}
+                      consequence="Approving the change applies it to all of them."
+                    />
+                  )}
+                  {item ? <FullRecord item={item} nameOf={nameOf} /> : null}
+                </>
+              );
             }}
           />
         </section>

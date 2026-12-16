@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Metashare.Server.Features.ContributionApi;
 
 /// <summary>
-/// The outcome of a successful write: its status, the receipt kept for retries (identifiers and outcomes only, never
-/// request content, images, or hashes), and the response body of the first attempt.
+/// The outcome of a successful write, or of a refusal whose effect must stay (409 <c>hash_conflict</c> of a flagged
+/// claim): its status, the receipt kept for retries (identifiers and outcomes only, never request content, images, or
+/// hashes), and the response body of the first attempt.
 /// </summary>
 public sealed record ApiWrite(int Status, JsonObject Receipt, object? Body);
 

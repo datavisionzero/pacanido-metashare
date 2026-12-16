@@ -49,7 +49,7 @@ test("M3-12 history lists revisions, and restoring an earlier title after a new 
   // Every member can read the history.
   const readerPage = await share.page(browser, "reader");
   await readerPage.goto(`/videos/${videoId}`);
-  await readerPage.getByRole("link", { name: "History" }).click();
+  await readerPage.getByRole("link", { name: "History", exact: true }).click();
   await expect(
     readerPage.getByRole("heading", {
       name: "History of “Copper Tide Remastered”",
@@ -101,7 +101,7 @@ test("M3-12 history lists revisions, and restoring an earlier title after a new 
     original,
   );
 
-  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(
     page.getByRole("listitem", { name: "Revision 3" }),
   ).toContainText("Current");

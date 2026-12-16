@@ -10,6 +10,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Search } from 'lucide-react';
 import { SearchSuggestions } from './SearchSuggestions';
 import { useSuggestionOptions, type SuggestionOption } from './useSuggestionOptions';
+import { normalizeOshash } from '../../lib/oshash';
+import { handOffHash } from '../../screens/identify/identifyHandoff';
 import './SearchBox.css';
 
 // A 16-digit hexadecimal value is almost certainly an OSHash. Lookup hashes never go into a URL
@@ -150,8 +152,19 @@ export function SearchBox() {
       )}
       {looksLikeHash && (
         <p className="search-box-hint" id="search-box-hash" role="status">
-          That looks like an OSHash. <Link to="/identify">Identify a video</Link> checks it without
-          saving it.
+          That looks like an OSHash.{' '}
+          <Link
+            to="/identify"
+            onClick={() => {
+              // The hash moves to Identify in memory and leaves the search field.
+              handOffHash(normalizeOshash(value));
+              setValue('');
+              setLooksLikeHash(false);
+            }}
+          >
+            Identify a video
+          </Link>{' '}
+          checks it without saving it.
         </p>
       )}
     </form>

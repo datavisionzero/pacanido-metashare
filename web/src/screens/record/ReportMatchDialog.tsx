@@ -12,6 +12,10 @@ interface ReportMatchDialogProps {
   videoId: string;
   title: string;
   version: FileVersion | null;
+  /** A video to suggest from the start, for example the one the member tried to add the file to. */
+  initialSuggestion?: PickedVideo;
+  /** The member just claimed this OSHash for another video; the report replaces that claim. */
+  replacesClaim?: boolean;
   onClose: () => void;
 }
 
@@ -24,12 +28,14 @@ export function ReportMatchDialog({
   videoId,
   title,
   version,
+  initialSuggestion,
+  replacesClaim = false,
   onClose,
 }: ReportMatchDialogProps) {
   const report = useReportMatch(videoId);
   const toast = useToast();
   const [explanation, setExplanation] = useState('');
-  const [suggestion, setSuggestion] = useState<PickedVideo | null>(null);
+  const [suggestion, setSuggestion] = useState<PickedVideo | null>(initialSuggestion ?? null);
   const [error, setError] = useState<string | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -68,8 +74,9 @@ export function ReportMatchDialog({
       {
         onSuccess: (result) => {
           toast.show({
-            message:
-              result.outcome === 'updated'
+            message: replacesClaim
+              ? 'Report sent. It replaces your claim, and the match stays available until a Moderator decides.'
+              : result.outcome === 'updated'
                 ? 'Your open report on this match was updated.'
                 : 'Report sent. The match stays available until a Moderator decides.',
           });

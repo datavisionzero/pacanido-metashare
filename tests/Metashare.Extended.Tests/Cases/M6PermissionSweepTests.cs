@@ -176,6 +176,8 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
         ["GET /api/web/review/match-reports/"] = Moderator,
         ["GET /api/web/review/match-reports/{associationId:long}"] = Moderator,
         ["POST /api/web/review/match-reports/{associationId:long}/decide"] = Moderator,
+        ["GET /api/web/review/match-reports/{associationId:long}/history"] = Moderator,
+        ["GET /api/web/review/hash-history"] = Moderator,
         ["GET /api/web/review/hash-blocks/"] = Moderator,
         ["POST /api/web/review/hash-blocks/{id:long}/lift"] = Moderator,
         ["GET /api/web/review/members/{username}/hash-contributions/"] = Moderator,

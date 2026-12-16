@@ -251,6 +251,42 @@ describe('review page', () => {
     expect(screen.getByRole('button', { name: 'Request changes' })).toBeInTheDocument();
   });
 
+  it('shows how many published videos use an edited shared record, with the list', async () => {
+    const calls = renderReview(
+      {
+        ...pending,
+        records: [
+          { ref: 'st-9', type: 'studio', action: 'edit', title: 'North Pier', recordId: 'st-9' },
+        ],
+        comparison: [
+          {
+            ref: 'st-9',
+            type: 'studio',
+            action: 'edit',
+            label: 'Edit',
+            title: 'North Pier',
+            changes: [
+              { field: 'name', kind: 'changed', before: 'North Pier', after: 'North Pier Films' },
+            ],
+          },
+        ],
+      },
+      {
+        'GET /api/web/catalog/videos': json(200, { items: [], total: 12, page: 1, pageSize: 25 }),
+      },
+    );
+    const usage = await screen.findByText(/Used by/);
+    expect(usage).toHaveTextContent(
+      'Used by 12 published videos. Approving the change applies it to all of them.',
+    );
+    expect(within(usage).getByRole('link', { name: 'Show the videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?studio=st-9',
+    );
+    const list = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(list?.query).get('studio')).toBe('st-9');
+  });
+
   it('shows other reviewers who are looking at the same revision', async () => {
     renderReview(pending, {
       'POST /api/web/review/submissions/sub-1/presence': json(200, [

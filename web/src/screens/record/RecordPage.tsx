@@ -238,7 +238,10 @@ function LockNotice({ record, canContribute }: { record: RecordView; canContribu
   return (
     <Notice tone="info" title="A submission is waiting for review">
       It changes this {singular}, so new edits can start once a reviewer decides it.
-      {canContribute && record.type === 'video' && ' You can still add file versions.'}
+      {record.type === 'video' &&
+        (canContribute
+          ? ' You can still add file versions, and confirm or report its matches.'
+          : ' You can still confirm or report its matches.')}
     </Notice>
   );
 }

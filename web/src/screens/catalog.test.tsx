@@ -405,6 +405,23 @@ describe('record page', () => {
     expect(screen.getByRole('button', { name: 'Add first version' })).toBeEnabled();
   });
 
+  it('keeps Confirm match and Report incorrect match available to a Reader during a lock', async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/records/v-1': json(200, record({ lock: { kind: 'open_submission' } })),
+    });
+    renderApp('/videos/v-1');
+    expect(await screen.findByText('A submission is waiting for review')).toBeInTheDocument();
+    expect(screen.getByText(/You can still confirm or report its matches\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Confirm match of/ })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'More actions for 1080p' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Report incorrect match' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Report an incorrect match' }),
+    ).toBeInTheDocument();
+  });
+
   it('lists the videos that link a studio and opens the full filtered list', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
@@ -531,16 +548,84 @@ describe('add version', () => {
     ).toBeInTheDocument();
   });
 
-  it('explains a hash conflict', async () => {
+  it('names the video that holds a claimed OSHash, links the claim, and reports the match', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/records/v-1': json(200, record({ versions: [] })),
+      'GET /api/web/records/v-9': json(
+        200,
+        record({ id: 'v-9', document: { title: 'Harbor at Dusk' } }),
+      ),
+      'POST /api/web/records/v-1/versions': json(409, {
+        code: 'hash_conflict',
+        message:
+          'This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.',
+        details: { reportId: 'r-1', videoId: 'v-9', versionId: 'fv-1', nextStep: 'report_match' },
+      }),
+      'POST /api/web/records/v-9/versions/fv-1/reports': json(200, {
+        id: 'r-1',
+        outcome: 'updated',
+      }),
+    });
+    renderApp('/videos/v-1');
+    await user.click(await screen.findByRole('button', { name: 'Add first version' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a file version' });
+    await user.type(within(dialog).getByLabelText('OSHash'), '0123456789abcdef');
+    await user.click(within(dialog).getByRole('button', { name: 'Add version' }));
+
+    const notice = await within(dialog).findByText(/It is a file version of/);
+    expect(within(notice).getByRole('link', { name: 'Harbor at Dusk' })).toHaveAttribute(
+      'href',
+      '/videos/v-9',
+    );
+    expect(notice).toHaveTextContent('reviewers were told about your claim');
+    expect(within(dialog).getByRole('link', { name: 'Follow your claim' })).toHaveAttribute(
+      'href',
+      '/contributions/match-reports/r-1',
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Report the match' }));
+    const report = await screen.findByRole('dialog', { name: 'Report an incorrect match' });
+    expect(report).toHaveTextContent('Harbor at Dusk');
+    await user.type(
+      within(report).getByLabelText('Why is this match wrong?'),
+      'This file is the Harbor Lights recording.',
+    );
+    await user.click(within(report).getByRole('button', { name: 'Send report' }));
+    // The report replaces the member's own claim, so it is not presented as an update of an earlier report.
+    expect(
+      await screen.findByText(
+        'Report sent. It replaces your claim, and the match stays available until a Moderator decides.',
+      ),
+    ).toBeVisible();
+    const sent = calls.find((call) => call.path === '/api/web/records/v-9/versions/fv-1/reports');
+    // The video the member tried to add the file to is suggested as the right one.
+    expect(sent?.body).toEqual({
+      explanation: 'This file is the Harbor Lights recording.',
+      suggestedVideoId: 'v-1',
+    });
+  });
+
+  it('keeps a hidden holder unnamed and still links the flagged claim', async () => {
     const { dialog } = await openDialog([
       409,
-      { code: 'hash_conflict', message: 'This OSHash already belongs to another video.' },
+      {
+        code: 'hash_conflict',
+        message: 'This OSHash already belongs to another video.',
+        details: { reportId: 'r-2' },
+      },
     ]);
     await userEvent.type(within(dialog).getByLabelText('OSHash'), '0123456789abcdef');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add version' }));
     expect(
-      await within(dialog).findByText('This OSHash already belongs to another video.'),
+      await within(dialog).findByText('This OSHash belongs to another video'),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Follow your claim' })).toHaveAttribute(
+      'href',
+      '/contributions/match-reports/r-2',
+    );
+    expect(within(dialog).queryByRole('button', { name: 'Report the match' })).toBeNull();
   });
 });
 

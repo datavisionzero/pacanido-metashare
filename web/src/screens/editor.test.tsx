@@ -579,6 +579,73 @@ describe('renaming a published record', () => {
   });
 });
 
+describe('shared edits', () => {
+  it('shows how many published videos use an edited studio before submission, with the list', async () => {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-3': json(200, {
+        id: 'd-3',
+        version: 1,
+        items: [
+          {
+            ref: 's-3',
+            type: 'studio',
+            action: 'edit',
+            baseRevision: 1,
+            document: { name: 'North Pier' },
+          },
+        ],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/s-3': json(200, {
+        id: 's-3',
+        type: 'studio',
+        revision: 1,
+        document: { name: 'North Pier' },
+      }),
+      'GET /api/web/catalog/videos': json(200, { items: [], total: 12, page: 1, pageSize: 25 }),
+    });
+    renderApp('/contributions/drafts/d-3');
+    const usage = await screen.findByText(/Used by/);
+    expect(usage).toHaveTextContent(
+      'Used by 12 published videos. Your change applies to all of them once it is published.',
+    );
+    expect(within(usage).getByRole('link', { name: 'Show the videos' })).toHaveAttribute(
+      'href',
+      '/browse/videos?studio=s-3',
+    );
+    const list = calls.find((call) => call.path === '/api/web/catalog/videos');
+    expect(new URLSearchParams(list?.query).get('studio')).toBe('s-3');
+  });
+
+  it('says so when no published video uses the edited record yet', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-4': json(200, {
+        id: 'd-4',
+        version: 1,
+        items: [
+          { ref: 't-4', type: 'tag', action: 'edit', baseRevision: 1, document: { name: 'Dusk' } },
+        ],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/t-4': json(200, {
+        id: 't-4',
+        type: 'tag',
+        revision: 1,
+        document: { name: 'Dusk' },
+      }),
+      'GET /api/web/catalog/videos': json(200, { items: [], total: 0, page: 1, pageSize: 25 }),
+    });
+    renderApp('/contributions/drafts/d-4');
+    expect(await screen.findByText('No published video uses this tag yet.')).toBeInTheDocument();
+  });
+});
+
 describe('record page', () => {
   it('shows studios, people by role in order, classifications, source, and alternative titles', async () => {
     const record = (id: string, type: string, document: Record<string, unknown>) =>

@@ -13,6 +13,7 @@ import type {
   DecideReportsResult,
   HashBlock,
   HashBlockList,
+  HashDecisionList,
   MemberHashContributions,
   OwnMatchReport,
   OwnMatchReportList,
@@ -53,6 +54,11 @@ export const hashApi = {
     ),
   liftHashBlock: (id: number, reason: string) =>
     apiRequest<HashBlock>('POST', paths.reviewHashBlockLift(id), { body: { reason } }),
+
+  listHashHistory: (signal?: AbortSignal) =>
+    apiRequest<HashDecisionList>('GET', paths.reviewHashHistory, { signal }),
+  getMatchHistory: (associationId: number, signal?: AbortSignal) =>
+    apiRequest<HashDecisionList>('GET', paths.reviewMatchReportHistory(associationId), { signal }),
 
   listHashContributions: (username: string, since: string | null, signal?: AbortSignal) =>
     apiRequest<MemberHashContributions>(
@@ -156,7 +162,29 @@ export function useDecideReports(associationId: number) {
       if (result.decision === 'block') {
         void queryClient.invalidateQueries({ queryKey: queryKeys.hashBlocks });
       }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.hashHistory });
     },
+  });
+}
+
+// ---- History of hash decisions ----
+
+/** Every recent decision on OSHash matches, newest first. */
+export function useHashHistory() {
+  return useQuery({
+    queryKey: queryKeys.hashHistory,
+    queryFn: ({ signal }) => hashApi.listHashHistory(signal),
+    staleTime: 0,
+  });
+}
+
+/** The decisions on the OSHash of one association, for its decision screen. */
+export function useMatchHistory(associationId: number) {
+  return useQuery({
+    queryKey: queryKeys.matchHistory(associationId),
+    queryFn: ({ signal }) => hashApi.getMatchHistory(associationId, signal),
+    staleTime: 0,
+    enabled: Number.isSafeInteger(associationId) && associationId > 0,
   });
 }
 
@@ -178,6 +206,7 @@ export function useLiftHashBlock() {
       hashApi.liftHashBlock(id, reason),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.hashBlocks });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.hashHistory });
     },
   });
 }
