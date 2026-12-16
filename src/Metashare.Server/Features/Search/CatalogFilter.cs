@@ -17,7 +17,8 @@ public sealed record CustomCondition(string Field, FieldKind Kind, long? Minimum
 /// hold. Facets (<c>studio</c>, <c>person</c>, <c>category</c>, <c>genre</c>, <c>tag</c>, <c>source</c>) take comma-separated
 /// record IDs with <c>{facet}Mode=all|any</c> and exclusions in <c>{facet}Not</c>. <c>categoryChildren=true</c> lets a
 /// selected or excluded category also match the published categories below it (vision: category searches can include
-/// children).
+/// children). <c>personStudios=true</c> lets a selected or excluded person also match videos that link a published studio
+/// the person owns, so a list can show every video a change to the person reaches (vision: shared edits).
 /// </summary>
 public sealed partial class CatalogFilter
 {
@@ -53,6 +54,9 @@ public sealed partial class CatalogFilter
 
     /// <summary>Whether a category condition also matches the published child categories of the chosen categories.</summary>
     public bool CategoryChildren { get; private init; }
+
+    /// <summary>Whether a person condition also matches videos that link a published studio the chosen person owns.</summary>
+    public bool PersonStudios { get; private init; }
 
     public DateOnly? ReleasedFrom { get; private init; }
 
@@ -100,6 +104,7 @@ public sealed partial class CatalogFilter
         var custom = new List<CustomCondition>();
         string? personRole = null;
         var categoryChildren = false;
+        var personStudios = false;
         DateOnly? from = null, to = null;
         int? durationMin = null, durationMax = null;
         bool? artwork = null, versions = null;
@@ -153,6 +158,15 @@ public sealed partial class CatalogFilter
                 case "categoryChildren":
                     RequireVideo(video, name);
                     categoryChildren = value switch
+                    {
+                        "true" => true,
+                        "false" => false,
+                        _ => throw Invalid(name, "Use true or false."),
+                    };
+                    break;
+                case "personStudios":
+                    RequireVideo(video, name);
+                    personStudios = value switch
                     {
                         "true" => true,
                         "false" => false,
@@ -252,6 +266,15 @@ public sealed partial class CatalogFilter
         {
             throw Invalid("categoryChildren", "Choose at least one category whose child categories should count.");
         }
+        if (personStudios && !facets.ContainsKey("person"))
+        {
+            throw Invalid("personStudios", "Choose at least one person whose studios should count.");
+        }
+        if (personStudios && personRole is not null)
+        {
+            // A studio link has no credit role, so a role and owned studios cannot hold together.
+            throw Invalid("personStudios", "Choose either a credit role or the studios a person owns.");
+        }
         if (from is not null && to is not null && from > to)
         {
             throw Invalid("releasedTo", "The end of the date range is before its start.");
@@ -268,6 +291,7 @@ public sealed partial class CatalogFilter
             FacetFilters = facets,
             PersonRole = personRole,
             CategoryChildren = categoryChildren,
+            PersonStudios = personStudios,
             ReleasedFrom = from,
             ReleasedTo = to,
             ResolutionFilter = [.. resolutions.Distinct(StringComparer.Ordinal).OrderBy(r => Resolutions.ToList().IndexOf(r))],
@@ -315,6 +339,10 @@ public sealed partial class CatalogFilter
         if (CategoryChildren)
         {
             result["categoryChildren"] = "true";
+        }
+        if (PersonStudios)
+        {
+            result["personStudios"] = "true";
         }
         if (ReleasedFrom is { } from)
         {

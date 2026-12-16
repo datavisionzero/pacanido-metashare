@@ -162,6 +162,7 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
 
         // Moderators: review, moderation, the archive, restoration, and merges.
         ["GET /api/web/review/preferences"] = Moderator,
+        ["GET /api/web/review/records/{id}/reach"] = Moderator,
         ["PUT /api/web/review/preferences"] = Moderator,
         ["GET /api/web/review/submissions/"] = Moderator,
         ["GET /api/web/review/submissions/{id:guid}"] = Moderator,

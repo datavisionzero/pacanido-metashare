@@ -22,6 +22,8 @@ export const paths = {
   catalog: (collection: string) => `${web}/catalog/${encodeURIComponent(collection)}`,
   record: (id: string) => `${web}/records/${encodeURIComponent(id)}`,
   recordSearch: `${web}/records/search`,
+  /** The full reach of a shared record, for reviewers. */
+  recordReach: (id: string) => `${web}/review/records/${encodeURIComponent(id)}/reach`,
   /** Identify a video: the OSHash goes in the body, never into this path. */
   identify: `${web}/identify`,
   recordVersions: (id: string) => `${web}/records/${encodeURIComponent(id)}/versions`,

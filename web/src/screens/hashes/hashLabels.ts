@@ -1,9 +1,5 @@
 import type { BadgeTone } from '../../components';
-import type {
-  HashDecisionKind,
-  MatchReportStatus,
-  ReportDecisionKind,
-} from '../../api';
+import type { HashDecisionKind, MatchReportStatus, ReportDecisionKind } from '../../api';
 
 // Labels and consequence texts of OSHash moderation, shared by the review screens and the member's own reports.
 

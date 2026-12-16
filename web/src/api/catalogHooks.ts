@@ -34,6 +34,16 @@ export function useVideoList(query: CatalogQuery, enabled = true) {
   });
 }
 
+/** The full reach of a shared record with the part members cannot see. Reviewers only. */
+export function useRecordReach(id: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.recordReach(id),
+    queryFn: ({ signal }) => api.getRecordReach(id, signal),
+    staleTime: 0,
+    enabled,
+  });
+}
+
 /** One page of people, studios, or a classification type. */
 export function useNamedList(
   collection: Exclude<CatalogCollection, 'videos'>,

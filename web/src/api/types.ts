@@ -263,6 +263,19 @@ export interface CatalogQuery {
   filters?: Readonly<Record<string, string>>;
 }
 
+/**
+ * How far a change to a shared record reaches, for reviewers: every published video whose complete response includes
+ * it, how many the catalog list shows members, and how many it leaves out because members cannot see them.
+ */
+export interface SharedRecordReach {
+  id: string;
+  type: RecordType;
+  videos: number;
+  listed: number;
+  notListed: number;
+  filters: Record<string, string>;
+}
+
 export interface CatalogPage<T> {
   items: T[];
   total: number;
