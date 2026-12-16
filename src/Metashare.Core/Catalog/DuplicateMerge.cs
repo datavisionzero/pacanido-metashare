@@ -51,7 +51,8 @@ public sealed record DuplicateMergeChoices(
 /// <summary>
 /// One field of the merge preview: both values, the status, the merged result, and the choice that produced it.
 /// <c>choiceRequired</c> marks a conflict without a choice. For a collection <c>added</c> lists the items the retired
-/// record contributes, <c>dropped</c> the links to either merged record itself (they would point to the survivor), and
+/// record contributes, <c>dropped</c> the links to either merged record itself (they would point to the survivor, so the
+/// merge is refused while they exist), and
 /// <c>maxItems</c> and <c>keepRequired</c> report a combined list over its limit.
 /// </summary>
 public sealed record DuplicateMergeField(
@@ -82,7 +83,8 @@ public sealed record DuplicateMergePlan(JsonObject Merged, IReadOnlyList<Duplica
 /// survivor's empty value, different values need an explicit choice, and collections (alternative names, studios,
 /// categories, genres, tags, and credits) combine the distinct items of both records without duplicating identical
 /// items, so overlapping credit roles of one person appear once and distinct roles stay. A link from either record to
-/// the other, or to itself, would become a self-link of the survivor and is dropped. A combined list over its limit
+/// the other, or to itself, would become a self-link of the survivor: it is left out of the result and listed as
+/// dropped, and the merge service refuses such a merge (vision 96), so it is never applied. A combined list over its limit
 /// requires the reviewer to choose the items to keep; nothing is discarded silently. Pure and deterministic, so the
 /// preview and the commit compute the same result.
 /// </summary>

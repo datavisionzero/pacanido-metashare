@@ -11,6 +11,7 @@ namespace Metashare.Extended.Tests.Cases;
 /// disk; a 21st image is refused through the Contribution API as in the web app; and a published image stays
 /// deliverable while a proposed replacement waits for review, is rejected, or is withdrawn.
 /// </summary>
+[Collection(NoDiskWritesCollection.Name)]
 public sealed class ClosureImageUploadPathTests(PostgresFixture postgres, ObjectStorageFixture storage)
 {
     [Fact]
@@ -48,7 +49,10 @@ public sealed class ClosureImageUploadPathTests(PostgresFixture postgres, Object
         var failed = await carla.FailUploadAsync(broken, HttpStatusCode.UnprocessableEntity);
         Assert.Contains(failed.Code, new[] { "image_processing_failed", "unsupported_image_type" });
 
-        await watch.AssertNoneContainAsync(apiUpload, apiDelivered, picture, pictureDelivered, logo, logoDelivered, broken);
+        Assert.NotEmpty(apiDelivered);
+        Assert.NotEmpty(pictureDelivered);
+        Assert.NotEmpty(logoDelivered);
+        await watch.AssertNothingWrittenAsync();
     }
 
     [Fact]

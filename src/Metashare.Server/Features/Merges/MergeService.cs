@@ -132,6 +132,8 @@ public sealed class MergeService(
     public const string ChoicesRequired = "merge_choices_required";
     public const string TypeMismatch = "type_mismatch";
     public const string VersionLimit = "version_limit_reached";
+    /// <summary>A warning: an incoming record links to both merged records in one list, and the two links become one.</summary>
+    public const string LinksCombined = "links_combined";
     /// <summary>The audit action of a merge: it is a direct moderation action.</summary>
     public const string AuditAction = Archive.ModerationActions.MergeDuplicates;
 
@@ -239,21 +241,46 @@ public sealed class MergeService(
         var errors = new List<PreviewIssue>();
         var warnings = new List<PreviewIssue>();
 
-        // A merge respects existing record locks: an open submission that changes either record blocks it.
-        var locked = await db.Set<RecordLockEntity>().AsNoTracking()
-            .Where(l => l.RecordId == survivorId || l.RecordId == retiredId).Select(l => l.RecordId).ToListAsync(cancellationToken);
+        // A merge respects existing record locks (vision 701): an open submission that changes either record, or a
+        // record whose links the merge would rewrite, blocks it until that submission is decided. The record rows are
+        // locked FOR UPDATE above, so no submission can take a lock on them until this transaction ends.
+        var locked = (await db.Set<RecordLockEntity>().AsNoTracking()
+            .Where(l => l.RecordId == survivorId || l.RecordId == retiredId || incoming.Contains(l.RecordId)).Select(l => l.RecordId).ToListAsync(cancellationToken))
+            .Order(StringComparer.Ordinal).ToList();
         if (locked.Count > 0)
         {
             if (commit)
             {
-                throw RecordLockService.Locked([.. locked.Order(StringComparer.Ordinal)]);
+                throw RecordLockService.Locked([.. locked]);
             }
-            errors.AddRange(locked.Select(id => new PreviewIssue(ProposalEvaluator.RecordLocked,
-                "An open submission is changing this record. Merge it after that submission is decided.", id)));
+            var lockedLabels = (await db.Set<RecordEntity>().AsNoTracking().Where(r => locked.Contains(r.Id)).Select(r => new { r.Id, r.Type, r.Document }).ToListAsync(cancellationToken))
+                .ToDictionary(r => r.Id, r => Text(JsonNode.Parse(r.Document)![RecordTypes.Parse(r.Type).PrimaryField()]), StringComparer.Ordinal);
+            var retiredName = lockedLabels.GetValueOrDefault(retiredId) ?? Text(JsonNode.Parse(retired.Document)![type.PrimaryField()]);
+            errors.AddRange(locked.Select(id => new PreviewIssue(ProposalEvaluator.RecordLocked, id == survivorId || id == retiredId
+                ? "An open submission is changing this record. Merge it after that submission is decided."
+                : $"An open submission is changing {lockedLabels.GetValueOrDefault(id, id)} ({id}), which links to {retiredName} ({retiredId}). The merge would rewrite that link, so merge after that submission is decided.", id)));
         }
 
         var survivorDocument = JsonNode.Parse(survivor.Document)!.AsObject();
         var retiredDocument = JsonNode.Parse(retired.Document)!.AsObject();
+        var survivorLabel = Text(survivorDocument[type.PrimaryField()]);
+        var retiredLabel = Text(retiredDocument[type.PrimaryField()]);
+
+        // A link between the two records would become a self-link of the survivor (vision 96): the merge is refused,
+        // never applied without that link, so every relationship either transfers or nothing changes.
+        var selfLinks = SelfLinks(type, (survivorId, survivorLabel, survivorDocument), (retiredId, retiredLabel, retiredDocument));
+        if (selfLinks.Count > 0)
+        {
+            if (commit)
+            {
+                var first = selfLinks[0];
+                throw new MetashareException(ErrorKind.Conflict, ReferenceRules.SelfLink, first.Message)
+                {
+                    Details = new Dictionary<string, object?> { ["recordId"] = first.Ref, ["field"] = first.Field },
+                };
+            }
+            errors.AddRange(selfLinks);
+        }
         // Two uses of one stored file are one picture: the gallery lists it once, and the same cover is no conflict.
         var uses = ImageIds.Of(type, survivorDocument).Concat(ImageIds.Of(type, retiredDocument)).Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToArray();
         var imageFiles = uses.Length == 0
@@ -299,16 +326,37 @@ public sealed class MergeService(
         {
             items.Add(new ProposalItem(survivorId, type, ProposalAction.Edit, survivor.Revision, plan.Merged));
         }
-        foreach (var record in incomingRecords.Where(r => r.State == RecordStates.Published).OrderBy(r => r.Id, StringComparer.Ordinal))
+        var incomingLabels = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var record in incomingRecords.OrderBy(r => r.Id, StringComparer.Ordinal))
         {
             var recordType = RecordTypes.Parse(record.Type);
-            items.Add(new ProposalItem(record.Id, recordType, ProposalAction.Edit, record.Revision, Repoint(recordType, record.Document, map)));
+            var document = JsonNode.Parse(record.Document)!.AsObject();
+            var label = Text(document[recordType.PrimaryField()]);
+            incomingLabels[record.Id] = label;
+            warnings.AddRange(CombinedLinks(recordType, record.Id, label, document, map, survivorLabel));
+            if (record.State == RecordStates.Published)
+            {
+                items.Add(new ProposalItem(record.Id, recordType, ProposalAction.Edit, record.Revision, Repoint(recordType, record.Document, map)));
+            }
         }
         EvaluatedProposal? evaluation = null;
         if (items.Count > 0)
         {
             evaluation = await evaluator.EvaluateAsync(items, ProposalOutcomes.PublishNow, new EvaluationOptions(MergeRewrite: true), cancellationToken);
-            errors.AddRange(evaluation.Errors);
+            // The evaluator judges the documents the merge would publish; the preview says which change of the merge
+            // causes each refusal. A lock is reported once, above.
+            foreach (var issue in evaluation.Errors)
+            {
+                if (issue.Code == ProposalEvaluator.RecordLocked && issue.Ref is not null && locked.Contains(issue.Ref))
+                {
+                    continue;
+                }
+                errors.Add(issue.Ref == survivorId
+                    ? issue with { Message = $"After the merge, {survivorLabel} would be refused: {issue.Message}" }
+                    : issue.Ref is not null && incomingLabels.TryGetValue(issue.Ref, out var label)
+                        ? issue with { Message = $"After the merge, {label} would link to {survivorLabel} in place of {retiredLabel} and would be refused: {issue.Message}" }
+                        : issue);
+            }
             warnings.AddRange(evaluation.Warnings.Where(w => w.Code != ProposalEvaluator.ReferenceMerged));
         }
 
@@ -493,6 +541,54 @@ public sealed class MergeService(
             WHERE s.status = 'pending' AND sr.proposal @> @pattern::jsonb
             ORDER BY s.id
             """, r => r.GetGuid(0), cancellationToken, RawSql.Param("pattern", pattern))];
+    }
+
+    /// <summary>
+    /// The links from either merged record to the other through a field that targets their own type (a category's
+    /// parent). Merged into one record, each would link to itself.
+    /// </summary>
+    private static List<PreviewIssue> SelfLinks(RecordType type, (string Id, string Label, JsonObject Document) survivor, (string Id, string Label, JsonObject Document) retired)
+    {
+        var issues = new List<PreviewIssue>();
+        foreach (var spec in RecordFields.For(type).Where(f => f.IsReference && f.Target == type))
+        {
+            foreach (var (holder, target) in new[] { (survivor, retired), (retired, survivor) })
+            {
+                if (LinkTargets(spec, holder.Document[spec.Name]).Contains(target.Id))
+                {
+                    var role = spec.Name == "parentId" ? "parent category" : $"link in {spec.Name}";
+                    issues.Add(new PreviewIssue(ReferenceRules.SelfLink,
+                        $"{holder.Label} has {target.Label} as its {role}. As one record it would link to itself, so the merge is refused. Remove that link from {holder.Label} first, then compare the records again.",
+                        holder.Id, spec.Name));
+                }
+            }
+        }
+        return issues;
+    }
+
+    private static IEnumerable<string> LinkTargets(FieldSpec spec, JsonNode? value) => value switch
+    {
+        JsonValue single when single.TryGetValue<string>(out var id) => [id],
+        JsonArray list => list.Select(n => spec.Kind == FieldKind.Credits ? Text(n?["personId"]) : Text(n)).Where(id => id.Length > 0),
+        _ => [],
+    };
+
+    /// <summary>
+    /// Warnings for an incoming record that links to both merged records in one list: after the merge the two links
+    /// are one link to the survivor (vision 707: without duplicating identical links). Distinct credit roles stay.
+    /// </summary>
+    private static IEnumerable<PreviewIssue> CombinedLinks(RecordType type, string id, string label, JsonObject document, IReadOnlyDictionary<string, string> map, string survivorLabel)
+    {
+        var rewritten = RecordLinks.Rewrite(type, document, map);
+        var combined = RecordLinks.Deduplicate(type, rewritten);
+        foreach (var spec in RecordFields.For(type).Where(f => f.Kind is FieldKind.ReferenceList or FieldKind.Credits))
+        {
+            if ((rewritten[spec.Name] as JsonArray)?.Count > (combined[spec.Name] as JsonArray)?.Count)
+            {
+                yield return new PreviewIssue(LinksCombined,
+                    $"{label} links to both records in {spec.Name}. After the merge it keeps one link to {survivorLabel} for each distinct entry.", id, spec.Name);
+            }
+        }
     }
 
     private static JsonObject Repoint(RecordType type, string document, IReadOnlyDictionary<string, string> map) =>

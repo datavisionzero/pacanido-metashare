@@ -39,7 +39,7 @@
   border-bottom: 1px solid var(--color-border);
   background: var(--color-nav);
   color: var(--color-text);
-  font-size: 19px;
+  font-size: var(--font-size-section);
   font-weight: 680;
   letter-spacing: -0.03em;
   text-decoration: none;
@@ -80,7 +80,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--color-text);
-  font-size: 16px;
+  font-size: var(--font-size-base);
   font-weight: 680;
   letter-spacing: -0.03em;
   text-decoration: none;
@@ -105,9 +105,9 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #4a3f5c;
-  color: #e6dcff;
-  font-size: 12px;
+  background: var(--color-avatar);
+  color: var(--color-on-avatar);
+  font-size: var(--font-size-caption);
   font-weight: 680;
   letter-spacing: 0.02em;
 }
@@ -216,7 +216,7 @@
     padding-inline: 10px;
   }
   .shell-compact-brand {
-    font-size: 14px;
+    font-size: var(--font-size-small);
   }
 }
 

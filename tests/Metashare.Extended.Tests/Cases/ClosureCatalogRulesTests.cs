@@ -65,22 +65,32 @@ public sealed class ClosureCatalogRulesTests(PostgresFixture postgres)
         var oversized = await world.Carla.PreviewAsync(await world.Carla.CreateDraftAsync(ArchiveScenario.Reactivate(videoId, "video", revision,
             versions: new[] { new { oshash = HashScenario.Hash(100) }, new { oshash = HashScenario.Hash(101) } })));
         var limit = Assert.Single(oversized.Errors, e => e.Code == "version_limit_reached");
-        Assert.Equal(videoId, limit.Ref);
+        Assert.Equal((videoId, "versions"), (limit.Ref, limit.Field));
+        Assert.Equal($"Tide tables ({videoId}) would have 101 file versions. A video can have at most 100, so nothing was changed.", limit.Message);
         Assert.Null(oversized.PreviewToken);
 
-        // The moderator's direct reactivation is refused the same way and leaves the video archived and unchanged.
-        using (var direct = await world.Admin.TryReactivateAsync(videoId, versions: new[] { new { oshash = HashScenario.Hash(100) }, new { oshash = HashScenario.Hash(101) } }))
-        {
-            Assert.False(direct.IsSuccessStatusCode);
-            Assert.Contains("version_limit_reached", await direct.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        }
+        // The moderator's direct reactivation is refused the same way, names the video, and leaves it archived and unchanged.
+        var direct = await MemberClient.ReadError(await world.Admin.TryReactivateAsync(videoId, versions: new[] { new { oshash = HashScenario.Hash(100) }, new { oshash = HashScenario.Hash(101) } }),
+            HttpStatusCode.UnprocessableEntity);
+        var field = Assert.Single(direct.Fields!, f => f.Code == "version_limit_reached");
+        Assert.Equal($"{videoId}.versions", field.Field);
+        Assert.Contains($"Tide tables ({videoId}) would have 101 file versions", field.Message, StringComparison.Ordinal);
         Assert.Equal("archived", await HashScenario.RecordStateAsync(share, videoId));
         Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM hash_associations WHERE hash IN ('{HashScenario.Hash(100)}', '{HashScenario.Hash(101)}')"));
 
-        // Exactly one new version fits: the video comes back with 100 versions.
-        await world.Admin.ReactivateAsync(videoId, versions: new[] { new { oshash = HashScenario.Hash(100) } });
+        // Exactly one new version fits: another contributor's request passes review (Carla still holds her draft), and
+        // its approval brings the video back with 100 versions.
+        var request = await world.Cleo.SubmitForReviewAsync(ArchiveScenario.Reactivate(videoId, "video", revision,
+            versions: new[] { new { oshash = HashScenario.Hash(100) } }));
+        await world.Admin.ApproveAsync(request, 1);
+        Assert.Equal("approved", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT status FROM submissions WHERE id = '{request}'"));
         Assert.Equal("published", await HashScenario.RecordStateAsync(share, videoId));
         Assert.Equal(100, (await world.Reader.VisibleVersionsAsync(videoId))!.Count);
+
+        // At 100 versions the next addition is refused and names the video.
+        var full = await world.Carla.FailAsync(HttpMethod.Post, $"/api/web/records/{videoId}/versions", new { oshash = HashScenario.Hash(102) }, HttpStatusCode.Conflict);
+        Assert.Equal("version_limit_reached", full.Code);
+        Assert.Equal(videoId, full.Details!["videoId"].GetString());
     }
 
     [Fact]

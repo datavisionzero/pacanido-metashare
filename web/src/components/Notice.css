@@ -13,7 +13,7 @@
 }
 
 .notice-info {
-  --notice-color: #b8c3e6;
+  --notice-color: var(--color-info);
 }
 
 .notice-success {

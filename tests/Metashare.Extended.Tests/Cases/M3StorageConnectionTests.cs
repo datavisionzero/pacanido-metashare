@@ -5,7 +5,6 @@ using Metashare.Core.Catalog;
 using Metashare.Extended.Tests.Infrastructure;
 using Metashare.Server.Features.Images;
 using Metashare.Testing;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Metashare.Extended.Tests.Cases;
 
@@ -16,6 +15,7 @@ namespace Metashare.Extended.Tests.Cases;
 /// storage leaves records readable, fails uploads clearly, and shows on the dashboard; the credentials appear in no
 /// table, response, or log.
 /// </summary>
+[Collection(NoDiskWritesCollection.Name)]
 public sealed class M3StorageConnectionTests(PostgresFixture postgres, ObjectStorageFixture storage)
 {
     [Fact]
@@ -138,82 +138,18 @@ public sealed class M3StorageConnectionTests(PostgresFixture postgres, ObjectSto
         var admin = await share.CompleteSetupAsync();
         var carla = await share.AddMemberAsync(admin, "contributor", "carla");
         var upload = TestImages.LargeJpeg(6L * 1024 * 1024);
-        var watched = new[]
-        {
-            Path.GetTempPath(),
-            Directory.GetCurrentDirectory(),
-            share.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>().ContentRootPath,
-        }.Select(Path.GetFullPath).Distinct().ToList();
-        var touched = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
-        var watchers = watched.Select(path =>
-        {
-            var watcher = new FileSystemWatcher(path) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
-            watcher.Created += (_, e) => touched.TryAdd(e.FullPath, 0);
-            watcher.Changed += (_, e) => touched.TryAdd(e.FullPath, 0);
-            watcher.Renamed += (_, e) => touched.TryAdd(e.FullPath, 0);
-            watcher.EnableRaisingEvents = true;
-            return watcher;
-        }).ToList();
-        // The temp folder can be large and busy; it is checked through the watcher only.
-        var temp = Path.GetFullPath(Path.GetTempPath());
-        var roots = watched.Where(p => !p.StartsWith(temp, StringComparison.Ordinal) && !temp.StartsWith(p, StringComparison.Ordinal)).ToList();
-        var before = roots.SelectMany(Files).ToHashSet(StringComparer.Ordinal);
 
-        UploadedImageDto uploaded;
-        byte[] delivered;
-        try
-        {
-            uploaded = await carla.UploadAsync(upload);
-            var (_, body, response) = await carla.FetchImageAsync(uploaded.Id);
-            response.Dispose();
-            delivered = body;
-            await Task.Delay(500);
-        }
-        finally
-        {
-            watchers.ForEach(w => w.Dispose());
-        }
+        // No file is created, changed, or renamed in the temp folder, the working directory, or the content root while
+        // the upload is processed and delivered, not even one deleted at once (NoDiskWrites).
+        using var watch = NoDiskWrites.Start(share);
+        var uploaded = await carla.UploadAsync(upload);
+        var (_, delivered, response) = await carla.FetchImageAsync(uploaded.Id);
+        response.Dispose();
+        Assert.NotEmpty(delivered);
+        await watch.AssertNothingWrittenAsync();
 
-        // No file written meanwhile holds a piece of the upload or of the optimized image, and the content root and
-        // working directory gained no file at all. Unrelated files of parallel tests may appear in the temp folder.
-        var uploadSample = upload.AsMemory(upload.Length / 2, 256);
-        var deliveredSample = delivered.AsMemory(delivered.Length / 2, Math.Min(256, delivered.Length / 2));
-        foreach (var path in touched.Keys.Concat(roots.SelectMany(Files).Where(f => !before.Contains(f))).Distinct())
-        {
-            if (!File.Exists(path) || new FileInfo(path).Length is < 256 or > 64L * 1024 * 1024)
-            {
-                continue;
-            }
-            byte[] content;
-            try
-            {
-                content = await File.ReadAllBytesAsync(path);
-            }
-            catch (IOException)
-            {
-                continue;
-            }
-            Assert.True(content.AsSpan().IndexOf(uploadSample.Span) < 0, $"A file contains the upload: {path}");
-            Assert.True(content.AsSpan().IndexOf(deliveredSample.Span) < 0, $"A file contains the optimized image: {path}");
-        }
-        foreach (var root in roots)
-        {
-            Assert.DoesNotContain(Files(root), f => !before.Contains(f));
-        }
         var digest = await ShaOfAsync(share, uploaded.Id);
         Assert.Contains(ImageKeys.Image(digest), await images.StoredKeysAsync());
-
-        static IEnumerable<string> Files(string root)
-        {
-            try
-            {
-                return Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList();
-            }
-            catch (IOException)
-            {
-                return [];
-            }
-        }
     }
 
     [Fact]

@@ -59,7 +59,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   text-align: left;
   text-decoration: none;

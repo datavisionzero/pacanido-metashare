@@ -56,13 +56,22 @@ public sealed class HashLockActionsTests(PostgresFixture postgres)
         (await cleoKey.PostAsync($"videos/{videoId}/versions/{versionId}/reports", new { explanation = "I think this is the trailer." }))
             .Expect(HttpStatusCode.Created);
 
+        // Adding a file version through the Contribution API works during the lock too: it goes live at once and leaves
+        // the submission and its lock alone (vision: "During a lock, a new valid OSHash goes live").
+        var addedHash = HashScenario.Hash(4101);
+        var added = (await cleoKey.PostAsync($"videos/{videoId}/versions", new { oshash = addedHash, label = "2160p" })).Expect(HttpStatusCode.Created).Json;
+        Assert.Equal("added", added["outcome"]!.GetValue<string>());
+        var addedId = added["version"]!["id"]!.GetValue<string>();
+        Assert.True(await HashScenario.ResolvesAsync(lookups, addedHash));
+
         // The pending submission, its locks, and the video's revision are untouched; the match stays available.
         Assert.Equal(submissionBefore, await SubmissionRowAsync(share, pending));
         Assert.Equal(locksBefore, await LockRowsAsync(share));
         var during = await world.Reader.GetAsync<RecordDetailDto>($"/api/web/records/{videoId}");
         Assert.Equal(revisionBefore, during.Revision);
         Assert.Equal("Signal study", during.Document["title"]!.GetValue<string>());
-        var version = Assert.Single(during.Versions!);
+        Assert.Equal(new[] { versionId, addedId }.Order(StringComparer.Ordinal), during.Versions!.Select(v => v.Id).Order(StringComparer.Ordinal));
+        var version = Assert.Single(during.Versions!, v => v.Id == versionId);
         Assert.Equal((734_003_200L, 1920, 1080, 5_400d, 2), (version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
         Assert.True(await HashScenario.ResolvesAsync(lookups, hash));
         Assert.Equal(3L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
@@ -73,7 +82,8 @@ public sealed class HashLockActionsTests(PostgresFixture postgres)
         Assert.Empty(await M2Scenario.LockedRecordsAsync(share));
         var after = await world.Reader.GetAsync<RecordDetailDto>($"/api/web/records/{videoId}");
         Assert.Equal("Signal study (1962)", after.Document["title"]!.GetValue<string>());
-        version = Assert.Single(after.Versions!);
+        Assert.Equal(2, after.Versions!.Count);
+        version = Assert.Single(after.Versions!, v => v.Id == versionId);
         Assert.Equal((versionId, 734_003_200L, 1920, 1080, 5_400d, 2), (version.Id, version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
         Assert.Equal("open", await HashScenario.ReportStatusAsync(share, webReport));
         Assert.Equal(3, (await world.Admin.ReportedMatchAsync(association))["openReports"]!.GetValue<int>());

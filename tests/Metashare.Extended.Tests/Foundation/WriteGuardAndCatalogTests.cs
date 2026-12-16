@@ -139,12 +139,16 @@ public sealed class WriteGuardAndCatalogTests(PostgresFixture postgres)
 
         // Filling the 10 short descriptions would make the video's complete document larger than 2 MiB.
         var growth = await world.Admin.CreateDraftAsync([.. shortIds.Select(s => M2Scenario.Edit(s.Value, "tag", 1, new { name = shortNames[s.Key], description }))]);
+        // The preview already names the video the shared edit would break, so the author can open it (vision 817).
         var preview = await world.Admin.PreviewAsync(growth);
-        Assert.Empty(preview.Errors);
-        var refused = await world.Admin.FailAsync(HttpMethod.Post, $"/api/web/contributions/drafts/{growth.Id}/submit",
-            new { version = growth.Version, previewToken = preview.PreviewToken }, HttpStatusCode.UnprocessableEntity);
-        Assert.Equal("document_too_large", refused.Code);
-        Assert.Equal(video, refused.Details!["recordId"].GetString());
+        var issue = Assert.Single(preview.Errors);
+        Assert.Equal(("document_too_large", video), (issue.Code, issue.RecordId));
+        Assert.Null(preview.PreviewToken);
+        using var client = new ContributionClient(share, (await world.Admin.CreateApiKeyAsync("Organizer", "read", "contribute")).Secret);
+        var refusedCall = (await client.PostAsync("proposals", ApiItems.Proposal([.. shortIds.Select(s => ApiItems.Edit(s.Value, "tag", 1, new { name = shortNames[s.Key], description }))])))
+            .Expect(HttpStatusCode.UnprocessableEntity).Json;
+        var refused = (Code: refusedCall["code"]!.GetValue<string>(), RecordId: refusedCall["details"]!["recordId"]!.GetValue<string>());
+        Assert.Equal(("document_too_large", video), refused);
         Assert.Equal(revisions, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_revisions"));
         await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
     }

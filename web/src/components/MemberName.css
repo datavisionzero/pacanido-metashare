@@ -14,8 +14,8 @@
   place-items: center;
   overflow: hidden;
   border-radius: 50%;
-  background: #4a3f5c;
-  color: #e6dcff;
+  background: var(--color-avatar);
+  color: var(--color-on-avatar);
   font-weight: 680;
   letter-spacing: 0.02em;
 }
@@ -23,19 +23,19 @@
 .member-avatar-small {
   width: 22px;
   height: 22px;
-  font-size: 9px;
+  font-size: var(--font-size-avatar-small);
 }
 
 .member-avatar-medium {
   width: 40px;
   height: 40px;
-  font-size: 14px;
+  font-size: var(--font-size-small);
 }
 
 .member-avatar-large {
   width: 88px;
   height: 88px;
-  font-size: 28px;
+  font-size: var(--font-size-display);
 }
 
 .member-avatar[data-initials]::before {
@@ -60,5 +60,5 @@
 
 .member-role {
   color: var(--color-text-muted);
-  font-size: 0.85em;
+  font-size: var(--font-size-inline-note);
 }

@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.Json.Nodes;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Core.Members;
@@ -39,7 +37,6 @@ public sealed class PublicationService(
     TimeProvider clock,
     ProposalEvaluator evaluator,
     RecordLockService locks,
-    CatalogQueries queries,
     OpenSubmissionRecheck recheck,
     HashModeration.HashGuard hashes,
     HashModeration.AssociationLifecycle associations,
@@ -50,7 +47,7 @@ public sealed class PublicationService(
     History.HistoryTimers history,
     IRecordIdSource recordIds,
     Images.ImageUseSeparation imageUses,
-    PublishedRepresentationSchema schema)
+    PublishedRepresentationCheck representation)
 {
     /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
     public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
@@ -58,10 +55,10 @@ public sealed class PublicationService(
     public const int RecordIdLength = 16;
 
     /// <summary>A published document that pacanido's pinned schema refuses.</summary>
-    public const string SchemaMismatchCode = "schema_mismatch";
+    public const string SchemaMismatchCode = PublishedRepresentationCheck.SchemaMismatchCode;
 
     /// <summary>A published artwork file larger than pacanido accepts.</summary>
-    public const string ArtworkTooLargeCode = "artwork_too_large";
+    public const string ArtworkTooLargeCode = PublishedRepresentationCheck.ArtworkTooLargeCode;
 
     /// <summary>
     /// Publishes the proposal and returns each reference with its record ID. Requires an open transaction.
@@ -97,7 +94,13 @@ public sealed class PublicationService(
             .Where(r => editIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
 
-        var evaluation = await evaluator.EvaluateAsync(items, outcome, (options ?? new EvaluationOptions()) with { Submission = attribution.SubmissionId, AuthorId = attribution.AuthorId }, cancellationToken);
+        // The representation is checked below against the written rows, which is the last word, so the evaluation skips it.
+        var evaluation = await evaluator.EvaluateAsync(items, outcome, (options ?? new EvaluationOptions()) with
+        {
+            Submission = attribution.SubmissionId,
+            AuthorId = attribution.AuthorId,
+            RepresentationCheckedAfterWrite = true,
+        }, cancellationToken);
         evaluation.ThrowIfInvalid();
         verify?.Invoke(evaluation);
 
@@ -214,8 +217,7 @@ public sealed class PublicationService(
             }
         }
         await db.SaveChangesAsync(cancellationToken);
-        await CheckSourceSizesAsync(written.Select(w => (w.Record, w.Document, w.Before, w.Item)).ToList(), ids, cancellationToken);
-        await CheckArtworkSizesAsync([.. written.Select(w => (w.Record.Id, w.Document))], ids, cancellationToken);
+        await CheckRepresentationAsync([.. written.Select(w => new RepresentedRecord(w.Record.Id, w.Document, w.Before))], ids, cancellationToken);
 
         // Reactivation ends the current archival; the archive history keeps both events.
         foreach (var item in evaluation.NormalizedItems.Where(i => i.Action == ProposalAction.Reactivate))
@@ -393,200 +395,30 @@ public sealed class PublicationService(
         new(ErrorKind.Conflict, ProposalEvaluator.ReferenceMerged,
             "A linked record was merged into another record in the meantime. Nothing was published. Preview again to see the surviving record.");
 
-    private async Task CheckSourceSizesAsync(
-        List<(RecordEntity Record, RecordDocument Document, RecordDocument? Before, ProposalItem Item)> written, Dictionary<string, string> ids, CancellationToken cancellationToken)
+    /// <summary>
+    /// Checks the written records and the videos they reach against pacanido's schema and size limits (see
+    /// <see cref="PublishedRepresentationCheck"/>). The evaluator ran the same check against the proposed state; this is
+    /// the last word, against the rows as written.
+    /// </summary>
+    private async Task CheckRepresentationAsync(IReadOnlyList<RepresentedRecord> written, Dictionary<string, string> ids, CancellationToken cancellationToken)
     {
         var refById = ids.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal);
-        // A written person, studio, category, genre, tag, or source is also a collection item of its own.
-        foreach (var (record, document, _, _) in written.Where(w => w.Document is NamedRecordDocument))
+        if (await representation.CheckAsync(written, refById, ProposedState.Stored, cancellationToken) is { } problem)
         {
-            var item = SourceDocuments.Named(record.Id, (NamedRecordDocument)document);
-            switch (document)
-            {
-                case StudioDocument { OwnerPersonId: { } owner }:
-                    item["ownerPersonId"] = owner;
-                    break;
-                case CategoryDocument { ParentId: { } parent }:
-                    item["parentId"] = parent;
-                    break;
-                default:
-                    break;
-            }
-            if (schema.CheckNamed(document.Type, item) is { } violation)
-            {
-                throw SchemaMismatch(record.Id, refById.GetValueOrDefault(record.Id), document.Type, FieldOf(violation.Pointer, 0), violation);
-            }
+            throw problem.ToException();
         }
-        var videos = written.Where(w => w.Document is VideoDocument).Select(w => w.Record.Id).ToHashSet(StringComparer.Ordinal);
-        var grownShared = written
-            .Where(w => w.Document is not VideoDocument && w.Before is not null
-                && RecordDocuments.Serialize(w.Document).Length > RecordDocuments.Serialize(w.Before).Length)
-            .Select(w => w.Record.Id).ToArray();
-        if (grownShared.Length > 0)
-        {
-            // A person or source is linked directly; an owner or parent through the studios and categories it belongs to.
-            var direct = await db.Set<RecordLinkEntity>().AsNoTracking()
-                .Where(l => grownShared.Contains(l.TargetId))
-                .Select(l => new { l.RecordId, l.Kind })
-                .ToListAsync(cancellationToken);
-            videos.UnionWith(direct.Where(l => l.Kind is not ("owner" or "parent")).Select(l => l.RecordId));
-            var intermediates = direct.Where(l => l.Kind is "owner" or "parent").Select(l => l.RecordId).ToArray();
-            videos.UnionWith(await db.Set<RecordLinkEntity>().AsNoTracking()
-                .Where(l => intermediates.Contains(l.TargetId) && (l.Kind == "studio" || l.Kind == "category"))
-                .Select(l => l.RecordId).ToListAsync(cancellationToken));
-        }
-        await CheckVideoSizesAsync(videos, refById, cancellationToken);
     }
 
     /// <summary>
     /// Checks that each published video's complete source document with its linked records and versions fits the 2 MiB
-    /// single-result limit, for publication and for a merge that moves file versions onto a video.
+    /// single-result limit and the schema, for a merge that moves file versions onto a video.
     /// </summary>
     public async Task CheckVideoSizesAsync(IReadOnlyCollection<string> videos, IReadOnlyDictionary<string, string>? refById, CancellationToken cancellationToken)
     {
-        if (videos.Count == 0)
+        if (await representation.CheckVideosAsync(videos, refById, ProposedState.Stored, cancellationToken) is { } problem)
         {
-            return;
+            throw problem.ToException();
         }
-        var profile = await profiles.GetActiveAsync(cancellationToken);
-        foreach (var chunk in videos.Order(StringComparer.Ordinal).Chunk(200))
-        {
-            var rows = await db.Set<RecordEntity>().AsNoTracking().Where(r => chunk.Contains(r.Id) && r.Type == "video").ToListAsync(cancellationToken);
-            var documents = rows.ToDictionary(r => r.Id, r => (VideoDocument)RecordDocuments.Deserialize(RecordType.Video, r.Document), StringComparer.Ordinal);
-            var linked = await LoadLinkedAsync(documents.Values, cancellationToken);
-            var versions = await queries.LoadVersionsAsync(chunk, cancellationToken);
-            foreach (var (id, document) in documents)
-            {
-                var complete = SourceDocuments.CompleteVideo(id, document, linked, versions[id].Select(CatalogQueries.Published));
-                if (SourceDocuments.ByteSize(complete) > BatchBudget.DocumentLimit)
-                {
-                    throw new MetashareException(ErrorKind.Validation, "document_too_large",
-                        "This change would make a video's document with its linked records larger than 2 MiB, the most a library can receive. Remove links or shorten texts.")
-                    {
-                        Details = new Dictionary<string, object?> { ["recordId"] = id, ["ref"] = refById?.GetValueOrDefault(id) },
-                    };
-                }
-                var published = versions[id].Select(CatalogQueries.Published).FirstOrDefault();
-                if (schema.CheckVideo(SourceDocuments.WithProfile(complete, profile.Id, profile.PublisherRevision), published) is { } violation)
-                {
-                    var (recordId, type, field) = Offender(id, complete, violation.Pointer);
-                    throw SchemaMismatch(recordId, refById?.GetValueOrDefault(recordId), type, field, violation);
-                }
-            }
-        }
-    }
-
-    /// <summary>The record and field a pointer into a complete video document names: the video itself or a linked record.</summary>
-    private static (string RecordId, RecordType Type, string? Field) Offender(string videoId, JsonObject complete, string pointer)
-    {
-        var segments = pointer.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length >= 2 && Collections.TryGetValue(segments[0], out var type) && int.TryParse(segments[1], CultureInfo.InvariantCulture, out var index)
-            && complete[segments[0]] is JsonArray items && index < items.Count && items[index]?["id"] is JsonValue id && id.TryGetValue<string>(out var linked))
-        {
-            return (linked, type, FieldOf(pointer, 2));
-        }
-        return (videoId, RecordType.Video, segments switch
-        {
-            ["video", ..] => FieldOf(pointer, 1),
-            ["previewImages", ..] => "imageIds",
-            [{ } top, ..] => top,
-            _ => null,
-        });
-    }
-
-    private static readonly Dictionary<string, RecordType> Collections = new(StringComparer.Ordinal)
-    {
-        ["people"] = RecordType.Person,
-        ["studios"] = RecordType.Studio,
-        ["categories"] = RecordType.Category,
-        ["genres"] = RecordType.Genre,
-        ["tags"] = RecordType.Tag,
-        ["sources"] = RecordType.Source,
-    };
-
-    /// <summary>The property name at a depth of a JSON pointer, or null.</summary>
-    private static string? FieldOf(string pointer, int depth)
-    {
-        var segments = pointer.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments.Length > depth ? segments[depth].Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal) : null;
-    }
-
-    private static MetashareException SchemaMismatch(string recordId, string? reference, RecordType type, string? field, SchemaViolation violation) =>
-        new(ErrorKind.Validation, SchemaMismatchCode,
-            $"This change would publish a {(type == RecordType.Person ? "person" : type.ToWire())} that pacanido's metadata schema refuses"
-            + (field is null ? "" : $" in {field}") + $": {violation.Message} Correct the value and try again. Nothing was published.")
-        {
-            Details = new Dictionary<string, object?>
-            {
-                ["recordId"] = recordId,
-                ["ref"] = reference,
-                ["type"] = type.ToWire(),
-                ["field"] = field,
-                ["pointer"] = violation.Pointer,
-            },
-        };
-
-    /// <summary>
-    /// Every artwork file a written record publishes must fit 16 MiB, the most pacanido accepts for one artwork file.
-    /// Optimization keeps files far below this; the check names the image if a stored file ever exceeds it.
-    /// </summary>
-    private async Task CheckArtworkSizesAsync(IReadOnlyList<(string RecordId, RecordDocument Document)> written, Dictionary<string, string> ids, CancellationToken cancellationToken)
-    {
-        var images = written.SelectMany(w => ImageIds.Of(w.Document.Type, w.Document.ToJson()).Select(i => (w.RecordId, w.Document.Type, i.Field, i.ImageId))).ToList();
-        if (images.Count == 0)
-        {
-            return;
-        }
-        var wanted = images.Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToArray();
-        var sizes = (await db.QueryAsync(
-                "SELECT u.id, f.byte_size FROM image_uses u JOIN image_files f ON f.sha256 = u.file_sha256 WHERE u.id = ANY(@ids)",
-                r => (Id: r.GetString(0), Bytes: (long)r.GetInt32(1)), cancellationToken, RawSql.Param("ids", wanted)))
-            .ToDictionary(r => r.Id, r => r.Bytes, StringComparer.Ordinal);
-        var refById = ids.ToDictionary(p => p.Value, p => p.Key, StringComparer.Ordinal);
-        foreach (var (recordId, type, field, imageId) in images)
-        {
-            if (sizes.TryGetValue(imageId, out var bytes) && bytes > ImageRules.MaxPublishedArtworkBytes)
-            {
-                throw new MetashareException(ErrorKind.Validation, ArtworkTooLargeCode,
-                    $"The image {imageId} in {field} is {(bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} MB after optimization, "
-                    + $"more than the {ImageRules.MaxPublishedArtworkBytes / (1024 * 1024)} MB a library accepts for one artwork file. Replace it with a smaller image. Nothing was published.")
-                {
-                    Details = new Dictionary<string, object?>
-                    {
-                        ["recordId"] = recordId,
-                        ["ref"] = refById.GetValueOrDefault(recordId),
-                        ["type"] = type.ToWire(),
-                        ["field"] = field,
-                        ["imageId"] = imageId,
-                        ["bytes"] = bytes,
-                        ["maximumBytes"] = ImageRules.MaxPublishedArtworkBytes,
-                    },
-                };
-            }
-        }
-    }
-
-    private async Task<Dictionary<string, RecordDocument>> LoadLinkedAsync(IEnumerable<VideoDocument> videos, CancellationToken cancellationToken)
-    {
-        var result = new Dictionary<string, RecordDocument>(StringComparer.Ordinal);
-        var pending = videos.SelectMany(v => RecordLinks.Of(RecordType.Video, v.ToJson())).Select(l => l.TargetId).ToHashSet(StringComparer.Ordinal);
-        // Two rounds: linked records, then the owners of studios and parents of categories.
-        for (var round = 0; round < 2 && pending.Count > 0; round++)
-        {
-            var batch = pending.Where(id => !result.ContainsKey(id)).ToArray();
-            var rows = await db.Set<RecordEntity>().AsNoTracking().Where(r => batch.Contains(r.Id) && r.State == RecordStates.Published).ToListAsync(cancellationToken);
-            pending = [];
-            foreach (var row in rows)
-            {
-                var document = RecordDocuments.Deserialize(RecordTypes.Parse(row.Type), row.Document);
-                result[row.Id] = document;
-                foreach (var link in RecordLinks.Of(document.Type, document.ToJson()))
-                {
-                    pending.Add(link.TargetId);
-                }
-            }
-        }
-        return result;
     }
 }
 

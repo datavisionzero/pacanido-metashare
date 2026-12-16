@@ -170,7 +170,7 @@ Field names follow the pacanido sidecar where it has them. The fields a share of
 
 **Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A flagged duplicate always needs a decision by a Moderator or Administrator other than the author, so it never publishes directly, not even for a trusted role; with the share's explicit allowance it can take the automatic approval timer. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
 
-**Limits.** At most 100 records per proposal, 20 open submissions per member (an Administrator may change this), 50 drafts, and 1 GiB of optimized images in the member's uploads, drafts, and open submissions. Discovery reports the remaining capacity. A refusal is **409** `limit_reached` with `details.limit`, `maximum`, and `usage` and a message that says how to free capacity. Directly published edits and standalone file versions never count as open submissions. Request bodies may be at most 1 MiB (`request_too_large`).
+**Limits.** At most 100 records per proposal, 20 open submissions per member (an Administrator may change this), 50 drafts, and 1 GB of optimized images (1 GB = 1,073,741,824 bytes, as in the web app) in the member's uploads, drafts, and open submissions. Discovery reports the remaining capacity. A refusal is **409** `limit_reached` with `details.limit`, `maximum`, and `usage` and a message that says how to free capacity. Directly published edits and standalone file versions never count as open submissions. Request bodies may be at most 1 MiB (`request_too_large`).
 
 ## Partial updates: absent, null, and empty
 
@@ -393,7 +393,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `request_too_large` | 413 | The JSON body exceeds 1 MiB. |
 | `image_too_large` | 413 | The image exceeds 20 MB. |
 | `validation_failed` | 422 | See `fields` for every problem. |
-| `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. |
+| `document_too_large` | 422 | A published video document would exceed 2 MiB with its linked records. `details.recordId` names the video and `details.ref` the proposal record, if it is one. |
 | `schema_mismatch` | 422 | A published document would not match pacanido's pinned Metadata Source schema. `details` name the record (`recordId`, `ref`, `type`), the `field`, and the JSON `pointer`. Nothing was published. |
 | `artwork_too_large` | 422 | A published artwork file would exceed 16 MiB. `details` name the record, the `field`, and the `imageId`. Nothing was published. |
 | `unsupported_image_type` | 422 | Upload JPEG, PNG, WebP, or GIF. |
@@ -403,6 +403,8 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `storage_unavailable` | 503 | Object storage is unreachable. Records stay available; retry the upload later. |
 
 Some conflicts found by a preview appear as issues in the 200 preview body (for example `name_taken`, `external_id_taken` with a `holder`, `hash_reserved`, `archival_request_open`) and as 409 or 422 at submission when they still apply.
+
+**The published representation.** Once a proposal has no other problem, the preview builds the documents it would publish, the records themselves and every video whose complete document they change, and checks them against pacanido's pinned Metadata Source schema, the 2 MiB document limit, and the 16 MiB limit for each artwork file. A failure is an issue in the 200 preview body with the code `schema_mismatch`, `document_too_large`, or `artwork_too_large`, the `ref` and `field` of the proposal record, and `recordId` when the offending document is a published video the proposal changes through a linked record. Submission, revision, and direct publication run the same check and refuse with 422 and that code, before anything enters review; publication checks again before it commits, because the catalog may have changed since.
 
 ## Privacy
 

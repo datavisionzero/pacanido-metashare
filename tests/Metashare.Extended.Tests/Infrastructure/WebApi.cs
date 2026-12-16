@@ -74,7 +74,7 @@ public sealed record ChangeDto(string Field, string Kind, JsonNode? Before, Json
 
 public sealed record PreviewRecordDto(string Ref, string Type, string Action, string Label, string Title, List<ChangeDto> Changes);
 
-public sealed record IssueDto(string Code, string Message, string? Ref, string? Field, JsonObject? Holder = null);
+public sealed record IssueDto(string Code, string Message, string? Ref, string? Field, JsonObject? Holder = null, string? RecordId = null);
 
 public sealed record PreviewDto(string? PreviewToken, string Outcome, List<PreviewRecordDto> Records, List<IssueDto> Warnings, List<IssueDto> Errors);
 

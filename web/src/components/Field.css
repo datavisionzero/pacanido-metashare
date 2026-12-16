@@ -12,7 +12,7 @@
 }
 
 .field-label {
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 590;
   color: var(--color-text);
   padding: 0;
@@ -54,7 +54,7 @@
   border-radius: 50%;
   background: var(--color-danger);
   color: var(--color-on-accent);
-  font-size: 11px;
+  font-size: var(--font-size-label);
   font-weight: 800;
 }
 
@@ -76,7 +76,7 @@
 }
 
 .input:hover {
-  border-color: #5a5b67;
+  border-color: var(--color-border-hover);
 }
 
 .input:focus-visible {
@@ -219,7 +219,7 @@
 
 .copy-field-row .input {
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-size: var(--font-size-small);
   text-overflow: ellipsis;
 }
 

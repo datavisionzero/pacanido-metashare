@@ -529,7 +529,7 @@ Metashare has no self-service export. When a member asks which personal data the
 
 4. **Review the result** before you send it, and deliver it through the channel from step 1. Delete both files afterwards.
 
-The result lists the account row and every row in another table that refers to the account, such as sessions, API keys, saved searches, notifications, drafts, submissions, comments, OSHash submissions and confirmations, content reports, and administrative messages. Each row is shown as JSON under a `table.column` heading. Password, code, token, key, and 2FA secrets are left out; they are stored only as hashes or in protected form and are of no use to the member. The administration log adds the member's security events and the changes made to the account. Where an Administrator acted on the account, the Administrator's IP address is left out. The member's profile picture and any images they uploaded are referenced by their image IDs; open them in the web app or fetch them from object storage. A username that does not exist, or a deleted account, prints `No such member.` and nothing else, because a deleted account no longer holds personal data.
+The result lists the account row and every row in another table that refers to the account, such as sessions, API keys, saved searches, notifications, drafts, submissions, comments, OSHash submissions and confirmations, content reports, and administrative messages. Each row is shown as JSON under a `table.column` heading. Password, code, token, key, and 2FA secrets are left out; they are stored only as hashes or in protected form and are of no use to the member. The administration log adds the member's security events and the changes made to the account. An entry keeps its IP address only when the member themselves acted while signed in. Where an Administrator acted on the account, or where nobody was signed in, such as a failed sign-in with the member's username, the address is left out: such an attempt may come from anyone, and the export must never hand the member another person's address. The member's profile picture and any images they uploaded are referenced by their image IDs; open them in the web app or fetch them from object storage. A username that does not exist, or a deleted account, prints `No such member.` and nothing else, because a deleted account no longer holds personal data.
 
 <!-- data-request-query -->
 ```sql
@@ -561,7 +561,7 @@ FROM refs r LEFT JOIN secrets s ON s.tbl = r.tbl
 ORDER BY r.tbl, r.col
 \gexec
 SELECT 'audit_log', coalesce(jsonb_pretty(jsonb_agg(
-    CASE WHEN a.actor_id IS NULL OR a.actor_id = :'member' THEN to_jsonb(a) ELSE to_jsonb(a) - 'client_address' END
+    CASE WHEN a.actor_id = :'member' THEN to_jsonb(a) ELSE to_jsonb(a) - 'client_address' END
     ORDER BY a.id)), '[]')
 FROM audit_log a
 WHERE a.actor_id = :'member' OR (a.subject_type = 'member' AND a.subject_id = :'member');

@@ -24,7 +24,7 @@
 }
 
 .toast-info {
-  --toast-color: #b8c3e6;
+  --toast-color: var(--color-info);
 }
 
 .toast-danger {
@@ -33,7 +33,7 @@
 
 .toast-message {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--font-size-base);
 }
 
 @media (max-width: 690px) {

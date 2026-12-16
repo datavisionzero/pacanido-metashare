@@ -3,43 +3,69 @@
  * Dimensions follow the UI study in design/concept.
  */
 :root {
-  /* Colors */
+  /*
+   * Colors. The 13 values of the vision's "Colors and type" table, and nothing else as a literal color. Every other
+   * shade is a state the table does not cover (hover, a quieter text, a tint behind a notice) and is derived here, once,
+   * from the table's colors with color-mix(). Components use these tokens only; a Vitest test fails on any other
+   * literal color or font size outside this file.
+   */
   --color-bg: #20222a;
   --color-nav: #15161c;
-  --color-header: #1b1d24;
   --color-surface: #292b35;
   --color-raised: #31333e;
   --color-input: #191b22;
-  --color-hover: #363845;
   --color-text: #f4eee5;
   --color-text-secondary: #bebbc0;
-  --color-text-muted: #9a98a0;
   --color-border: #3b3c45;
-  --color-border-strong: #4a4b56;
   --color-accent: #f2be70;
-  --color-accent-hover: #f7cf92;
   --color-on-accent: #231b12;
-  --color-accent-tint: #3d3326;
-  --color-accent-border: #7a5d36;
   --color-success: #a9d9a0;
   --color-warning: #ffcf8a;
   --color-danger: #ffb6ad;
-  --color-success-tint: #26332a;
-  --color-warning-tint: #3a3123;
-  --color-danger-tint: #3d2a2a;
-  --color-info-tint: #2a2e3b;
-  --color-backdrop: rgb(8 9 12 / 70%);
 
-  /* Typography */
+  /* Derived states. */
+  --color-header: color-mix(in srgb, var(--color-nav) 50%, var(--color-bg));
+  --color-hover: color-mix(in srgb, var(--color-text) 3%, var(--color-raised));
+  --color-text-muted: color-mix(in srgb, var(--color-text-secondary) 77%, var(--color-bg));
+  --color-border-strong: color-mix(in srgb, var(--color-text) 9%, var(--color-border));
+  --color-border-hover: color-mix(in srgb, var(--color-text) 15%, var(--color-border));
+  --color-accent-hover: color-mix(in srgb, var(--color-text) 30%, var(--color-accent));
+  --color-accent-tint: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg));
+  --color-accent-border: color-mix(in srgb, var(--color-accent) 42%, var(--color-on-accent));
+  --color-accent-glow: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  --color-success-tint: color-mix(in srgb, var(--color-success) 12%, var(--color-bg));
+  --color-warning-tint: color-mix(in srgb, var(--color-warning) 12%, var(--color-bg));
+  --color-danger-tint: color-mix(in srgb, var(--color-danger) 12%, var(--color-bg));
+  /* Information has no color of its own in the table: it uses the secondary text. */
+  --color-info: var(--color-text-secondary);
+  --color-info-tint: color-mix(in srgb, var(--color-text-secondary) 8%, var(--color-surface));
+  /* A member's initials: a quiet warm tint, weaker than the accent of a main action. */
+  --color-avatar: color-mix(in srgb, var(--color-accent) 18%, var(--color-raised));
+  --color-on-avatar: var(--color-text);
+  --color-edge-highlight: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --color-backdrop: color-mix(in srgb, var(--color-nav) 75%, transparent);
+  --color-shadow: color-mix(in srgb, var(--color-nav) 50%, transparent);
+  --color-shadow-strong: color-mix(in srgb, var(--color-nav) 60%, transparent);
+
+  /*
+   * Typography. The vision fixes the system font at 16 px for text; the other sizes are the hierarchy of the UI study
+   * in design/concept. Relative sizes for code and roles inside running text are tokens too.
+   */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --font-size-base: 16px;
   --font-size-page: 30px;
+  --font-size-display: 28px;
+  --font-size-heading: 24px;
   --font-size-section: 19px;
   --font-size-title: 16px;
   --font-size-small: 14px;
   --font-size-meta: 13px;
+  --font-size-caption: 12px;
   --font-size-label: 11px;
+  --font-size-avatar-small: 9px;
+  --font-size-code: 0.9em;
+  --font-size-inline-note: 0.85em;
 
   /* Layout */
   --nav-width: 226px;
@@ -65,8 +91,8 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --shadow-popover: 0 12px 40px rgb(0 0 0 / 45%);
-  --shadow-dialog: 0 20px 70px rgb(0 0 0 / 55%);
+  --shadow-popover: 0 12px 40px var(--color-shadow);
+  --shadow-dialog: 0 20px 70px var(--color-shadow-strong);
 }
 
 @media (max-width: 940px) {

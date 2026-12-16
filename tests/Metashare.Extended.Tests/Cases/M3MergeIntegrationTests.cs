@@ -110,7 +110,7 @@ public sealed class M3MergeIntegrationTests(PostgresFixture postgres)
             M2Scenario.Create("p1", "person", new { name = "Odile Marsh" }),
             M2Scenario.Create("p2", "person", new { name = "Odile Mars" }),
             M2Scenario.Create("gone", "studio", new { name = "Short-lived Films" }),
-            M2Scenario.Create("y", "video", new { title = "Salt road", studioIds = new[] { "gone" }, credits = new[] { new { personId = "p2", role = "Actor" } } }),
+            M2Scenario.Create("y", "video", new { title = "Salt road", studioIds = new[] { "gone" } }),
             M2Scenario.Create("z", "video", new { title = "Salt marsh", credits = new[] { new { personId = "p2", role = "Director" } } }));
         var (p1, p2, gone, y, z) = (ids["p1"], ids["p2"], ids["gone"], ids["y"], ids["z"]);
 
@@ -123,17 +123,18 @@ public sealed class M3MergeIntegrationTests(PostgresFixture postgres)
         Assert.Equal(("deleted", "archived"), (await HashScenario.RecordStateAsync(share, gone), await HashScenario.RecordStateAsync(share, y)));
         Assert.Equal(1L, await CountAsync(share, $"SELECT count(*) FROM record_links WHERE record_id = '{y}' AND target_id = '{gone}'"));
 
-        // Reactivating y with the link to the deleted studio is refused; Carla asks to reactivate it without that link.
-        // z is archived too and only links the person.
+        // Reactivating y with the link to the deleted studio is refused; Carla asks to reactivate it without that link
+        // and with a credit of the duplicate person. z is archived too and only links the person.
         await world.Admin.ArchiveAsync(z, "Archived as incomplete.");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await world.Admin.TryReactivateAsync(y)).StatusCode);
         var reactivation = await world.Carla.SubmitForReviewAsync(ArchiveScenario.Reactivate(y, "video", 1,
             new { title = "Salt road", credits = new[] { new { personId = p2, role = "Actor" } } }));
 
-        // The merge repoints both archived records with merge revisions, while y stays locked by the request.
+        // The merge repoints the archived record that links the person with a merge revision. y only links it through
+        // the request, so the request's lock on y is not in the way (a lock on a record the merge rewrites would be).
         var result = await MergeAsync(world.Admin, p1, p2);
-        Assert.Equal(new[] { y, z }.Order(StringComparer.Ordinal), result["repointedRecordIds"]!.AsArray().Select(i => i!.GetValue<string>()).Order(StringComparer.Ordinal));
-        Assert.Equal("merge", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT kind FROM record_revisions WHERE record_id = '{y}' ORDER BY revision DESC LIMIT 1"));
+        Assert.Equal(new[] { z }, result["repointedRecordIds"]!.AsArray().Select(i => i!.GetValue<string>()));
+        Assert.Equal("merge", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT kind FROM record_revisions WHERE record_id = '{z}' ORDER BY revision DESC LIMIT 1"));
         Assert.Equal(0L, await CountAsync(share, $"SELECT count(*) FROM record_links WHERE target_id = '{p2}'"));
         Assert.StartsWith("pending/", await ReviewScenario.SubmissionStateAsync(share, reactivation), StringComparison.Ordinal);
         await M2Scenario.AssertIndexMatchesDocumentsAsync(share);

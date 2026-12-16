@@ -176,53 +176,134 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
     [Fact]
     [Trait("Case", "M3-13")]
     [Trait("Closure", "untested-behaviours")]
-    public async Task A_merge_drops_links_between_the_merged_records_and_never_creates_a_third_category_level()
+    [Trait("Closure", "round2")]
+    public async Task A_merge_refuses_links_between_the_merged_records_and_never_creates_a_third_category_level()
     {
-        // Vision: "Reject self-links, cycles, and a third category level, including after a move or merge."
+        // Vision: "Reject self-links, cycles, and a third category level, including after a move or merge", and on
+        // confirmation "Metashare transfers all relationships". The preview says what is refused and why.
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
         var ids = await world.Admin.PublishDirectlyAsync(
             M2Scenario.Create("a", "category", new { name = "Documentary" }),
             M2Scenario.Create("a1", "category", new { name = "Nature documentary", parentId = "a" }),
+            M2Scenario.Create("a2", "category", new { name = "War documentary", parentId = "a" }),
             M2Scenario.Create("b", "category", new { name = "Drama" }),
             M2Scenario.Create("b1", "category", new { name = "Period drama", parentId = "b" }));
-        var (a, a1, b, b1) = (ids["a"], ids["a1"], ids["b"], ids["b1"]);
+        var (a, a1, a2, b, b1) = (ids["a"], ids["a1"], ids["a2"], ids["b"], ids["b1"]);
         var before = new Dictionary<string, string>();
         foreach (var id in ids.Values)
         {
             before[id] = await RecordRowAsync(share, id);
         }
 
-        async Task RefusedAsync(string survivor, string retired, string code)
+        async Task<JsonObject> RefusedAsync(string survivor, string retired, string code, HttpStatusCode status, string about)
         {
             var (preview, choices) = await PreviewMergeAsync(world.Admin, survivor, retired);
             Assert.Null(preview["previewToken"]);
-            Assert.Contains(code, preview["errors"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()));
+            var error = preview["errors"]!.AsArray().Select(e => e!.AsObject()).Single(e => e["code"]!.GetValue<string>() == code && e["ref"]!.GetValue<string>() == about);
             using var attempt = await TryMergeAsync(world.Admin, survivor, retired, choices, null);
-            Assert.False(attempt.IsSuccessStatusCode);
+            Assert.Equal(status, attempt.StatusCode);
             foreach (var (id, row) in before)
             {
                 Assert.Equal(row, await RecordRowAsync(share, id));
             }
+            return error;
         }
 
-        // Merging a parent into another branch's child would move its own child to a third level: refused, nothing changes.
-        await RefusedAsync(b1, a, "category_depth");
+        // Merging a parent into another branch's child would move its children to a third level: refused, and the
+        // preview names the child and the change of the merge that causes it.
+        var depth = await RefusedAsync(b1, a, "category_depth", HttpStatusCode.UnprocessableEntity, a1);
+        await RefusedAsync(b1, a, "category_depth", HttpStatusCode.UnprocessableEntity, a2);
+        Assert.StartsWith("After the merge, Nature documentary would link to Period drama in place of Documentary and would be refused:",
+            depth["message"]!.GetValue<string>(), StringComparison.Ordinal);
 
-        // Merging a child into its parent would make the parent its own parent. Decision 0020 drops a link between the
-        // two merged records instead of refusing the merge; the preview names the dropped link and no self-link results.
-        var (preview, choices) = await PreviewMergeAsync(world.Admin, a, a1);
-        var parent = preview["fields"]!.AsArray().Single(f => f!["field"]!.GetValue<string>() == "parentId")!;
-        Assert.Equal($"""["{a}"]""", parent["dropped"]!.ToJsonString());
-        Assert.Null(preview["result"]!["parentId"]);
-        await M2Scenario.ReadCreatedAsync<JsonObject>(await TryMergeAsync(world.Admin, a, a1, choices, preview["previewToken"]!.GetValue<string>()));
-        Assert.Null((await world.Reader.RecordAsync(a))["parentId"]);
-        Assert.Equal(0L, await CountAsync(share, $"SELECT count(*) FROM record_links WHERE record_id = target_id"));
+        // Merging a child into its parent, or the parent into its child, would make the category its own parent. The
+        // merge is refused rather than applied without the link, in either direction, and the confirmation names it.
+        foreach (var (survivor, retired) in new[] { (a, a1), (a1, a) })
+        {
+            var self = await RefusedAsync(survivor, retired, "self_link", HttpStatusCode.Conflict, a1);
+            Assert.Equal("parentId", self["field"]!.GetValue<string>());
+            Assert.Equal("Nature documentary has Documentary as its parent category. As one record it would link to itself, so the merge is refused. Remove that link from Nature documentary first, then compare the records again.",
+                self["message"]!.GetValue<string>());
+            var (preview, choices) = await PreviewMergeAsync(world.Admin, survivor, retired);
+            Assert.Equal("self_link", (await MemberClient.ReadError(await TryMergeAsync(world.Admin, survivor, retired, choices, null), HttpStatusCode.Conflict)).Code);
+            Assert.Null(preview["previewToken"]);
+        }
+        Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM record_links WHERE record_id = target_id"));
+
+        // Once the reviewer removed the link, the merge transfers every relationship: the parent's other child follows
+        // the survivor and stays on the second level.
+        await world.Admin.PublishDirectlyAsync(M2Scenario.Edit(a1, "category", 1, new { name = "Nature documentary" }));
+        await MergeAsync(world.Admin, a1, a);
+        Assert.Equal(a1, (await world.Reader.RecordAsync(a2))["parentId"]!.GetValue<string>());
+        Assert.Null((await world.Reader.RecordAsync(a1))["parentId"]);
 
         // A merge of two top-level categories is fine: the children follow the survivor and stay on the second level.
-        await MergeAsync(world.Admin, a, b);
-        Assert.Equal(a, (await world.Reader.RecordAsync(b1))["parentId"]!.GetValue<string>());
-        Assert.Null((await world.Reader.RecordAsync(a))["parentId"]);
+        await MergeAsync(world.Admin, a1, b);
+        Assert.Equal(a1, (await world.Reader.RecordAsync(b1))["parentId"]!.GetValue<string>());
+        Assert.Equal(0L, await CountAsync(share, "SELECT count(*) FROM record_links WHERE record_id = target_id"));
+        await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-13")]
+    [Trait("Closure", "round2")]
+    public async Task A_merge_waits_for_open_submissions_on_records_whose_links_it_would_rewrite()
+    {
+        // Vision: "A merge respects existing record locks." A record that links the retired record changes with the
+        // merge, so an open submission that locks it blocks the merge as one that edits either merged record does.
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var ids = await world.Admin.PublishDirectlyAsync(
+            Person("p", new { name = "Mira Holt" }),
+            Person("q", new { name = "Mira Holte" }),
+            M2Scenario.Create("s", "studio", new { name = "Holt Pictures", ownerPersonId = "q" }),
+            M2Scenario.Create("v", "video", new { title = "Holt at sea", credits = new[] { new { personId = "p", role = "Actor" }, new { personId = "q", role = "Actor" }, new { personId = "q", role = "Director" } } }),
+            M2Scenario.Create("w", "video", new { title = "Holt ashore", credits = new[] { new { personId = "q", role = "Director" } } }));
+        var (p, q, s, v, w) = (ids["p"], ids["q"], ids["s"], ids["v"], ids["w"]);
+        await world.Admin.ArchiveAsync(w, "Archived until the credits are checked.");
+
+        // Before Cleo's edit the preview offers a token and explains that the two actor credits of the video become one.
+        var (early, _) = await PreviewMergeAsync(world.Admin, p, q);
+        var token = early["previewToken"]!.GetValue<string>();
+        var combined = Assert.Single(early["warnings"]!.AsArray(), w => w!["code"]!.GetValue<string>() == "links_combined")!;
+        Assert.Equal((v, "credits"), (combined["ref"]!.GetValue<string>(), combined["field"]!.GetValue<string>()));
+        Assert.Contains("Holt at sea links to both records", combined["message"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        // Cleo's open edit of the studio locks it, and Carla's request to reactivate the archived video locks that. The
+        // preview names both records and why; the earlier token is refused.
+        var pending = await world.Cleo.SubmitForReviewAsync(M2Scenario.Edit(s, "studio", 1, new { name = "Holt Pictures", ownerPersonId = q, description = "Ocean films." }));
+        var reactivation = await world.Carla.SubmitForReviewAsync(ArchiveScenario.Reactivate(w, "video", 1,
+            new { title = "Holt ashore", credits = new[] { new { personId = q, role = "Director" } } }));
+        var rowsBefore = new Dictionary<string, string>();
+        foreach (var id in ids.Values)
+        {
+            rowsBefore[id] = await RecordRowAsync(share, id);
+        }
+        var (blocked, _) = await PreviewMergeAsync(world.Admin, p, q);
+        Assert.Null(blocked["previewToken"]);
+        var errors = blocked["errors"]!.AsArray().Select(e => e!.AsObject()).ToList();
+        Assert.Equal(new[] { s, w }.Order(StringComparer.Ordinal), errors.Select(e => e["ref"]!.GetValue<string>()));
+        Assert.All(errors, e => Assert.Equal("record_locked", e["code"]!.GetValue<string>()));
+        Assert.All(errors, e => Assert.Contains($"which links to Mira Holte ({q})", e["message"]!.GetValue<string>(), StringComparison.Ordinal));
+        Assert.StartsWith($"An open submission is changing Holt Pictures ({s}),", errors.Single(e => e["ref"]!.GetValue<string>() == s)["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        var refusal = await MemberClient.ReadError(await TryMergeAsync(world.Admin, p, q, null, token), HttpStatusCode.Conflict);
+        Assert.Equal("records_locked", refusal.Code);
+        foreach (var (id, row) in rowsBefore)
+        {
+            Assert.Equal(row, await RecordRowAsync(share, id));
+        }
+        Assert.Equal(2L, await CountAsync(share, $"SELECT count(*) FROM record_locks WHERE record_id IN ('{s}', '{w}')"));
+
+        // After the submissions are decided the merge applies and repoints the studio's owner on top of Cleo's edit.
+        await world.Admin.ApproveAsync(pending, 1);
+        await world.Admin.ApproveAsync(reactivation, 1);
+        await MergeAsync(world.Admin, p, q);
+        Assert.Equal($$"""[{"role":"Director","personId":"{{p}}"}]""", (await world.Reader.RecordAsync(w))["credits"]!.ToJsonString());
+        var studio = await world.Reader.RecordAsync(s);
+        Assert.Equal((p, "Ocean films."), (studio["ownerPersonId"]!.GetValue<string>(), studio["description"]!.GetValue<string>()));
+        Assert.Equal($$"""[{"role":"Actor","personId":"{{p}}"},{"role":"Director","personId":"{{p}}"}]""", (await world.Reader.RecordAsync(v))["credits"]!.ToJsonString());
+        await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
     }
 
     [Fact]
@@ -395,8 +476,12 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
         var open = await world.Carla.SubmitForReviewAsync(M2Scenario.Edit(submitted, "video", 1, new { title = "Seawall (2001)", studioIds = new[] { ids["s2"] } }));
 
         // A day later a merge repoints both videos to the surviving studio: revision 2 is current, revision 1 is history.
+        // Since the second closure round a merge waits for the lock of Carla's submission (vision 701), so her lock is
+        // set aside for the merge, as for a submission whose record a merge rewrote before that change.
         share.Clock.Advance(TimeSpan.FromDays(1));
+        await M2Scenario.ExecuteAsync(share.Database, $"CREATE TABLE set_aside_locks AS SELECT * FROM record_locks WHERE record_id = '{submitted}'; DELETE FROM record_locks WHERE record_id = '{submitted}'");
         await MergeAsync(world.Admin, ids["s1"], ids["s2"]);
+        await M2Scenario.ExecuteAsync(share.Database, "INSERT INTO record_locks SELECT * FROM set_aside_locks; DROP TABLE set_aside_locks");
         Assert.Equal("published|2", await RecordRowAsync(share, drafted));
         Assert.Equal("published|2", await RecordRowAsync(share, submitted));
 
@@ -461,11 +546,9 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
         // In order: a standalone addition during the lock takes the last slot, so the approval is refused and adds nothing.
         var first = await world.Carla.SubmitForReviewAsync(EditAdding(ids["first"], "Tide tables", HashScenario.Hash(500)));
         await world.Cleo.AddVersionAsync(ids["first"], HashScenario.Hash(501));
-        using (var approval = await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{first}/approve", new { revision = 1 }))
-        {
-            Assert.False(approval.IsSuccessStatusCode);
-            Assert.Contains("version_limit_reached", await approval.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        }
+        var inOrder = await MemberClient.ReadError(await world.Admin.SendAsync(HttpMethod.Post, $"/api/web/review/submissions/{first}/approve", new { revision = 1 }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal($"{ids["first"]}.versions", Assert.Single(inOrder.Fields!, f => f.Code == "version_limit_reached").Field);
         Assert.Equal(100L, await LiveAsync(ids["first"]));
         Assert.Equal(0L, await CountAsync(share, $"SELECT count(*) FROM hash_associations WHERE hash = '{HashScenario.Hash(500)}'"));
 
@@ -475,9 +558,23 @@ public sealed class ClosureCatalogRecordsTests(PostgresFixture postgres)
         var add = world.Cleo.AddVersionAsync(ids["second"], new { oshash = HashScenario.Hash(1501) });
         await Task.WhenAll(approve, add);
         using var approved = await approve;
-        var (addStatus, _, _) = await add;
+        var (addStatus, _, addError) = await add;
         Assert.True(approved.IsSuccessStatusCode ^ addStatus == HttpStatusCode.Created,
             $"approval {approved.StatusCode}, addition {addStatus}");
+        // The losing side is refused with the version limit and names the video, whichever side lost.
+        if (approved.IsSuccessStatusCode)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, addStatus);
+            Assert.Equal("version_limit_reached", addError!.Code);
+            Assert.Equal(ids["second"], addError.Details!["videoId"].GetString());
+        }
+        else
+        {
+            var refusal = await MemberClient.ReadError(approved, HttpStatusCode.UnprocessableEntity);
+            var field = Assert.Single(refusal.Fields!, f => f.Code == "version_limit_reached");
+            Assert.Equal($"{ids["second"]}.versions", field.Field);
+            Assert.Equal("pending", await DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT status FROM submissions WHERE id = '{second}'"));
+        }
         Assert.Equal(100L, await LiveAsync(ids["second"]));
     }
 
