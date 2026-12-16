@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { isApiError, useReportMatch, type FileVersion } from '../../api';
 import { Button, Dialog, Notice, TextArea, useToast } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
 import { VideoPicker, type PickedVideo } from '../hashes/VideoPicker';
 import { VersionSummary } from './VersionList';
 
@@ -62,7 +62,7 @@ export function ReportMatchDialog({
       return;
     }
     if (characterCount(text) > EXPLANATION_MAX) {
-      setError(`Use at most ${EXPLANATION_MAX.toLocaleString('en-US')} characters.`);
+      setError(tooLong(text, EXPLANATION_MAX));
       document.getElementById('report-explanation')?.focus();
       return;
     }
@@ -125,7 +125,7 @@ export function ReportMatchDialog({
             setError(null);
           }}
           error={error ?? undefined}
-          maxLength={EXPLANATION_MAX + 200}
+          limit={EXPLANATION_MAX}
           data-autofocus
         />
         <VideoPicker

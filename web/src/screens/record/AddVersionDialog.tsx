@@ -11,7 +11,8 @@ import {
 import { Button, Dialog, Notice, TextArea, TextField, useToast } from '../../components';
 import { documentTitle, recordPath, submissionPath } from '../../lib/records';
 import { REASON_MAX, reasonProblem } from '../archive/archiveLabels';
-import { splitServerErrors, withoutError, type FieldErrors } from '../../lib/forms';
+import { splitServerErrors, tooLong, withoutError, type FieldErrors } from '../../lib/forms';
+import { VERSION_LABEL_MAX } from '../../lib/versionCorrections';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { LocalFileHash } from '../identify/LocalFileHash';
 import { VersionSummary } from './VersionList';
@@ -168,6 +169,8 @@ export function AddVersionDialog({
         found[key] = 'Enter a whole number greater than 0, or leave it blank.';
       }
     }
+    const labelError = tooLong(values.label, VERSION_LABEL_MAX);
+    if (labelError) found.label = labelError;
     return found;
   };
 
@@ -332,7 +335,7 @@ export function AddVersionDialog({
           value={values.label}
           onChange={update('label')}
           error={errors.label}
-          maxLength={100}
+          limit={VERSION_LABEL_MAX}
           autoComplete="off"
         />
         <details className="version-details">
@@ -385,7 +388,7 @@ export function AddVersionDialog({
               id="reassignment-reason"
               label="Why does this file belong to this video?"
               value={reason}
-              maxLength={REASON_MAX}
+              limit={REASON_MAX}
               onChange={(event) => {
                 setReason(event.target.value);
                 setReasonError(null);

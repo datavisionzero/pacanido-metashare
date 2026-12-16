@@ -8,7 +8,7 @@ import {
   type ContentReviewArea,
 } from '../../api';
 import { Badge, Button, Dialog, EmptyState, Notice, TextArea, useToast } from '../../components';
-import { characterCount } from '../../lib/forms';
+import { characterCount, tooLong } from '../../lib/forms';
 import { formatCount, formatDateTime } from '../../lib/format';
 import { KIND_LABELS, inspectRecordPath, reportFieldLabel, subjectPath } from './reportLabels';
 import './ContentReports.css';
@@ -176,7 +176,7 @@ function ReverseDialog({
       return;
     }
     if (characterCount(text) > REASON_MAX) {
-      setError(`Use at most ${REASON_MAX.toLocaleString('en-US')} characters.`);
+      setError(tooLong(text, REASON_MAX));
       return;
     }
     setProblem(null);
@@ -228,7 +228,7 @@ function ReverseDialog({
             setError(null);
           }}
           error={error ?? undefined}
-          maxLength={REASON_MAX + 200}
+          limit={REASON_MAX}
           data-autofocus
         />
         {problem && <Notice tone="danger">{problem}</Notice>}
