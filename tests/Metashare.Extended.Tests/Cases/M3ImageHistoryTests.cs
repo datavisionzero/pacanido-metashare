@@ -55,10 +55,11 @@ public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageF
         {
             uploaded.Add((await world.Admin.UploadAsync(TestImages.Png(320 + i, 180))).Id);
         }
-        // a shows images 0 to 11, b shows 8 to 23: four overlap, and together they hold 24, more than the 20 allowed.
+        // a shows images 0 to 11, b shows 12 to 23: together they hold 24, more than the 20 allowed. Each published record
+        // has its own uses (decision record 0017, proposed decision 6), so the galleries never share an image ID.
         var ids = await world.Admin.PublishDirectlyAsync(
             ImageScenario.VideoWithImages("Harbour at dawn", "a", [.. uploaded.Take(12)], uploaded[0]),
-            ImageScenario.VideoWithImages("The harbour at dawn", "b", [.. uploaded.Skip(8)], uploaded[20]));
+            ImageScenario.VideoWithImages("The harbour at dawn", "b", [.. uploaded.Skip(12)], uploaded[20]));
         var (a, b) = (ids["a"], ids["b"]);
         await moderator.SetVisibilityAsync(uploaded[22], hidden: true);
 
@@ -241,6 +242,9 @@ public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageF
         var (own, shared) = (await world.Carla.UploadAsync(TestImages.Jpeg(1280, 720)), await world.Carla.UploadAsync(TestImages.Jpeg(800, 600)));
         var doomed = await ImageScenario.PublishVideoWithImagesAsync(world.Carla, world.Admin, "Low tide", own.Id, shared.Id);
         var staying = (await world.Admin.PublishDirectlyAsync(ImageScenario.VideoWithImages("High tide", "w", [shared.Id])))["w"];
+        // The second record shows the same file through its own use (decision record 0017, proposed decision 6).
+        var stayingUse = (await DocumentFieldAsync(share, staying, "coverImageId"))!;
+        Assert.Equal(await FileOfAsync(share, shared.Id), await FileOfAsync(share, stayingUse));
         var (ownFile, sharedFile) = ((await FileOfAsync(share, own.Id))!, (await FileOfAsync(share, shared.Id))!);
 
         await world.Admin.SetRetentionDaysAsync(30);
@@ -264,7 +268,7 @@ public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageF
         Assert.DoesNotContain(keys, k => k.Contains(ownFile, StringComparison.Ordinal));
         Assert.Contains(keys, k => k.Contains(sharedFile, StringComparison.Ordinal));
         Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_files WHERE sha256 = '{ownFile}'"));
-        Assert.Equal(shared.Id, (await world.Reader.RecordAsync(staying))["coverImageId"]!.GetValue<string>());
-        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(shared.Id));
+        Assert.Equal(stayingUse, (await world.Reader.RecordAsync(staying))["coverImageId"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, await world.Reader.ImageStatusAsync(stayingUse));
     }
 }

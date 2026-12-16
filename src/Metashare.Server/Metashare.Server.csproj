@@ -7,8 +7,17 @@
   <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" LogicalName="Metashare.Server.Data.Migrations.%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- The pinned pacanido contracts, validated against before every publication (docs/api/vendor; no network request). -->
+  <ItemGroup>
+    <PacanidoContract Include="../../docs/api/vendor/pacanido-*/contracts/metadata-source-v1.json;../../docs/api/vendor/pacanido-*/contracts/sidecar-v1.schema.json" />
+    <EmbeddedResource Include="@(PacanidoContract)" LogicalName="Metashare.Server.PacanidoContracts.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="RequirePacanidoContracts" BeforeTargets="BeforeBuild">
+    <Error Condition="'@(PacanidoContract->Count())' != '2'" Text="The pinned pacanido contracts under docs/api/vendor/ are missing; publication validates against them." />
+  </Target>
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

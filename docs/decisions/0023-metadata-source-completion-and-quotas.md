@@ -105,3 +105,18 @@ These depend on pacanido, not on the share. The share's side is demonstrated by 
    *Update (M6-09 review):* a temporary failure while a lookup reads the catalog (`temporarily_unavailable` from `LookupService` and the web `IdentifyService`) answers with a 5-second hint; every other outage answers with 30 seconds (`ServiceOutage`). The [Metadata Source API guide](../api/metadata-source.md) gives the range.
 6. **Artwork IDs are image use IDs.** Example: hiding one use of an image removes that artwork ID from documents and makes it answer 404, while another use of the same file stays deliverable. *Assumption:* uses are moderated individually (0017). *Recommendation:* keep.
 7. **A dangling reference is dropped instead of refusing the document.** Example: a video's source is archived; its documents leave out `sourceId` and the source record. *Assumption:* the client cannot resolve the ID anyway, and the rest of the document stays useful. *Recommendation:* keep.
+
+## Notes from the closure of the reconciliation (2026-12-16)
+
+**Publication validates the published representation against pacanido's pinned schema** (reconciliation item 10). Until now only the size limits of the published documents were checked, so a document the pinned contract refuses could still be published and then break clients. Every publication now validates each written record inside its transaction, before commit, and a refusal rolls the whole publication back.
+
+- **Video documents** are validated as `SyncVideo` with their linked records, and the lookup answer as `Match`, both from the vendored metadata source contract, under the profile the publication uses.
+- **People, studios, classifications, and sources** are validated against their definition in the vendored sidecar schema.
+
+The vendored contracts in `docs/api/vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/` are embedded in the server assembly. A build target fails when either file is missing, and the Dockerfile copies them. So the check works offline and without a sibling checkout.
+
+- **Library.** We use JsonSchema.Net (2020-12, the draft the contracts declare). It counts `maxLength` in text elements, while JSON Schema counts code points. A second pass therefore checks every string property that has a schema `maxLength` in code points. Example: a title of 300 letters, each with a combining accent, is 300 text elements but 600 code points. It passes Metashare's own 300-character limit and is refused with `schema_mismatch` on `title`.
+- **Refusals.** A refusal is 422 `schema_mismatch` naming the record, its ref, and the field.
+- **Artwork size.** An artwork file over 16 MiB is refused with 422 `artwork_too_large`, naming the image ID, the record, and the field. The size checked is that of the stored, optimized file, which is what clients download. Optimized uploads are far smaller in practice, so this guards against a later change of the optimizer more than against today's uploads.
+
+The Contribution API contract (error codes), its guide, and the Metadata Source guide were updated with the change. `ClosurePublicationCheckTests` (two tests) fail without the checks. `PublishedRepresentationSchemaTests` cover the validator itself.

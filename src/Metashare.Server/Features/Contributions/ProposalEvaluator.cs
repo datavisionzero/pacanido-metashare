@@ -485,14 +485,27 @@ public sealed class ProposalEvaluator(
             : i)];
 
         // 1. Carry over intervening catalog changes into outdated edits.
-        var merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
-            .ToDictionary(m => m.Ref, StringComparer.Ordinal);
+        //    A resolution the merge cannot apply, such as a gallery choice outside the combined images, is the
+        //    client's input error, reported on resolutions as the draft resolver and revisions do.
+        Dictionary<string, CatalogMerge> merges;
+        try
+        {
+            merges = (await MergeWithCatalogAsync(input, options.Bases, options.Resolutions, cancellationToken))
+                .ToDictionary(m => m.Ref, StringComparer.Ordinal);
+        }
+        catch (MergeCorrectionException ex)
+        {
+            throw MetashareException.Validation([new FieldError("resolutions", ex.Code, ex.Message)]);
+        }
         var conflicts = merges.Values.SelectMany(m => m.Conflicts).ToList();
         foreach (var conflict in conflicts)
         {
-            errors.Add(new PreviewIssue(MergeConflict, conflict.Kind == MergeConflictKind.BaseUnavailable
-                ? "The version this edit started from is no longer available. Choose the value to keep."
-                : "This value was also changed in the published catalog. Choose the value to keep.", conflict.Ref, conflict.Field));
+            errors.Add(new PreviewIssue(MergeConflict, conflict.Kind switch
+            {
+                MergeConflictKind.BaseUnavailable => "The version this edit started from is no longer available. Choose the value to keep.",
+                MergeConflictKind.Limit => $"Together with the images added to the published record meanwhile, the gallery would hold {(conflict.Draft as JsonArray)?.Count} images, more than {CatalogLimits.MaxImagesPerVideo}. Choose the images to keep.",
+                _ => "This value was also changed in the published catalog. Choose the value to keep.",
+            }, conflict.Ref, conflict.Field));
         }
         var items = input.Select(i => merges.TryGetValue(i.Ref, out var m)
             ? i with { Document = m.Merged, BaseRevision = m.CurrentRevision, VersionCorrections = m.Corrections }

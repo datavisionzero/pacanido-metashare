@@ -171,6 +171,11 @@ public sealed class ObjectStorageService(
         {
             await RecordAsync(options.Fingerprint, actor.MemberId, cancellationToken);
             audit.Administration(VerifiedAction, auditActor, "object_storage", "connection");
+            if (await OfferProfilePicturesAsync(actor.MemberId, cancellationToken))
+            {
+                audit.Administration(AuditActions.SettingChanged, auditActor, "setting", ShareSettings.ProfilePicturesEnabled.Key,
+                    [new AuditChange(ShareSettings.ProfilePicturesEnabled.Key, System.Text.Json.Nodes.JsonValue.Create(false), System.Text.Json.Nodes.JsonValue.Create(true))]);
+            }
         }
         else
         {
@@ -203,6 +208,37 @@ public sealed class ObjectStorageService(
             await RecordAsync(options.Fingerprint, null, cancellationToken);
         }
         return result.Verified;
+    }
+
+    /// <summary>
+    /// Makes profile pictures available once a connection verifies after setup, the same way setup does when storage
+    /// verifies there (vision: profile pictures are available whenever the connection is verified, independent of the
+    /// artwork policy). An Administrator's own choice wins: the switch is turned on only while it still holds the value
+    /// setup wrote. Setup writes every setting in one statement batch with one timestamp and no migration writes
+    /// settings, so the oldest <c>updated_at</c> is setup's; a later one means an Administrator (or this offer) has
+    /// written the switch since. A share set up before the setting existed has no row, so nobody has chosen yet. The
+    /// conditional update rechecks the row in PostgreSQL, so a concurrent settings change is never overwritten.
+    /// Returns whether pictures were switched on.
+    /// </summary>
+    private async Task<bool> OfferProfilePicturesAsync(Guid? memberId, CancellationToken cancellationToken)
+    {
+        var key = ShareSettings.ProfilePicturesEnabled.Key;
+        var now = clock.GetUtcNow();
+        var changed = await db.Database.ExecuteSqlAsync($"""
+            UPDATE share_settings s SET value = 'true'::jsonb, updated_at = {now}, updated_by = {memberId}
+            WHERE s.key = {key} AND s.value = 'false'::jsonb
+              AND s.updated_at <= (SELECT min(updated_at) FROM share_settings)
+            """, cancellationToken);
+        if (changed == 0)
+        {
+            changed = await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO share_settings (key, value, updated_at, updated_by)
+                SELECT {key}, 'true'::jsonb, {now}, {memberId}
+                WHERE EXISTS (SELECT 1 FROM setup_state WHERE id = 1 AND completed_at IS NOT NULL)
+                ON CONFLICT (key) DO NOTHING
+                """, cancellationToken);
+        }
+        return changed > 0;
     }
 
     /// <summary>The usage of stored files, for the dashboard.</summary>

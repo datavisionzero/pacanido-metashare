@@ -186,3 +186,23 @@ export function listImageOf(
   if (type === 'studio') return { id: item.logoImageId ?? null, ratio: LOGO_RATIO };
   return null;
 }
+
+/**
+ * For each gallery image that repeats an earlier one, the 1-based position of the first image with the same picture.
+ * The groups come from the server, which compares stored files, so this also works in a draft reopened later.
+ */
+export function duplicatePositions(
+  gallery: readonly string[],
+  groups: readonly (readonly string[])[] | undefined,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const group of groups ?? []) {
+    const shown = group
+      .filter((id) => gallery.includes(id))
+      .sort((a, b) => gallery.indexOf(a) - gallery.indexOf(b));
+    const [first, ...rest] = shown;
+    if (first === undefined) continue;
+    for (const id of rest) result.set(id, gallery.indexOf(first) + 1);
+  }
+  return result;
+}

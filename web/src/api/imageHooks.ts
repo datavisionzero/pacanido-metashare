@@ -9,7 +9,23 @@ export const imageKeys = {
   disablePreview: ['admin', 'storage', 'disable-preview'] as const,
   missingImages: ['admin', 'storage', 'missing-images'] as const,
   profilePicture: ['account', 'picture'] as const,
+  duplicates: (ids: readonly string[]) =>
+    ['images', 'duplicates', [...ids].sort().join(',')] as const,
 };
+
+/**
+ * The images of a gallery that hold the same stored file, so a draft reopened later still flags a picture added twice
+ * (vision: duplicate images in a gallery). Only images the member may view count. Nothing is asked for fewer than two.
+ */
+export function useImageDuplicates(ids: readonly string[]) {
+  return useQuery({
+    queryKey: imageKeys.duplicates(ids),
+    queryFn: ({ signal }) => imageApi.getDuplicates(ids, signal),
+    enabled: ids.length > 1,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
 
 // ---- Storage and artwork administration ----
 

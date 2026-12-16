@@ -111,6 +111,53 @@ public sealed class RecordMergeTests
 
     [Fact]
     [Trait("Case", "M2-09")]
+    public void Combined_galleries_over_20_images_let_the_author_choose_which_images_to_keep()
+    {
+        static string Id(int n) => $"img{n:D19}";
+        static string Gallery(IEnumerable<int> images, int cover) =>
+            $$"""{"title":"Harbor","imageIds":[{{string.Join(',', images.Select(n => $"\"{Id(n)}\""))}}],"coverImageId":"{{Id(cover)}}"}""";
+        // Both sides start from ten images; the draft adds six, the catalog meanwhile adds five: 21 together.
+        var @base = Gallery(Enumerable.Range(1, 10), 1);
+        var draft = Gallery(Enumerable.Range(1, 16), 1);
+        var current = Gallery([.. Enumerable.Range(1, 10), .. Enumerable.Range(101, 5)], 1);
+
+        var open = MergeVideo(@base, draft, current);
+        var conflict = Assert.Single(open.Conflicts);
+        Assert.Equal(("imageIds", RecordMerge.LimitItem, MergeConflictKind.Limit), (conflict.Field!, conflict.Item!, conflict.Kind));
+        Assert.Equal(21, conflict.Draft!.AsArray().Count);
+        Assert.Equal(15, conflict.Current!.AsArray().Count);
+
+        // The author keeps twenty: everything but one of the catalog's additions.
+        var keep = conflict.Draft.AsArray().Select(n => n!.GetValue<string>()).Where(id => id != Id(105)).ToArray();
+        var chosen = MergeVideo(@base, draft, current,
+            new MergeResolution("v1", "imageIds", RecordMerge.LimitItem, ResolutionChoice.Correction, new JsonArray([.. keep.Select(id => (JsonNode)id)])));
+        Assert.True(chosen.IsClean);
+        Assert.Equal(keep, chosen.Merged["imageIds"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(Id(1), chosen.Merged["coverImageId"]!.GetValue<string>());
+
+        // Keeping the published gallery is a choice too.
+        var published = MergeVideo(@base, draft, current, new MergeResolution("v1", "imageIds", RecordMerge.LimitItem, ResolutionChoice.Current));
+        Assert.Equal(15, published.Merged["imageIds"]!.AsArray().Count);
+
+        // A choice of more than twenty, a repeated image, or an image from neither side is refused.
+        foreach (var invalid in new[] { conflict.Draft.AsArray().Select(n => n!.GetValue<string>()).ToArray(), [Id(1), Id(1)], [Id(1), Id(999)] })
+        {
+            var refused = Assert.Throws<MergeCorrectionException>(() => MergeVideo(@base, draft, current,
+                new MergeResolution("v1", "imageIds", RecordMerge.LimitItem, ResolutionChoice.Correction, new JsonArray([.. invalid.Select(id => (JsonNode)id)]))));
+            Assert.Equal("invalid_selection", refused.Code);
+        }
+
+        // Leaving out the cover turns into the usual cover decision.
+        var withoutCover = MergeVideo(@base, draft, current,
+            new MergeResolution("v1", "imageIds", RecordMerge.LimitItem, ResolutionChoice.Correction, new JsonArray([.. keep.Skip(1).Select(id => (JsonNode)id)])));
+        Assert.Equal(("coverImageId", MergeConflictKind.Selection), (Assert.Single(withoutCover.Conflicts).Field!, withoutCover.Conflicts[0].Kind));
+
+        // Twenty together is no conflict.
+        Assert.True(MergeVideo(@base, Gallery(Enumerable.Range(1, 15), 1), current).IsClean);
+    }
+
+    [Fact]
+    [Trait("Case", "M2-09")]
     public void Conflicting_cover_choices_and_a_choice_of_a_removed_image_need_a_decision()
     {
         // A generic selection: a cover chosen among gallery images, as artwork will use it.

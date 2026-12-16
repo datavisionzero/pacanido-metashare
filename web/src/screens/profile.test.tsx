@@ -1,9 +1,19 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, type AccessState, type FormFieldView, type ProposalItem } from '../api';
+import {
+  ApiError,
+  queryKeys,
+  type AccessState,
+  type FormFieldView,
+  type ProfilePreview,
+  type ProposalItem,
+} from '../api';
 import { limitHint, parseIntegerInput, profileFieldLabel } from '../lib/profileForms';
-import { bootstrap, json, mockFetch, renderApp, session } from '../test/utils';
+import { bootstrap, json, mockFetch, renderApp, session, testQueryClient } from '../test/utils';
+import { ProfilePreviewPanel } from './admin/catalog/ProfilePreviewPanel';
 import {
   codeRowError,
   definitionFromForm,
@@ -280,5 +290,128 @@ describe('catalog requirements', () => {
     expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
       requirements: { video: ['studios'] },
     });
+  });
+});
+
+describe('profile preview', () => {
+  const preview: ProfilePreview = {
+    previewToken: 'token',
+    draftVersion: 2,
+    current: { id: 'org.pacanido.standard', builtIn: true },
+    next: { id: 'org.example.films', publisherRevision: 1, builtIn: false },
+    switchesProfile: true,
+    definitionChanged: true,
+    changes: [],
+    errors: [],
+    warnings: [],
+    impact: {
+      publishedRecords: { count: 1, ids: ['v-1'] },
+      archivedRecords: { count: 12, ids: Array.from({ length: 12 }, (_, i) => `a-${i + 1}`) },
+      openProposals: { count: 1, ids: ['sub-7'] },
+      requirements: [],
+    },
+    requirements: {},
+    forms: [],
+  };
+
+  function renderPanel(role: 'contributor' | 'moderator' | 'administrator') {
+    const client = testQueryClient();
+    client.setQueryData(queryKeys.bootstrap, bootstrap({ session: session(role) }));
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ProfilePreviewPanel preview={preview} otherErrors={[]} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  function archived(id: string, title: string) {
+    return json(200, {
+      archival: {
+        recordId: id,
+        type: 'studio',
+        title,
+        revision: 3,
+        cause: 'manual',
+        reason: 'Closed',
+        archivedAt: '2026-11-02T10:00:00Z',
+      },
+      document: { name: title },
+      history: [],
+      reservedVersions: [],
+    });
+  }
+
+  it('links archived records and open proposals for members who may open them', async () => {
+    const handlers: Record<string, ReturnType<typeof json>> = {
+      'GET /api/web/records/v-1': json(200, {
+        id: 'v-1',
+        type: 'video',
+        state: 'published',
+        revision: 1,
+        document: { title: 'Night Ferry' },
+      }),
+      'GET /api/web/review/submissions/sub-7': json(200, {
+        id: 'sub-7',
+        author: { username: 'carla' },
+        status: 'pending',
+        revision: 1,
+        submittedAt: '2026-12-01T10:00:00Z',
+        records: [
+          { ref: 'v-2', type: 'video', action: 'create', title: 'Harbor Lights' },
+          { ref: 'p-1', type: 'person', action: 'create', title: 'Ada Lovelace' },
+        ],
+        comparison: [],
+        canDecide: true,
+      }),
+    };
+    for (let i = 1; i <= 12; i++)
+      handlers[`GET /api/web/archive/a-${i}`] = archived(`a-${i}`, `Old Studio ${i}`);
+    mockFetch(handlers);
+    renderPanel('administrator');
+
+    const archivedList = screen.getByRole('list', { name: 'Affected archived records' });
+    expect(
+      await within(archivedList).findByRole('link', { name: 'Old Studio 1 (studio, archived)' }),
+    ).toHaveAttribute('href', '/review/archive/a-1');
+    expect(within(archivedList).getAllByRole('link')).toHaveLength(10);
+    expect(archivedList).toHaveTextContent('and 2 more');
+
+    const proposals = screen.getByRole('list', { name: 'Affected open proposals' });
+    expect(
+      await within(proposals).findByRole('link', {
+        name: 'Harbor Lights and 1 more record (proposal by carla)',
+      }),
+    ).toHaveAttribute('href', '/review/submissions/sub-7');
+    expect(await screen.findByRole('link', { name: 'Night Ferry (video)' })).toHaveAttribute(
+      'href',
+      '/videos/v-1',
+    );
+  });
+
+  it('shows archived record IDs without links and no proposal links to members who may not open them', async () => {
+    const calls = mockFetch({
+      'GET /api/web/records/v-1': json(200, {
+        id: 'v-1',
+        type: 'video',
+        state: 'published',
+        revision: 1,
+        document: { title: 'Night Ferry' },
+      }),
+    });
+    renderPanel('contributor');
+
+    await screen.findByRole('link', { name: 'Night Ferry (video)' });
+    const archivedList = screen.getByRole('list', { name: 'Affected archived records' });
+    expect(within(archivedList).queryAllByRole('link')).toHaveLength(0);
+    expect(archivedList).toHaveTextContent('a-1');
+    expect(screen.queryByRole('list', { name: 'Affected open proposals' })).toBeNull();
+    expect(
+      calls.some(
+        (call) =>
+          call.path.startsWith('/api/web/archive/') || call.path.startsWith('/api/web/review/'),
+      ),
+    ).toBe(false);
   });
 });

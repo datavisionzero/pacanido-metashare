@@ -227,6 +227,57 @@ describe('conflict resolution', () => {
   });
 });
 
+describe('gallery over the image limit after combining', () => {
+  const img = (n: number) => `img${n.toString().padStart(19, '0')}`;
+  const published = Array.from({ length: 15 }, (_, i) => img(i + 1));
+  const combined = [...published, ...Array.from({ length: 6 }, (_, i) => img(101 + i))];
+
+  it('lets the author keep the published gallery or choose at most 20 images', async () => {
+    const onApply = vi.fn();
+    render(
+      <ConflictResolver
+        conflicts={[
+          {
+            ref: 'v-1',
+            field: 'imageIds',
+            item: 'limit',
+            kind: 'limit',
+            draft: combined,
+            current: published,
+          },
+        ]}
+        recordOf={() => ({ title: 'Harbor Lights', typeLabel: 'Video' })}
+        nameOf={() => null}
+        labels={CATALOG_LABELS}
+        idPrefix="limit"
+        onApply={onApply}
+        applyLabel="Apply decisions to the draft"
+      />,
+    );
+    expect(screen.getByText(/come to 21, but a video holds at most 20/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Use mine' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Keep the published gallery' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Choose the images to keep' }));
+    expect(screen.getByText('20 of 20 images chosen')).toBeInTheDocument();
+    // With twenty chosen, the 21st cannot be added until another is removed.
+    const last = screen.getByRole('checkbox', { name: /Image 21/ });
+    expect(last).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Image 16/ }));
+    await userEvent.click(last);
+    await userEvent.click(screen.getByRole('button', { name: 'Apply decisions to the draft' }));
+    expect(onApply).toHaveBeenCalledWith([
+      {
+        ref: 'v-1',
+        field: 'imageIds',
+        item: 'limit',
+        choice: 'correction',
+        value: combined.filter((id) => id !== img(101)),
+      },
+    ]);
+  });
+});
+
 describe('duplicates', () => {
   const flag: DuplicateFlag = {
     ref: 'new-2',

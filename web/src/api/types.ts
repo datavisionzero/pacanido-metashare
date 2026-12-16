@@ -425,7 +425,13 @@ export interface DraftList {
 }
 
 export type MergeConflictKind =
-  'both_changed' | 'removed_and_changed' | 'order' | 'selection' | 'base_unavailable';
+  | 'both_changed'
+  | 'removed_and_changed'
+  | 'order'
+  | 'selection'
+  | 'base_unavailable'
+  /** The combined gallery exceeds 20 images: `draft` lists the combined images, `current` the published ones. */
+  | 'limit';
 
 /**
  * A conflict the author resolves. `field` is null for the whole record and `item` names the

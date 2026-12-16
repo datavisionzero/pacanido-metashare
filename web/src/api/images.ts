@@ -19,6 +19,8 @@ export const imagePaths = {
   storageVerify: `${web}/admin/storage/verify`,
   artworkDisablePreview: `${web}/admin/artwork/disable-preview`,
   missingImages: `${web}/admin/images/missing`,
+  duplicates: (ids: readonly string[]) =>
+    `${web}/images/duplicates?ids=${ids.map(encodeURIComponent).join(',')}`,
 } as const;
 
 /** The largest accepted upload: 20 MB, counted as 20 × 1024 × 1024 bytes like the server. */
@@ -99,6 +101,11 @@ export interface ArtworkDisablePreview {
   blockingRequirements: ArtworkRequirement[];
   pendingImageChanges: PendingImageChange[];
   canDisable: boolean;
+}
+
+/** Images of a list that hold the same stored file, each group in the list's order. */
+export interface ImageDuplicates {
+  groups: string[][];
 }
 
 export interface MissingImage {
@@ -254,6 +261,8 @@ export const imageApi = {
   getStorage: (signal?: AbortSignal) =>
     apiRequest<StorageStatus>('GET', imagePaths.storage, { signal }),
   verifyStorage: () => apiRequest<StorageVerification>('POST', imagePaths.storageVerify),
+  getDuplicates: (ids: readonly string[], signal?: AbortSignal) =>
+    apiRequest<ImageDuplicates>('GET', imagePaths.duplicates(ids), { signal }),
   getDisablePreview: (signal?: AbortSignal) =>
     apiRequest<ArtworkDisablePreview>('GET', imagePaths.artworkDisablePreview, { signal }),
   getMissingImages: (signal?: AbortSignal) =>

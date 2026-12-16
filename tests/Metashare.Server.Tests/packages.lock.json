@@ -361,6 +361,7 @@
         "type": "Project",
         "dependencies": {
           "EFCore.NamingConventions": "[10.0.1, )",
+          "JsonSchema.Net": "[9.7.0, )",
           "MailKit": "[5.0.0, )",
           "Metashare.Core": "[0.1.0-dev, )",
           "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore": "[10.0.16, )",
