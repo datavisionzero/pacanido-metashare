@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { RecordView, Role, VideoSummary } from '../api';
@@ -122,6 +122,22 @@ describe('browse', () => {
     );
     await userEvent.selectOptions(sort, 'Recently added');
     await waitFor(() => expect(testLocation().search).toBe('?sort=recent'));
+  });
+
+  it('keeps both changes when a second one follows before the first has rendered', async () => {
+    mockFetch({
+      ...signedIn('reader'),
+      'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 120)),
+    });
+    renderApp('/browse/videos');
+    const sort = await screen.findByLabelText('Sort videos');
+    const next = await screen.findByRole('button', { name: 'Next page' });
+    // Both events are dispatched in one task, so the router has not rendered the sort when the page changes.
+    act(() => {
+      fireEvent.change(sort, { target: { value: 'releaseDate' } });
+      fireEvent.click(next);
+    });
+    await waitFor(() => expect(testLocation().search).toBe('?sort=releaseDate&page=2'));
   });
 
   it('offers a reset when the server rejects the list options', async () => {
