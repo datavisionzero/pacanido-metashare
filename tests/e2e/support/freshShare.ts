@@ -464,7 +464,9 @@ export class FreshShare {
     const child = this.process;
     this.process = null;
     const release = () => portsInUse.delete(this.port);
-    if (!child || child.exitCode !== null) {
+    // A host that failed to bind its port aborts, and a process ended by a signal has no exit code. Waiting for
+    // its exit event again would never return.
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
       release();
       return;
     }

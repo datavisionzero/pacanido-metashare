@@ -38,8 +38,11 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     private static PostgreSqlContainer Build()
     {
+        // Every test share has its own pool of up to 50 connections, several shares run at once, and a share that is
+        // being disposed on a busy machine still holds its connections for a moment. 300 was reached in a full run
+        // next to other suites (53300 too many clients), so the container allows far more than the tests can open.
         var builder = new PostgreSqlBuilder(Image)
-            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=300");
+            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=800");
         if (int.TryParse(Environment.GetEnvironmentVariable(HostPortVariable), System.Globalization.CultureInfo.InvariantCulture, out var port))
         {
             builder = builder.WithPortBinding(port + Interlocked.Increment(ref _instances) - 1, PostgreSqlBuilder.PostgreSqlPort);

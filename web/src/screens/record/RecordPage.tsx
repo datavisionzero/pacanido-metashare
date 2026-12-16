@@ -254,7 +254,10 @@ function LockNotice({ record, canContribute }: { record: RecordView; canContribu
         It changes this {singular}. To change more, revise{' '}
         <Link to={submissionPath(record.lock.submissionId)}>your submission</Link> instead of
         starting a new edit.
-        {canContribute && record.type === 'video' && ' You can still add file versions.'}
+        {record.type === 'video' &&
+          (canContribute
+            ? ' You can still add file versions, and confirm or report its matches.'
+            : ' You can still confirm or report its matches.')}
       </Notice>
     );
   }

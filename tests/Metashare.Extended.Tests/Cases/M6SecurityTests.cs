@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Metashare.Core.ApiKeys;
 using Metashare.Extended.Tests.Infrastructure;
 using Metashare.Server.Features.Access;
 using Metashare.Testing;
@@ -455,14 +456,20 @@ public sealed class M6SecurityTests(PostgresFixture postgres, ObjectStorageFixtu
         await share.NewMember().PostAsync<JsonObject>("/api/web/password-recovery/code",
             new { username = "rhea", code = recovery.RecoveryCodes[0], newPassword = "a fresh and long passphrase" });
 
+        // The key's secret is base64url and may itself contain '_', so it is parsed, never split at the last '_':
+        // a split can leave a piece of one or two characters, which some row of the dump contains by chance.
+        Assert.True(ApiKeyToken.TryParse(key, out var keyToken));
         var secrets = new List<string>
         {
             TestShare.DefaultSetupCode, TestShare.PasswordFor(ShareScenario.AdministratorName), TestShare.PasswordFor("rhea"),
-            "a fresh and long passphrase", invitation.Token, pendingInvitation.Token, key, key[(key.LastIndexOf('_') + 1)..], assisted.Code, session,
+            "a fresh and long passphrase", invitation.Token, pendingInvitation.Token, key, keyToken.Secret, assisted.Code, session,
         };
         secrets.AddRange(recovery.RecoveryCodes);
         secrets.AddRange(authenticator.BackupCodes);
         secrets.AddRange([.. secrets.Where(s => s.Contains('-', StringComparison.Ordinal)).Select(s => s.Replace("-", "", StringComparison.Ordinal))]);
+
+        // A value too short to be told from a chance match would make the search meaningless.
+        Assert.All(secrets, secret => Assert.True(secret.Length >= 8, $"Credential {secrets.IndexOf(secret)} is too short to search for."));
 
         // Every row of every table, as text.
         var tables = await DatabaseSnapshot.TakeAsync(share.Database,
