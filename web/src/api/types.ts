@@ -238,6 +238,8 @@ export interface NamedSummary extends RecordLink {
   logoImageId?: string | null;
   /** The alternative name that matched a search instead of the primary name. */
   matchedName?: string | null;
+  /** Categories only: the published top-level parent of a child category, null for a top-level one. */
+  parent?: RecordLink | null;
 }
 
 /**
