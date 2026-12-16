@@ -234,6 +234,8 @@ public sealed class M1SetupTests(PostgresFixture postgres)
             correctionReminderHours = 12,
             correctionCloseHours = 96,
             dailyApiLimits = new { reader = 1000, moderator = 0 },
+            invitationValidityDays = 14,
+            auditRetentionDays = 30,
         };
         using (var response = await browser.SendAsync(HttpMethod.Post, "/api/web/setup", SetupBody(TestShare.DefaultSetupCode, settings: chosen)))
         {
@@ -241,7 +243,7 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         }
         Assert.Equal(0, (await RunSetupInitAsync(unattended, TestShare.DefaultSetupCode, settings: chosen)).ExitCode);
 
-        const string settingsQuery = "SELECT key || '=' || value::text FROM share_settings WHERE key LIKE 'review.%' OR key LIKE 'api.%' OR key LIKE 'contributions.%' OR key LIKE 'matches.%' ORDER BY 1";
+        const string settingsQuery = "SELECT key || '=' || value::text FROM share_settings WHERE key LIKE 'review.%' OR key LIKE 'api.%' OR key LIKE 'contributions.%' OR key LIKE 'matches.%' OR key LIKE 'invitations.%' OR key LIKE 'audit.%' ORDER BY 1";
         var guidedSettings = await DatabaseSnapshot.TakeAsync(guided.Database, settingsQuery);
         Assert.Equal(guidedSettings, await DatabaseSnapshot.TakeAsync(unattended.Database, settingsQuery));
         Assert.Contains("api.daily_limit.reader=1000", guidedSettings);
@@ -253,6 +255,35 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         Assert.Contains("review.corrections.reminder_hours=12", guidedSettings);
         Assert.Contains("review.corrections.close_hours=96", guidedSettings);
         Assert.Contains("matches.minimum_confirmations=2", guidedSettings);
+        Assert.Contains("invitations.validity_days=14", guidedSettings);
+        Assert.Contains("audit.retention_days=30", guidedSettings);
+    }
+
+    [Fact]
+    [Trait("Case", "M1-07")]
+    [Trait("Case", "M2-01")]
+    public async Task Unattended_setup_refuses_required_email_after_a_failing_smtp_test()
+    {
+        var mail = new RecordingEmailTransport();
+        await using var share = await TestShare.StartAsync(postgres, new TestShareOptions { ConfigureServices = mail.Install });
+        object Settings(string host) => new
+        {
+            emailPolicy = "required",
+            smtp = new { host, port = 25, security = "none", senderAddress = "share@example.org" },
+        };
+
+        var failed = await RunSetupInitAsync(share, TestShare.DefaultSetupCode, settings: Settings(RecordingEmailTransport.FailingHost), configureServices: mail.Install);
+        Assert.Equal(2, failed.ExitCode);
+        Assert.Contains("settings.smtp", failed.Out, StringComparison.Ordinal);
+        Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM members"));
+        Assert.Empty(mail.Messages);
+        Assert.Equal("pending", (await share.NewMember().BootstrapAsync()).Setup);
+
+        // A working server lets the same command finish and sends the test message to the Administrator.
+        var passed = await RunSetupInitAsync(share, TestShare.DefaultSetupCode, settings: Settings("mail.share.test"), configureServices: mail.Install);
+        Assert.Equal(0, passed.ExitCode);
+        Assert.Equal("founder@example.org", mail.Messages.Single().To);
+        Assert.Equal("\"required\"", await SettingAsync(share, "registration.email_policy"));
     }
 
     private static async Task<ReadinessDto> ReadinessAsync(MemberClient client) =>
@@ -262,7 +293,9 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         DatabaseSnapshot.ScalarAsync<string>(share.Database, $"SELECT value::text FROM share_settings WHERE key = '{key}'");
 
     /// <summary>Runs `setup init` with the settings in a file, the code in another file, and the password on standard input.</summary>
-    private static async Task<CliRun> RunSetupInitAsync(TestShare share, string code, string username = ShareScenario.AdministratorName, object? settings = null)
+    private static async Task<CliRun> RunSetupInitAsync(
+        TestShare share, string code, string username = ShareScenario.AdministratorName, object? settings = null,
+        Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configureServices = null)
     {
         var directory = Directory.CreateTempSubdirectory("metashare-setup-");
         try
@@ -278,7 +311,7 @@ public sealed class M1SetupTests(PostgresFixture postgres)
             await File.WriteAllTextAsync(codeFile, code + "\n");
             return await share.RunCliAsync(
                 ["setup", "init", "--input", input, "--setup-code-file", codeFile, "--admin-password-file", "-", "--json"],
-                TestShare.PasswordFor(username) + "\n");
+                TestShare.PasswordFor(username) + "\n", configureServices);
         }
         finally
         {

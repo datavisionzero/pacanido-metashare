@@ -84,6 +84,7 @@ export interface SetupSettings {
   correctionCloseHours?: number;
   /** Daily API requests per role. Roles left out keep the default of 10,000. */
   dailyApiLimits?: Partial<Record<SetupLimitRole, number>>;
+  auditRetentionDays?: number;
   smtp?: {
     host: string;
     port?: number;

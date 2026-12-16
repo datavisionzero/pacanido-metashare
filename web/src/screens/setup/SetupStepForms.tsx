@@ -10,7 +10,11 @@ import {
 import { summarize, type FieldErrors } from '../../lib/forms';
 import {
   CATALOG_IDS,
+  DEFAULT_AUDIT_RETENTION_DAYS,
   DEFAULT_DAILY_LIMIT,
+  DEFAULT_INVITATION_DAYS,
+  MAX_AUDIT_RETENTION_DAYS,
+  MAX_INVITATION_DAYS,
   LIMIT_IDS,
   LIMIT_ROLES,
   recommendsConfirmations,
@@ -26,6 +30,7 @@ interface StepProps {
 const REGISTRATION_IDS = {
   'settings.registration': 'setup-registration',
   'settings.defaultRole': 'setup-default-role',
+  'settings.invitationValidityDays': 'setup-invitation-days',
 };
 
 export function RegistrationStep({ options, onChange, errors }: StepProps) {
@@ -75,6 +80,18 @@ export function RegistrationStep({ options, onChange, errors }: StepProps) {
             description: 'Also submit catalog changes and add file versions.',
           },
         ]}
+      />
+      <TextField
+        id={REGISTRATION_IDS['settings.invitationValidityDays']}
+        label="Invitations are valid for"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAX_INVITATION_DAYS}
+        hint={`Days until an unused invitation link expires, 1 to ${MAX_INVITATION_DAYS}. Each invitation can choose its own. Default: ${DEFAULT_INVITATION_DAYS}.`}
+        value={options.invitationValidityDays}
+        onChange={(event) => onChange({ ...options, invitationValidityDays: event.target.value })}
+        error={errors['settings.invitationValidityDays']}
       />
       {recommendsConfirmations(options) && (
         <Notice tone="warning" title="Recommendation">
@@ -352,7 +369,7 @@ export function CatalogStep({ options, onChange, errors }: StepProps) {
 export function LimitsStep({ options, onChange, errors }: StepProps) {
   return (
     <>
-      <h1>API limits</h1>
+      <h1>API limits and audit log</h1>
       <p className="text-secondary">
         Libraries and editors connect through API keys. Each member has one daily request count
         shared by all their keys, reset at midnight UTC. The web app never uses it.
@@ -382,6 +399,21 @@ export function LimitsStep({ options, onChange, errors }: StepProps) {
             error={errors[`settings.dailyApiLimits.${role}`]}
           />
         ))}
+      </fieldset>
+      <fieldset className="setup-group">
+        <legend>Administration audit log</legend>
+        <TextField
+          id={LIMIT_IDS['settings.auditRetentionDays']}
+          label="Keep audit log entries for"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_AUDIT_RETENTION_DAYS}
+          hint={`Days, 1 to ${MAX_AUDIT_RETENTION_DAYS.toLocaleString('en-US')}. Older entries are deleted together with the IP addresses of security events. Default: ${DEFAULT_AUDIT_RETENTION_DAYS}.`}
+          value={options.auditRetentionDays}
+          onChange={(event) => onChange({ ...options, auditRetentionDays: event.target.value })}
+          error={errors['settings.auditRetentionDays']}
+        />
       </fieldset>
     </>
   );
