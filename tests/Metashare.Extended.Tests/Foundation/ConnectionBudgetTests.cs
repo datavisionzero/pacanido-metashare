@@ -53,9 +53,10 @@ public sealed class ConnectionBudgetTests(PostgresFixture postgres, ITestOutputH
         while (!stop.IsCancellationRequested)
         {
             // Server connections by kind, in this share's database only. The test's own connections carry no name.
+            // A backend that is just starting can show no type yet; the next sample counts it.
             await using var sample = new NpgsqlCommand("""
                 SELECT backend_type, application_name, count(*) FROM pg_stat_activity
-                WHERE datname = current_database() AND application_name LIKE 'metashare%'
+                WHERE datname = current_database() AND application_name LIKE 'metashare%' AND backend_type IS NOT NULL
                 GROUP BY 1, 2
                 """, watcher);
             long clients = 0, workers = 0;
