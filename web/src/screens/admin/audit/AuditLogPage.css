@@ -38,7 +38,7 @@
 }
 
 .audit-action code {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 
 .audit-changes {

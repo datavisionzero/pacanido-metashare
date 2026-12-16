@@ -288,7 +288,7 @@
 }
 
 .claim-holder code {
-  font-size: 0.875em;
+  font-size: var(--font-size-code);
 }
 
 .history-version-changes {

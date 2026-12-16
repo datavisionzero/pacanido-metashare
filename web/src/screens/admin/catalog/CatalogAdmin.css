@@ -415,7 +415,7 @@
 }
 
 .requirements-impact-heading {
-  font-size: 1rem;
+  font-size: var(--font-size-base);
   margin: 0;
 }
 

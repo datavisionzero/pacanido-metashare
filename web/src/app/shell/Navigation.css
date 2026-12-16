@@ -34,8 +34,8 @@
   min-height: 40px;
   padding: 0 12px;
   border-radius: var(--radius);
-  color: #d2cfd3;
-  font-size: 15px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
   font-weight: 500;
   text-decoration: none;
 }
@@ -58,7 +58,7 @@
 
 .nav-group:not(:first-child) .nav-link {
   min-height: 36px;
-  font-size: 14px;
+  font-size: var(--font-size-small);
 }
 
 .nav-help {
@@ -69,7 +69,7 @@
 .nav-help .nav-link {
   min-height: 36px;
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-meta);
   gap: 8px;
   padding-inline: 8px;
 }

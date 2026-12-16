@@ -157,7 +157,7 @@
 }
 
 .tile-hero {
-  font-size: 30px;
+  font-size: var(--font-size-page);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
@@ -235,7 +235,7 @@
 
 .trend-chart-axis {
   fill: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--font-size-label);
   font-variant-numeric: tabular-nums;
 }
 
