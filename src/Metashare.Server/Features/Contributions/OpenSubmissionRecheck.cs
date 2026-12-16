@@ -2,6 +2,7 @@ using System.Text.Json;
 using Metashare.Core.Catalog;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Notifications;
+using Metashare.Server.Features.Scheduling;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.Contributions;
@@ -28,15 +29,34 @@ public sealed record ReviewIssuesView(IReadOnlyList<ReviewIssue> Issues, IReadOn
 /// target, a newly published record is a potential duplicate that needs an explanation, or a unique name was taken.
 /// A submission that no longer passes is flagged for manual review for this and all later revisions, its automatic
 /// approval is cancelled, the author learns the cause and the permitted next steps, and reviewers see the affected
-/// records. Correction deadlines start only with an explicit Request Changes. The recheck runs in the transaction of
-/// the publication and skips submissions another transaction holds; those are rechecked by that transaction, and an
-/// automatic approval always rechecks everything before publishing.
+/// records. Correction deadlines start only with an explicit Request Changes.
+/// <para>
+/// The cost inside the triggering transaction is bounded (decision record 0031, proposed decision 5): it rechecks at
+/// most <see cref="InlineLimit"/> affected submissions itself, oldest first, and writes a durable
+/// <see cref="DeferredKind"/> action for every other affected submission in one statement, including those another
+/// transaction holds right now. The worker runs those right after the commit, against the catalog as it is then, so a
+/// flood of similar pending names never makes a publication hold its locks for seconds, and a submission that was
+/// locked elsewhere still learns of this publication. An automatic approval always rechecks everything before
+/// publishing, and an approval revalidates the whole submission, so nothing invalid publishes in between.
+/// </para>
 /// </summary>
 public sealed class OpenSubmissionRecheck(
     MetashareDbContext db, TimeProvider clock, ProposalEvaluator evaluator, ReviewPolicyService policy, INotifier notifier, SubmissionEvents events)
 {
     public static readonly IReadOnlyList<string> NextSteps = ["revise", "withdraw"];
     public const string NewDuplicate = "new_potential_duplicate";
+
+    /// <summary>The most affected submissions one triggering transaction rechecks itself; the rest are deferred.</summary>
+    public const int InlineLimit = 10;
+
+    /// <summary>
+    /// The scheduled action that rechecks one open submission after the commit of the change that affected it. The
+    /// <c>submission.</c> prefix lets closing the submission cancel it like its other timers.
+    /// </summary>
+    public const string DeferredKind = "submission.recheck";
+
+    /// <summary>Deferred rechecks run before reminders and automatic approvals that are due at the same time.</summary>
+    public const short DeferredPriority = 15;
 
     /// <summary>Rechecks the open submissions a publication of these records and hashes may affect.</summary>
     public async Task AfterPublicationAsync(IReadOnlyCollection<string> recordIds, IReadOnlyCollection<string> hashes, Guid? publishedSubmission, CancellationToken cancellationToken)
@@ -124,15 +144,35 @@ public sealed class OpenSubmissionRecheck(
 
     public async Task RecheckAsync(IEnumerable<Guid> submissionIds, CancellationToken cancellationToken)
     {
-        foreach (var id in submissionIds.Distinct().Order())
+        var ids = submissionIds.Distinct().Order().ToArray();
+        if (ids.Length == 0)
         {
-            var submission = await db.Set<SubmissionEntity>()
-                .FromSql($"SELECT * FROM submissions WHERE id = {id} AND status = 'pending' FOR UPDATE SKIP LOCKED")
-                .SingleOrDefaultAsync(cancellationToken);
-            if (submission is null)
-            {
-                continue;
-            }
+            return;
+        }
+        // One statement locks the first affected submissions that no other transaction holds.
+        var inline = await db.Set<SubmissionEntity>()
+            .FromSql($"""
+                SELECT * FROM submissions WHERE id = ANY({ids}) AND status = 'pending'
+                ORDER BY id LIMIT {InlineLimit} FOR UPDATE SKIP LOCKED
+                """)
+            .ToListAsync(cancellationToken);
+        var rechecked = inline.Select(s => s.Id).ToHashSet();
+        var deferred = ids.Where(id => !rechecked.Contains(id)).ToArray();
+        if (deferred.Length > 0)
+        {
+            // One statement for the rest, whatever their number. The transaction ID keeps the rows of concurrent
+            // publications apart; the handler merges the requests for one submission. Sorted inserts avoid deadlocks.
+            var now = clock.GetUtcNow();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO scheduled_actions (kind, subject_id, subject_revision, priority, due_at, created_at)
+                SELECT {DeferredKind}, s.id::text, pg_current_xact_id()::text::bigint, {DeferredPriority}, {now}, {now}
+                FROM submissions s WHERE s.id = ANY({deferred}) AND s.status = 'pending'
+                ORDER BY s.id
+                ON CONFLICT (kind, subject_id, subject_revision) DO NOTHING
+                """, cancellationToken);
+        }
+        foreach (var submission in inline)
+        {
             var issues = await FindIssuesAsync(submission, cancellationToken);
             if (issues.Count > 0)
             {
@@ -147,7 +187,7 @@ public sealed class OpenSubmissionRecheck(
         var revision = await db.Set<SubmissionRevisionEntity>().AsNoTracking()
             .SingleAsync(r => r.SubmissionId == submission.Id && r.Revision == submission.CurrentRevision, cancellationToken);
         var evaluation = await evaluator.EvaluateAsync(
-            Proposals.FromJson(revision.Proposal), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id), cancellationToken);
+            Proposals.FromJson(revision.Proposal), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id, SkipPendingDuplicates: true), cancellationToken);
         return IssuesOf(evaluation, JsonSerializer.Deserialize<List<DuplicateFlag>>(revision.Duplicates, EvaluatedProposal.JsonOptions) ?? []);
     }
 
@@ -220,4 +260,43 @@ public sealed class OpenSubmissionRecheck(
         submission.ReviewIssues is null
             ? null
             : new ReviewIssuesView(JsonSerializer.Deserialize<List<ReviewIssue>>(submission.ReviewIssues, EvaluatedProposal.JsonOptions) ?? [], NextSteps);
+}
+
+/// <summary>
+/// Runs a deferred recheck of one open submission (<see cref="OpenSubmissionRecheck.DeferredKind"/>). Other pending
+/// requests for the same submission that no worker holds are covered by this run, because their publications committed
+/// before it reads the catalog, so it removes them first. It then locks the submission and flags it if the current
+/// revision no longer passes.
+/// </summary>
+public sealed class DeferredRecheckHandler(OpenSubmissionRecheck recheck) : IScheduledActionHandler
+{
+    public string Kind => OpenSubmissionRecheck.DeferredKind;
+
+    public async Task<ScheduledActionOutcome> HandleAsync(ScheduledActionEntity action, MetashareDbContext db, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(action.SubjectId, out var id))
+        {
+            return ScheduledActionOutcome.Obsolete;
+        }
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE FROM scheduled_actions WHERE id IN (
+                SELECT id FROM scheduled_actions
+                WHERE kind = {OpenSubmissionRecheck.DeferredKind} AND subject_id = {action.SubjectId} AND state = 'pending' AND id <> {action.Id}
+                FOR UPDATE SKIP LOCKED)
+            """, cancellationToken);
+        var submission = await db.Set<SubmissionEntity>()
+            .FromSql($"SELECT * FROM submissions WHERE id = {id} AND status = 'pending' FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (submission is null)
+        {
+            return ScheduledActionOutcome.Obsolete;
+        }
+        var issues = await recheck.FindIssuesAsync(submission, cancellationToken);
+        if (issues.Count == 0)
+        {
+            return ScheduledActionOutcome.Obsolete;
+        }
+        await recheck.FlagAsync(submission, issues, cancellationToken);
+        return ScheduledActionOutcome.Done;
+    }
 }

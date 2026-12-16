@@ -159,7 +159,8 @@ public sealed record EvaluationOptions(
     IReadOnlyList<MergeResolution>? Resolutions = null,
     string? ProfileContext = null,
     Guid? AuthorId = null,
-    bool MergeRewrite = false);
+    bool MergeRewrite = false,
+    bool SkipPendingDuplicates = false);
 
 /// <summary>The comparison data a draft keeps for one edited record: the base revision and the tracked base fields.</summary>
 public sealed record DraftBase(int Revision, JsonObject Fields);
@@ -754,7 +755,7 @@ public sealed class ProposalEvaluator(
             profile.Definition, options.Submission, cancellationToken));
 
         // 8. Potential duplicates against published and archived records and other pending submissions.
-        var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, restricted, cancellationToken);
+        var duplicates = await FindDuplicatesAsync(normalized, validated, currentDocuments, options.Submission, options.SkipPendingDuplicates, restricted, cancellationToken);
         // An exact unique conflict already blocks the record; asking for an explanation as well would only add noise.
         var nameTaken = errors.Where(e => e.Code == "name_taken").Select(e => e.Ref).ToHashSet(StringComparer.Ordinal);
         foreach (var flag in duplicates.Where(f => f.ExplanationRequired && f.Explanation is null && !nameTaken.Contains(f.Ref) && !options.MergeRewrite))
@@ -1115,7 +1116,7 @@ public sealed class ProposalEvaluator(
 
     private async Task<IReadOnlyList<DuplicateFlag>> FindDuplicatesAsync(
         List<ProposalItem> items, Dictionary<string, ValidatedDocument> validated, Dictionary<string, RecordDocument> current, Guid? submission,
-        ContentReports.RestrictionSnapshot restricted, CancellationToken cancellationToken)
+        bool skipPending, ContentReports.RestrictionSnapshot restricted, CancellationToken cancellationToken)
     {
         var introduced = items
             .Select(i => (Item: i, Names: IntroducedNames(i, validated[i.Ref].Document, current.GetValueOrDefault(i.Ref))))
@@ -1147,7 +1148,9 @@ public sealed class ProposalEvaluator(
             .ToListAsync(cancellationToken))
             .Where(n => !restricted.IsWithheld(n.RecordId) && !restricted.HidesName(n.RecordId, n.NameKey))
             .ToList();
-        var pending = await db.QueryAsync("""
+        // A recheck of an open submission only looks for problems with the published catalog; matches with other
+        // pending work never become issues, and reading them would cost each recheck as much as the flood it checks.
+        var pending = skipPending ? [] : await db.QueryAsync("""
             SELECT n.submission_id, n.ref, n.record_type, n.name
             FROM submission_names n JOIN submissions s ON s.id = n.submission_id
             WHERE s.status = 'pending' AND n.record_type = ANY(@types) AND (@self::uuid IS NULL OR n.submission_id <> @self::uuid)
