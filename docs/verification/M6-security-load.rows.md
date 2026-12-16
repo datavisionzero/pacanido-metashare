@@ -4,7 +4,7 @@ These rows are for the [M6 verification record](M6.md). The design and the choic
 
 All tests need only Docker. Names, passwords and keys are synthetic and generated per run. No row or report names a hash, key, member, address, password or code.
 
-Tested commit: `35dd1fc`, see [Final runs](#final-runs).
+Tested commit: `71b9d8d`, see [Final runs](#final-runs).
 
 | Case | Evidence | Suite | Local | Nightly | Remaining work |
 |---|---|---|---|---|---|
@@ -31,7 +31,7 @@ Tested commit: `35dd1fc`, see [Final runs](#final-runs).
 
 ## M6-08
 
-`scripts/extended-tests.sh load` runs `M6LoadTests` (trait `Suite=load`). It writes `load-report.md` into the suite's results directory. The figures below are from the final run on the tested commit, started 07:37 CET. An earlier run of the same test code at 07:15 had more contention on the host. All of its invariants held too, and its latencies were about twice as high. It appears under [Earlier run](#earlier-run-for-comparison).
+`scripts/extended-tests.sh load` runs `M6LoadTests` (trait `Suite=load`). It writes `load-report.md` into the suite's results directory. The figures below are from the final run, on `35dd1fc`, started 07:37 CET. An earlier run of the same test code at 07:15 had more contention on the host. All of its invariants held too, and its latencies were about twice as high. It appears under [Earlier run](#earlier-run-for-comparison).
 
 ### Hardware and versions
 
@@ -159,15 +159,15 @@ Same test code at 07:15 CET. Load average was 6.7 before the run, falling, and 6
 
 ## Final runs
 
-Tested commit: `35dd1fc` on branch `t3/security-capacity-verification`, after merging `implementation` at `baa8afc`. Every suite below ran on 2026-12-16.
+Tested commit: `71b9d8d` on branch `t3/security-capacity-verification`. It merges `implementation` at `327da6a` into `ba4bf93`. Every suite below ran on 2026-12-16.
 
-- **`scripts/check.sh`:** passed in 43 s.
+- **`scripts/check.sh`:** passed in 45 s on `71b9d8d`.
   - Core: 337 unit tests. Server: 173 unit tests, including `CredentialScanTests`.
-  - Web: 318 tests in 29 files.
+  - Web: 329 tests in 29 files.
   - Build with warnings as errors, format and lint passed.
-- **`scripts/extended-tests.sh integration`:** passed, 405 of 405 tests in 2.7 min. This ran on `0aa0e1f`, which differs from the tested commit only in one e2e spec.
-- **`scripts/extended-tests.sh e2e`:** passed, 165 of 165 tests in 2.3 min.
-  - The first run on `0aa0e1f` failed in one test: M3-05 arranged 99 versions faster than the new per-member write limit allows and got `too_many_actions`.
-  - `35dd1fc` moves the fixture clock forward during that arrangement, and the rerun passed.
-- **`scripts/extended-tests.sh ops`:** passed, 345 checks in 2.7 min. The scenarios were `image`, `cli` with the new offline check, `caddy`, `proxy` and `guide`, on host ports 5830–5837.
-- **`scripts/extended-tests.sh load`:** passed in 3.6 min, the final run above.
+- **`scripts/extended-tests.sh integration`:** passed on `71b9d8d`, 407 of 407 tests.
+- **`scripts/extended-tests.sh e2e`:** passed on `71b9d8d`, 167 of 167 tests in 2.4 min.
+  - The first run, on `0aa0e1f`, failed in one test: M3-05 arranged 99 versions faster than the new per-member write limit allows and got `too_many_actions`.
+  - `35dd1fc` moves the fixture clock forward during that arrangement. Every run since has passed.
+- **`scripts/extended-tests.sh ops`:** passed on `71b9d8d`, 345 checks. The scenarios were `image`, `cli` with the new offline check, `caddy`, `proxy` and `guide`, on host ports 5830–5837.
+- **`scripts/extended-tests.sh load`:** passed in 3.6 min on `35dd1fc`; this is the final run above. The merge after it changes no server, deployment or script file, only the web app, other tests and documents.
