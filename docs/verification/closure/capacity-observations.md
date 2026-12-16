@@ -56,3 +56,17 @@ Host load averages were 7 to 17. Other agents ran test suites at the same time.
   - approval: 483 ms (1,472), was 178 ms (587).
 
 **What the comparison can carry.** Every operation, reads included, is 2 to 2.5 times slower than in the M6-08 final run. Reads use no code this branch changed. The host load average rose from 8.8 to 33.7 during the run, from other agents' test suites. The M6-08 final run started at 6.1 and the earlier M6-08 run reached 64. Approvals slowed by the same factor as the reads. This run therefore shows no regression and no improvement in latency. The load test varies its titles, so it hardly exercises the recheck bound; `RecheckCostTests` and the probe measure that. What this run does establish is the connection breakdown: server connections never exceeded the pool, and the excess seen by name came from parallel workers.
+
+## Checks run
+
+All checks below ran on 2026-12-16, on `83d7d1b`: this branch with `implementation` at `3d77fac` merged.
+
+- **`scripts/check.sh`:** passed in 59 s. Core 352 unit tests, Server 173, web 354 tests in 30 files, and the build with warnings as errors, format and lint.
+- **`scripts/extended-tests.sh integration`:** 439 of 440 passed, with a load average of 17.8 to 39.6.
+  - The failure was `M6SecurityTests.One_time_credentials_are_stored_only_as_verifiers_and_never_reach_a_log`: "the database holds credential 7 in plain text". Credential 7 is the API key's random suffix, searched for as a substring of the whole database dump.
+  - Rerun alone, it passed 3 of 3. No code that test touches was changed here. It looks like a chance collision of the random suffix with other data in the dump, but that is not proven.
+  - `ConnectionBudgetTests` and both `RecheckCostTests` passed in the full run.
+- **`scripts/extended-tests.sh e2e`:** 163 of 167 passed, with a load average of 24 to 6.
+  - The four failures all happened in the setup of a fresh share, before any test step: two `beforeAll` timeouts and two `invalid_setup_code`. They were `m5-dashboards`, `notifications`, `own-submission` and `screens`.
+  - Other agents ran browser suites on the default port range 5180–5199 at the same time. Rerun alone with `E2E_PORT_RANGE=6420-6439`, the four files passed, 7 of 7 tests.
+- **`scripts/extended-tests.sh load`:** passed on `73dfb3f`, see above.
