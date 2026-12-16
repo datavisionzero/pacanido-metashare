@@ -607,8 +607,9 @@ function DropZone({
 }
 
 /**
- * Adds images that a published record of the same type already shows. They keep their image IDs, so the same
- * optimized file is used again without uploading it; review still decides the change.
+ * Adds images that a published record of the same type already shows, so the same optimized file is used again
+ * without uploading it; review still decides the change. Publication gives the edited record its own use of the image,
+ * so a report about it on one record leaves the other record as it is.
  */
 function ReuseImagesDialog({
   open,

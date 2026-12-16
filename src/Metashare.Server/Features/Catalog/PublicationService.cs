@@ -46,7 +46,8 @@ public sealed class PublicationService(
     Archive.ArchiveService archive,
     Archive.RequestPublisher requests,
     History.HistoryTimers history,
-    IRecordIdSource recordIds)
+    IRecordIdSource recordIds,
+    Images.ImageUseSeparation imageUses)
 {
     /// <summary>The archival reason stored when an approved or directly published edit removes the last valid version.</summary>
     public const string LastVersionRemovedReason = "The published edit removed the last valid file version of this video.";
@@ -98,10 +99,17 @@ public sealed class PublicationService(
             ids[item.Ref] = item.Action == ProposalAction.Create ? recordIds.NewRecordId(item.Ref) : item.Ref;
         }
 
+        // A reused image gets its own use on each record it is published on (one ID and review status per approved use).
+        // The write of a merge moves the retired record's uses to the survivor instead, with their visibility.
+        IReadOnlyList<System.Text.Json.Nodes.JsonObject> separated = options?.MergeRewrite == true ? [.. evaluation.NormalizedItems.Select(i => i.Document)] : await imageUses.SeparateAsync(
+            [.. evaluation.NormalizedItems.Select(i => new Images.PublishedArtworkItem(ids[i.Ref], i.Type, i.Document,
+                locked.TryGetValue(i.Ref, out var current) ? System.Text.Json.Nodes.JsonNode.Parse(current.Document)!.AsObject() : null))],
+            now, cancellationToken);
+
         var written = new List<(RecordEntity Record, RecordDocument Document, RecordDocument? Before, ProposalItem Item)>();
-        foreach (var item in evaluation.NormalizedItems)
+        foreach (var (item, artwork) in evaluation.NormalizedItems.Zip(separated))
         {
-            var document = RecordDocuments.FromJson(item.Type, RecordLinks.Rewrite(item.Type, item.Document, ids));
+            var document = RecordDocuments.FromJson(item.Type, RecordLinks.Rewrite(item.Type, artwork, ids));
             RecordEntity record;
             RecordDocument? before = null;
             if (item.Action == ProposalAction.Create)

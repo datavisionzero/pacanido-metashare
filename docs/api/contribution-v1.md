@@ -239,6 +239,8 @@ Correction deadlines appear in `deadlines.correctionRemindAt` and `correctionClo
 
 When `uploads.artworkEnabled` is true, a client uploads each image with `POST /images?purpose=video|portrait|logo` as the raw request body (`Content-Type: image/jpeg`, `image/png`, `image/webp`, or `image/gif`, at most 20 MiB). Metashare applies the orientation, removes all metadata including location, and stores a static WebP within the purpose's bounds without cropping or upscaling. `GET /images/{id}` and `/thumbnail` show the optimized result. The upload is private to the member and held for 24 hours until a draft or proposal references its ID in `imageIds`, `coverImageId`, `portraitImageId`, or `logoImageId`. A video holds at most 20 images, the cover included.
 
+A proposal may also reference an image that a published record of the same type shows, or an image an earlier revision of the edited record showed. Each approved use of an image has its own ID and review status: when the change publishes, a record that takes over an image another record shows or showed gets a new image ID for the same stored file, and the published record carries that ID. Read the published record (`GET /records/{id}`) for the IDs it shows; the proposal keeps the IDs it was submitted with.
+
 Errors: 413 `image_too_large`, 422 `unsupported_image_type` or `image_processing_failed`, 409 `artwork_disabled`, 409 `limit_reached` (image budget), and 503 `storage_unavailable` while object storage is unreachable. Published artwork is delivered by the Metadata Source API, not here.
 
 ## File versions and matches

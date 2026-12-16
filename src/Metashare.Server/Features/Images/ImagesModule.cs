@@ -71,6 +71,7 @@ public sealed class ImagesModule : IFeatureModule
         services.AddScoped<ImageDelivery>();
         services.AddScoped<ImageInventory>();
         services.AddScoped<ArtworkReferences>();
+        services.AddScoped<ImageUseSeparation>();
         services.AddScoped<ArtworkSwitch>();
         services.AddScoped<PublishedArtwork>();
         services.AddScoped<ProfilePictureService>();

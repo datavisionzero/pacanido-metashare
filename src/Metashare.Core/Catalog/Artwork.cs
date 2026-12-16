@@ -157,6 +157,33 @@ public static partial class ImageIds
         return copy;
     }
 
+    /// <summary>
+    /// A copy of the document with image use IDs replaced as mapped, in every artwork field, so a cover keeps pointing
+    /// to its gallery entry. IDs without a mapping stay as they are.
+    /// </summary>
+    public static JsonObject Replace(RecordType type, JsonObject document, IReadOnlyDictionary<string, string> map)
+    {
+        var copy = document.DeepClone().AsObject();
+        if (map.Count == 0)
+        {
+            return copy;
+        }
+        string Mapped(string id) => map.TryGetValue(id, out var to) ? to : id;
+        foreach (var spec in RecordFields.Images(type))
+        {
+            switch (copy[spec.Name])
+            {
+                case JsonValue value when value.TryGetValue<string>(out var id):
+                    copy[spec.Name] = Mapped(id);
+                    break;
+                case JsonArray items:
+                    copy[spec.Name] = new JsonArray([.. items.Select(i => i is JsonValue v && v.TryGetValue<string>(out var itemId) ? JsonValue.Create(Mapped(itemId)) : i?.DeepClone())]);
+                    break;
+            }
+        }
+        return copy;
+    }
+
     [GeneratedRegex("^[A-Za-z0-9]{22}$", RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();
 }
