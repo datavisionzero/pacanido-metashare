@@ -59,6 +59,7 @@ public sealed class AccountDeletionService(
         "Sessions and personal API keys",
         "Private drafts, notifications, private administrative messages, and personal settings",
         "Document acknowledgments",
+        "IP addresses recorded with your security events, such as sign-in failures and password changes",
     ];
 
     public static readonly IReadOnlyList<string> RemainingData =

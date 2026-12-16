@@ -208,14 +208,35 @@ public sealed class M5AuditLogTests(PostgresFixture postgres)
         cass.Http.DefaultRequestHeaders.Add(ClientAddressStartupFilter.Header, Marker);
         await cass.PostAsync<RecoveryCodesDto>("/api/web/account/recovery-codes", new { currentPassword = TestShare.PasswordFor("cass") });
         await admin.ChangeRoleAsync(cassId, "trusted_contributor");
+        // A failed sign-in names the account without a verified actor.
+        using (var failed = new HttpRequestMessage(HttpMethod.Post, "/api/web/session") { Content = JsonContent.Create(new { username = "cass", password = "not the password at all" }) })
+        {
+            failed.Headers.Add(ClientAddressStartupFilter.Header, Marker);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await share.NewMember().Http.SendAsync(failed)).StatusCode);
+        }
+        // An Administrator's own security event from another address is not the deleted member's identifier.
+        const string AdministratorAddress = "192.0.2.44";
+        admin.Http.DefaultRequestHeaders.Add(ClientAddressStartupFilter.Header, AdministratorAddress);
+        await admin.PostAsync<RecoveryCodesDto>("/api/web/account/recovery-codes", new { currentPassword = TestShare.PasswordFor(admin.Username) });
+        Assert.Equal(2L, await ArchiveScenario.CountAsync(share, $"SELECT count(*) FROM audit_log WHERE client_address = '{Marker}'"));
+
+        // The deletion preview names the addresses among the removed data.
+        var preview = await cass.GetAsync<JsonObject>("/api/web/account/deletion");
+        Assert.Contains(preview["removed"]!.AsArray(), item => item!.GetValue<string>().StartsWith("IP addresses", StringComparison.Ordinal));
         await cass.RequestDeletionAsync();
+        Assert.Equal(3L, await ArchiveScenario.CountAsync(share, $"SELECT count(*) FROM audit_log WHERE client_address = '{Marker}'"));
         share.Clock.Advance(TimeSpan.FromDays(15));
         await share.RunDueActionsAsync();
         await admin.SignInAsync(admin.Username);
 
+        // Final deletion removed the address from every one of the member's security events, and only there.
+        Assert.Equal(0L, await ArchiveScenario.CountAsync(share, $"SELECT count(*) FROM audit_log WHERE client_address = '{Marker}'"));
+        Assert.Equal(1L, await ArchiveScenario.CountAsync(share, $"SELECT count(*) FROM audit_log WHERE client_address = '{AdministratorAddress}'"));
+
         var page = await admin.GetAsync<AuditPageDto>($"{Audit}?limit=200");
-        var aboutCass = page.Items.Where(e => e.Action is "password.recovery_codes_generated" or "member.role_changed" or "account.deletion_requested" or "account.deleted").ToList();
-        Assert.Equal(4, aboutCass.Count);
+        var aboutCass = page.Items.Where(e => e.Action is "password.recovery_codes_generated" or "member.role_changed" or "account.deletion_requested" or "account.deleted" or "session.sign_in_failed"
+            && e.Subject?.Label != admin.Username).ToList();
+        Assert.Equal(5, aboutCass.Count);
         Assert.All(aboutCass, e => Assert.Equal(new AuditSubjectDto("member", null, "Deleted User"), e.Subject));
         Assert.Contains(page.Items, e => e.Actor is { Username: "Deleted User", Deleted: true });
         var text = JsonSerializer.Serialize(page);

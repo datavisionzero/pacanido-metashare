@@ -109,7 +109,8 @@ public sealed class AdministratorGuard(MetashareDbContext db, TimeProvider clock
 /// <summary>
 /// Final deletion of an account. The members row stays as a tombstone without personal data, so attribution rows
 /// elsewhere (record revisions, submissions, invitations, audit entries) keep a valid reference that every view shows
-/// as <c>Deleted User</c>. Other features remove or anonymize their own data in <see cref="IMemberLifecycleHandler.OnDeletedAsync"/>.
+/// as <c>Deleted User</c>, and the member's own security events lose their client address. Other features remove or
+/// anonymize their own data in <see cref="IMemberLifecycleHandler.OnDeletedAsync"/>.
 /// </summary>
 public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, MemberLifecycle lifecycle, ScheduledActionScheduler scheduler)
 {
@@ -149,6 +150,15 @@ public sealed class MemberErasure(MetashareDbContext db, TimeProvider clock, Mem
         // The address an invitation was restricted to is the member's address once they redeemed it.
         await db.Set<InvitationEntity>().Where(i => i.RedeemedBy == id && i.EmailNormalized != null)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.EmailNormalized, (string?)null), cancellationToken);
+        // The member's own security events lose the client address: those the member caused while signed in, and those
+        // without a verified actor that name the account (failed sign-ins, recovery attempts). An address an Administrator
+        // acted from stays with that Administrator's entry. The trigger allows exactly this update (migration 202612153201).
+        var subject = id.ToString();
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE audit_log SET client_address = NULL
+            WHERE client_address IS NOT NULL
+              AND (actor_id = {id} OR (actor_id IS NULL AND subject_type = 'member' AND subject_id = {subject}))
+            """, cancellationToken);
         // The suspension was cleared above, so its end needs no action any more.
         await scheduler.CancelAsync(SuspensionEndHandler.ActionKind, id.ToString(), cancellationToken);
         await lifecycle.DeletedAsync(id, cancellationToken);

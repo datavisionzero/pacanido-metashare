@@ -185,6 +185,22 @@ public sealed class SettingsAndAuditTests(PostgresFixture postgres)
         var refused = await Assert.ThrowsAsync<PostgresException>(() => share.QueryAsync(db =>
             db.Database.ExecuteSqlRawAsync("UPDATE audit_log SET outcome = 'failure' WHERE id = {0}", entry.Id)));
         Assert.Contains("cannot be changed", refused.MessageText, StringComparison.Ordinal);
+        // The one sanctioned update clears a stored client address and changes nothing else (account deletion).
+        var security = await share.QueryAsync(db => db.Database.SqlQueryRaw<long>(
+            "INSERT INTO audit_log (occurred_at, category, action, outcome, source, client_address) VALUES (now(), 'security', 'password.changed', 'success', 'web', '192.0.2.9') RETURNING id AS \"Value\"").ToListAsync());
+        foreach (var sql in new[]
+        {
+            "UPDATE audit_log SET client_address = '192.0.2.10' WHERE id = {0}",
+            "UPDATE audit_log SET client_address = NULL, outcome = 'failure' WHERE id = {0}",
+        })
+        {
+            var changed = await Assert.ThrowsAsync<PostgresException>(() => share.QueryAsync(db => db.Database.ExecuteSqlRawAsync(sql, security[0])));
+            Assert.Contains("cannot be changed", changed.MessageText, StringComparison.Ordinal);
+        }
+        Assert.Equal(1, await share.QueryAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE audit_log SET client_address = NULL WHERE id = {0}", security[0])));
+        var again = await Assert.ThrowsAsync<PostgresException>(() => share.QueryAsync(db => db.Database.ExecuteSqlRawAsync(
+            "UPDATE audit_log SET client_address = NULL WHERE id = {0}", security[0])));
+        Assert.Contains("cannot be changed", again.MessageText, StringComparison.Ordinal);
 
         // Past the retention period the entry is hidden at once and removed by the daily cleanup.
         share.Clock.Advance(TimeSpan.FromDays(91));
