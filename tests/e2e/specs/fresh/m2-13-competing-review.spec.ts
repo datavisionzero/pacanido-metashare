@@ -57,7 +57,10 @@ test("M2-13 a second reviewer sees who else is reviewing; an outdated decision f
   const notice = admin.getByRole("alert").filter({ hasText: "The submission changed while you reviewed it" });
   await expect(notice).toContainText("The author sent revision 2.");
   await expect(notice).toContainText("Your what to change is kept in the form.");
-  await expect(admin.getByText("Revised while under review.")).toBeVisible();
+  // The text shows in the comparison with the published record and in the comparison between revisions.
+  await expect(
+    admin.getByText("Revised while under review.").first(),
+  ).toBeVisible();
 
   // Reopening the dialog brings the typed reason back for revision 2.
   await admin.getByRole("button", { name: "Request changes" }).click();

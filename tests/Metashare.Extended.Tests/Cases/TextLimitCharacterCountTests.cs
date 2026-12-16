@@ -101,4 +101,30 @@ public sealed class TextLimitCharacterCountTests(PostgresFixture postgres)
                 new JsonObject { ["collection"] = "videos", ["limit"] = 1, ["query"] = Repeat(unit, 201) })), "201 characters of a source query");
         }
     }
+
+    [Fact]
+    [Trait("Case", "M3-01")]
+    public async Task A_profile_draft_name_counts_characters_as_members_see_them()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        const string draft = "/api/web/admin/profile/draft";
+        int version;
+        using (var started = await world.Admin.SendAsync(HttpMethod.Post, draft, new { mode = "customize" }))
+        {
+            Assert.True(started.IsSuccessStatusCode, $"Starting a draft answered {(int)started.StatusCode}.");
+            version = (await started.Content.ReadFromJsonAsync<JsonObject>())!["version"]!.GetValue<int>();
+        }
+
+        // 100 family emoji are 100 characters and 1,100 UTF-16 units: the name limit, not "too large to save".
+        using (var saved = await world.Admin.SendAsync(HttpMethod.Put, draft, new { version, name = Repeat(Family, 100) }))
+        {
+            Assert.True(saved.IsSuccessStatusCode, $"A name of 100 characters answered {(int)saved.StatusCode}.");
+            version = (await saved.Content.ReadFromJsonAsync<JsonObject>())!["version"]!.GetValue<int>();
+        }
+
+        // A draft is still bounded: far past the limit it is refused with a validation answer.
+        AssertValidation(await StatusAsync(world.Admin.SendAsync(HttpMethod.Put, draft, new { version, name = Repeat(Family, 401) })),
+            "A profile name of 401 characters");
+    }
 }

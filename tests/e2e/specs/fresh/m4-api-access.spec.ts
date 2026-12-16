@@ -160,10 +160,8 @@ test("M4-02 a Reader sees what each permission allows and can create keys with R
   await reader.getByRole("button", { name: "Create key" }).click();
   const dialog = reader.getByRole("dialog", { name: "Create an API key" });
   await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  // Members choose permissions explicitly; nothing is preselected.
-  await expect(
-    dialog.getByRole("checkbox", { name: /^Read/ }),
-  ).not.toBeChecked();
+  // Only Read is selected by default; members choose every other permission explicitly.
+  await expect(dialog.getByRole("checkbox", { name: /^Read/ })).toBeChecked();
   await expect(
     dialog.getByRole("checkbox", { name: /^Confirm/ }),
   ).not.toBeChecked();
