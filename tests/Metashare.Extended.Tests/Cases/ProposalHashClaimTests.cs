@@ -48,7 +48,10 @@ public sealed class ProposalHashClaimTests(PostgresFixture postgres)
         var later = HashScenario.Hash(4301);
         var laterDraft = await rosa.CreateDraftAsync(new
         {
-            @ref = b, type = "video", action = "edit", baseRevision = 1,
+            @ref = b,
+            type = "video",
+            action = "edit",
+            baseRevision = 1,
             document = new JsonObject { ["title"] = "Harbor at dawn, festival cut" },
             versions = new[] { new { oshash = later } },
         });
