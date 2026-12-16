@@ -13,6 +13,7 @@ import type {
   ReportedSubjectDetail,
   ReportedSubjectList,
   RestrictedRecord,
+  QueuePage,
 } from './contentReportTypes';
 
 // Community content reports (decision record 0021). Catalog subjects are decided in Review by Moderators and
@@ -59,8 +60,15 @@ export const contentReportApi = {
     apiRequest<OwnContentReportList>('GET', contentReportPaths.own, { signal }),
   getOwn: (id: string, signal?: AbortSignal) =>
     apiRequest<OwnContentReport>('GET', contentReportPaths.ownOne(id), { signal }),
-  queue: (area: ContentReviewArea, signal?: AbortSignal) =>
-    apiRequest<ReportedSubjectList>('GET', contentReportPaths.queue(area), { signal }),
+  queue: (area: ContentReviewArea, paging: QueuePage = {}, signal?: AbortSignal) =>
+    apiRequest<ReportedSubjectList>(
+      'GET',
+      withQuery(contentReportPaths.queue(area), {
+        page: paging.page && paging.page > 1 ? paging.page : undefined,
+        pageSize: paging.pageSize,
+      }),
+      { signal },
+    ),
   subject: (area: ContentReviewArea, subjectKey: string, signal?: AbortSignal) =>
     apiRequest<ReportedSubjectDetail>('GET', contentReportPaths.subject(area, subjectKey), {
       signal,
@@ -128,10 +136,12 @@ export function useOwnContentReport(id: string) {
   });
 }
 
-export function useReportedSubjects(area: ContentReviewArea) {
+/** One page of the open subjects; the server pages every subject in PostgreSQL. */
+export function useReportedSubjects(area: ContentReviewArea, paging: QueuePage = {}) {
   return useQuery({
-    queryKey: keys.queue(area),
-    queryFn: ({ signal }) => contentReportApi.queue(area, signal),
+    queryKey: [...keys.queue(area), paging],
+    queryFn: ({ signal }) => contentReportApi.queue(area, paging, signal),
+    placeholderData: (previous) => previous,
     // Other reviewers decide reports while the queue is open.
     staleTime: 0,
     refetchInterval: 60_000,

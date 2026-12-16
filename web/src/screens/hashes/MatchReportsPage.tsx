@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { Flag } from 'lucide-react';
 import { useReportedMatches, type ReportedMatchItem } from '../../api';
@@ -6,19 +7,25 @@ import {
   Badge,
   EmptyState,
   LoadingState,
+  Pagination,
   ServiceFailureState,
   Table,
   type Column,
 } from '../../components';
 import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
 import { hashReportPath } from './hashPaths';
+import { DEFAULT_PAGE_SIZE, QUEUE_PAGE_SIZES } from '../review/queueFilters';
 import './Hashes.css';
 
 /** Review → Hash reports: every reported match with open reports. Several reports on one match form one item. */
 export function MatchReportsPage() {
   useDocumentTitle('Hash reports');
-  const queue = useReportedMatches();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  // The server pages every reported match, so none hides behind a fixed cap.
+  const queue = useReportedMatches({ page, pageSize });
   const items = queue.data?.items ?? [];
+  const total = queue.data?.total ?? items.length;
 
   const columns: Column<ReportedMatchItem>[] = [
     {
@@ -88,7 +95,7 @@ export function MatchReportsPage() {
           onRetry={() => void queue.refetch()}
           retrying={queue.isFetching}
         />
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && page === 1 ? (
         <EmptyState icon={<Flag />} title="No reported matches">
           <p>
             When members report an incorrect match, or try to add a file whose OSHash belongs to
@@ -96,12 +103,26 @@ export function MatchReportsPage() {
           </p>
         </EmptyState>
       ) : (
-        <Table
-          caption="Reported matches waiting for a decision"
-          columns={columns}
-          rows={items}
-          rowKey={(item) => String(item.associationId)}
-        />
+        <>
+          <Table
+            caption="Reported matches waiting for a decision"
+            columns={columns}
+            rows={items}
+            rowKey={(item) => String(item.associationId)}
+          />
+          <Pagination
+            label="Reported matches"
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            pageSizes={QUEUE_PAGE_SIZES}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        </>
       )}
     </div>
   );

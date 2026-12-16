@@ -94,8 +94,12 @@ export interface ReportedMatchItem {
   lastReportedAt: string;
 }
 
+/** One page of reported matches; `total` counts every match with open reports or claims. */
 export interface ReportedMatchList {
   items: ReportedMatchItem[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface MatchReportView {

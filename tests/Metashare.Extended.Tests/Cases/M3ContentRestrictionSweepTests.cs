@@ -123,6 +123,7 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             ["/api/web/contributions/submissions/{id}/comments"] = [$"/api/web/contributions/submissions/{submission}/comments"],
             ["/api/web/review/submissions/{id}"] = [$"/api/web/review/submissions/{submission}"],
             ["/api/web/review/submissions/{id}/comments"] = [$"/api/web/review/submissions/{submission}/comments"],
+            ["/api/web/review/submissions/{id}/next"] = [$"/api/web/review/submissions/{submission}/next"],
             ["/api/web/review/submissions/{id}/revisions/compare"] = [$"/api/web/review/submissions/{submission}/revisions/compare"],
             ["/api/web/review/merges/{id}"] = [$"/api/web/review/merges/{Guid.Empty}"],
             ["/api/web/images/{id}"] = [$"/api/web/images/{cover.Id}", $"/api/web/images/{still.Id}", $"/api/web/images/{shared.Id}"],

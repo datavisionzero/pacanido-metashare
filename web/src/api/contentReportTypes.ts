@@ -63,8 +63,18 @@ export interface ReportedSubject {
   lastReportedAt: string;
 }
 
+/** One page of reported subjects; `total` counts every subject with open reports. */
 export interface ReportedSubjectList {
   items: ReportedSubject[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+/** A page of a moderation queue, one-based. */
+export interface QueuePage {
+  page?: number;
+  pageSize?: number;
 }
 
 export interface ReviewContentReport {
@@ -145,6 +155,8 @@ export interface ReportedSubjectDetail {
   material: RestrictedMaterial;
   reports: ReviewContentReport[];
   decisions: ContentDecision[];
+  /** Every report of the subject; `reports` shows at most 500, open ones first. */
+  totalReports?: number;
 }
 
 export type ContentDecisionKind = 'dismiss' | 'hide';

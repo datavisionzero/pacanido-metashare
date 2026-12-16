@@ -36,7 +36,8 @@ public sealed class HashModerationModule : IFeatureModule
         own.MapGet("/{id:guid}", (Guid id, RequestActor current, MatchService service, CancellationToken ct) => service.GetOwnReportAsync(current.Require(), id, ct));
 
         var reports = routes.Web.MapGroup("/review/match-reports");
-        reports.MapGet("", (RequestActor current, HashReviewService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
+        reports.MapGet("", (int? page, int? pageSize, RequestActor current, HashReviewService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), ct, page, pageSize));
         reports.MapGet("/{associationId:long}", (long associationId, RequestActor current, HashReviewService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), associationId, ct));
         reports.MapGet("/{associationId:long}/history", (long associationId, RequestActor current, HashDecisionHistory service, CancellationToken ct) =>

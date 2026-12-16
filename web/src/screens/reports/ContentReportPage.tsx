@@ -163,6 +163,13 @@ function SubjectBody({
         <h2 id="reports-heading">
           {data.reports.length === 1 ? 'The report' : `${data.reports.length} reports`}
         </h2>
+        {data.totalReports !== undefined && data.totalReports > data.reports.length && (
+          <p className="text-secondary">
+            Showing {data.reports.length.toLocaleString('en-US')} of{' '}
+            {data.totalReports.toLocaleString('en-US')} reports: every open report and the latest
+            closed ones.
+          </p>
+        )}
         <ul className="content-report-list">
           {data.reports.map((report) => (
             <li key={report.id} className="content-report-item">
