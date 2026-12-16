@@ -122,7 +122,10 @@ public sealed class ClosureGalleryLimitMergeTests(PostgresFixture postgres, Obje
         // An image from neither side is refused; keeping the published gallery plus five of Carla's images works.
         edit["resolutions"] = new JsonArray(new JsonObject
         {
-            ["ref"] = video, ["field"] = "imageIds", ["item"] = "limit", ["choice"] = "correction",
+            ["ref"] = video,
+            ["field"] = "imageIds",
+            ["item"] = "limit",
+            ["choice"] = "correction",
             ["value"] = new JsonArray([.. published.Append("A" + new string('b', 21)).Select(id => (JsonNode)id)]),
         });
         var invalid = (await client.PostAsync("proposals", edit)).Expect(HttpStatusCode.UnprocessableEntity);
@@ -130,7 +133,10 @@ public sealed class ClosureGalleryLimitMergeTests(PostgresFixture postgres, Obje
         var keep = published.Concat(added).Concat(mine.Take(5)).ToArray();
         edit["resolutions"] = new JsonArray(new JsonObject
         {
-            ["ref"] = video, ["field"] = "imageIds", ["item"] = "limit", ["choice"] = "correction",
+            ["ref"] = video,
+            ["field"] = "imageIds",
+            ["item"] = "limit",
+            ["choice"] = "correction",
             ["value"] = new JsonArray([.. keep.Select(id => (JsonNode)id)]),
         });
         var id = (await client.PostAsync("proposals", edit)).Expect(HttpStatusCode.Created).SubmissionId();
