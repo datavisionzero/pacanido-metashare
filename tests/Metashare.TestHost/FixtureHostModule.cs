@@ -59,6 +59,10 @@ public sealed class FixtureHostModule : IFeatureModule
     public void MapEndpoints(MetashareRoutes routes)
     {
         var testHost = routes.Root.MapGroup("/test-host");
+        // Lets a test runner confirm that the server answering on a port is the process it started. Two suites that
+        // run at the same time choose from the same port range, and a readiness probe alone cannot tell them apart.
+        testHost.MapGet("/instance", () =>
+            new { instance = Environment.GetEnvironmentVariable("METASHARE_TEST_HOST_INSTANCE") ?? "" });
         testHost.MapGet("/clock", (ControllableClock clock) => new { now = clock.GetUtcNow() });
         testHost.MapPost("/clock/advance", (AdvanceClockRequest request, ControllableClock clock) =>
         {

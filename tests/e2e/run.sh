@@ -144,34 +144,64 @@ for _ in $(seq 1 60); do
 done
 
 # ---- Server ----
-http_port="$(free_port "$pg_port" "$s3_port")"
-base_url="http://127.0.0.1:${http_port}"
 setup_code_file="$work/setup-code"
 (umask 077 && openssl rand -hex 12 >"$setup_code_file")
-
-echo "==> Starting the fixture host on $base_url"
-METASHARE_DATABASE_HOST=127.0.0.1 \
-METASHARE_DATABASE_PORT="$pg_port" \
-METASHARE_DATABASE_PASSWORD="$db_password" \
-METASHARE_HTTP_PORT="$http_port" \
-METASHARE_PUBLIC_URL="$base_url" \
-METASHARE_WEB_ROOT="$web_root" \
-METASHARE_SETUP_CODE_FILE="$setup_code_file" \
-ASPNETCORE_ENVIRONMENT=Production \
-  dotnet "$host_dll" >"$work/server.log" 2>&1 &
-server_pid=$!
-
+# Another suite on this machine chooses from the same port range. If its server takes the port between the probe and
+# our start, ours fails to bind while theirs answers the readiness probe. The fixture host therefore reports the
+# instance value it was started with, and a port answered by someone else is skipped.
+instance="$(openssl rand -hex 12)"
+tried_ports=""
 ready=0
-for _ in $(seq 1 120); do
-  if ! kill -0 "$server_pid" 2>/dev/null; then
-    echo "The server stopped during startup." >&2
-    exit 1
+for _attempt in 1 2 3 4 5; do
+  http_port="$(free_port "$pg_port" "$s3_port" $tried_ports)"
+  tried_ports="$tried_ports $http_port"
+  base_url="http://127.0.0.1:${http_port}"
+
+  echo "==> Starting the fixture host on $base_url"
+  METASHARE_DATABASE_HOST=127.0.0.1 \
+  METASHARE_DATABASE_PORT="$pg_port" \
+  METASHARE_DATABASE_PASSWORD="$db_password" \
+  METASHARE_HTTP_PORT="$http_port" \
+  METASHARE_PUBLIC_URL="$base_url" \
+  METASHARE_WEB_ROOT="$web_root" \
+  METASHARE_SETUP_CODE_FILE="$setup_code_file" \
+  METASHARE_TEST_HOST_INSTANCE="$instance" \
+  ASPNETCORE_ENVIRONMENT=Production \
+    dotnet "$host_dll" >"$work/server.log" 2>&1 &
+  server_pid=$!
+
+  foreign=0
+  for _ in $(seq 1 120); do
+    if curl -fsS "$base_url/readyz" >/dev/null 2>&1; then
+      answering="$(curl -fsS "$base_url/test-host/instance" 2>/dev/null || true)"
+      if [[ "$answering" == *"\"$instance\""* ]]; then
+        ready=1
+      else
+        foreign=1
+      fi
+      break
+    fi
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.5
+  done
+  if [[ $ready -eq 1 ]]; then break; fi
+  if kill -0 "$server_pid" 2>/dev/null; then
+    kill "$server_pid" 2>/dev/null || true
+    wait "$server_pid" 2>/dev/null || true
   fi
-  if curl -fsS "$base_url/readyz" >/dev/null 2>&1; then
-    ready=1
-    break
+  if [[ $foreign -eq 1 ]]; then
+    echo "Port $http_port is answered by another server; trying the next port." >&2
+    continue
   fi
-  sleep 0.5
+  # The port may have been taken between the probe and the start; any other failure shows in the log.
+  if grep -qi "address already in use" "$work/server.log" 2>/dev/null; then
+    echo "Port $http_port was taken during startup; trying the next port." >&2
+    continue
+  fi
+  echo "The server stopped during startup or did not become ready." >&2
+  exit 1
 done
 if [[ $ready -ne 1 ]]; then
   echo "The server did not become ready." >&2

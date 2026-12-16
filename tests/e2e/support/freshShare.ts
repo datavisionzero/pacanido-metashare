@@ -201,6 +201,9 @@ export class FreshShare {
     this.url = `http://127.0.0.1:${port}`;
     this.port = port;
     portsInUse.add(port);
+    // Another suite on this machine chooses from the same port range. If its server took this port first, ours
+    // fails to bind while theirs answers the readiness probe, so the probe also asks who is answering.
+    const instance = randomBytes(12).toString("hex");
     const log = openSync(this.logFile, "a");
     const child = spawn("dotnet", [env("E2E_HOST_DLL")], {
       env: {
@@ -213,6 +216,7 @@ export class FreshShare {
         METASHARE_PUBLIC_URL: this.url,
         METASHARE_WEB_ROOT: env("E2E_WEB_ROOT_DIR"),
         METASHARE_SETUP_CODE_FILE: codeFile,
+        METASHARE_TEST_HOST_INSTANCE: instance,
         ASPNETCORE_ENVIRONMENT: "Production",
         ...(this.options.storage
           ? {
@@ -239,12 +243,23 @@ export class FreshShare {
         throw new Error(
           `The fixture host stopped during startup. See ${this.logFile}.`,
         );
+      let answering: string | null = null;
       try {
         const ready = await fetch(`${this.url}/readyz`);
-        if (ready.ok) return;
+        if (ready.ok) {
+          const who = await fetch(`${this.url}/test-host/instance`);
+          answering = who.ok
+            ? (((await who.json()) as { instance?: string }).instance ?? "")
+            : "";
+        }
       } catch {
         // Not listening yet.
       }
+      if (answering === instance) return;
+      if (answering !== null)
+        throw new Error(
+          `Port ${port} is answered by another server, not by this share's fixture host.`,
+        );
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     throw new Error(
@@ -364,7 +379,7 @@ export class FreshShare {
    */
   async setSetting(key: string, json: string): Promise<void> {
     if (!/^[a-z0-9_.]+$/.test(key) || !/^[A-Za-z0-9".:_ -]+$/.test(json)) {
-      throw new Error('Only simple setting keys and values are supported.');
+      throw new Error("Only simple setting keys and values are supported.");
     }
     await psql(
       this.database,
@@ -379,7 +394,8 @@ export class FreshShare {
    * budget reads sizes from the same table. Pass 0 to remove it again.
    */
   async holdUnpublishedImages(member: MemberKey, bytes: number): Promise<void> {
-    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error("bytes must be a whole number.");
+    if (!Number.isSafeInteger(bytes) || bytes < 0)
+      throw new Error("bytes must be a whole number.");
     const sha = "e".repeat(64);
     const username = MEMBERS[member].username;
     await psql(
@@ -400,7 +416,8 @@ export class FreshShare {
    * their images referenced, so the web app never removes a use that a revision still shows.
    */
   async deleteImageUse(id: string): Promise<void> {
-    if (!/^[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Not an image use ID.");
+    if (!/^[A-Za-z0-9_-]{22}$/.test(id))
+      throw new Error("Not an image use ID.");
     await psql(this.database, `DELETE FROM image_uses WHERE id = '${id}';`);
   }
 
