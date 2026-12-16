@@ -16,7 +16,10 @@ namespace Metashare.Server.Features.HashModeration;
 
 public sealed record VideoRef(string Id, string Title, string State);
 
-/// <summary>An association with open reports in the review queue.</summary>
+/// <summary>
+/// An association with open reports or flagged conflicting claims in the review queue. <c>openReports</c> counts the
+/// reports with an explanation, <c>openClaims</c> the members who tried to add the OSHash to another video.
+/// </summary>
 public sealed record ReportedMatchItem(
     long AssociationId,
     string Oshash,
@@ -24,16 +27,22 @@ public sealed record ReportedMatchItem(
     string VersionId,
     string? Label,
     int OpenReports,
+    int OpenClaims,
     int Confirmations,
     DateTimeOffset FirstReportedAt,
     DateTimeOffset LastReportedAt);
 
 public sealed record ReportedMatchList(IReadOnlyList<ReportedMatchItem> Items);
 
+/// <summary>
+/// One open report, or a flagged conflicting claim (<c>kind: claim</c>): the member tried to add the OSHash to
+/// <c>suggestedVideo</c>, and a claim has no explanation.
+/// </summary>
 public sealed record ReportView(
     Guid Id,
     MemberRef? Reporter,
-    string Explanation,
+    string Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Explanation,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoRef? SuggestedVideo,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -59,6 +68,7 @@ public sealed record ReportedMatchDetail(
     DateTimeOffset SuppliedAt,
     int Confirmations,
     int OpenReports,
+    int OpenClaims,
     bool ArchivesVideo,
     IReadOnlyList<ReportView> Reports);
 
@@ -132,7 +142,14 @@ public sealed class HashReviewService(
         var open = await db.Set<HashReportEntity>().AsNoTracking()
             .Where(r => r.Status == HashReportStatuses.Open)
             .GroupBy(r => r.AssociationId)
-            .Select(g => new { AssociationId = g.Key, Count = g.Count(), First = g.Min(r => r.CreatedAt), Last = g.Max(r => r.UpdatedAt) })
+            .Select(g => new
+            {
+                AssociationId = g.Key,
+                Count = g.Count(r => r.Kind == HashReportKinds.Report),
+                Claims = g.Count(r => r.Kind == HashReportKinds.Claim),
+                First = g.Min(r => r.CreatedAt),
+                Last = g.Max(r => r.UpdatedAt),
+            })
             .OrderBy(g => g.First).ThenBy(g => g.AssociationId)
             .Take(500)
             .ToListAsync(cancellationToken);
@@ -145,7 +162,7 @@ public sealed class HashReviewService(
         {
             var a = rows[o.AssociationId];
             return new ReportedMatchItem(a.Id, a.Hash, videos[a.VideoId], a.VersionId, versions.GetValueOrDefault((a.VideoId, a.VersionId))?.Label,
-                o.Count, counts.GetValueOrDefault(a.Id), o.First, o.Last);
+                o.Count, o.Claims, counts.GetValueOrDefault(a.Id), o.First, o.Last);
         })]);
     }
 
@@ -167,8 +184,9 @@ public sealed class HashReviewService(
         return new ReportedMatchDetail(
             association.Id, association.Hash, association.State, videos[association.VideoId], association.VersionId,
             version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds,
-            Ref(association.SuppliedBy), association.SupplierRole.ToWire(), association.CreatedAt, confirmations, reports.Count, archives,
-            [.. reports.Select(r => new ReportView(r.Id, Ref(r.ReporterId), r.Explanation,
+            Ref(association.SuppliedBy), association.SupplierRole.ToWire(), association.CreatedAt, confirmations,
+            reports.Count(r => r.Kind == HashReportKinds.Report), reports.Count(r => r.Kind == HashReportKinds.Claim), archives,
+            [.. reports.Select(r => new ReportView(r.Id, Ref(r.ReporterId), r.Kind, r.Explanation,
                 r.SuggestedVideoId is { } suggested && videos.TryGetValue(suggested, out var video) ? video : null, r.CreatedAt, r.UpdatedAt))]);
     }
 

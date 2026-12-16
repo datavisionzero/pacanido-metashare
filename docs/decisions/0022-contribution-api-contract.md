@@ -52,7 +52,7 @@ The operation ID travels in the `Idempotency-Key` header (16 to 64 characters of
 2. Read the receipt. Same operation and digest: recheck current permissions and restrictions, rebuild the response from `result` and the current resource, return it with `Idempotency-Replayed: true`. Different: 409 `idempotency_key_reused`.
 3. Otherwise act and insert the receipt in the same transaction as the effect, so a rolled-back attempt leaves none.
 
-Only successful outcomes get a receipt. Receipts expire 24 hours after creation and a daily scheduled action deletes them. The table is excluded from backups (transient, and a restore ends retries anyway). It holds no request body, image, or hash, which satisfies "keep only the minimal receipt".
+Only successful outcomes get a receipt, with one exception added by decision 0032: the 409 `hash_conflict` of `addVersion` keeps a flagged claim for reviewers, so it is recorded like a success and replayed. Receipts expire 24 hours after creation and a daily scheduled action deletes them. The table is excluded from backups (transient, and a restore ends retries anyway). It holds no request body, image, or hash, which satisfies "keep only the minimal receipt".
 
 ### Status checkpoints
 

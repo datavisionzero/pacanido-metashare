@@ -12,6 +12,7 @@ public sealed class HashModerationModule : IFeatureModule
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<HashGuard>();
+        services.AddScoped<ConflictClaims>();
         services.AddScoped<AssociationLifecycle>();
         services.AddScoped<MatchService>();
         services.AddScoped<HashReviewService>();

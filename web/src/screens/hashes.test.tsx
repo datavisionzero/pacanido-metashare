@@ -253,11 +253,13 @@ const detail: ReportedMatchDetail = {
   suppliedAt: '2026-12-01T10:00:00Z',
   confirmations: 1,
   openReports: 2,
+  openClaims: 0,
   archivesVideo: false,
   reports: [
     {
       id: 'r1',
       reporter: { username: 'rita' },
+      kind: 'report',
       explanation: 'This is a different film.',
       createdAt: '2026-12-02T10:00:00Z',
       updatedAt: '2026-12-02T10:00:00Z',
@@ -265,6 +267,7 @@ const detail: ReportedMatchDetail = {
     {
       id: 'r2',
       reporter: { username: 'cleo' },
+      kind: 'report',
       explanation: 'The runtime does not match.',
       createdAt: '2026-12-03T10:00:00Z',
       updatedAt: '2026-12-03T10:00:00Z',
@@ -282,10 +285,13 @@ const record: RecordView = {
   attribution: { publishedAt: '2026-12-01T10:00:00Z', kind: 'direct' },
 };
 
-function renderDecision(decide: Parameters<typeof mockFetch>[0][string]) {
+function renderDecision(
+  decide: Parameters<typeof mockFetch>[0][string],
+  shown: ReportedMatchDetail = detail,
+) {
   const calls = mockFetch({
     ...signedIn('moderator'),
-    'GET /api/web/review/match-reports/7': json(200, detail),
+    'GET /api/web/review/match-reports/7': json(200, shown),
     'GET /api/web/review/match-reports': json(200, { items: [] }),
     'GET /api/web/records/vid1': json(200, record),
     'POST /api/web/review/match-reports/7/decide': decide,
@@ -315,6 +321,32 @@ describe('the decision on reported matches', () => {
     expect(await screen.findByText(/2 reports closed/)).toBeVisible();
     const sent = calls.find((call) => call.method === 'POST');
     expect(sent?.body).toEqual({ decision: 'dismiss', reason: 'The file matches.' });
+  });
+
+  it('shows a conflicting claim beside the reports, with the video it was claimed for', async () => {
+    renderDecision(json(200, { decision: 'dismiss', resolvedReports: 3 }), {
+      ...detail,
+      openClaims: 1,
+      reports: [
+        ...detail.reports,
+        {
+          id: 'r3',
+          reporter: { username: 'rosa' },
+          kind: 'claim',
+          suggestedVideo: { id: 'vid2', title: 'Lantern Bay', state: 'published' },
+          createdAt: '2026-12-04T10:00:00Z',
+          updatedAt: '2026-12-04T10:00:00Z',
+        },
+      ],
+    });
+    expect(
+      await screen.findByText('2 open reports and 1 conflicting claim', { exact: false }),
+    ).toBeVisible();
+    const claim = screen.getByText(/Tried to add this OSHash to/);
+    expect(claim).toHaveTextContent(
+      'Conflicting claim Tried to add this OSHash to Lantern Bay. The published match stayed unchanged.',
+    );
+    expect(screen.getByRole('button', { name: 'Dismiss reports…' })).toBeVisible();
   });
 
   it('shows a changed consequence, keeps the reason, and sends the new expectation', async () => {
@@ -434,5 +466,38 @@ describe('Review routes for hash moderation', () => {
       expectedArchivedVideoIds: ['vid1'],
     });
     expect(await screen.findByText(/Archived: Harbor Lights/)).toBeVisible();
+  });
+});
+
+describe('own match reports', () => {
+  it('shows a flagged claim with the video it was claimed for', async () => {
+    const claim = {
+      id: 'r-9',
+      videoId: 'vid1',
+      versionId: 'v1',
+      oshash: HASH_A,
+      kind: 'claim',
+      suggestedVideoId: 'vid2',
+      status: 'open',
+      createdAt: '2026-12-04T10:00:00Z',
+      updatedAt: '2026-12-04T10:00:00Z',
+      videoTitle: 'Harbor Lights',
+      versionLabel: '1080p',
+      noLongerPublished: false,
+    };
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/match-reports/r-9': json(200, claim),
+      'GET /api/web/records/vid2': json(200, {
+        ...record,
+        id: 'vid2',
+        document: { title: 'Lantern Bay' },
+      }),
+    });
+    renderApp('/contributions/match-reports/r-9');
+    expect(await screen.findByText('Your claim')).toBeVisible();
+    expect(screen.getByText(/You tried to add this file to another video/)).toBeVisible();
+    expect(screen.getByText('You claimed it for')).toBeVisible();
+    expect(screen.queryByText('Your explanation')).toBeNull();
   });
 });

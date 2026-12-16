@@ -12,6 +12,8 @@ interface ReportMatchDialogProps {
   videoId: string;
   title: string;
   version: FileVersion | null;
+  /** A video to suggest from the start, for example the one the member tried to add the file to. */
+  initialSuggestion?: PickedVideo;
   onClose: () => void;
 }
 
@@ -24,12 +26,13 @@ export function ReportMatchDialog({
   videoId,
   title,
   version,
+  initialSuggestion,
   onClose,
 }: ReportMatchDialogProps) {
   const report = useReportMatch(videoId);
   const toast = useToast();
   const [explanation, setExplanation] = useState('');
-  const [suggestion, setSuggestion] = useState<PickedVideo | null>(null);
+  const [suggestion, setSuggestion] = useState<PickedVideo | null>(initialSuggestion ?? null);
   const [error, setError] = useState<string | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

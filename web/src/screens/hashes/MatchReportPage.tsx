@@ -83,7 +83,7 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
   const suggested = uniqueVideos(
     data.reports.flatMap((report) => (report.suggestedVideo ? [report.suggestedVideo] : [])),
   ).filter((video) => video.id !== data.video.id);
-  const open = data.openReports > 0 && !outcome && !settled;
+  const open = data.openReports + data.openClaims > 0 && !outcome && !settled;
 
   return (
     <div className="page page-narrow">
@@ -94,7 +94,7 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
       <div className="page-heading">
         <h1>Reported match</h1>
         <p>
-          {formatCount(data.openReports, 'open report')} on a version of{' '}
+          {openSummary(data.openReports, data.openClaims)} on a version of{' '}
           <strong>{data.video.title}</strong>
         </p>
       </div>
@@ -192,9 +192,7 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
       </section>
 
       <section className="stack" aria-labelledby="reports-heading">
-        <h2 id="reports-heading">
-          {data.reports.length === 1 ? 'The report' : `${data.reports.length} reports`}
-        </h2>
+        <h2 id="reports-heading">Reports and claims</h2>
         {data.reports.length === 0 ? (
           <p className="text-secondary">No report is open.</p>
         ) : (
@@ -206,11 +204,25 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
                   {formatDateTime(report.updatedAt)}
                   {report.updatedAt !== report.createdAt && ' (updated)'}
                 </p>
-                <p className="report-explanation">{report.explanation}</p>
-                {report.suggestedVideo && (
-                  <p className="text-secondary">
-                    Suggests: <VideoName video={report.suggestedVideo} />
+                {report.kind === 'claim' ? (
+                  <p className="report-explanation">
+                    <Badge tone="warning">Conflicting claim</Badge> Tried to add this OSHash to{' '}
+                    {report.suggestedVideo ? (
+                      <VideoName video={report.suggestedVideo} />
+                    ) : (
+                      'a video that no longer exists'
+                    )}
+                    . The published match stayed unchanged.
                   </p>
+                ) : (
+                  <>
+                    <p className="report-explanation">{report.explanation}</p>
+                    {report.suggestedVideo && (
+                      <p className="text-secondary">
+                        Suggests: <VideoName video={report.suggestedVideo} />
+                      </p>
+                    )}
+                  </>
                 )}
               </li>
             ))}
@@ -323,4 +335,13 @@ function VideoContext({
       )}
     </article>
   );
+}
+
+/** "2 open reports and 1 conflicting claim", leaving out a kind with none. */
+function openSummary(reports: number, claims: number): string {
+  const parts = [
+    ...(reports > 0 || claims === 0 ? [formatCount(reports, 'open report')] : []),
+    ...(claims > 0 ? [formatCount(claims, 'conflicting claim')] : []),
+  ];
+  return parts.join(' and ');
 }

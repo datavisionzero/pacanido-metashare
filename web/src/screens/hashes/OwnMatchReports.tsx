@@ -89,7 +89,11 @@ export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 
               <Badge tone={status.tone}>{status.label}</Badge>
               {report.noLongerPublished && <Badge tone="neutral">No longer published</Badge>}
             </div>
-            <p className="report-explanation">{report.explanation}</p>
+            <p className="report-explanation">
+              {report.kind === 'claim'
+                ? 'You tried to add this file to another video. Reviewers check the match.'
+                : report.explanation}
+            </p>
             {report.decisionReason && (
               <p className="text-secondary">Reviewer’s reason: {report.decisionReason}</p>
             )}
@@ -185,13 +189,23 @@ export function OwnMatchReportPage() {
             <code className="hash">{data.oshash}</code>
           </dd>
         </div>
-        <div>
-          <dt>Your explanation</dt>
-          <dd className="report-explanation">{data.explanation}</dd>
-        </div>
+        {data.kind === 'claim' ? (
+          <div>
+            <dt>Your claim</dt>
+            <dd>
+              You tried to add this file to another video. The published match stayed unchanged, and
+              reviewers check it. Report the match from its video to explain why it is wrong.
+            </dd>
+          </div>
+        ) : (
+          <div>
+            <dt>Your explanation</dt>
+            <dd className="report-explanation">{data.explanation}</dd>
+          </div>
+        )}
         {data.suggestedVideoId && (
           <div>
-            <dt>Your suggestion</dt>
+            <dt>{data.kind === 'claim' ? 'You claimed it for' : 'Your suggestion'}</dt>
             <dd>
               <SuggestedVideo id={data.suggestedVideoId} />
             </dd>

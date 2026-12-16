@@ -38,13 +38,22 @@ export interface ReportMatchResult {
 export type MatchReportStatus =
   'open' | 'dismissed' | 'removed' | 'reassigned' | 'blocked' | 'obsolete';
 
+/**
+ * `claim` when the member tried to add the OSHash to another video and the claim was flagged for reviewers; a claim
+ * has no explanation. A report by the same member replaces the claim.
+ */
+export type MatchReportKind = 'report' | 'claim';
+
 /** The member's own report with its outcome and the reviewer's reason. Other reporters are never named. */
 export interface OwnMatchReport {
   id: string;
   videoId: string;
   versionId: string;
   oshash: string;
-  explanation: string;
+  kind: MatchReportKind;
+  /** Absent for a claim. */
+  explanation?: string | null;
+  /** The suggested video, or for a claim the video the member claimed the OSHash for. */
   suggestedVideoId?: string | null;
   status: MatchReportStatus;
   createdAt: string;
@@ -78,6 +87,8 @@ export interface ReportedMatchItem {
   versionId: string;
   label?: string | null;
   openReports: number;
+  /** Members who tried to add this OSHash to another video. */
+  openClaims: number;
   confirmations: number;
   firstReportedAt: string;
   lastReportedAt: string;
@@ -90,7 +101,10 @@ export interface ReportedMatchList {
 export interface MatchReportView {
   id: string;
   reporter?: MemberRef | null;
-  explanation: string;
+  kind: MatchReportKind;
+  /** Absent for a claim. */
+  explanation?: string | null;
+  /** The suggested video, or for a claim the video the member claimed the OSHash for. */
   suggestedVideo?: VideoRef | null;
   createdAt: string;
   updatedAt: string;
@@ -117,6 +131,7 @@ export interface ReportedMatchDetail {
   suppliedAt: string;
   confirmations: number;
   openReports: number;
+  openClaims: number;
   archivesVideo: boolean;
   reports: MatchReportView[];
 }
