@@ -358,16 +358,16 @@ export function SetupWizard() {
           </li>
           <li>
             <a
-              href="/admin/catalog/profile"
+              href="/admin/metadata-profile"
               onClick={(event) => {
                 event.preventDefault();
-                goTo('/admin/catalog/profile');
+                goTo('/admin/metadata-profile');
               }}
             >
               <strong>Customize the metadata profile</strong>
             </a>{' '}
-            in the profile editor under Administration → Catalog, after you sign in. Standard works
-            without changes.
+            in the profile editor under Administration → Metadata Profile, after you sign in.
+            Standard works without changes.
           </li>
         </ol>
         <div className="form-actions">

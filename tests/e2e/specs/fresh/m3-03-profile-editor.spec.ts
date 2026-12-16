@@ -28,8 +28,10 @@ test("M3-03 customizes Standard, saves privately, previews, publishes, and downl
   const admin = await share.page(browser, "admin");
   await admin
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Catalog" })
+    .getByRole("link", { name: "Metadata Profile", exact: true })
     .click();
+  // Administration → Metadata Profile, the path the vision names.
+  await expect(admin).toHaveURL(/\/admin\/metadata-profile$/);
   await expect(admin.getByRole("heading", { name: "Metadata profile", level: 1 })).toBeVisible();
   const card = admin.getByRole("region", { name: "Standard" });
   await expect(card).toContainText("org.pacanido.standard");
@@ -126,7 +128,7 @@ test("M3-03 customizes Standard, saves privately, previews, publishes, and downl
 
 test("M3-03 the profile editor fits a phone screen", async ({ browser }) => {
   const admin = await share.page(browser, "admin", { viewport: { width: 390, height: 844 } });
-  await admin.goto("/admin/catalog/profile");
+  await admin.goto("/admin/metadata-profile");
   await expect(admin.getByRole("heading", { name: "Metadata profile", level: 1 })).toBeVisible();
   // Edit after the first test, Customize when this test runs alone.
   await admin.getByRole("button", { name: /^(Edit profile|Customize)$/ }).click();
@@ -145,10 +147,10 @@ test("M3-03 conflicting edits in two sessions follow the server and keep the typ
   browser,
 }) => {
   const first = await share.page(browser, "admin");
-  await first.goto("/admin/catalog/profile");
+  await first.goto("/admin/metadata-profile");
   await first.getByRole("button", { name: /^(Edit profile|Customize)$/ }).click();
   const second = await share.page(browser, "admin");
-  await second.goto("/admin/catalog/profile");
+  await second.goto("/admin/metadata-profile");
   await expect(second.getByRole("textbox", { name: "Profile name" })).toBeVisible();
 
   await first.getByRole("textbox", { name: "Profile name" }).fill("Film archive A");

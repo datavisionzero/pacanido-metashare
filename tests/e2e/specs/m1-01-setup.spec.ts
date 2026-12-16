@@ -88,7 +88,7 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expect(page.getByText("Catalog artwork is off")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Customize the metadata profile" }),
-  ).toHaveAttribute("href", "/admin/catalog/profile");
+  ).toHaveAttribute("href", "/admin/metadata-profile");
 
   // Replaying setup through the web API changes nothing.
   const replay = await request.post("/api/web/setup", {

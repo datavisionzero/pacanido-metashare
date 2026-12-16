@@ -119,7 +119,7 @@ describe('setup wizard', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Customize the metadata profile' })).toHaveAttribute(
       'href',
-      '/admin/catalog/profile',
+      '/admin/metadata-profile',
     );
   });
 
