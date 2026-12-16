@@ -102,6 +102,57 @@ public sealed class M3ImageHistoryTests(PostgresFixture postgres, ObjectStorageF
 
     [Fact]
     [Trait("Case", "M3-13")]
+    public async Task Two_uses_of_one_stored_file_merge_as_one_picture()
+    {
+        await using var images = await ImageShare.StartAsync(postgres, storage);
+        var share = images.Share;
+        var world = await M2World.CreateAsync(share);
+        var moderator = await share.AddModeratorAsync(world.Admin, "mona");
+        var pier = (await world.Admin.UploadAsync(TestImages.Png(330, 180))).Id;
+        var gull = (await world.Admin.UploadAsync(TestImages.Png(340, 180))).Id;
+        var dune = (await world.Admin.UploadAsync(TestImages.Png(350, 180))).Id;
+        var logo = (await world.Admin.UploadAsync(TestImages.Png(400, 200), "logo")).Id;
+        // One proposal publishes each upload as its own use per record (decision record 0017, proposed decision 6): both
+        // videos show the gull as their cover, and both studios show the same logo, under different image IDs.
+        var ids = await world.Admin.PublishDirectlyAsync(
+            ImageScenario.VideoWithImages("Harbour at dawn", "a", [pier, gull], gull),
+            ImageScenario.VideoWithImages("The harbour at dawn", "b", [gull, dune], gull),
+            M2Scenario.Create("sa", "studio", new { name = "Gull Island Films", logoImageId = logo }),
+            M2Scenario.Create("sb", "studio", new { name = "Gull Island", logoImageId = logo }));
+        var (a, b) = (ids["a"], ids["b"]);
+        var aGallery = await GalleryAsync(share, a);
+        var bGallery = await GalleryAsync(share, b);
+        Assert.NotEqual(aGallery[1], bGallery[0]);
+        Assert.Equal(await FileOfAsync(share, aGallery[1]), await FileOfAsync(share, bGallery[0]));
+
+        // The preview combines distinct pictures: three, not four, and the same cover is no conflict.
+        var preview = await PreviewMergeAsync(moderator, a, b);
+        Assert.Empty(preview["unresolved"]!.AsArray());
+        JsonNode Field(JsonObject plan, string name) => plan["fields"]!.AsArray().Single(f => f!["field"]!.GetValue<string>() == name)!;
+        Assert.Equal([aGallery[0], aGallery[1], bGallery[1]], Field(preview, "imageIds")["result"]!.AsArray().Select(i => i!.GetValue<string>()));
+        Assert.Equal([bGallery[1]], Field(preview, "imageIds")["added"]!.AsArray().Select(i => i!.GetValue<string>()));
+        Assert.Equal("same", Field(preview, "coverImageId")["status"]!.GetValue<string>());
+        await MergeAsync(moderator, a, b);
+        Assert.Equal([aGallery[0], aGallery[1], bGallery[1]], await GalleryAsync(share, a));
+        Assert.Equal(aGallery[1], await DocumentFieldAsync(share, a, "coverImageId"));
+        Assert.Equal(3, (await world.Reader.RecordAsync(a))["imageIds"]!.AsArray().Count);
+        // The retired record's own use of the gull is no longer referenced by any published record.
+        Assert.Equal(0L, await ReviewScenario.CountAsync(share, $"SELECT count(*) FROM image_references WHERE use_id = '{bGallery[0]}' AND holder_kind = 'record'"));
+
+        // Two studios with the same logo: no choice is needed, and the survivor keeps its own use.
+        var (sa, sb) = (ids["sa"], ids["sb"]);
+        var survivorLogo = await DocumentFieldAsync(share, sa, "logoImageId");
+        Assert.NotEqual(survivorLogo, await DocumentFieldAsync(share, sb, "logoImageId"));
+        var studios = await PreviewMergeAsync(moderator, sa, sb);
+        Assert.Empty(studios["unresolved"]!.AsArray());
+        Assert.Equal("same", Field(studios, "logoImageId")["status"]!.GetValue<string>());
+        await MergeAsync(moderator, sa, sb);
+        Assert.Equal(survivorLogo, await DocumentFieldAsync(share, sa, "logoImageId"));
+        await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
+    }
+
+    [Fact]
+    [Trait("Case", "M3-13")]
     public async Task A_merge_carries_the_retired_records_logo_even_while_artwork_is_turned_off()
     {
         await using var images = await ImageShare.StartAsync(postgres, storage);
