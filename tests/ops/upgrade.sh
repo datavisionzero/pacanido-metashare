@@ -306,6 +306,12 @@ scenario_upgrade() {
   guide_env env-update
   guide_run up-update-fail update 240
   if [[ $RC -ne 0 && $RC -ne 124 ]]; then pass "block 'update' ends with exit $RC instead of reporting a version"; else fail "block 'update' exited $RC"; fi
+  if grep -q "The application restarted: see docker compose logs app" "$OUT_DIR/up-update-fail.err"; then
+    pass "the block stops because the application restarted, and says so"
+  else
+    fail "the block did not report the restart: $(tail -n 3 "$OUT_DIR/up-update-fail.err")"
+  fi
+  if grep -qx "$IMAGE_VERSION" "$OUT_DIR/up-update-fail.out"; then fail "the failed update printed the new version"; else pass "the failed update prints no version"; fi
   wait_for_failed_start "the application exits with a nonzero status and stays down across restarts"
   capture up-fail-logs dc logs --no-color app
   if grep -q "Database migration $FAILING_MIGRATION failed and was rolled back. Cause: 42P07" "$OUT_DIR/up-fail-logs.out"; then
