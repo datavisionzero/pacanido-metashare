@@ -19,3 +19,22 @@ export function peekHandedOffVersion(): ProposedVersionInput | null {
 export function clearHandedOffVersion(): void {
   pending = null;
 }
+
+// A search field that recognizes an OSHash hands it to Identify a video the same way: in memory
+// only, taken once by the next Identify page, and gone after a reload.
+
+let pendingHash: string | null = null;
+
+export function handOffHash(oshash: string): void {
+  pendingHash = oshash;
+}
+
+/** The OSHash handed over from a search field, if any. */
+export function peekHandedOffHash(): string | null {
+  return pendingHash;
+}
+
+/** Forgets the handed-over OSHash once Identify a video has taken it over. */
+export function clearHandedOffHash(): void {
+  pendingHash = null;
+}

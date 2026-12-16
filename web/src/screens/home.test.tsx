@@ -111,14 +111,14 @@ describe('Home', () => {
     expect(within(tasks).getByRole('link', { name: '3 submissions to review' })).toBeVisible();
   });
 
-  it('links members to videos awaiting a first version and Contributors to records that need details', async () => {
+  it('links members to videos without an OSHash and Contributors to records that need details', async () => {
     renderHome('reader', POPULATED);
     const readerHelp = await screen.findByRole('region', { name: 'Help improve the catalog' });
     expect(
       within(readerHelp)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Videos awaiting a first file version']);
+    ).toEqual(['Videos without an OSHash']);
     expect(within(readerHelp).getByRole('link')).toHaveAttribute(
       'href',
       '/browse/videos?versions=without',
@@ -132,11 +132,7 @@ describe('Home', () => {
       within(help)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual([
-      'Videos awaiting a first file version',
-      'Incomplete videos',
-      'Videos without a studio',
-    ]);
+    ).toEqual(['Videos without an OSHash', 'Incomplete videos', 'Videos without a studio']);
     expect(within(help).getByRole('link', { name: 'Incomplete videos' })).toHaveAttribute(
       'href',
       '/browse/videos?incomplete=true',
@@ -166,7 +162,7 @@ describe('Home', () => {
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Videos awaiting a first file version', '/browse/videos?versions=without'],
+      ['Videos without an OSHash', '/browse/videos?versions=without'],
       ['Incomplete videos', '/browse/videos?incomplete=true'],
       ['Videos without a studio', '/browse/videos?missing=studioIds'],
       ['Videos without a cover', '/browse/videos?artwork=without'],

@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecordView, Role } from '../api';
 import { bootstrap, emptyHome, json, mockFetch, renderApp, session } from '../test/utils';
 import { computeOshash } from '../lib/oshash';
-import { peekHandedOffVersion, clearHandedOffVersion } from './identify/identifyHandoff';
+import {
+  clearHandedOffHash,
+  clearHandedOffVersion,
+  peekHandedOffHash,
+  peekHandedOffVersion,
+} from './identify/identifyHandoff';
 
 // A synthetic file: deterministic bytes, a private-looking name that must never leave the page.
 const FILE_NAME = 'private-holiday-2026.mp4';
@@ -36,7 +41,7 @@ const VIDEO: RecordView = {
   confirmationThreshold: 0,
 } as unknown as RecordView;
 
-function render(role: Role, identify: Parameters<typeof mockFetch>[0][string]) {
+function render(role: Role, identify: Parameters<typeof mockFetch>[0][string], path = '/identify') {
   const calls = mockFetch({
     'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
     'GET /api/web/home': json(200, emptyHome()),
@@ -61,7 +66,7 @@ function render(role: Role, identify: Parameters<typeof mockFetch>[0][string]) {
       version: VIDEO.versions![0],
     }),
   });
-  renderApp('/identify');
+  renderApp(path);
   return calls;
 }
 
@@ -77,6 +82,7 @@ function everything(calls: ReturnType<typeof mockFetch>): string {
 afterEach(() => {
   vi.unstubAllGlobals();
   clearHandedOffVersion();
+  clearHandedOffHash();
 });
 
 describe('Identify a video', () => {
@@ -312,5 +318,29 @@ describe('Identify a video', () => {
     expect(calls.find((call) => call.path === '/api/web/identify')?.body).toEqual({
       oshash: '0123456789abcdef',
     });
+  });
+
+  it('takes an OSHash from the search hint in memory and checks it without a second paste', async () => {
+    const user = userEvent.setup();
+    const calls = render('reader', json(200, { outcome: 'no_match' }), '/');
+    const search = await screen.findByRole('combobox', { name: 'Search the catalog' });
+    await user.type(search, ' 0123456789ABCDEF{Enter}');
+    const hint = await screen.findByRole('status');
+    await user.click(within(hint).getByRole('link', { name: 'Identify a video' }));
+
+    expect(await screen.findByRole('heading', { name: 'No published match' })).toBeInTheDocument();
+    const identify = calls.filter((call) => call.path === '/api/web/identify');
+    expect(identify).toHaveLength(1);
+    expect(identify[0]?.body).toEqual({ oshash: '0123456789abcdef' });
+    // Neither the address, the history state, nor any request URL carries the hash, and the
+    // search field and the handoff forget it.
+    expect(window.location.href).not.toContain('0123456789abcdef');
+    expect(JSON.stringify(window.history.state ?? null)).not.toContain('0123456789abcdef');
+    expect(calls.every((call) => !`${call.path}${call.query}`.includes('0123456789abcdef'))).toBe(
+      true,
+    );
+    expect(search).toHaveValue('');
+    expect(peekHandedOffHash()).toBeNull();
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
   });
 });

@@ -55,7 +55,8 @@ import {
   Pagination,
   ServiceFailureState,
 } from '../../components';
-import { looksLikeOshash } from '../../lib/oshash';
+import { looksLikeOshash, normalizeOshash } from '../../lib/oshash';
+import { handOffHash } from '../identify/identifyHandoff';
 import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import {
   MORE_COLLECTIONS,
@@ -704,8 +705,11 @@ function ListSearch({ label, query, onSearch }: ListSearchProps) {
       </div>
       {hashLike && (
         <p className="list-search-hint" id={`${id}-hash`} role="status">
-          That looks like an OSHash. <Link to="/identify">Identify a video</Link> checks it without
-          saving it.
+          That looks like an OSHash.{' '}
+          <Link to="/identify" onClick={() => handOffHash(normalizeOshash(value))}>
+            Identify a video
+          </Link>{' '}
+          checks it without saving it.
         </p>
       )}
     </form>

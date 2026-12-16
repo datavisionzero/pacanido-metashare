@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type SubmitEvent,
+} from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   CheckCheck,
@@ -53,7 +61,7 @@ import { recordPath } from '../../lib/records';
 import { ConfirmMatchDialog } from '../record/ConfirmMatchDialog';
 import { ReportMatchDialog } from '../record/ReportMatchDialog';
 import { VersionSummary } from '../record/VersionList';
-import { handOffVersion } from './identifyHandoff';
+import { clearHandedOffHash, handOffVersion, peekHandedOffHash } from './identifyHandoff';
 import './Identify.css';
 
 // Identify a video (vision: identifying and contributing). The browser reads the first and last
@@ -83,7 +91,14 @@ const REASSURANCE = 'Your file stays on this device. Only its fingerprint is sen
 
 export function IdentifyPage() {
   useDocumentTitle('Identify a video');
-  const [step, setStep] = useState<Step>({ kind: 'start' });
+  // An OSHash typed into a search field arrives in memory and is checked at once, so the member
+  // does not paste it again.
+  const [handedOff] = useState(peekHandedOffHash);
+  const [step, setStep] = useState<Step>(() =>
+    handedOff
+      ? { kind: 'looking-up', checked: { oshash: handedOff, source: 'pasted', details: null } }
+      : { kind: 'start' },
+  );
   const reading = useRef<AbortController | null>(null);
   const lookup = useRef<AbortController | null>(null);
 
@@ -96,11 +111,11 @@ export function IdentifyPage() {
     [],
   );
 
-  const identify = (checked: Checked) => {
+  // Asks the share; the step changes only when the answer arrives.
+  const lookUp = (checked: Checked) => {
     lookup.current?.abort();
     const controller = new AbortController();
     lookup.current = controller;
-    setStep({ kind: 'looking-up', checked });
     api.identify(checked.oshash, controller.signal).then(
       (result: IdentifyResult) => {
         if (controller.signal.aborted) return;
@@ -125,6 +140,18 @@ export function IdentifyPage() {
       },
     );
   };
+
+  const identify = (checked: Checked) => {
+    setStep({ kind: 'looking-up', checked });
+    lookUp(checked);
+  };
+
+  const checkHandedOff = useEffectEvent(() => {
+    if (!handedOff) return;
+    clearHandedOffHash();
+    lookUp({ oshash: handedOff, source: 'pasted', details: null });
+  });
+  useEffect(() => checkHandedOff(), []);
 
   const chooseFile = (file: File) => {
     reading.current?.abort();

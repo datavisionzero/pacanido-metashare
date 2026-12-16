@@ -219,13 +219,11 @@ function RecentActivity({ summary }: { summary: HomeSummary }) {
 /** What each built-in view asks of the member (vision: help improve the catalog). */
 const HELP_VIEWS: readonly {
   key: string;
-  label?: string;
   help: string;
   contributorsOnly: boolean;
 }[] = [
   {
     key: 'no-oshash',
-    label: 'Videos awaiting a first file version',
     help: 'Have one of these files? It can become the video’s first version.',
     contributorsOnly: false,
   },
@@ -242,14 +240,14 @@ const HELP_VIEWS: readonly {
 /** Filtered lists of records that need something, with a short note on how to help. */
 function HelpImproveCatalog({ role, artworkEnabled }: { role: Role; artworkEnabled: boolean }) {
   const contributor = hasRole(role, 'contributor');
-  const items = HELP_VIEWS.flatMap(({ key, label, help, contributorsOnly }) => {
+  const items = HELP_VIEWS.flatMap(({ key, help, contributorsOnly }) => {
     const view = BUILT_IN_VIEWS.find((candidate) => candidate.key === key);
     if (!view || (contributorsOnly && !contributor) || (view.artworkOnly && !artworkEnabled)) {
       return [];
     }
     return [
       <li key={key}>
-        <Link to={browsePath(view.collection, view.params)}>{label ?? view.label}</Link>
+        <Link to={browsePath(view.collection, view.params)}>{view.label}</Link>
         <span className="text-meta">{help}</span>
       </li>,
     ];
