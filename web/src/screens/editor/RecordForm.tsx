@@ -49,7 +49,10 @@ import { RemovedVersions } from './RemovedVersions';
 import { ArtworkSection } from './ArtworkSection';
 import type { NameOf } from './useProposalNames';
 import { useFieldNotes } from '../contributions/notePlacement';
-import { FieldNotes, RecordNotes } from '../contributions/TargetNotes';
+import { FieldNotes, ItemNotes, RecordNotes } from '../contributions/TargetNotes';
+import { VERSION_FIELDS, creditKey, shownByControl, shownByVersions } from './itemNotes';
+import { imageFieldsOf, imagesOf } from '../../lib/artwork';
+import { useShare } from '../../app/useSession';
 
 export interface RecordFormProps {
   item: ProposalItem;
@@ -87,6 +90,7 @@ export function RecordForm({
 }: RecordFormProps) {
   const Heading = `h${headingLevel}` as const;
   const notes = useFieldNotes();
+  const share = useShare();
   const profile = useActiveProfile().data;
   const profileFields = profileFieldsOf(formFor(profile, item.type));
   const shown = editorGroupsFor(profile, item.type).filter(
@@ -108,7 +112,11 @@ export function RecordForm({
     return noted ? (
       <div key={field.name} className="field-with-notes">
         {renderControl(field)}
-        <FieldNotes recordRef={item.ref} field={field.name} />
+        <FieldNotes
+          recordRef={item.ref}
+          field={field.name}
+          placed={(target, key) => shownByControl(item, target, key)}
+        />
       </div>
     ) : (
       renderControl(field)
@@ -176,14 +184,24 @@ export function RecordForm({
     );
   });
 
-  // Comments on the record itself and on fields without a control of their own, such as images or file versions.
-  const shownFields = shown.flatMap((group) =>
-    group === 'profile'
-      ? profileFields.map((field) => field.field)
-      : fieldsOf(item.type)
-          .filter((field) => field.group === group)
-          .map((field) => field.name),
-  );
+  // Comments on the record itself and on fields no part of the form shows. The artwork and file versions parts show
+  // the comments on their own fields.
+  const basics = !groups || groups.includes('basics');
+  const artworkShown =
+    basics &&
+    imageFieldsOf(item.type).length > 0 &&
+    (share.artworkEnabled || imagesOf(item.type, item.document).length > 0);
+  const shownFields = [
+    ...shown.flatMap((group) =>
+      group === 'profile'
+        ? profileFields.map((field) => field.field)
+        : fieldsOf(item.type)
+            .filter((field) => field.group === group)
+            .map((field) => field.name),
+    ),
+    ...(artworkShown ? imageFieldsOf(item.type).map((field) => field.name) : []),
+    ...(basics && item.type === 'video' ? VERSION_FIELDS : []),
+  ];
 
   return (
     <div className="record-form">
@@ -494,10 +512,20 @@ interface LinkedChipProps {
   onRemove: () => void;
   onEditLinked?: (id: string, type: RecordType) => void;
   children?: ReactNode;
+  /** Comments on this linked record or credit. */
+  notes?: ReactNode;
 }
 
 /** One linked record with its state in the proposal and its actions. */
-function LinkedChip({ id, type, nameOf, onRemove, onEditLinked, children }: LinkedChipProps) {
+function LinkedChip({
+  id,
+  type,
+  nameOf,
+  onRemove,
+  onEditLinked,
+  children,
+  notes,
+}: LinkedChipProps) {
   const known = nameOf(id);
   const name = known?.name ?? 'Loading…';
   return (
@@ -518,6 +546,7 @@ function LinkedChip({ id, type, nameOf, onRemove, onEditLinked, children }: Link
         )}
         <IconButton label={`Remove ${name}`} icon={<X />} size="small" onClick={onRemove} />
       </span>
+      {notes && <div className="linked-chip-notes">{notes}</div>}
     </li>
   );
 }
@@ -562,6 +591,15 @@ function ReferenceField({
                 nameOf={nameOf}
                 onEditLinked={onEditLinked}
                 onRemove={() => onValue(single ? '' : values.filter((entry) => entry !== value))}
+                notes={
+                  single ? undefined : (
+                    <ItemNotes
+                      recordRef={item.ref}
+                      field={field.name}
+                      matches={(key) => key === value}
+                    />
+                  )
+                }
               />
             ))}
           </ul>
@@ -628,6 +666,13 @@ function CreditsField({
                         type="person"
                         nameOf={nameOf}
                         onEditLinked={onEditLinked}
+                        notes={
+                          <ItemNotes
+                            recordRef={item.ref}
+                            field={field.name}
+                            matches={(key) => key === creditKey(credit)}
+                          />
+                        }
                         onRemove={() =>
                           onValue(
                             credits.filter(
@@ -700,6 +745,7 @@ function VersionsSection({
   Heading: 'h2' | 'h3';
 }) {
   const versions = item.versions ?? [];
+  const published = useRecord(item.ref).data?.versions ?? [];
   const setVersions = (next: ProposedVersionInput[]) => {
     const updated: ProposalItem = { ...item };
     if (next.length > 0) updated.versions = next;
@@ -723,6 +769,11 @@ function VersionsSection({
         Optional. Add a version for each file you have. The file stays on your device; only its
         OSHash is sent.
       </p>
+      <FieldNotes
+        recordRef={item.ref}
+        field={VERSION_FIELDS}
+        placed={(field, key) => shownByVersions(item, published, field, key)}
+      />
       <RemovedVersions item={item} onChange={onChange} error={errors.removedVersions} />
       {versions.map((version, index) => {
         const hashId = fieldId(item.ref, `versions-${index}-oshash`);
@@ -734,6 +785,13 @@ function VersionsSection({
         return (
           <fieldset key={index} className="version-row">
             <legend>File version {index + 1}</legend>
+            {version.oshash && (
+              <ItemNotes
+                recordRef={item.ref}
+                field="versions"
+                matches={(key) => key === version.oshash}
+              />
+            )}
             <TextField
               id={hashId}
               label="OSHash"

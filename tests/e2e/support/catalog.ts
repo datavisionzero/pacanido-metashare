@@ -157,6 +157,8 @@ export interface ProposalItemInput {
   document: Record<string, unknown>;
   /** Why a new record like a published one is distinct; the duplicate check asks for it. */
   explanation?: string;
+  /** File versions proposed with a video. */
+  versions?: { oshash: string; label?: string }[];
 }
 
 export interface ProposalOutcome {

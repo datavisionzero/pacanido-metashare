@@ -58,13 +58,15 @@ interface ComparisonProps {
   headingLevel?: 2 | 3;
   /**
    * Renders a value as more than text, for example images side by side. `other` is the value on the other side.
-   * Return null to fall back to the text of `formatValue`.
+   * Return null to fall back to the text of `formatValue`. `renderNote` gives the notes on one item of the value,
+   * which a rendered value shows beside that item.
    */
   renderValue?: (
     field: string,
     value: unknown,
     side: 'before' | 'after',
     other: unknown,
+    renderNote?: (item: string) => ReactNode,
   ) => ReactNode | null;
   /**
    * Renders notes beside a place of the comparison, for example targeted review comments: with `field` null for the
@@ -122,13 +124,27 @@ export function Comparison({
                 </thead>
                 <tbody>
                   {record.changes.map((change) => {
-                    const before = renderValue?.(
+                    const itemNote = renderNote
+                      ? (key: string) => renderNote(record.ref, change.field, key)
+                      : undefined;
+                    // A new record has no published side, so the proposed value shows every item note.
+                    const before = isNew
+                      ? null
+                      : renderValue?.(
+                          change.field,
+                          change.before,
+                          'before',
+                          change.after,
+                          itemNote,
+                        );
+                    const after = renderValue?.(
                       change.field,
-                      change.before,
-                      'before',
                       change.after,
+                      'after',
+                      change.before,
+                      itemNote,
                     );
-                    const after = renderValue?.(change.field, change.after, 'after', change.before);
+                    const rendered = after !== null && after !== undefined;
                     return (
                       <tr key={change.field} className={`comparison-row comparison-${change.kind}`}>
                         <th scope="row">{fieldLabel(change.field)}</th>
@@ -141,7 +157,7 @@ export function Comparison({
                           </td>
                         )}
                         <td className="comparison-after">
-                          {after !== null && after !== undefined ? (
+                          {rendered ? (
                             after
                           ) : change.items && change.items.length > 0 && !isNew ? (
                             <ItemChanges
@@ -149,11 +165,7 @@ export function Comparison({
                               items={change.items}
                               formatItem={formatItem}
                               formatValue={formatValue}
-                              renderNote={
-                                renderNote
-                                  ? (key) => renderNote(record.ref, change.field, key)
-                                  : undefined
-                              }
+                              renderNote={itemNote}
                             />
                           ) : (
                             <Value text={formatValue(change.field, change.after)} />
@@ -162,6 +174,7 @@ export function Comparison({
                           {/* A new record lists its items as one value; notes on one item follow it. */}
                           {renderNote &&
                             isNew &&
+                            !rendered &&
                             change.items?.map((item) => (
                               <Fragment key={item.key}>
                                 {renderNote(record.ref, change.field, item.key)}

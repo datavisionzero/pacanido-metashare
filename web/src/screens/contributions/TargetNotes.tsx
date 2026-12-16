@@ -16,6 +16,8 @@ interface TargetNotesProps {
   describeTarget?: boolean;
   /** Names an item of a collection, for example a linked record by its name. */
   itemLabel?: (field: string, item: string) => string;
+  /** Whether to name the item; notes shown inside the item itself leave it out. */
+  nameItem?: boolean;
 }
 
 /** Comments shown beside the record, field, or item they are about, each with its author and revision. */
@@ -25,6 +27,7 @@ export function TargetNotes({
   asAuthor = false,
   describeTarget = false,
   itemLabel = (_field, item) => item,
+  nameItem = true,
 }: TargetNotesProps) {
   if (comments.length === 0) return null;
   return (
@@ -40,7 +43,10 @@ export function TargetNotes({
               Revision {comment.revision}
               {comment.revision < currentRevision && ' (earlier)'}
               {describeTarget && target?.field && ` · ${fieldLabel(target.field)}`}
-              {target?.field && target.item && ` · ${itemLabel(target.field, target.item)}`}
+              {nameItem &&
+                target?.field &&
+                target.item &&
+                ` · ${itemLabel(target.field, target.item)}`}
             </span>{' '}
             <span className="target-note-body">{comment.body}</span>
           </li>
@@ -50,12 +56,36 @@ export function TargetNotes({
   );
 }
 
-/** In the contributor's editor: the comments on one field of a record, with every item comment of that field. */
-export function FieldNotes({ recordRef, field }: { recordRef: string; field: string }) {
+/** Whether a comment names one of the fields. */
+function onFields(comment: SubmissionComment, recordRef: string, fields: readonly string[]) {
+  const target = comment.target;
+  return target?.ref === recordRef && !!target.field && fields.includes(target.field);
+}
+
+/**
+ * In the contributor's editor: the comments on one field of a record, or on several fields one control shows. An item
+ * comment stays here unless `placed` says the control shows it beside its item, as `ItemNotes`.
+ */
+export function FieldNotes({
+  recordRef,
+  field,
+  placed,
+}: {
+  recordRef: string;
+  field: string | readonly string[];
+  placed?: (field: string, item: string) => boolean;
+}) {
   const data = useFieldNotes();
   if (!data) return null;
+  const fields = typeof field === 'string' ? [field] : field;
   const list = data.comments.filter(
-    (comment) => comment.target?.ref === recordRef && comment.target.field === field,
+    (comment) =>
+      onFields(comment, recordRef, fields) &&
+      !(
+        comment.target?.field &&
+        comment.target.item &&
+        placed?.(comment.target.field, comment.target.item)
+      ),
   );
   return (
     <TargetNotes
@@ -64,6 +94,35 @@ export function FieldNotes({ recordRef, field }: { recordRef: string; field: str
       asAuthor
       itemLabel={data.itemLabel}
     />
+  );
+}
+
+/**
+ * In the contributor's editor: the comments on one item, such as a gallery image, a linked record, a credit, or a file
+ * version, shown inside the control that displays it (vision: "The web editor shows each targeted comment beside the
+ * relevant item").
+ */
+export function ItemNotes({
+  recordRef,
+  field,
+  matches,
+}: {
+  recordRef: string;
+  field: string | readonly string[];
+  matches: (item: string, field: string) => boolean;
+}) {
+  const data = useFieldNotes();
+  if (!data) return null;
+  const fields = typeof field === 'string' ? [field] : field;
+  const list = data.comments.filter(
+    (comment) =>
+      onFields(comment, recordRef, fields) &&
+      !!comment.target?.field &&
+      !!comment.target.item &&
+      matches(comment.target.item, comment.target.field),
+  );
+  return (
+    <TargetNotes comments={list} currentRevision={data.currentRevision} asAuthor nameItem={false} />
   );
 }
 

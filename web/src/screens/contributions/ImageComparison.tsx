@@ -12,13 +12,16 @@ function idsOf(value: unknown): string[] {
 
 /**
  * Shows the images of an artwork field in a comparison, so the published and proposed images sit side by side.
- * Images that the other side lacks are marked as added or removed. Other fields return null and keep their text.
+ * Images that the other side lacks are marked as added or removed. Notes on one image, such as a reviewer's comment,
+ * appear under it: on the proposed side, or on the published side for an image the proposal removes. Other fields
+ * return null and keep their text.
  */
 export function renderImageValue(
   field: string,
   value: unknown,
   side: 'before' | 'after',
   other: unknown,
+  renderNote?: (item: string) => ReactNode,
 ): ReactNode | null {
   const spec = imageField(field);
   if (!spec) return null;
@@ -54,6 +57,7 @@ export function renderImageValue(
                   <Badge tone="danger">Removed</Badge>
                 ))}
             </span>
+            {(side === 'after' || changed) && renderNote?.(id)}
           </li>
         );
       })}

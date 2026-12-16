@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { ComparedRecord, ProposedVersionView } from '../../api';
 import { Badge, Comparison, Notice, type ComparisonRecord } from '../../components';
 import { fieldLabel } from '../../lib/records';
@@ -36,7 +36,9 @@ export function ProposalComparison({
             {record.consequence === 'archive_last_version_lost' && (
               <ArchivalConsequence record={record} />
             )}
-            {record.versions && record.versions.length > 0 && <ProposedVersions record={record} />}
+            {record.versions && record.versions.length > 0 && (
+              <ProposedVersions record={record} renderNote={renderNote} />
+            )}
           </>
         ) : null,
       )}
@@ -66,8 +68,16 @@ function ArchivalConsequence({ record }: { record: ComparedRecord }) {
   );
 }
 
+type VersionNote = (field: string, item: string | null) => ReactNode;
+
 /** A corrected published version: the published values against the proposed ones, field by field. */
-function CorrectedVersion({ version }: { version: ProposedVersionView }) {
+function CorrectedVersion({
+  version,
+  renderNote,
+}: {
+  version: ProposedVersionView;
+  renderNote?: VersionNote | undefined;
+}) {
   const fields = version.changedFields ?? [];
   const name = version.published?.label?.trim() || version.label?.trim() || 'Version';
   return (
@@ -104,21 +114,51 @@ function CorrectedVersion({ version }: { version: ProposedVersionView }) {
           })}
         </tbody>
       </table>
+      {version.versionId && renderNote && (
+        <>
+          {renderNote('versionCorrections', version.versionId)}
+          {Object.keys(CORRECTION_FIELD_LABELS).map((field) => (
+            <Fragment key={field}>
+              {renderNote('versionCorrections', `${version.versionId ?? ''}.${field}`)}
+            </Fragment>
+          ))}
+        </>
+      )}
     </li>
   );
 }
 
-/** The file versions a proposal adds to, corrects, or deletes from a video and what publication does with each. */
-function ProposedVersions({ record }: { record: ComparedRecord }) {
+/**
+ * The file versions a proposal adds to, corrects, or deletes from a video and what publication does with each, with the
+ * comments on each version beside it.
+ */
+function ProposedVersions({
+  record,
+  renderNote,
+}: {
+  record: ComparedRecord;
+  renderNote?: ((ref: string, field: string | null, item: string | null) => ReactNode) | undefined;
+}) {
+  const note: VersionNote | undefined = renderNote
+    ? (field, item) => renderNote(record.ref, field, item)
+    : undefined;
   return (
     <div className="proposed-versions">
       <h4>File versions</h4>
-      <ul>
+      {note && (
+        <>
+          {note('versions', null)}
+          {note('removedVersions', null)}
+          {note('versionCorrections', null)}
+        </>
+      )}
+      <ul className="proposed-version-list">
         {record.versions?.map((version) =>
           version.status === 'correct' ? (
             <CorrectedVersion
               key={`correct-${version.versionId ?? version.oshash}`}
               version={version}
+              renderNote={note}
             />
           ) : (
             <li key={`${version.status}-${version.versionId ?? version.oshash}`}>
@@ -134,6 +174,10 @@ function ProposedVersions({ record }: { record: ComparedRecord }) {
               ) : (
                 <Badge tone="success">New version</Badge>
               )}
+              {note &&
+                (version.status === 'remove'
+                  ? version.versionId && note('removedVersions', version.versionId)
+                  : note('versions', version.oshash))}
             </li>
           ),
         )}

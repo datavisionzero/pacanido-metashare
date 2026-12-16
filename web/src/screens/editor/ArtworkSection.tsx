@@ -46,6 +46,8 @@ import { typeLabel } from '../../lib/records';
 import { useShare } from '../../app/useSession';
 import { LimitNotice } from '../contributions/LimitNotice';
 import { LinkPicker } from './LinkPicker';
+import { FieldNotes, ItemNotes } from '../contributions/TargetNotes';
+import { shownByControl } from './itemNotes';
 import { fieldId, sectionId } from './fieldIds';
 import { useImageUploads, type PendingUpload } from './useImageUploads';
 import './ArtworkSection.css';
@@ -146,10 +148,16 @@ export function ArtworkSection({ item, onChange, errors, sections, Heading }: Ar
         The images below stay in your draft, but image changes cannot be submitted until an
         Administrator turns artwork on again.
       </Notice>
+      <FieldNotes
+        recordRef={item.ref}
+        field={fields.map((field) => field.name)}
+        placed={(field, key) => shownByControl(item, field, key)}
+      />
       <ul className="artwork-readonly">
         {shown.map((id) => (
           <li key={id}>
             <ArtworkImage id={id} ratio={fields[0]?.ratio} />
+            <ItemNotes recordRef={item.ref} field={GALLERY_FIELD} matches={(key) => key === id} />
           </li>
         ))}
       </ul>
@@ -275,6 +283,11 @@ function GalleryField({ item, latest, onChange, errors, paste }: FieldProps) {
         </ul>
       )}
       {limitFailure?.failure && <LimitNotice error={limitFailure.failure} />}
+      <FieldNotes
+        recordRef={item.ref}
+        field={[GALLERY_FIELD, COVER_FIELD]}
+        placed={(field, key) => shownByControl(item, field, key)}
+      />
       {duplicateOf.size > 0 && (
         <Notice tone="warning" title="The gallery shows the same picture more than once">
           <ul className="message-list">
@@ -367,6 +380,11 @@ function GalleryField({ item, latest, onChange, errors, paste }: FieldProps) {
                     onClick={() => setGallery(gallery.filter((entry) => entry !== imageId))}
                   />
                 </div>
+                <ItemNotes
+                  recordRef={item.ref}
+                  field={GALLERY_FIELD}
+                  matches={(key) => key === imageId}
+                />
               </li>
             );
           })}
@@ -468,6 +486,7 @@ function SingleImageField({
         </ul>
       )}
       {limitFailure?.failure && <LimitNotice error={limitFailure.failure} />}
+      <FieldNotes recordRef={item.ref} field={field.name} />
       <div className="single-image">
         {(value || uploads.uploads.length > 0) && (
           <ol className="gallery-editor single-image-tiles" aria-label={field.label}>
