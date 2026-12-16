@@ -25,4 +25,11 @@ Commits on `t3/review-contribution-flow`:
 
 ## Checks
 
-The final check results, with counts and the commit they ran on, are recorded in the closing commit of this file.
+Run on 2026-12-16 after merging `implementation` (`ef5bab7`) into the branch.
+
+- `scripts/check.sh` on `2f89f8b`: passed. Release build with warnings as errors, `dotnet format`, Core 355/355, Server 173/173, web lint, typecheck, Vitest 346/346 in 30 files, Prettier.
+- `scripts/extended-tests.sh integration e2e` on `2f89f8b`: integration 417/417 passed. E2E 159 passed, 5 failed:
+  - `edit-published.spec.ts` and `m3-07-hash-reports.spec.ts` expected the old lock notice for the author of the locking submission, and `m5-07-review-comparison.spec.ts` (thread privacy) found the comment twice now that it also shows beside its field. The specs were updated to the new behaviour in `780cac6`.
+  - `m2-registration.spec.ts` and `m3-01-record-editor.spec.ts` failed in setup within 0 ms (`invalid_setup_code`, then `invalid_credentials`) under the full run's load.
+  - Rerun of those five files alone after the spec update: 17/17 passed, including both setup failures without any change.
+- The optional reference provider check was not run; nothing here touches storage.
