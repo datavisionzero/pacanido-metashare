@@ -6,7 +6,7 @@
 
 ## Context
 
-M2 extends the M1 single-record workflow to [related records in one proposal](../../Vision.md#contributing-changes), three-way merges for drafts and outdated edits, locks across revisions, duplicate checks, and limits on unpublished work. Record [0002](0002-record-documents-and-index-tables.md) keeps documents in `jsonb` with derived index tables, and [0009](0009-catalog-contribution-and-source-api-details.md) fixed preview tokens and the lock order.
+M2 extends the M1 single-record workflow to [related records in one proposal](../../Vision.md#contributing-and-reviewing), three-way merges for drafts and outdated edits, locks across revisions, duplicate checks, and limits on unpublished work. Record [0002](0002-record-documents-and-index-tables.md) keeps documents in `jsonb` with derived index tables, and [0009](0009-catalog-contribution-and-source-api-details.md) fixed preview tokens and the lock order.
 
 ## Decision
 

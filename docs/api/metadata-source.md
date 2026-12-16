@@ -63,7 +63,7 @@ The server never redirects an API request and sets no cookies for it.
 
 ### Lookups
 
-- A match answers HTTP 200 with confidence `exact` and the complete video document. The document carries only the matching version, without its version ID.
+- A match answers HTTP 200 with its confidence and the complete video document. The document carries only the matching version, without its version ID. The confidence is `exact` when the match has at least the share's minimum number of independent confirmations (0 by default, so every match starts `exact`) or was supplied by a Trusted Contributor, Moderator, or Administrator; otherwise it is `probable`.
 - An unknown hash, a blocked hash, a hash reserved for an archived video, and a hash of a withheld video all answer 404. They are indistinguishable.
 - A batch holds 1 to 100 items with unique IDs from 0 to 99. It answers one result per ID in any order: `match`, `missing`, `error` for an invalid item, or `retry`.
 - `retry` means the item could not be answered now. Either the database was briefly unavailable, or the match did not fit into this response (see [Limits](#limits)). Send the item again. A failure is never reported as `missing`.
@@ -138,6 +138,8 @@ Error bodies are JSON with a stable `code` and an English `message`. They never 
 | 403 | `insufficient_scope` | The key lacks Read | No |
 | 403 | `api_access_disabled` | The member's role has an allowance of zero | No |
 | 403 | `account_inactive`, `account_suspended` | The member cannot use the share now | No |
+| 403 | `acknowledgment_required`, `two_factor_enrollment_required`, `email_verification_required` | The member must first act in the web app: acknowledge a community document that fully restricts access, enroll in two-factor authentication, or verify the email address. A read-only acknowledgment keeps reading allowed | After the member acts |
+| 403 | `share_under_review` | The share was restored from a backup and only Administrators can sign in until one reopens it | After the reopening |
 | 404 | `no_match`, `artwork_not_found` | No match, or no deliverable image | No |
 | 429 | `daily_limit_reached` | The daily allowance is used up | After `Retry-After` |
 | 503 | `temporarily_unavailable` | The database is unavailable or busy | After `Retry-After` (5 to 30 seconds) |

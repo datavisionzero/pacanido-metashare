@@ -6,7 +6,7 @@
 
 ## Context
 
-M4 completes the read-only [Metadata Source API](../../Vision.md#metadata-source-api-for-pacanido) against pacanido Metadata Source **1.0.0-draft.8** (pacanido 0.1.0-rc.29, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e`). Acceptance cases M4-03 to M4-07, the source side of M4-10, and the server side of M4-12 apply. Earlier records set the ground:
+M4 completes the read-only [Metadata Source API](../../Vision.md#connecting-a-library) against pacanido Metadata Source **1.0.0-draft.8** (pacanido 0.1.0-rc.29, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e`). Acceptance cases M4-03 to M4-07, the source side of M4-10, and the server side of M4-12 apply. Earlier records set the ground:
 
 - [0009](0009-catalog-contribution-and-source-api-details.md): cursors, batch errors, usage aggregates, and discovery.
 - [0017](0017-image-storage-and-artwork.md): image uses with their own IDs and visibility, delivery through the application.

@@ -6,7 +6,7 @@
 
 ## Context
 
-M2 adds the [review policy](../../Vision.md#review-and-moderation): direct publication, timed automatic approval, and manual decisions, Request Changes with correction deadlines, Require Manual Review, retention of drafts and unsuccessful submissions, private feedback threads, the shared queue, and in-app notifications. Record [0005](0005-scheduled-actions-and-clock.md) provides durable scheduled actions. Record [0012](0012-multi-record-contributions.md) provides the lock order, `MemberWriteGuard`, and `SubmissionCloser`.
+M2 adds the [review policy](../../Vision.md#contributing-and-reviewing): direct publication, timed automatic approval, and manual decisions, Request Changes with correction deadlines, Require Manual Review, retention of drafts and unsuccessful submissions, private feedback threads, the shared queue, and in-app notifications. Record [0005](0005-scheduled-actions-and-clock.md) provides durable scheduled actions. Record [0012](0012-multi-record-contributions.md) provides the lock order, `MemberWriteGuard`, and `SubmissionCloser`.
 
 ## Decision
 
