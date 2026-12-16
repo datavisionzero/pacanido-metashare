@@ -14,9 +14,13 @@ import {
 import {
   DEFAULT_OPTIONS,
   emailSummary,
+  limitsSummary,
+  moderationSummary,
   registrationSummary,
   settingsFor,
+  validateCatalogOptions,
   validateEmailOptions,
+  validateLimitOptions,
 } from './setup/setupOptions';
 
 function setting(key: string, value: Setting['value'], extra: Partial<Setting> = {}): Setting {
@@ -116,6 +120,74 @@ describe('setup options', () => {
       'settings.emailPolicy',
     );
     expect(validateEmailOptions(DEFAULT_OPTIONS, '')).toEqual({});
+  });
+
+  it('sends only the moderation rules and limits that differ from the defaults', () => {
+    expect(moderationSummary(DEFAULT_OPTIONS)).toContain(
+      'No automatic approval: a reviewer decides every submission.',
+    );
+    expect(limitsSummary(DEFAULT_OPTIONS)).toBe(
+      '10,000 requests per member and day for every role.',
+    );
+    const chosen = {
+      ...DEFAULT_OPTIONS,
+      artwork: 'off' as const,
+      minimumConfirmations: '2',
+      directPublication: false,
+      automaticApprovalEnabled: true,
+      automaticApprovalHours: '72',
+      correctionCloseHours: '96',
+      dailyLimits: { ...DEFAULT_OPTIONS.dailyLimits, reader: '1000', moderator: '0' },
+    };
+    expect(settingsFor(chosen)).toEqual({
+      artworkEnabled: false,
+      minimumConfirmations: 2,
+      directPublication: false,
+      automaticApprovalEnabled: true,
+      automaticApprovalHours: 72,
+      correctionCloseHours: 96,
+      dailyApiLimits: { reader: 1000, moderator: 0 },
+    });
+    expect(limitsSummary(chosen)).toContain('Readers: 1,000');
+    expect(limitsSummary(chosen)).toContain('Moderators: no API access');
+    // Hours for automatic approval are only sent while it is on.
+    expect(settingsFor({ ...DEFAULT_OPTIONS, automaticApprovalHours: '72' })).toBeUndefined();
+  });
+
+  it('checks the moderation rules and limits like the server', () => {
+    expect(validateCatalogOptions(DEFAULT_OPTIONS)).toEqual({});
+    expect(validateLimitOptions(DEFAULT_OPTIONS)).toEqual({});
+    expect(
+      validateCatalogOptions({
+        ...DEFAULT_OPTIONS,
+        correctionReminderHours: '48',
+        correctionCloseHours: '24',
+      }),
+    ).toEqual({
+      'settings.correctionReminderHours': expect.stringMatching(
+        /must come before the submission closes/,
+      ) as string,
+    });
+    expect(
+      validateCatalogOptions({
+        ...DEFAULT_OPTIONS,
+        minimumConfirmations: '-1',
+        automaticApprovalEnabled: true,
+        automaticApprovalHours: '0',
+      }),
+    ).toEqual({
+      'settings.minimumConfirmations': 'Enter a whole number, 0 or more.',
+      'settings.automaticApprovalHours': 'Choose 1 to 8,760 hours.',
+    });
+    expect(
+      validateLimitOptions({
+        ...DEFAULT_OPTIONS,
+        dailyLimits: { ...DEFAULT_OPTIONS.dailyLimits, contributor: '10000001', reader: '' },
+      }),
+    ).toEqual({
+      'settings.dailyApiLimits.reader': 'Choose 0 to 10,000,000 requests per day.',
+      'settings.dailyApiLimits.contributor': 'Choose 0 to 10,000,000 requests per day.',
+    });
   });
 });
 

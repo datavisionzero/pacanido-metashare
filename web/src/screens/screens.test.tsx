@@ -23,9 +23,15 @@ describe('setup wizard', () => {
   }
 
   async function skipOptionalSteps(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
-    await screen.findByRole('heading', { name: 'Email' });
-    await user.click(screen.getByRole('button', { name: 'Skip and use defaults' }));
+    for (const next of ['Email', 'Catalog and moderation', 'API limits', 'Review the defaults']) {
+      await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
+      await screen.findByRole('heading', { name: next });
+    }
+  }
+
+  async function continueTo(user: ReturnType<typeof userEvent.setup>, heading: string) {
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
   }
 
   it('checks required fields and matching passwords before continuing', async () => {
@@ -106,6 +112,83 @@ describe('setup wizard', () => {
     expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument();
     expect(screen.getByText('Invite members', { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Customize the metadata profile' })).toHaveAttribute(
+      'href',
+      '/admin/catalog/profile',
+    );
+  });
+
+  it('offers moderation rules and daily API limits, checks them, and returns to the step the server names', async () => {
+    const calls = mockFetch({
+      'GET /api/web/bootstrap': json(200, pending),
+      'POST /api/web/setup': json(422, {
+        code: 'validation_failed',
+        message: 'Check the fields.',
+        fields: [
+          {
+            field: 'settings.dailyApiLimits.moderator',
+            code: 'out_of_range',
+            message: 'Choose 0 to 10,000,000 requests per day.',
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/setup');
+    await fillDetails(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
+    await user.click(await screen.findByRole('button', { name: 'Skip and use defaults' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Catalog and moderation' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Step 4 of 6 · Optional')).toBeInTheDocument();
+    expect(screen.getByLabelText('Allow direct publication for trusted roles')).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Off' }));
+    await user.clear(screen.getByLabelText('Confirmations before a match is exact'));
+    await user.type(screen.getByLabelText('Confirmations before a match is exact'), '2');
+    await user.click(screen.getByLabelText('Allow direct publication for trusted roles'));
+    await user.click(
+      screen.getByLabelText('Approve submissions automatically when no reviewer decides'),
+    );
+    await user.clear(screen.getByLabelText('Hours before automatic approval'));
+    await user.type(screen.getByLabelText('Hours before automatic approval'), '72');
+    await user.clear(screen.getByLabelText('Correction reminder after'));
+    await user.type(screen.getByLabelText('Correction reminder after'), '60');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByLabelText('Correction reminder after')).toHaveAccessibleDescription(
+      expect.stringMatching(/must come before the submission closes/) as string,
+    );
+    await user.clear(screen.getByLabelText('Correction reminder after'));
+    await user.type(screen.getByLabelText('Correction reminder after'), '12');
+    await continueTo(user, 'API limits');
+
+    await user.clear(screen.getByLabelText('Readers'));
+    await user.type(screen.getByLabelText('Readers'), '1000');
+    await continueTo(user, 'Review the defaults');
+    expect(screen.getByText(/Off\. You can turn it on later/)).toBeInTheDocument();
+    expect(screen.getByText(/after 2 independent confirmations/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Every edit waits for another Moderator or Administrator.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Readers: 1,000/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Finish setup' }));
+
+    expect(await screen.findByRole('heading', { name: 'API limits' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Moderators')).toHaveAccessibleDescription(
+      'Choose 0 to 10,000,000 requests per day.',
+    );
+    const post = calls.find((call) => call.method === 'POST');
+    expect((post?.body as { settings: object }).settings).toEqual({
+      artworkEnabled: false,
+      minimumConfirmations: 2,
+      directPublication: false,
+      automaticApprovalEnabled: true,
+      automaticApprovalHours: 72,
+      correctionReminderHours: 12,
+      dailyApiLimits: { reader: 1000 },
+    });
   });
 
   it('sends only changed options, shows the confirmation recommendation, and the server warnings', async () => {
@@ -127,14 +210,16 @@ describe('setup wizard', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByRole('heading', { name: 'Registration' })).toBeInTheDocument();
-    expect(screen.getByText('Step 2 of 4 · Optional')).toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 6 · Optional')).toBeInTheDocument();
     expect(screen.queryByText('Recommendation')).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /Open registration/ }));
     expect(screen.getByText('Recommendation')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByRole('heading', { name: 'Email' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await continueTo(user, 'Catalog and moderation');
+    await continueTo(user, 'API limits');
+    await continueTo(user, 'Review the defaults');
     expect(screen.getByText(/Open registration\. New members join as Reader/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Finish setup' }));
 
@@ -184,8 +269,10 @@ describe('setup wizard', () => {
     await user.type(await screen.findByLabelText('Server'), 'smtp.example.org');
     await user.type(screen.getByLabelText('Sender address'), 'share@example.org');
     await user.type(screen.getByLabelText(/^Password/), 'smtp-secret');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.click(await screen.findByRole('button', { name: 'Finish setup' }));
+    await continueTo(user, 'Catalog and moderation');
+    await continueTo(user, 'API limits');
+    await continueTo(user, 'Review the defaults');
+    await user.click(screen.getByRole('button', { name: 'Finish setup' }));
 
     expect(await screen.findByText('The test message could not be delivered.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Email' })).toBeInTheDocument();

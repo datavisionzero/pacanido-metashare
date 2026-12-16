@@ -7,14 +7,22 @@ import { PublicLayout } from '../../app/PublicLayout';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, ErrorSummary, Notice, PasswordField, TextField } from '../../components';
 import {
+  CATALOG_IDS,
+  CATALOG_KEYS,
   DEFAULT_OPTIONS,
+  LIMIT_IDS,
+  artworkSummary,
   emailSummary,
+  limitsSummary,
+  moderationSummary,
   registrationSummary,
   settingsFor,
+  validateCatalogOptions,
   validateEmailOptions,
+  validateLimitOptions,
   type SetupOptions,
 } from './setupOptions';
-import { EmailStep, RegistrationStep } from './SetupStepForms';
+import { CatalogStep, EmailStep, LimitsStep, RegistrationStep } from './SetupStepForms';
 import { formatWait } from '../../lib/format';
 import {
   MIN_PASSWORD_LENGTH,
@@ -27,9 +35,10 @@ import {
 import { SetupArtworkNotice } from './SetupArtworkNotice';
 import './SetupWizard.css';
 
-type Step = 'details' | 'registration' | 'email' | 'review' | 'done';
+type Step = 'details' | 'registration' | 'email' | 'catalog' | 'limits' | 'review' | 'done';
+type OptionalStep = 'registration' | 'email' | 'catalog' | 'limits';
 
-const STEP_COUNT = 4;
+const STEP_COUNT = 6;
 
 interface Values {
   setupCode: string;
@@ -75,6 +84,8 @@ const OPTION_FIELD_IDS = {
   'settings.smtp.username': 'setup-smtp-username',
   'settings.smtp.password': 'setup-smtp-password',
   'settings.smtp.senderAddress': 'setup-smtp-sender',
+  ...CATALOG_IDS,
+  ...LIMIT_IDS,
 };
 
 /** The step that shows a server field. */
@@ -83,11 +94,61 @@ function stepOf(field: string): Step {
     return 'registration';
   }
   if (field.startsWith('settings.invitationValidityDays')) return 'registration';
+  if (field.startsWith('settings.dailyApiLimits')) return 'limits';
+  if (field in CATALOG_IDS) return 'catalog';
   if (field.startsWith('settings.')) return 'email';
   return 'details';
 }
 
-const STEP_ORDER: readonly Step[] = ['details', 'registration', 'email', 'review'];
+const STEP_ORDER: readonly Step[] = [
+  'details',
+  'registration',
+  'email',
+  'catalog',
+  'limits',
+  'review',
+];
+
+const STEP_CHECKS: Record<
+  OptionalStep,
+  (options: SetupOptions, administratorEmail: string) => FieldErrors
+> = {
+  registration: () => ({}),
+  email: validateEmailOptions,
+  catalog: validateCatalogOptions,
+  limits: validateLimitOptions,
+};
+
+/** The options with one optional step's choices back at their defaults. */
+function withStepDefaults(options: SetupOptions, step: OptionalStep): SetupOptions {
+  switch (step) {
+    case 'registration':
+      return {
+        ...options,
+        registration: DEFAULT_OPTIONS.registration,
+        defaultRole: DEFAULT_OPTIONS.defaultRole,
+      };
+    case 'email':
+      return {
+        ...options,
+        emailPolicy: DEFAULT_OPTIONS.emailPolicy,
+        smtpEnabled: DEFAULT_OPTIONS.smtpEnabled,
+        smtpHost: DEFAULT_OPTIONS.smtpHost,
+        smtpPort: DEFAULT_OPTIONS.smtpPort,
+        smtpSecurity: DEFAULT_OPTIONS.smtpSecurity,
+        smtpUsername: DEFAULT_OPTIONS.smtpUsername,
+        smtpPassword: DEFAULT_OPTIONS.smtpPassword,
+        smtpSender: DEFAULT_OPTIONS.smtpSender,
+      };
+    case 'catalog':
+      return {
+        ...options,
+        ...Object.fromEntries(CATALOG_KEYS.map((key) => [key, DEFAULT_OPTIONS[key]])),
+      };
+    case 'limits':
+      return { ...options, dailyLimits: DEFAULT_OPTIONS.dailyLimits };
+  }
+}
 
 const VALUE_KEYS: Record<keyof Values, string> = {
   setupCode: 'setupCode',
@@ -119,8 +180,8 @@ function validate(values: Values): FieldErrors {
 }
 
 /**
- * Guided first-run setup: setup code, share name, and the first Administrator, then optional steps for registration
- * and email that each show their defaults and can be skipped.
+ * Guided first-run setup: setup code, share name, and the first Administrator, then optional steps for registration,
+ * email, catalog artwork and moderation rules, and daily API limits that each show their defaults and can be skipped.
  */
 export function SetupWizard() {
   useDocumentTitle('Set up Metashare');
@@ -140,10 +201,12 @@ export function SetupWizard() {
     setErrors((current) => withoutError(current, VALUE_KEYS[key]));
   };
 
-  const goToSignIn = () => {
-    void navigate('/', { replace: true });
+  // Signed out, every path shows the sign-in form and opens the requested page after sign-in.
+  const goTo = (path: string) => {
+    void navigate(path, { replace: true });
     void queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap });
   };
+  const goToSignIn = () => goTo('/');
 
   const continueToReview = (event: SubmitEvent) => {
     event.preventDefault();
@@ -151,13 +214,6 @@ export function SetupWizard() {
     setErrors(found);
     setFormError(null);
     if (Object.keys(found).length === 0) setStep('registration');
-  };
-
-  const continueFromEmail = () => {
-    const found = validateEmailOptions(options, values.email.trim());
-    setErrors(found);
-    setFormError(null);
-    if (Object.keys(found).length === 0) setStep('review');
   };
 
   const finish = () => {
@@ -286,8 +342,17 @@ export function SetupWizard() {
             Community documents.
           </li>
           <li>
-            <strong>Customize the metadata profile</strong> later in Administration → Metadata
-            profile. Standard works without changes.
+            <a
+              href="/admin/catalog/profile"
+              onClick={(event) => {
+                event.preventDefault();
+                goTo('/admin/catalog/profile');
+              }}
+            >
+              <strong>Customize the metadata profile</strong>
+            </a>{' '}
+            in the profile editor under Administration → Catalog, after you sign in. Standard works
+            without changes.
           </li>
         </ol>
         <div className="form-actions">
@@ -299,34 +364,30 @@ export function SetupWizard() {
     );
   }
 
-  if (step === 'registration' || step === 'email') {
-    const number = STEP_ORDER.indexOf(step) + 1;
-    const next = step === 'registration' ? 'email' : 'review';
+  if (step === 'registration' || step === 'email' || step === 'catalog' || step === 'limits') {
+    const index = STEP_ORDER.indexOf(step);
+    const next = STEP_ORDER[index + 1] ?? 'review';
+    const previous = STEP_ORDER[index - 1] ?? 'details';
     const skip = () => {
-      setOptions((current) =>
-        step === 'registration'
-          ? {
-              ...current,
-              registration: DEFAULT_OPTIONS.registration,
-              defaultRole: DEFAULT_OPTIONS.defaultRole,
-            }
-          : {
-              ...DEFAULT_OPTIONS,
-              registration: current.registration,
-              defaultRole: current.defaultRole,
-            },
-      );
+      setOptions((current) => withStepDefaults(current, step));
       setErrors({});
       setStep(next);
+    };
+    const proceed = () => {
+      const found = STEP_CHECKS[step](options, values.email.trim());
+      setErrors(found);
+      setFormError(null);
+      if (Object.keys(found).length === 0) setStep(next);
     };
     return (
       <PublicLayout wide>
         <div className="setup-step-label">
-          Step {number} of {STEP_COUNT} · Optional
+          Step {index + 1} of {STEP_COUNT} · Optional
         </div>
-        {step === 'registration' ? (
+        {step === 'registration' && (
           <RegistrationStep options={options} onChange={setOptions} errors={errors} />
-        ) : (
+        )}
+        {step === 'email' && (
           <EmailStep
             options={options}
             onChange={(next) => {
@@ -337,6 +398,12 @@ export function SetupWizard() {
             administratorEmail={values.email.trim()}
           />
         )}
+        {step === 'catalog' && (
+          <CatalogStep options={options} onChange={setOptions} errors={errors} />
+        )}
+        {step === 'limits' && (
+          <LimitsStep options={options} onChange={setOptions} errors={errors} />
+        )}
         {formError && <Notice tone="danger">{formError}</Notice>}
         <div className="form-actions setup-actions">
           <Button
@@ -344,17 +411,14 @@ export function SetupWizard() {
             icon={<ArrowLeft />}
             onClick={() => {
               setErrors({});
-              setStep(step === 'registration' ? 'details' : 'registration');
+              setStep(previous);
             }}
           >
             Back
           </Button>
           <div className="row">
             <Button onClick={skip}>Skip and use defaults</Button>
-            <Button
-              variant="primary"
-              onClick={() => (step === 'email' ? continueFromEmail() : setStep('email'))}
-            >
+            <Button variant="primary" onClick={proceed}>
               Continue
             </Button>
           </div>
@@ -402,9 +466,35 @@ export function SetupWizard() {
           </div>
           <div>
             <dt>Artwork</dt>
-            <dd>
-              On when the operator configured object storage and its connection test passes,
-              otherwise off until storage is connected.
+            <dd className="setup-review-row">
+              <span>{artworkSummary(options)}</span>
+              <Button variant="quiet" size="small" onClick={() => setStep('catalog')}>
+                Change
+              </Button>
+            </dd>
+          </div>
+          <div>
+            <dt>Moderation</dt>
+            <dd className="setup-review-row">
+              <span>
+                {moderationSummary(options).map((line) => (
+                  <span key={line} className="setup-review-line">
+                    {line}
+                  </span>
+                ))}
+              </span>
+              <Button variant="quiet" size="small" onClick={() => setStep('catalog')}>
+                Change
+              </Button>
+            </dd>
+          </div>
+          <div>
+            <dt>API limits</dt>
+            <dd className="setup-review-row">
+              <span>{limitsSummary(options)}</span>
+              <Button variant="quiet" size="small" onClick={() => setStep('limits')}>
+                Change
+              </Button>
             </dd>
           </div>
           <div>
@@ -417,7 +507,7 @@ export function SetupWizard() {
           <Button
             variant="quiet"
             icon={<ArrowLeft />}
-            onClick={() => setStep('email')}
+            onClick={() => setStep('limits')}
             disabled={setup.isPending}
           >
             Back
@@ -457,7 +547,6 @@ export function SetupWizard() {
           value={values.shareName}
           onChange={update('shareName')}
           error={errors.shareName}
-          maxLength={80}
           required
         />
         <fieldset className="setup-group">

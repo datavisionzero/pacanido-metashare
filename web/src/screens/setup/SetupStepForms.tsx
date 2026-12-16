@@ -8,7 +8,14 @@ import {
   TextField,
 } from '../../components';
 import { summarize, type FieldErrors } from '../../lib/forms';
-import { recommendsConfirmations, type SetupOptions } from './setupOptions';
+import {
+  CATALOG_IDS,
+  DEFAULT_DAILY_LIMIT,
+  LIMIT_IDS,
+  LIMIT_ROLES,
+  recommendsConfirmations,
+  type SetupOptions,
+} from './setupOptions';
 
 interface StepProps {
   options: SetupOptions;
@@ -76,8 +83,8 @@ export function RegistrationStep({ options, onChange, errors }: StepProps) {
             ? 'registration is open'
             : 'new members join as Contributors'}
           , consider requiring at least 1 independent confirmation before lookups report a match as
-          exact. This changes nothing now. You can set it later in Share settings → Catalog and
-          moderation.
+          exact. This changes nothing now. You can set it in the Catalog and moderation step, or
+          later in Share settings → Catalog and moderation.
         </Notice>
       )}
     </>
@@ -226,6 +233,156 @@ export function EmailStep({
           />
         </fieldset>
       )}
+    </>
+  );
+}
+
+export function CatalogStep({ options, onChange, errors }: StepProps) {
+  const set = (patch: Partial<SetupOptions>) => onChange({ ...options, ...patch });
+  return (
+    <>
+      <h1>Catalog and moderation</h1>
+      <p className="text-secondary">
+        Choose whether the catalog shows images and how contributions are published. You can change
+        all of this later in Share settings.
+      </p>
+      <ErrorSummary errors={summarize(errors, CATALOG_IDS)} />
+      <RadioGroup
+        id={CATALOG_IDS['settings.artworkEnabled']}
+        legend="Catalog artwork"
+        name="setup-artwork"
+        value={options.artwork}
+        onChange={(artwork) => set({ artwork })}
+        error={errors['settings.artworkEnabled']}
+        hint="Default: on when object storage is connected."
+        options={[
+          {
+            value: 'auto',
+            label: 'On when object storage is connected',
+            description:
+              'Covers, galleries, portraits, and logos are on if the operator configured object storage and its connection test passes. Otherwise artwork stays off until storage is connected.',
+          },
+          {
+            value: 'off',
+            label: 'Off',
+            description: 'The catalog has no images. You can turn artwork on later.',
+          },
+        ]}
+      />
+      <TextField
+        id={CATALOG_IDS['settings.minimumConfirmations']}
+        label="Confirmations before a match is exact"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        hint="How many other members must confirm a match before lookups report it as exact. Matches supplied by Trusted Contributors and above are exact at once. Default: 0."
+        value={options.minimumConfirmations}
+        onChange={(event) => set({ minimumConfirmations: event.target.value })}
+        error={errors['settings.minimumConfirmations']}
+      />
+      <Checkbox
+        id={CATALOG_IDS['settings.directPublication']}
+        label="Allow direct publication for trusted roles"
+        description="Trusted Contributors, Moderators, and Administrators publish their own edits at once. When off, another Moderator or Administrator approves them. Default: on."
+        checked={options.directPublication}
+        onChange={(event) => set({ directPublication: event.target.checked })}
+      />
+      <fieldset className="setup-group">
+        <legend>Review</legend>
+        <Checkbox
+          id={CATALOG_IDS['settings.automaticApprovalEnabled']}
+          label="Approve submissions automatically when no reviewer decides"
+          description="Default: off. A reviewer decides every submission. Rejected submissions and submissions with requested changes are never approved automatically."
+          checked={options.automaticApprovalEnabled}
+          onChange={(event) => set({ automaticApprovalEnabled: event.target.checked })}
+        />
+        {options.automaticApprovalEnabled && (
+          <>
+            <TextField
+              id={CATALOG_IDS['settings.automaticApprovalHours']}
+              label="Hours before automatic approval"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              hint="Default: 24."
+              value={options.automaticApprovalHours}
+              onChange={(event) => set({ automaticApprovalHours: event.target.value })}
+              error={errors['settings.automaticApprovalHours']}
+            />
+            <Checkbox
+              id={CATALOG_IDS['settings.automaticApprovalWithPotentialDuplicates']}
+              label="Also approve potential duplicates automatically"
+              description="Default: off. Submissions that resemble existing records wait for a reviewer."
+              checked={options.automaticApprovalWithPotentialDuplicates}
+              onChange={(event) =>
+                set({ automaticApprovalWithPotentialDuplicates: event.target.checked })
+              }
+            />
+          </>
+        )}
+        <div className="setup-smtp-row">
+          <TextField
+            id={CATALOG_IDS['settings.correctionReminderHours']}
+            label="Correction reminder after"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            hint="Hours after a request for changes. Default: 24."
+            value={options.correctionReminderHours}
+            onChange={(event) => set({ correctionReminderHours: event.target.value })}
+            error={errors['settings.correctionReminderHours']}
+          />
+          <TextField
+            id={CATALOG_IDS['settings.correctionCloseHours']}
+            label="Close the submission after"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            hint="Hours without a revision. Default: 48."
+            value={options.correctionCloseHours}
+            onChange={(event) => set({ correctionCloseHours: event.target.value })}
+            error={errors['settings.correctionCloseHours']}
+          />
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
+export function LimitsStep({ options, onChange, errors }: StepProps) {
+  return (
+    <>
+      <h1>API limits</h1>
+      <p className="text-secondary">
+        Libraries and editors connect through API keys. Each member has one daily request count
+        shared by all their keys, reset at midnight UTC. The web app never uses it.
+      </p>
+      <ErrorSummary errors={summarize(errors, LIMIT_IDS)} />
+      <fieldset className="setup-group">
+        <legend>Requests per member and day</legend>
+        <p className="field-hint">
+          Default: {DEFAULT_DAILY_LIMIT.toLocaleString('en-US')} for every role. 0 turns API access
+          off for the role.
+        </p>
+        {LIMIT_ROLES.map(({ role, label }) => (
+          <TextField
+            key={role}
+            id={LIMIT_IDS[`settings.dailyApiLimits.${role}`]}
+            label={label}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={options.dailyLimits[role]}
+            onChange={(event) =>
+              onChange({
+                ...options,
+                dailyLimits: { ...options.dailyLimits, [role]: event.target.value },
+              })
+            }
+            error={errors[`settings.dailyApiLimits.${role}`]}
+          />
+        ))}
+      </fieldset>
     </>
   );
 }

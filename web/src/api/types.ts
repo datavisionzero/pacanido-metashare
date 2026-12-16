@@ -65,12 +65,25 @@ export interface SetupRequest {
   settings?: SetupSettings;
 }
 
+export type SetupLimitRole =
+  'reader' | 'contributor' | 'trusted_contributor' | 'moderator' | 'administrator';
+
 /** Optional setup settings. Omitted keys keep their defaults. */
 export interface SetupSettings {
   registration?: RegistrationMode;
   defaultRole?: 'reader' | 'contributor';
   emailPolicy?: EmailPolicy;
   invitationValidityDays?: number;
+  artworkEnabled?: boolean;
+  minimumConfirmations?: number;
+  directPublication?: boolean;
+  automaticApprovalEnabled?: boolean;
+  automaticApprovalHours?: number;
+  automaticApprovalWithPotentialDuplicates?: boolean;
+  correctionReminderHours?: number;
+  correctionCloseHours?: number;
+  /** Daily API requests per role. Roles left out keep the default of 10,000. */
+  dailyApiLimits?: Partial<Record<SetupLimitRole, number>>;
   smtp?: {
     host: string;
     port?: number;

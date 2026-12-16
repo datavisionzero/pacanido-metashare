@@ -127,7 +127,7 @@ The server binary also runs the operator commands, for example `metashare setup 
 | Command | Purpose | Exit codes besides 0, 1 (failure), and 2 (invalid input) |
 |---|---|---|
 | `setup code [--output-file PATH]` | Show the generated setup code while setup is pending | 3 setup complete, 4 not ready, 5 code comes from configuration |
-| `setup init` | Complete setup with `--input FILE` (same JSON as the web wizard), `--setup-code-file`, `--share-name`, `--admin-username`, `--admin-email`, `--admin-password-file` | 3 already set up (nothing changed), 4 not ready, 5 invalid code |
+| `setup init` | Complete setup with `--input FILE` (same JSON as the web wizard, including the moderation rules and daily API limits), `--setup-code-file`, `--share-name`, `--admin-username`, `--admin-email`, `--admin-password-file`, `--registration`, `--default-role`, `--email-policy`, `--smtp-password-file` | 3 already set up (nothing changed), 4 not ready, 5 invalid code |
 | `status` | Report starting, awaiting setup, or ready | 6 awaiting setup, 4 starting or unavailable |
 | `version` | Show the installed version | |
 | `admin recover` | Emergency recovery of an existing Administrator: `--username`, `--password-file PATH` or `-` for standard input, optional `--reset-2fa`. Ends their sessions, invalidates their recovery and backup codes, logs the event with the server console as source, and notifies the other Administrators. It never creates an account or changes a role | 6 awaiting setup |
