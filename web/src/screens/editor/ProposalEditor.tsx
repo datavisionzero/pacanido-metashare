@@ -403,8 +403,8 @@ function LinkedRecordDialog({
           </p>
         ) : (
           <p>
-            The change applies everywhere this {singular} is used, after the whole proposal is
-            approved.
+            The change applies everywhere this {singular} is used, once the whole proposal is
+            published.
           </p>
         )
       }

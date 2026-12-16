@@ -45,7 +45,7 @@ The release compares full semantic versions within each group (`0.10.0` is newer
 - Download `metashare-deploy-<version>.tar.gz` and `SHA256SUMS` from the GitHub release, check them with `sha256sum --check --ignore-missing SHA256SUMS`, and unpack the archive.
 - Or copy `deploy/` from a checkout of the release tag, as in [step 1 of the deployment guide](Deployment.md#1-get-the-deployment-files). The release workflow refuses to publish a tag whose `deploy/compose.yaml` pins any other version, so both ways give the same pin.
 
-To select another version without new deployment files, set `METASHARE_IMAGE` in `.env` to an exact tag, then pull and restart as in [Selecting a version](Deployment.md#selecting-a-version). Check the result with `docker compose exec -T app metashare version`.
+To select another version without new deployment files, set `METASHARE_IMAGE` in `.env` to an exact tag, then pull and restart as in [Updates](Deployment.md#updates). Check the result with `docker compose exec -T app metashare version`.
 
 **Moving tags are for trying things out.** `METASHARE_IMAGE=ghcr.io/datavisionzero/pacanido-metashare:rc` follows the newest release candidate and `:latest` the newest stable release. With a moving tag, `docker compose pull` can install a newer version, and its migrations, at any time. Do not use moving tags on a share you want to keep.
 
@@ -55,7 +55,7 @@ To select another version without new deployment files, set `METASHARE_IMAGE` in
 
 - **No update check and no automatic updates.** Metashare does not look for new releases, notify about them, or install them. The operator or an authorized agent checks the [releases page](https://github.com/datavisionzero/pacanido-metashare/releases), selects a version, and applies it through Docker Compose.
 - **No automatic backup.** Startup applies pending migrations and creates no backup. Run `backup create` and `backup verify` before every update.
-- **No in-place downgrade**, even when the schema did not change. Returning to an earlier release means deploying it and restoring a backup from before the update; everything changed after that backup is lost. Without such a backup there is no rollback. The deployment guide describes the steps under [Updates and rollback](Deployment.md#updates-and-rollback).
+- **No in-place downgrade**, even when the schema did not change. Returning to an earlier release means deploying it and restoring a backup from before the update; everything changed after that backup is lost. Without such a backup there is no rollback. The deployment guide describes the steps under [Updates](Deployment.md#updates) and [Rollback to an earlier release](Deployment.md#rollback-to-an-earlier-release).
 
 ## Starting a release (maintainers)
 
@@ -77,6 +77,7 @@ A release needs a maintainer or an agent with explicit authorization to push the
    The first prints the image tags the release will push; the second writes the release files to `dist/` and checks every proxy and storage combination with `docker compose config`.
 
 3. Create and push the annotated tag: `git tag -a v0.1.0-rc.2 -m "Metashare 0.1.0-rc.2"` and `git push origin v0.1.0-rc.2`.
+4. If the release changes the PostgreSQL major version in `deploy/compose.yaml`, edit the GitHub release once the workflow has created it and put that change first in the notes, with a link to [Moving to a new PostgreSQL major version](Deployment.md#moving-to-a-new-postgresql-major-version-or-a-new-server). The generated notes list commits only and do not say it on their own.
 
 The **Release** workflow (`.github/workflows/release.yml`) then:
 
