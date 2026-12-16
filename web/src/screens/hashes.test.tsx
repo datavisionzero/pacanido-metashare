@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type {
   FileVersion,
+  HashDecisionEntry,
   MemberHashContributions,
   RecordView,
   ReportedMatchDetail,
@@ -253,11 +254,13 @@ const detail: ReportedMatchDetail = {
   suppliedAt: '2026-12-01T10:00:00Z',
   confirmations: 1,
   openReports: 2,
+  openClaims: 0,
   archivesVideo: false,
   reports: [
     {
       id: 'r1',
       reporter: { username: 'rita' },
+      kind: 'report',
       explanation: 'This is a different film.',
       createdAt: '2026-12-02T10:00:00Z',
       updatedAt: '2026-12-02T10:00:00Z',
@@ -265,6 +268,7 @@ const detail: ReportedMatchDetail = {
     {
       id: 'r2',
       reporter: { username: 'cleo' },
+      kind: 'report',
       explanation: 'The runtime does not match.',
       createdAt: '2026-12-03T10:00:00Z',
       updatedAt: '2026-12-03T10:00:00Z',
@@ -282,10 +286,47 @@ const record: RecordView = {
   attribution: { publishedAt: '2026-12-01T10:00:00Z', kind: 'direct' },
 };
 
-function renderDecision(decide: Parameters<typeof mockFetch>[0][string]) {
+const history: HashDecisionEntry[] = [
+  {
+    kind: 'block_lifted',
+    at: '2026-12-05T10:00:00Z',
+    by: { username: 'founder' },
+    reason: 'The collision was resolved upstream.',
+    oshash: HASH_B,
+    resolvedReports: 0,
+  },
+  {
+    kind: 'reassigned',
+    at: '2026-12-04T10:00:00Z',
+    by: { username: 'mona' },
+    reason: 'It is the director’s cut.',
+    oshash: HASH_A,
+    associationId: 5,
+    video: { id: 'vid0', title: 'Old Harbor', state: 'archived' },
+    versionId: 'v0',
+    targetVideo: { id: 'vid1', title: 'Harbor Lights', state: 'published' },
+    resolvedReports: 2,
+  },
+  {
+    kind: 'removed',
+    at: '2026-12-03T10:00:00Z',
+    oshash: HASH_B,
+    associationId: 4,
+    video: { id: 'vid3', title: 'Quiet Pier', state: 'published' },
+    versionId: 'v3',
+    resolvedReports: 0,
+  },
+];
+
+function renderDecision(
+  decide: Parameters<typeof mockFetch>[0][string],
+  shown: ReportedMatchDetail = detail,
+  earlier: HashDecisionEntry[] = [],
+) {
   const calls = mockFetch({
     ...signedIn('moderator'),
-    'GET /api/web/review/match-reports/7': json(200, detail),
+    'GET /api/web/review/match-reports/7': json(200, shown),
+    'GET /api/web/review/match-reports/7/history': json(200, { items: earlier }),
     'GET /api/web/review/match-reports': json(200, { items: [] }),
     'GET /api/web/records/vid1': json(200, record),
     'POST /api/web/review/match-reports/7/decide': decide,
@@ -315,6 +356,32 @@ describe('the decision on reported matches', () => {
     expect(await screen.findByText(/2 reports closed/)).toBeVisible();
     const sent = calls.find((call) => call.method === 'POST');
     expect(sent?.body).toEqual({ decision: 'dismiss', reason: 'The file matches.' });
+  });
+
+  it('shows a conflicting claim beside the reports, with the video it was claimed for', async () => {
+    renderDecision(json(200, { decision: 'dismiss', resolvedReports: 3 }), {
+      ...detail,
+      openClaims: 1,
+      reports: [
+        ...detail.reports,
+        {
+          id: 'r3',
+          reporter: { username: 'rosa' },
+          kind: 'claim',
+          suggestedVideo: { id: 'vid2', title: 'Lantern Bay', state: 'published' },
+          createdAt: '2026-12-04T10:00:00Z',
+          updatedAt: '2026-12-04T10:00:00Z',
+        },
+      ],
+    });
+    expect(
+      await screen.findByText('2 open reports and 1 conflicting claim', { exact: false }),
+    ).toBeVisible();
+    const claim = screen.getByText(/Tried to add this OSHash to/);
+    expect(claim).toHaveTextContent(
+      'Conflicting claim Tried to add this OSHash to Lantern Bay. The published match stayed unchanged.',
+    );
+    expect(screen.getByRole('button', { name: 'Dismiss reports…' })).toBeVisible();
   });
 
   it('shows a changed consequence, keeps the reason, and sends the new expectation', async () => {
@@ -365,6 +432,86 @@ describe('the decision on reported matches', () => {
       await screen.findByText('Choose the published video the OSHash belongs to.'),
     ).toBeVisible();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+});
+
+describe('the history of hash decisions', () => {
+  it('reads the history by association ID and never sends an OSHash', async () => {
+    const calls = mockFetch({
+      'GET /api/web/review/hash-history': json(200, { items: history }),
+      'GET /api/web/review/match-reports/7/history': json(200, { items: [] }),
+    });
+    await hashApi.listHashHistory();
+    await hashApi.getMatchHistory(7);
+    expect(calls.map((call) => `${call.method} ${call.path}?${call.query}`)).toEqual([
+      'GET /api/web/review/hash-history?',
+      'GET /api/web/review/match-reports/7/history?',
+    ]);
+  });
+
+  it('shows who decided, when, and why, and filters in the browser only', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/hash-history': json(200, { items: history }),
+    });
+    renderApp('/review/hash-history');
+    expect(await screen.findByRole('heading', { name: 'Hash history', level: 1 })).toBeVisible();
+    const table = await screen.findByRole('table', { name: 'Hash history' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Block lifted');
+    expect(rows[0]).toHaveTextContent('founder');
+    expect(rows[0]).toHaveTextContent('The collision was resolved upstream.');
+    expect(rows[1]).toHaveTextContent('Match reassigned');
+    expect(rows[1]).toHaveTextContent('2 reports or claims closed');
+    expect(rows[1]).toHaveTextContent('Old Harbor');
+    expect(rows[1]).toHaveTextContent('Moved to Harbor Lights');
+    expect(rows[1]).toHaveTextContent('mona');
+    expect(rows[2]).toHaveTextContent('A former member');
+    expect(rows[2]).toHaveTextContent('No reason recorded');
+
+    const requests = calls.length;
+    await user.type(screen.getByRole('searchbox', { name: 'Filter' }), HASH_B);
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(3));
+    expect(screen.getByText('2 decisions of 3')).toBeVisible();
+    expect(calls).toHaveLength(requests);
+    for (const call of calls) {
+      expect(`${call.path}?${call.query}`).not.toContain(HASH_B);
+    }
+    expect(window.location.href).not.toContain(HASH_B);
+  });
+
+  it('is in the Review navigation for reviewers', async () => {
+    mockFetch({
+      ...signedIn('moderator'),
+      'GET /api/web/review/hash-history': json(200, { items: [] }),
+    });
+    renderApp('/review/hash-history');
+    expect(await screen.findByText('No decisions yet')).toBeVisible();
+    expect(screen.getAllByRole('link', { name: 'Hash history' }).length).toBeGreaterThan(0);
+  });
+
+  it('refuses the hash history to Contributors without asking the server', async () => {
+    const calls = mockFetch(signedIn('contributor'));
+    renderApp('/review/hash-history');
+    expect(
+      await screen.findByRole('heading', { name: 'You do not have access to this page' }),
+    ).toBeVisible();
+    expect(calls.some((call) => call.path.includes('hash-history'))).toBe(false);
+  });
+
+  it('shows the earlier decisions on the OSHash of a reported match', async () => {
+    renderDecision(json(200, { decision: 'dismiss', resolvedReports: 2 }), detail, [history[1]!]);
+    const table = await screen.findByRole('table', { name: 'History of this OSHash' });
+    expect(within(table).getByText('Match reassigned')).toBeVisible();
+    expect(within(table).getByText('It is the director’s cut.')).toBeVisible();
+    expect(within(table).queryByText(HASH_A)).toBeNull();
+  });
+
+  it('says when nobody decided on the OSHash before', async () => {
+    renderDecision(json(200, { decision: 'dismiss', resolvedReports: 2 }));
+    expect(await screen.findByText('No reviewer has decided on this OSHash before.')).toBeVisible();
   });
 });
 
@@ -434,5 +581,38 @@ describe('Review routes for hash moderation', () => {
       expectedArchivedVideoIds: ['vid1'],
     });
     expect(await screen.findByText(/Archived: Harbor Lights/)).toBeVisible();
+  });
+});
+
+describe('own match reports', () => {
+  it('shows a flagged claim with the video it was claimed for', async () => {
+    const claim = {
+      id: 'r-9',
+      videoId: 'vid1',
+      versionId: 'v1',
+      oshash: HASH_A,
+      kind: 'claim',
+      suggestedVideoId: 'vid2',
+      status: 'open',
+      createdAt: '2026-12-04T10:00:00Z',
+      updatedAt: '2026-12-04T10:00:00Z',
+      videoTitle: 'Harbor Lights',
+      versionLabel: '1080p',
+      noLongerPublished: false,
+    };
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/match-reports/r-9': json(200, claim),
+      'GET /api/web/records/vid2': json(200, {
+        ...record,
+        id: 'vid2',
+        document: { title: 'Lantern Bay' },
+      }),
+    });
+    renderApp('/contributions/match-reports/r-9');
+    expect(await screen.findByText('Your claim')).toBeVisible();
+    expect(screen.getByText(/You tried to add this file to another video/)).toBeVisible();
+    expect(screen.getByText('You claimed it for')).toBeVisible();
+    expect(screen.queryByText('Your explanation')).toBeNull();
   });
 });

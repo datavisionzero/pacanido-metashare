@@ -20,10 +20,12 @@ public sealed record AddVersionResult(string Outcome, VersionView Version);
 /// never changes the video's metadata revision. The video row lock serializes additions per video for the version
 /// limit; the hash lock serializes the addition with blocks of the same hash; the unique index on live hashes
 /// guarantees one association per OSHash across concurrent additions. A hash reserved for an archived video is
-/// refused with <c>hash_reserved</c>.
+/// refused with <c>hash_reserved</c>. A hash that belongs to another published video is refused with
+/// <c>hash_conflict</c>, the published match stays, and the claim is flagged for reviewers (<see cref="HashModeration.ConflictClaims"/>).
 /// </summary>
 public sealed class VersionService(
-    MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck, HashModeration.HashGuard hashes)
+    MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck, HashModeration.HashGuard hashes,
+    HashModeration.ConflictClaims claims)
 {
     public const int VersionIdLength = 10;
 
@@ -38,10 +40,13 @@ public sealed class VersionService(
         }
         catch (DbUpdateException ex) when (DatabaseErrors.IsUniqueViolation(ex, "hash_associations_live_hash_key"))
         {
-            // A concurrent addition published the same hash first. Report the winner without creating anything.
+            // A concurrent addition published the same hash first. Report the winner without creating anything; a
+            // winner on another video makes this addition a conflicting claim.
             db.ChangeTracker.Clear();
-            return await ExistingAsync(videoId, input.Oshash!, minimum, cancellationToken)
-                ?? throw HashConflict();
+            await using var transaction = await db.BeginOrJoinTransactionAsync(cancellationToken);
+            await hashes.LockAsync([input.Oshash!], cancellationToken);
+            return await ExistingAsync(actor, videoId, input.Oshash!, minimum, transaction, cancellationToken)
+                ?? throw new MetashareException(ErrorKind.Conflict, ProposalEvaluator.HashConflict, HashModeration.ConflictClaims.ConflictMessage);
         }
     }
 
@@ -59,7 +64,7 @@ public sealed class VersionService(
         }
         await hashes.LockAsync([input.Oshash!], cancellationToken);
         // An existing match stays confirmable at the limit: repeating it returns the version before any count check.
-        if (await ExistingAsync(videoId, input.Oshash!, minimum, cancellationToken) is { } existing)
+        if (await ExistingAsync(actor, videoId, input.Oshash!, minimum, transaction, cancellationToken) is { } existing)
         {
             return existing;
         }
@@ -111,8 +116,13 @@ public sealed class VersionService(
         return new AddVersionResult("added", CatalogReadService.VersionViewOf(new LiveVersion(version, association), minimum));
     }
 
-    /// <summary>The existing version for this hash on this video, null when the hash is unknown, or a conflict when it belongs elsewhere.</summary>
-    private async Task<AddVersionResult?> ExistingAsync(string videoId, string oshash, int minimum, CancellationToken cancellationToken)
+    /// <summary>
+    /// The existing version for this hash on this video, or null when the hash is unknown. A hash reserved for an
+    /// archived video is <c>hash_reserved</c>. A hash on another published video is a conflicting claim: the claim is
+    /// flagged for reviewers and committed with <paramref name="transaction"/> before the conflict is thrown.
+    /// </summary>
+    private async Task<AddVersionResult?> ExistingAsync(
+        Actor actor, string videoId, string oshash, int minimum, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, CancellationToken cancellationToken)
     {
         var association = await db.Set<HashAssociationEntity>().AsNoTracking()
             .SingleOrDefaultAsync(a => a.Algorithm == OsHash.Algorithm && a.Hash == oshash && a.State == AssociationStates.Live, cancellationToken);
@@ -123,7 +133,13 @@ public sealed class VersionService(
         if (association.VideoId != videoId)
         {
             var owner = await db.Set<RecordEntity>().AsNoTracking().Where(r => r.Id == association.VideoId).Select(r => r.State).SingleAsync(cancellationToken);
-            throw owner == RecordStates.Archived ? HashModeration.HashGuard.ReservedError() : HashConflict();
+            if (owner == RecordStates.Archived)
+            {
+                throw HashModeration.HashGuard.ReservedError();
+            }
+            var conflict = await claims.FlagAsync(actor, association, videoId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            throw conflict;
         }
         var version = await db.Set<VideoVersionEntity>().AsNoTracking()
             .SingleAsync(v => v.VideoId == association.VideoId && v.Id == association.VersionId, cancellationToken);
@@ -140,8 +156,4 @@ public sealed class VersionService(
         }
         return request with { Oshash = version.Oshash, Label = version.Label };
     }
-
-    private static MetashareException HashConflict() =>
-        new(ErrorKind.Conflict, "hash_conflict",
-            "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.");
 }

@@ -30,6 +30,7 @@ const REVIEW = [
   "Hash reports",
   "Content reports",
   "Blocked hashes",
+  "Hash history",
   "Match cleanup",
   "Archived records",
 ];
@@ -435,7 +436,7 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
     help.getByRole("link", { name: "Incomplete videos" }),
   ).toHaveAttribute("href", "/browse/videos?incomplete=true");
   await help
-    .getByRole("link", { name: "Videos awaiting a first file version" })
+    .getByRole("link", { name: "Videos without an OSHash" })
     .click();
   await expect(contributor).toHaveURL(/\/browse\/videos\?versions=without$/);
   await expect(
@@ -476,12 +477,12 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   await expect(
     reader.getByRole("region", { name: "Changes requested" }),
   ).toHaveCount(0);
-  // Readers get the list of videos awaiting a first version, not the contributor lists.
+  // Readers get the list of videos without an OSHash, not the contributor lists.
   const readerHelp = reader.getByRole("region", {
     name: "Help improve the catalog",
   });
   await expect(readerHelp.getByRole("link")).toHaveText([
-    "Videos awaiting a first file version",
+    "Videos without an OSHash",
   ]);
   // Unpublished proposals stay out of the lists and totals.
   await expect(reader.getByRole("main")).not.toContainText("Quiet Pier");

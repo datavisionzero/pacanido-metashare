@@ -16,6 +16,8 @@ export const queryKeys = {
   reviewMatchReport: (associationId: number) => ['review', 'match-reports', associationId] as const,
   hashBlocks: ['review', 'hash-blocks'] as const,
   hashBlockList: (includeLifted: boolean) => ['review', 'hash-blocks', includeLifted] as const,
+  hashHistory: ['review', 'hash-history'] as const,
+  matchHistory: (associationId: number) => ['review', 'hash-history', associationId] as const,
   hashContributions: ['review', 'hash-contributions'] as const,
   hashContributionList: (username: string, since: string | null) =>
     ['review', 'hash-contributions', username, since] as const,

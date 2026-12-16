@@ -23,6 +23,7 @@ import { documentPath } from '../documents/documentLabels';
 import { CORRECTION_GUIDE_PATH } from '../help/taskGuides';
 import { RecordForm } from './RecordForm';
 import { RestrictedFieldsNotice } from './RestrictedFieldsNotice';
+import { SharedRecordUsage } from '../record/SharedRecordUsage';
 import { ReactivateByIdForm } from '../contributions/Reactivation';
 import { includeForReactivation } from '../../lib/reactivation';
 import { useProposalNames } from './useProposalNames';
@@ -229,6 +230,13 @@ export function ProposalEditor({
         </nav>
         {notices}
         <RestrictedFieldsNotice item={main} />
+        {main.action === 'edit' && main.type !== 'video' && (
+          <SharedRecordUsage
+            type={main.type}
+            id={main.ref}
+            consequence="Your change applies to all of them once it is published."
+          />
+        )}
         {linkProblem && (
           <Notice tone="info" onDismiss={() => setLinkProblem(null)}>
             {linkProblem}
@@ -406,10 +414,19 @@ function LinkedRecordDialog({
             in the editor.
           </p>
         ) : (
-          <p>
-            The change applies everywhere this {singular} is used, once the whole proposal is
-            published.
-          </p>
+          <>
+            <p>
+              The change applies everywhere this {singular} is used, once the whole proposal is
+              published.
+            </p>
+            {current.type !== 'video' && (
+              <SharedRecordUsage
+                type={current.type}
+                id={current.ref}
+                consequence="Change only this video’s link instead if the others should stay as they are."
+              />
+            )}
+          </>
         )
       }
       footer={

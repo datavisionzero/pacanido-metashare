@@ -1,5 +1,10 @@
 import type { BadgeTone } from '../../components';
-import type { MatchReportStatus, ReportDecisionKind } from '../../api';
+import type {
+  HashDecisionEntry,
+  HashDecisionKind,
+  MatchReportStatus,
+  ReportDecisionKind,
+} from '../../api';
 
 // Labels and consequence texts of OSHash moderation, shared by the review screens and the member's own reports.
 
@@ -106,4 +111,30 @@ export function keepsVideoText(
   }
   if (decision === 'dismiss') return null;
   return `“${video.title}” keeps its other versions and stays published.`;
+}
+
+// ---- History of hash decisions ----
+
+export const HASH_DECISION_LABEL: Record<HashDecisionKind, { label: string; tone: BadgeTone }> = {
+  dismissed: { label: 'Reports dismissed', tone: 'neutral' },
+  removed: { label: 'Match removed', tone: 'danger' },
+  reassigned: { label: 'Match reassigned', tone: 'warning' },
+  blocked: { label: 'Hash blocked', tone: 'danger' },
+  block_lifted: { label: 'Block lifted', tone: 'success' },
+  released: { label: 'Released by retention', tone: 'neutral' },
+};
+
+/** Text a reviewer can filter the history by: the OSHash, the videos, the member, and the reason. */
+export function decisionText(entry: HashDecisionEntry): string {
+  return [
+    entry.oshash,
+    HASH_DECISION_LABEL[entry.kind].label,
+    entry.video?.title,
+    entry.targetVideo?.title,
+    entry.by?.username,
+    entry.reason,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
 }
