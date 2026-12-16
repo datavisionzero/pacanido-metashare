@@ -324,8 +324,13 @@ public sealed class ContentReviewService(
         {
             part.LiftedAt = now;
             part.LiftedBy = actor.MemberId;
-            if (part.Scope == RestrictionScopes.Image && part.HidImage && part.ImageUseId is { } useId
-                && !await db.Set<ContentRestrictionEntity>().AnyAsync(r => r.ImageUseId == useId && r.LiftedAt == null && r.DecisionId != decisionId, cancellationToken))
+            // The image is revealed once no active decision names it any more, if a decision hid it: this one, or an
+            // earlier one that was reversed after this one was made, while this one still held the image hidden. An
+            // image a reviewer hid directly, without a decision, stays hidden.
+            if (part.Scope == RestrictionScopes.Image && part.ImageUseId is { } useId
+                && !await db.Set<ContentRestrictionEntity>().AnyAsync(r => r.ImageUseId == useId && r.LiftedAt == null && r.DecisionId != decisionId, cancellationToken)
+                && (part.HidImage || await db.Set<ContentRestrictionEntity>().AnyAsync(
+                    r => r.ImageUseId == useId && r.HidImage && r.Id < part.Id && r.LiftedAt > part.CreatedAt, cancellationToken)))
             {
                 var use = await db.Set<ImageUseEntity>().FromSql($"SELECT * FROM image_uses WHERE id = {useId} FOR UPDATE").SingleOrDefaultAsync(cancellationToken);
                 if (use is { IsHidden: true })
