@@ -157,7 +157,8 @@ public sealed class SavedSearchService(MetashareDbContext db, TimeProvider clock
     private async Task<(string Name, string Collection, SortedDictionary<string, string> Parameters)> ValidateAsync(SavedSearchRequest request, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
-        if (name.Length is 0 or > MaxNameLength)
+        // Count characters as members see them, like every other text limit: a name of 100 emoji fits.
+        if (name.Length == 0 || Core.Accounts.AccountRules.CountCharacters(name) > MaxNameLength)
         {
             throw MetashareException.Validation([new FieldError("name", "invalid_name", $"Give the search a name of 1 to {MaxNameLength} characters.")]);
         }

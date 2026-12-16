@@ -13,7 +13,7 @@ import {
 import { Badge, Button, ConfirmDialog, Dialog, Notice } from '../../components';
 import { itemTitle, nextRef, removeItem, replaceItem } from '../../lib/proposal';
 import { documentTitle, draftPath, recordPath, typeLabel } from '../../lib/records';
-import { editorGroups, formFor, profileFieldsOf } from '../../lib/profileForms';
+import { editorGroupsFor } from '../../lib/profileForms';
 import { groupLabel, primaryField } from '../../lib/recordSchema';
 import { fieldId, sectionId } from './fieldIds';
 import { ARTWORK_SECTION } from './ArtworkSection';
@@ -207,7 +207,7 @@ export function ProposalEditor({
     if (typeof section?.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
   };
   const groups = [
-    ...editorGroups(main.type, profileFieldsOf(formFor(profile, main.type)).length > 0),
+    ...editorGroupsFor(profile, main.type),
     ...(main.type === 'video' ? ['versions' as const] : []),
   ];
   const showArtwork = hasArtwork(main.type) && share.artworkEnabled;
