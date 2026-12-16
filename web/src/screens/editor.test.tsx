@@ -435,6 +435,47 @@ describe('editor links', () => {
   });
 });
 
+describe('renaming a published record', () => {
+  it('offers to keep the published name as an alternative name', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-2': json(200, {
+        id: 'd-2',
+        version: 1,
+        items: [
+          {
+            ref: 's-2',
+            type: 'studio',
+            action: 'edit',
+            baseRevision: 1,
+            document: { name: 'North Pier Pictures' },
+          },
+        ],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/s-2': json(200, {
+        id: 's-2',
+        type: 'studio',
+        revision: 1,
+        document: { name: 'North Pier' },
+      }),
+    });
+    renderApp('/contributions/drafts/d-2');
+    const keep = await screen.findByRole('button', {
+      name: 'Keep “North Pier” as an alternative name',
+    });
+    await userEvent.click(keep);
+    expect(await screen.findByRole('textbox', { name: 'Alternative names 1' })).toHaveValue(
+      'North Pier',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Keep “North Pier” as an alternative name' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('record page', () => {
   it('shows studios, people by role in order, classifications, source, and alternative titles', async () => {
     const record = (id: string, type: string, document: Record<string, unknown>) =>
