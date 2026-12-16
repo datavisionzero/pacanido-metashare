@@ -31,7 +31,7 @@ import {
 import { formatDateTime, formatWait } from '../../lib/format';
 import {
   DISPLAY_NAME_MAX,
-  MIN_PASSWORD_LENGTH,
+  passwordTooShort,
   looksLikeEmail,
   splitServerErrors,
   summarize,
@@ -196,7 +196,7 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
     const found: FieldErrors = {};
     if (!values.username.trim()) found.username = 'Choose a username.';
     if (!values.password) found.password = 'Choose a password.';
-    else if (values.password.length < MIN_PASSWORD_LENGTH) {
+    else if (passwordTooShort(values.password)) {
       found.password = 'Use at least 10 characters for the password.';
     }
     if (values.password && values.passwordConfirmation !== values.password) {

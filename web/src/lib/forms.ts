@@ -107,6 +107,11 @@ export const SHARE_NAME_MAX = 100;
 /** The server's minimum password length (decision record 0007). The server checks every other rule. */
 export const MIN_PASSWORD_LENGTH = 10;
 
+/** Whether a password is shorter than the minimum, counted in characters as the server counts them (not UTF-16 units). */
+export function passwordTooShort(password: string): boolean {
+  return characterCount(password) < MIN_PASSWORD_LENGTH;
+}
+
 export function looksLikeEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+$/.test(value);
 }

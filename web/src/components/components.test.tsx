@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
 import { TextArea, TextField } from './Field';
-import { characterCount, lengthErrors, tooLong } from '../lib/forms';
+import { characterCount, lengthErrors, passwordTooShort, tooLong } from '../lib/forms';
 import { CopyField } from './CopyField';
 import { ConfirmDialog } from './Dialog';
 import { Menu } from './Menu';
@@ -181,6 +181,13 @@ describe('character limits', () => {
     expect(lengthErrors({ a: ['ab', 1], b: ['b', 1] })).toEqual({
       a: 'Use at most 1 characters. This text has 2.',
     });
+  });
+
+  it('counts a password minimum in characters like the server', () => {
+    // Five emoji are ten UTF-16 units but five characters: too short. Ten accented letters are ten characters.
+    expect(passwordTooShort('\u{1F3AC}'.repeat(5))).toBe(true);
+    expect(passwordTooShort('e\u0301'.repeat(9))).toBe(true);
+    expect(passwordTooShort('e\u0301'.repeat(10))).toBe(false);
   });
 
   it('never cuts pasted text and shows a counter near and past the limit', async () => {
