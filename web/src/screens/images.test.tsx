@@ -565,3 +565,93 @@ describe('storage administration', () => {
     );
   });
 });
+
+describe('gallery duplicates, paste, and dragging', () => {
+  it('flags a picture that is in the gallery twice when a saved draft is reopened', async () => {
+    const calls = mockFetch({
+      'GET /api/web/images/duplicates': json(200, { groups: [[ID(1), ID(3)]] }),
+    });
+    render(
+      <Providers>
+        <GalleryHarness initial={video([ID(1), ID(2), ID(3)], ID(1))} onItem={() => undefined} />
+      </Providers>,
+    );
+    const notice = await screen.findByText('The gallery shows the same picture more than once');
+    expect(notice.closest('[role="status"], [role="alert"], div')).toHaveTextContent(
+      'Image 3 is the same picture as image 1. Remove one of them.',
+    );
+    expect(
+      screen.getByRole('listitem', { name: 'Image 3, same picture as image 1' }),
+    ).toHaveTextContent('Duplicate');
+    expect(screen.getByRole('listitem', { name: 'Image 1, cover' })).not.toHaveTextContent(
+      'Duplicate',
+    );
+    expect(calls.find((call) => call.path === '/api/web/images/duplicates')?.query).toBe(
+      `ids=${ID(1)},${ID(2)},${ID(3)}`,
+    );
+  });
+
+  it('takes a pasted image anywhere in the artwork section, not only in the drop zone', async () => {
+    const items: ProposalItem[] = [];
+    render(
+      <Providers>
+        <GalleryHarness initial={video([])} onItem={(item) => items.push(item)} />
+      </Providers>,
+    );
+    // The paste lands on the section heading, outside the drop zone.
+    fireEvent.paste(screen.getByRole('heading', { name: 'Artwork' }), {
+      clipboardData: { files: [image('clipboard.png', 'image/png')] },
+    });
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull());
+    expect(FakeXhr.last?.url).toBe('/api/web/images?purpose=video');
+    act(() => FakeXhr.last?.respond(200, uploaded(ID(8))));
+    await waitFor(() => expect(items.at(-1)?.document).toMatchObject({ imageIds: [ID(8)] }));
+  });
+
+  it('leaves a paste into a text field alone', async () => {
+    mockFetch({ 'GET /api/web/catalog/search': json(200, { items: [] }) });
+    const user = userEvent.setup();
+    render(
+      <Providers>
+        <GalleryHarness initial={video([])} onItem={() => undefined} />
+      </Providers>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Use published images' }));
+    const dialog = await screen.findByRole('dialog');
+    const search =
+      within(dialog).queryAllByRole('searchbox')[0] ?? within(dialog).getAllByRole('textbox')[0];
+    expect(search).toBeDefined();
+    fireEvent.paste(search!, { clipboardData: { files: [image('clipboard.png', 'image/png')] } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(FakeXhr.all).toHaveLength(0);
+  });
+
+  it('uploads files dropped on the drop zone and reorders images by dragging', async () => {
+    const items: ProposalItem[] = [];
+    render(
+      <Providers>
+        <GalleryHarness
+          initial={video([ID(1), ID(2), ID(3)], ID(1))}
+          onItem={(item) => items.push(item)}
+        />
+      </Providers>,
+    );
+    const zone = screen.getByText(/Drop images here/).closest('.drop-zone')!;
+    fireEvent.drop(zone, { dataTransfer: { files: [image('dropped.jpg')], types: ['Files'] } });
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull());
+    act(() => FakeXhr.last?.respond(200, uploaded(ID(9))));
+    await waitFor(() =>
+      expect(items.at(-1)?.document).toMatchObject({ imageIds: [ID(1), ID(2), ID(3), ID(9)] }),
+    );
+
+    // Dragging the first image onto the third moves it there; the cover stays the same image.
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '', types: [] as string[] };
+    fireEvent.dragStart(screen.getByRole('listitem', { name: 'Image 1, cover' }), { dataTransfer });
+    fireEvent.dragOver(screen.getByRole('listitem', { name: 'Image 3' }), { dataTransfer });
+    fireEvent.drop(screen.getByRole('listitem', { name: 'Image 3' }), { dataTransfer });
+    expect(items.at(-1)?.document).toMatchObject({
+      imageIds: [ID(2), ID(3), ID(1), ID(9)],
+      coverImageId: ID(1),
+    });
+  });
+});

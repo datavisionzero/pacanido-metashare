@@ -14,6 +14,7 @@ import {
   MAX_VIDEO_IMAGES,
   api,
   queryKeys,
+  useImageDuplicates,
   type ProposalItem,
   type RecordType,
 } from '../../api';
@@ -39,6 +40,7 @@ import {
   withGallery,
   withoutFields,
   type ImageFieldSpec,
+  duplicatePositions,
 } from '../../lib/artwork';
 import { typeLabel } from '../../lib/records';
 import { useShare } from '../../app/useSession';
@@ -57,6 +59,47 @@ export interface ArtworkSectionProps {
 }
 
 const ACCEPT = ACCEPTED_IMAGE_TYPES.join(',');
+
+/** The paste handlers of the section's image fields, by field name, in the order the fields render. */
+type PasteTargets = { current: Map<string, (files: File[]) => void> };
+
+/**
+ * The image files of a paste the artwork section should take: none when another handler took it already or when the
+ * member pastes into a text control, such as the search of the published-images dialog.
+ */
+function pastedImages(event: ClipboardEvent<HTMLElement>): File[] {
+  if (event.defaultPrevented) return [];
+  const target = event.target as HTMLElement | null;
+  if (
+    (target instanceof HTMLInputElement && target.type !== 'file') ||
+    target instanceof HTMLTextAreaElement ||
+    target?.isContentEditable
+  ) {
+    return [];
+  }
+  return imageFiles(event.clipboardData.files);
+}
+
+/** Registers a field's paste handler with the section, so a paste anywhere in the section reaches a field. */
+function usePasteTarget(targets: PasteTargets, name: string, onFiles: (files: File[]) => void) {
+  useEffect(() => {
+    targets.current.set(name, onFiles);
+  });
+  useEffect(() => {
+    const map = targets.current;
+    return () => {
+      map.delete(name);
+    };
+  }, [targets, name]);
+}
+
+/** Handles a paste of image files inside one field. */
+function pasteInto(event: ClipboardEvent<HTMLElement>, onFiles: (files: File[]) => void) {
+  const files = pastedImages(event);
+  if (files.length === 0) return;
+  event.preventDefault();
+  onFiles(files);
+}
 
 /** The jump link and section key of the artwork section. */
 export const ARTWORK_SECTION = 'artwork';
@@ -81,6 +124,7 @@ export function ArtworkSection({ item, onChange, errors, sections, Heading }: Ar
   useEffect(() => {
     latest.current = item;
   });
+  const pasteTargets = useRef(new Map<string, (files: File[]) => void>());
   if (fields.length === 0) return null;
   const shown = imagesOf(item.type, item.document);
   if (!share.artworkEnabled && shown.length === 0) return null;
@@ -88,6 +132,12 @@ export function ArtworkSection({ item, onChange, errors, sections, Heading }: Ar
   const change = (next: ProposalItem) => {
     latest.current = next;
     onChange(next);
+  };
+  // A paste anywhere in the section, not only in a drop zone, reaches the first image field; a paste inside a field
+  // reaches that field (vision: paste from the clipboard).
+  const onPaste = (event: ClipboardEvent<HTMLElement>) => {
+    const target = [...pasteTargets.current.values()][0];
+    if (share.artworkEnabled && target) pasteInto(event, target);
   };
 
   const content = !share.artworkEnabled ? (
@@ -105,7 +155,13 @@ export function ArtworkSection({ item, onChange, errors, sections, Heading }: Ar
       </ul>
     </>
   ) : item.type === 'video' ? (
-    <GalleryField item={item} latest={latest} onChange={change} errors={errors} />
+    <GalleryField
+      item={item}
+      latest={latest}
+      onChange={change}
+      errors={errors}
+      paste={pasteTargets}
+    />
   ) : (
     fields.map((field) => (
       <SingleImageField
@@ -115,17 +171,25 @@ export function ArtworkSection({ item, onChange, errors, sections, Heading }: Ar
         latest={latest}
         onChange={change}
         errors={errors}
+        paste={pasteTargets}
       />
     ))
   );
 
-  if (!sections) return <div className="record-form-group">{content}</div>;
+  if (!sections) {
+    return (
+      <div className="record-form-group" tabIndex={-1} onPaste={onPaste}>
+        {content}
+      </div>
+    );
+  }
   return (
     <section
       id={sectionId(item.ref, ARTWORK_SECTION)}
       className="editor-section"
       aria-labelledby={`${sectionId(item.ref, ARTWORK_SECTION)}-h`}
       tabIndex={-1}
+      onPaste={onPaste}
     >
       <Heading id={`${sectionId(item.ref, ARTWORK_SECTION)}-h`}>Artwork</Heading>
       {content}
@@ -138,9 +202,10 @@ interface FieldProps {
   latest: { current: ProposalItem };
   onChange: (item: ProposalItem) => void;
   errors: Readonly<Record<string, string>>;
+  paste: PasteTargets;
 }
 
-function GalleryField({ item, latest, onChange, errors }: FieldProps) {
+function GalleryField({ item, latest, onChange, errors, paste }: FieldProps) {
   const gallery = galleryOf(item.document);
   const cover = coverOf(item.document);
   const [reusing, setReusing] = useState(false);
@@ -169,7 +234,9 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
   const fullMessage = `A video can have at most ${MAX_VIDEO_IMAGES.toString()} images, including the cover. Remove an image or replace one instead.`;
   const addFiles = (files: readonly File[]) =>
     void uploads.add(files, { room, fullMessage, present: gallery });
+  usePasteTarget(paste, GALLERY_FIELD, addFiles);
   const problems = [...fieldErrors(errors, GALLERY_FIELD), ...fieldErrors(errors, COVER_FIELD)];
+  const duplicateOf = duplicatePositions(gallery, useImageDuplicates(gallery).data?.groups);
   const limitFailure = uploads.uploads.find((entry) => entry.failure?.code === 'limit_reached');
   const id = fieldId(item.ref, GALLERY_FIELD);
 
@@ -180,7 +247,12 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
   };
 
   return (
-    <div className="artwork-field" role="group" aria-labelledby={`${id}-label`}>
+    <div
+      className="artwork-field"
+      role="group"
+      aria-labelledby={`${id}-label`}
+      onPaste={(event) => pasteInto(event, addFiles)}
+    >
       <div className="artwork-field-heading">
         <h3 className="artwork-field-label" id={`${id}-label`}>
           Gallery and cover
@@ -203,11 +275,24 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
         </ul>
       )}
       {limitFailure?.failure && <LimitNotice error={limitFailure.failure} />}
+      {duplicateOf.size > 0 && (
+        <Notice tone="warning" title="The gallery shows the same picture more than once">
+          <ul className="message-list">
+            {[...duplicateOf].map(([imageId, original]) => (
+              <li key={imageId}>
+                Image {(gallery.indexOf(imageId) + 1).toString()} is the same picture as image{' '}
+                {original.toString()}. Remove one of them.
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      )}
       {(gallery.length > 0 || uploads.uploads.length > 0) && (
         <ol className="gallery-editor" aria-label="Gallery images">
           {gallery.map((imageId, index) => {
             const position = (index + 1).toString();
             const isCover = imageId === cover;
+            const original = duplicateOf.get(imageId);
             return (
               <li
                 key={imageId}
@@ -230,12 +315,13 @@ function GalleryField({ item, latest, onChange, errors }: FieldProps) {
                   event.stopPropagation();
                   drop(index);
                 }}
-                aria-label={`Image ${position}${isCover ? ', cover' : ''}`}
+                aria-label={`Image ${position}${isCover ? ', cover' : ''}${original ? `, same picture as image ${original.toString()}` : ''}`}
               >
                 <ArtworkImage id={imageId} alt={`Image ${position}`} />
-                {isCover && (
+                {(isCover || original) && (
                   <span className="gallery-tile-badge">
-                    <Badge tone="accent">Cover</Badge>
+                    {isCover && <Badge tone="accent">Cover</Badge>}
+                    {original && <Badge tone="warning">Duplicate</Badge>}
                   </span>
                 )}
                 <div className="gallery-tile-actions">
@@ -338,6 +424,7 @@ function SingleImageField({
   latest,
   onChange,
   errors,
+  paste,
 }: FieldProps & { field: ImageFieldSpec }) {
   const value = singleImageOf(item.document, field.name);
   const [reusing, setReusing] = useState(false);
@@ -355,9 +442,17 @@ function SingleImageField({
   const noun = field.label.toLowerCase();
   const busy = uploads.active > 0;
   const replaceInput = useRef<HTMLInputElement>(null);
+  // A pasted image fills the field, or replaces the image it holds.
+  const pasteFiles = (files: File[]) => void uploads.add(files.slice(0, 1));
+  usePasteTarget(paste, field.name, pasteFiles);
 
   return (
-    <div className="artwork-field" role="group" aria-labelledby={`${id}-label`}>
+    <div
+      className="artwork-field"
+      role="group"
+      aria-labelledby={`${id}-label`}
+      onPaste={(event) => pasteInto(event, pasteFiles)}
+    >
       <div className="artwork-field-heading">
         <h3 className="artwork-field-label" id={`${id}-label`}>
           {field.label}
@@ -519,7 +614,7 @@ function imageFiles(list: FileList | null | undefined): File[] {
   return list ? Array.from(list) : [];
 }
 
-/** Select, drop, or paste image files. */
+/** Select or drop image files. Pasting is handled by the field and the whole artwork section around it. */
 function DropZone({
   id,
   multiple,
@@ -547,13 +642,6 @@ function DropZone({
     const files = imageFiles(event.dataTransfer.files);
     if (files.length > 0) onFiles(files);
   };
-  const onPaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
-    const files = imageFiles(event.clipboardData.files);
-    if (files.length === 0) return;
-    event.preventDefault();
-    onFiles(files);
-  };
   return (
     <div
       id={id}
@@ -568,7 +656,6 @@ function DropZone({
       }}
       onDragLeave={() => setOver(false)}
       onDrop={onDrop}
-      onPaste={onPaste}
       aria-describedby={hintId}
     >
       <ImagePlus aria-hidden="true" className="drop-zone-icon" />

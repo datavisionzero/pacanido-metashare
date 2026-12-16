@@ -69,6 +69,7 @@ public sealed class ImagesModule : IFeatureModule
         services.AddScoped<ObjectStorageService>();
         services.AddScoped<ImageStore>();
         services.AddScoped<ImageDelivery>();
+        services.AddScoped<ImageDuplicates>();
         services.AddScoped<ImageInventory>();
         services.AddScoped<ArtworkReferences>();
         services.AddScoped<ImageUseSeparation>();
@@ -113,6 +114,9 @@ public sealed class ImagesModule : IFeatureModule
             await store.DiscardAsync(current.Require(), id, ct);
             return Results.NoContent();
         });
+        // Images of an editor's gallery that hold the same stored file, to flag duplicates in a reopened draft.
+        web.MapGet("/images/duplicates", (string? ids, RequestActor current, ImageDuplicates service, CancellationToken ct) =>
+            service.FindAsync(current.Require(), ids, ct));
         web.MapMethods("/images/{id}", ["GET", "HEAD"], (string id, RequestActor current, ImageDelivery delivery, IServiceProvider services, CancellationToken ct) =>
             DeliverAsync(current, delivery, services, id, thumbnail: false, ct));
         web.MapMethods("/images/{id}/thumbnail", ["GET", "HEAD"], (string id, RequestActor current, ImageDelivery delivery, IServiceProvider services, CancellationToken ct) =>

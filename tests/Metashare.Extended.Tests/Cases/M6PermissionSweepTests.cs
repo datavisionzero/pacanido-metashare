@@ -152,6 +152,7 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
         ["POST /api/web/contributions/submissions/{id:guid}/withdraw"] = Contributor,
         ["POST /api/web/images"] = Contributor,
         ["DELETE /api/web/images/{id}"] = Contributor,
+        ["GET /api/web/images/duplicates"] = Contributor,
         ["POST /api/web/records/{id}/versions"] = Contributor,
         ["POST /api/web/reassignment-requests"] = Contributor,
         ["GET /api/web/records/{recordId}/archival-preview"] = Contributor,
