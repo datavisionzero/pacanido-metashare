@@ -80,6 +80,11 @@ public sealed class ImageModerationService(MetashareDbContext db, TimeProvider c
     public async Task<ImageVisibilityView> SetVisibilityAsync(Actor actor, string id, ImageVisibilityRequest request, CancellationToken cancellationToken)
     {
         actor.RequireWeb();
+        // Members who moderate no images learn nothing, whatever they send: not even whether the request was valid.
+        if (!actor.Can(Permission.ReviewSubmissions) && !actor.Can(Permission.ManageMembers))
+        {
+            throw ImageDelivery.NotFound();
+        }
         if (request.Hidden is not { } hide)
         {
             throw MetashareException.Validation([new FieldError("hidden", "required", "Say whether the image should be hidden.")]);

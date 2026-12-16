@@ -12,6 +12,7 @@
 #                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
 #   scripts/extended-tests.sh client               the real pinned pacanido client against a test share (M4-11 to M4-13)
+#   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
 # The reference-provider suite never runs by default. It reads the test zone's connection from
@@ -26,21 +27,19 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_UI_LANGUAGE=en
 configuration="${CONFIGURATION:-Release}"
 results="${RESULTS_DIR:-TestResults/extended}"
 
-AVAILABLE_SUITES=(integration e2e ops upgrade conformance client)
+AVAILABLE_SUITES=(integration e2e ops upgrade conformance client load)
 OPT_IN_SUITES=(reference-provider)
-PLANNED_SUITES=(load)
 
 usage() {
   echo "Usage: $0 [suite ...] [-- extra arguments]" >&2
   echo "Available suites: ${AVAILABLE_SUITES[*]}" >&2
   echo "Opt-in suites (only when named): ${OPT_IN_SUITES[*]}" >&2
-  echo "Planned suites (not available yet): ${PLANNED_SUITES[*]}" >&2
 }
 
-# The reference provider check needs credentials, the conformance test the pinned pacanido files, and the client tests
-# the pinned pacanido image; each runs only in its own suite, so the integration suite always excludes them, also when
-# the caller passes a filter.
-reference_exclusion="Suite!=reference-provider&Suite!=conformance&Suite!=client"
+# The reference provider check needs credentials, the conformance test the pinned pacanido files, the client tests the
+# pinned pacanido image, and the load scenario a quiet machine for several minutes; each runs only in its own suite, so
+# the integration suite always excludes them, also when the caller passes a filter.
+reference_exclusion="Suite!=reference-provider&Suite!=conformance&Suite!=client&Suite!=load"
 
 suite_integration() {
   local args=() filter="" next_is_filter=false
@@ -154,6 +153,27 @@ suite_client() {
 }
 # --- end of client suite ---
 
+# --- load suite: the M6-08 capacity scenario (decision record 0031) ---
+# Writes 100,000 published videos straight to a PostgreSQL container with default settings, then runs 100 browsing
+# sessions, parallel batch lookups, and contributions with reviews at once against an in-process share. It writes
+# load-report.md with latency, outcomes, concurrency, storage, hardware, and versions, and fails on unexpected responses
+# or broken invariants, never on a latency threshold. Run it on a machine that is otherwise quiet. Optional:
+# METASHARE_LOAD_SECONDS (traffic duration, default 180), METASHARE_LOAD_VIDEOS (default 100000), METASHARE_LOAD_SESSIONS
+# (default 100), METASHARE_LOAD_LOOKUP_CLIENTS (default 10), METASHARE_TEST_LOAD_POSTGRES_PORT (fixed host port).
+suite_load() {
+  local dir="$results/load"
+  mkdir -p "$dir"
+  [[ "$dir" == /* ]] || dir="$PWD/$dir"
+  METASHARE_LOAD_REPORT="${METASHARE_LOAD_REPORT:-$dir/load-report.md}" dotnet test tests/Metashare.Extended.Tests \
+    --configuration "$configuration" \
+    --results-directory "$dir" \
+    --logger "trx;LogFileName=load.trx" \
+    --logger "console;verbosity=normal" \
+    --filter "Suite=load" \
+    "$@"
+}
+# --- end of load suite ---
+
 # --- e2e suite: browser flows against a disposable stack. See tests/e2e/run.sh. ---
 suite_e2e() {
   RESULTS_DIR="$results" tests/e2e/run.sh "$@"
@@ -192,11 +212,7 @@ fi
 
 for suite in "${suites[@]}"; do
   if [[ " ${AVAILABLE_SUITES[*]} ${OPT_IN_SUITES[*]} " != *" $suite "* ]]; then
-    if [[ " ${PLANNED_SUITES[*]} " == *" $suite "* ]]; then
-      echo "The $suite suite is not available yet." >&2
-    else
-      echo "Unknown suite: $suite" >&2
-    fi
+    echo "Unknown suite: $suite" >&2
     usage
     exit 2
   fi

@@ -66,6 +66,14 @@ public sealed class WebSessionFilter : IEndpointFilter
             await services.GetRequiredService<MemberWriteGate>()
                 .EnsureAllowedAsync(member, services.GetRequiredService<TimeProvider>().GetUtcNow(), http.RequestAborted);
         }
+
+        // Unusually rapid writes, lookups, and uploads of one member are throttled (decision record 0031).
+        if (unsafeMethod && current.Session is not null && current.Member is { } actingMember
+            && metadata?.GetMetadata<ExemptFromActionThrottleAttribute>() is null)
+        {
+            services.GetRequiredService<MemberActionThrottle>()
+                .Acquire(actingMember.Id, metadata?.GetMetadata<ThrottledActionAttribute>()?.Kind ?? MemberActionKind.Write);
+        }
         return await next(context);
     }
 }

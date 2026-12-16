@@ -83,6 +83,7 @@ public sealed class ModerationService(
 
     public Task<RemoveVersionResult> RemoveVersionAsync(Actor actor, string videoId, string versionId, RemoveVersionRequest request, CancellationToken cancellationToken)
     {
+        DirectModeration.RequireModerator(actor);
         if (request.ExpectArchival is null)
         {
             throw MetashareException.Validation([new FieldError("expectArchival", "required", "State whether removing this version archives the video, as the screen shows.")]);
@@ -117,6 +118,7 @@ public sealed class ModerationService(
 
     public Task<TransferReservedHashResult> TransferReservedHashAsync(Actor actor, long associationId, TransferReservedHashRequest request, CancellationToken cancellationToken)
     {
+        DirectModeration.RequireModerator(actor);
         var target = request.TargetVideoId?.Trim();
         var label = string.IsNullOrWhiteSpace(request.Label) ? null : request.Label.Trim();
         var errors = new FieldErrors();

@@ -14,6 +14,8 @@ public sealed class AccessModule : IFeatureModule
         services.AddSingleton<IMemberAccessCheck, ActiveAccountCheck>();
         services.AddSingleton<IMemberAccessCheck, SuspensionCheck>();
         services.AddSingleton<AttemptThrottle>();
+        services.AddSingleton(MemberActionLimits.Default);
+        services.AddSingleton<MemberActionThrottle>();
         services.AddSingleton<MemberPasswords>();
     }
 

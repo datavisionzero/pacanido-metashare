@@ -279,11 +279,12 @@ public sealed class ContributionApiModule : IFeatureModule
                 return new ApiWrite(StatusCodes.Status201Created, receipt, await ImageUploadAsync(http, receipt, ct));
             }, async (_, receipt, ct) => await ImageUploadAsync(http, receipt, ct));
         }).WithMetadata(ContributionOperation.All("uploadImage", Contribute, write: true));
-        api.MapMethods("/images/{imageId}", ["GET", "HEAD"], async (string imageId, RequestActor current, ImageDelivery delivery, IObjectStorage storage, CancellationToken ct) =>
-            new StoredImageResult(await delivery.AuthorizeOwnWorkAsync(current.Require(), imageId, thumbnail: false, ct), storage))
+        // The storage is resolved inside the handler: a parameter would be bound before the permission filter runs.
+        api.MapMethods("/images/{imageId}", ["GET", "HEAD"], async (string imageId, RequestActor current, ImageDelivery delivery, IServiceProvider services, CancellationToken ct) =>
+            new StoredImageResult(await delivery.AuthorizeOwnWorkAsync(current.Require(), imageId, thumbnail: false, ct), services.GetRequiredService<IObjectStorage>()))
             .WithMetadata(ContributionOperation.Any("getImage", Contribute | Manage));
-        api.MapMethods("/images/{imageId}/thumbnail", ["GET", "HEAD"], async (string imageId, RequestActor current, ImageDelivery delivery, IObjectStorage storage, CancellationToken ct) =>
-            new StoredImageResult(await delivery.AuthorizeOwnWorkAsync(current.Require(), imageId, thumbnail: true, ct), storage))
+        api.MapMethods("/images/{imageId}/thumbnail", ["GET", "HEAD"], async (string imageId, RequestActor current, ImageDelivery delivery, IServiceProvider services, CancellationToken ct) =>
+            new StoredImageResult(await delivery.AuthorizeOwnWorkAsync(current.Require(), imageId, thumbnail: true, ct), services.GetRequiredService<IObjectStorage>()))
             .WithMetadata(ContributionOperation.Any("getImageThumbnail", Contribute | Manage));
         api.MapDelete("/images/{imageId}", async (string imageId, HttpContext http, RequestActor current, ImageStore store, OperationReceipts receipts) =>
             await receipts.RunAsync(http, ApiJson.Digest(new JsonObject()), async ct =>
