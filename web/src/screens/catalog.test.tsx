@@ -593,7 +593,12 @@ describe('add version', () => {
       'This file is the Harbor Lights recording.',
     );
     await user.click(within(report).getByRole('button', { name: 'Send report' }));
-    expect(await screen.findByText('Your open report on this match was updated.')).toBeVisible();
+    // The report replaces the member's own claim, so it is not presented as an update of an earlier report.
+    expect(
+      await screen.findByText(
+        'Report sent. It replaces your claim, and the match stays available until a Moderator decides.',
+      ),
+    ).toBeVisible();
     const sent = calls.find((call) => call.path === '/api/web/records/v-9/versions/fv-1/reports');
     // The video the member tried to add the file to is suggested as the right one.
     expect(sent?.body).toEqual({

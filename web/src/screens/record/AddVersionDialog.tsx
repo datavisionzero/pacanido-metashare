@@ -229,6 +229,7 @@ export function AddVersionDialog({
         title={holder.title}
         version={holder.version}
         initialSuggestion={{ id: recordId, title }}
+        replacesClaim
         onClose={close}
       />
     );

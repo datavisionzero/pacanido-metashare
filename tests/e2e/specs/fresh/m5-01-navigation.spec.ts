@@ -30,6 +30,7 @@ const REVIEW = [
   "Hash reports",
   "Content reports",
   "Blocked hashes",
+  "Hash history",
   "Match cleanup",
   "Archived records",
 ];
