@@ -29,6 +29,11 @@ export function announcementPath(id: string): string {
 }
 
 export const BIO_LIMIT = 500;
+/** The server's limits for announcements and private administrative messages, in characters. */
+export const ANNOUNCEMENT_TITLE_LIMIT = 150;
+export const ANNOUNCEMENT_BODY_LIMIT = 5000;
+export const MESSAGE_SUBJECT_LIMIT = 150;
+export const MESSAGE_BODY_LIMIT = 5000;
 
 export const DELIVERY_LABELS: Record<NotificationDelivery, string> = {
   in_app: 'In the app only',

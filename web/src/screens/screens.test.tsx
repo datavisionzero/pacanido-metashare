@@ -457,7 +457,7 @@ describe('API access', () => {
     status: 'active',
   };
 
-  it('creates a key with only Read preselected and shows the secret once', async () => {
+  it('creates a key with no permission preselected and shows the secret once', async () => {
     const calls = mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/account/api-keys': json(200, {
@@ -476,12 +476,30 @@ describe('API access', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create key' }));
     const dialog = await screen.findByRole('dialog', { name: 'Create an API key' });
-    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).toBeChecked();
+    // Members choose the permissions explicitly; nothing is preselected.
+    expect(within(dialog).getByRole('checkbox', { name: 'Read' })).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Confirm' })).not.toBeChecked();
     // Readers cannot contribute, so those permissions are not offered.
     expect(within(dialog).queryByRole('checkbox', { name: 'Contribute' })).not.toBeInTheDocument();
 
+    // A pasted name past the limit is kept whole and refused visibly, never cut.
+    const longName = 'x'.repeat(120);
+    await user.click(within(dialog).getByLabelText('Name'));
+    await user.paste(longName);
+    expect(within(dialog).getByLabelText('Name')).toHaveValue(longName);
+    expect(
+      within(dialog).getByText(/120 of 100 characters\. Remove 20 to save\./),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(within(dialog).getByText('Choose at least one permission.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
+      expect.stringMatching(/Use at most 100 characters\. This text has 120\./) as string,
+    );
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    await user.clear(within(dialog).getByLabelText('Name'));
     await user.type(within(dialog).getByLabelText('Name'), 'Living room library');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Read' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
 
     const secretDialog = await screen.findByRole('dialog', { name: 'Copy your new key' });

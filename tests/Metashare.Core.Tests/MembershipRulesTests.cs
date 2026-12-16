@@ -132,6 +132,15 @@ public sealed class SettingsRuleTests
     }
 
     [Fact]
+    public void The_share_name_limit_counts_characters_as_members_see_them()
+    {
+        // An "e" with a combining accent is two code points but one character, like every other limit.
+        Assert.Null(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("e\u0301", 100))));
+        Assert.Null(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("\U0001F3AC", 100))));
+        Assert.NotNull(ShareSettings.ShareName.Validate(string.Concat(Enumerable.Repeat("\U0001F3AC", 101))));
+    }
+
+    [Fact]
     public void An_smtp_change_while_email_is_required_needs_a_successful_test_of_the_new_settings()
     {
         var configured = With(Delivery());

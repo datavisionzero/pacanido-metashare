@@ -29,7 +29,7 @@ public static partial class ShareSettings
     public static readonly ShareSetting<string?> ShareName = new(
         "share.name", null, "The share's name, shown to members and in discovery.",
         // Unset only before setup. Once named, a share cannot lose its name: an empty value is refused.
-        v => v is not null && v.Trim().Length > 0 && v.EnumerateRunes().Count() <= ShareNameMaxLength
+        v => v is not null && v.Trim().Length > 0 && Accounts.AccountRules.CountCharacters(v.Trim()) <= ShareNameMaxLength
             ? null
             : $"Use 1 to {ShareNameMaxLength} characters for the share name.");
 

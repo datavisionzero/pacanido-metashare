@@ -11,9 +11,13 @@ import {
   type SavedSearch,
 } from '../../api';
 import { Button, Dialog, IconButton, Menu, Notice, TextField, useToast } from '../../components';
+import { tooLong } from '../../lib/forms';
 import { looksLikeOshash } from '../../lib/oshash';
 import { COLLECTIONS } from '../../lib/records';
 import { browsePath, savedSearchPath } from './filters';
+
+/** The server's limit for a saved search name, in characters. */
+const NAME_LIMIT = 100;
 
 function sameParameters(a: Record<string, string>, b: Record<string, string>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -156,11 +160,15 @@ function SaveSearchDialog({
 }) {
   const create = useCreateSavedSearch();
   const [name, setName] = useState('');
+  const [lengthError, setLengthError] = useState<string | null>(null);
   const error = create.error && isApiError(create.error) ? create.error : null;
-  const nameError = error?.fields.find((field) => field.field === 'name')?.message;
+  const nameError = lengthError ?? error?.fields.find((field) => field.field === 'name')?.message;
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    const problem = tooLong(name, NAME_LIMIT);
+    setLengthError(problem);
+    if (problem) return;
     create.mutate(
       { name: name.trim(), collection, parameters },
       {
@@ -204,10 +212,13 @@ function SaveSearchDialog({
         <TextField
           label="Name"
           value={name}
-          maxLength={100}
+          limit={NAME_LIMIT}
           required
           autoFocus
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setLengthError(null);
+          }}
           error={nameError}
         />
         {error && !nameError && (
@@ -235,7 +246,9 @@ function ManageSavedSearchesDialog({
   const remove = useDeleteSavedSearch();
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const error = update.error && isApiError(update.error) ? update.error.message : null;
+  const [lengthError, setLengthError] = useState<string | null>(null);
+  const error =
+    lengthError ?? (update.error && isApiError(update.error) ? update.error.message : null);
 
   return (
     <Dialog open={open} onClose={onClose} title="Saved searches" size="medium">
@@ -247,6 +260,9 @@ function ManageSavedSearchesDialog({
                 className="saved-search-rename"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  const problem = tooLong(editing.name, NAME_LIMIT);
+                  setLengthError(problem);
+                  if (problem) return;
                   update.mutate(
                     { id: item.id, name: editing.name.trim() },
                     { onSuccess: () => setEditing(null) },
@@ -256,9 +272,12 @@ function ManageSavedSearchesDialog({
                 <TextField
                   label={`New name for ${item.name}`}
                   value={editing.name}
-                  maxLength={100}
+                  limit={NAME_LIMIT}
                   autoFocus
-                  onChange={(event) => setEditing({ id: item.id, name: event.target.value })}
+                  onChange={(event) => {
+                    setEditing({ id: item.id, name: event.target.value });
+                    setLengthError(null);
+                  }}
                   error={error ?? undefined}
                 />
                 <Button type="submit" variant="primary" size="small" loading={update.isPending}>

@@ -183,7 +183,7 @@ function renderControl(
           id={id}
           label={spec.label}
           type={control.inputType ?? 'text'}
-          maxLength={control.maxLength}
+          limit={control.maxLength}
           placeholder={control.placeholder}
           value={
             typeof value === 'string'

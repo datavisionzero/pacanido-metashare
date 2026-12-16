@@ -26,7 +26,10 @@ import {
   useToast,
 } from '../../components';
 import { formatDateTime } from '../../lib/format';
+import { lengthErrors, withoutError, type FieldErrors } from '../../lib/forms';
 import {
+  ANNOUNCEMENT_BODY_LIMIT,
+  ANNOUNCEMENT_TITLE_LIMIT,
   ANNOUNCEMENTS_PATH,
   announcementPath,
   communityErrorMessage,
@@ -187,9 +190,19 @@ function AnnouncementForm({
   const [title, setTitle] = useState(announcement?.title ?? '');
   const [body, setBody] = useState(announcement?.body ?? '');
   const mutation = announcement ? update : publish;
+  const [tooLongErrors, setTooLongErrors] = useState<FieldErrors>({});
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    const found = lengthErrors({
+      title: [title, ANNOUNCEMENT_TITLE_LIMIT],
+      body: [body, ANNOUNCEMENT_BODY_LIMIT],
+    });
+    setTooLongErrors(found);
+    if (Object.keys(found).length > 0) {
+      document.getElementById(found.title ? 'announcement-title' : 'announcement-body')?.focus();
+      return;
+    }
     const input: AnnouncementInput = { title: title.trim(), body: body.trim() };
     const done = {
       onSuccess: () => {
@@ -206,26 +219,32 @@ function AnnouncementForm({
     else publish.mutate(input, done);
   };
 
-  const titleError = communityFieldMessage(mutation.error, 'title');
-  const bodyError = communityFieldMessage(mutation.error, 'body');
+  const titleError = tooLongErrors.title ?? communityFieldMessage(mutation.error, 'title');
+  const bodyError = tooLongErrors.body ?? communityFieldMessage(mutation.error, 'body');
   return (
     <form noValidate onSubmit={submit} className="stack announcement-form">
       <TextField
         id="announcement-title"
         label="Title"
-        maxLength={150}
+        limit={ANNOUNCEMENT_TITLE_LIMIT}
         value={title}
-        onChange={(event) => setTitle(event.target.value)}
+        onChange={(event) => {
+          setTitle(event.target.value);
+          setTooLongErrors((current) => withoutError(current, 'title'));
+        }}
         error={titleError}
       />
       <TextArea
         id="announcement-body"
         label="Text"
         rows={6}
-        maxLength={5000}
+        limit={ANNOUNCEMENT_BODY_LIMIT}
         hint={hint ?? 'Markdown works for links, lists, and emphasis.'}
         value={body}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={(event) => {
+          setBody(event.target.value);
+          setTooLongErrors((current) => withoutError(current, 'body'));
+        }}
         error={bodyError}
       />
       {mutation.isError && !titleError && !bodyError && (

@@ -262,6 +262,31 @@ describe('messages and announcements', () => {
     );
   });
 
+  it('keeps a pasted reply past the limit whole and refuses it visibly', async () => {
+    const calls = mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/messages/c1': json(200, {
+        id: 'c1',
+        member: { username: 'carla' },
+        subject: 'Studio founding dates',
+        createdAt: '2026-12-01T10:00:00Z',
+        messages: [],
+      }),
+    });
+    renderApp('/messages/c1');
+    const reply = await screen.findByLabelText('Reply');
+    const long = 'a'.repeat(5_010);
+    await userEvent.click(reply);
+    await userEvent.paste(long);
+    expect(reply).toHaveValue(long);
+    expect(screen.getByText('5,010 of 5,000 characters. Remove 10 to save.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(reply).toHaveAccessibleDescription(
+      expect.stringMatching(/Use at most 5,000 characters\. This text has 5,010\./) as string,
+    );
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
   it('offers publishing only to Administrators', async () => {
     mockFetch({
       ...signedIn('moderator'),

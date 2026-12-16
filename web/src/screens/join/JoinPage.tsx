@@ -30,10 +30,12 @@ import {
 } from '../../components';
 import { formatDateTime, formatWait } from '../../lib/format';
 import {
+  DISPLAY_NAME_MAX,
   MIN_PASSWORD_LENGTH,
   looksLikeEmail,
   splitServerErrors,
   summarize,
+  tooLong,
   withoutError,
   withoutKeys,
   type FieldErrors,
@@ -205,6 +207,8 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
     else if (showEmail && email && !looksLikeEmail(email)) {
       found.email = 'Enter an email address such as name@example.com.';
     }
+    const displayNameTooLong = tooLong(values.displayName, DISPLAY_NAME_MAX);
+    if (displayNameTooLong) found.displayName = displayNameTooLong;
     for (const document of required) {
       if (acknowledged[document.kind] !== document.revision) {
         found[acknowledgmentKey(document.kind)] = `Read and accept the ${document.title} to join.`;
@@ -351,7 +355,7 @@ function RegistrationForm({ invitation, token, onUnavailable }: RegistrationForm
           onChange={update('displayName')}
           error={errors.displayName}
           autoComplete="nickname"
-          maxLength={80}
+          limit={DISPLAY_NAME_MAX}
         />
         {required.length > 0 && (
           <Fieldset

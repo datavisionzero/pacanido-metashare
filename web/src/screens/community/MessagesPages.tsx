@@ -25,12 +25,15 @@ import {
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
 import {
+  MESSAGE_BODY_LIMIT,
+  MESSAGE_SUBJECT_LIMIT,
   ADMIN_MESSAGES_PATH,
   MESSAGES_PATH,
   communityErrorMessage,
   communityFieldMessage,
   messagePath,
 } from './communityText';
+import { lengthErrors, tooLong, withoutError, type FieldErrors } from '../../lib/forms';
 import './Community.css';
 
 // Private administrative messages (decision record 0028). Administrators start a conversation with one member; the
@@ -164,8 +167,18 @@ function StartConversationForm({
   const [username, setUsername] = useState(initialUsername);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [tooLongErrors, setTooLongErrors] = useState<FieldErrors>({});
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    const found = lengthErrors({
+      subject: [subject, MESSAGE_SUBJECT_LIMIT],
+      body: [body, MESSAGE_BODY_LIMIT],
+    });
+    setTooLongErrors(found);
+    if (Object.keys(found).length > 0) {
+      document.getElementById(found.subject ? 'message-subject' : 'message-body')?.focus();
+      return;
+    }
     start.mutate(
       { username: username.trim(), subject: subject.trim(), body: body.trim() },
       { onSuccess: (conversation) => void navigate(messagePath(true, conversation.id)) },
@@ -173,8 +186,8 @@ function StartConversationForm({
   };
   const errors = {
     username: communityFieldMessage(start.error, 'username'),
-    subject: communityFieldMessage(start.error, 'subject'),
-    body: communityFieldMessage(start.error, 'body'),
+    subject: tooLongErrors.subject ?? communityFieldMessage(start.error, 'subject'),
+    body: tooLongErrors.body ?? communityFieldMessage(start.error, 'body'),
   };
   return (
     <form noValidate onSubmit={submit} className="stack announcement-form">
@@ -189,19 +202,25 @@ function StartConversationForm({
       <TextField
         id="message-subject"
         label="Subject"
-        maxLength={150}
+        limit={MESSAGE_SUBJECT_LIMIT}
         value={subject}
-        onChange={(event) => setSubject(event.target.value)}
+        onChange={(event) => {
+          setSubject(event.target.value);
+          setTooLongErrors((current) => withoutError(current, 'subject'));
+        }}
         error={errors.subject}
       />
       <TextArea
         id="message-body"
         label="Message"
         rows={5}
-        maxLength={5000}
+        limit={MESSAGE_BODY_LIMIT}
         hint="The member gets a notice. An email, if they chose one, only links here."
         value={body}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={(event) => {
+          setBody(event.target.value);
+          setTooLongErrors((current) => withoutError(current, 'body'));
+        }}
         error={errors.body}
       />
       {start.isError && !errors.username && !errors.subject && !errors.body && (
@@ -297,8 +316,15 @@ function ReplyForm({ admin, id }: { admin: boolean; id: string }) {
   const reply = useReply(admin, id);
   const toast = useToast();
   const [body, setBody] = useState('');
+  const [lengthError, setLengthError] = useState<string | null>(null);
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    const problem = tooLong(body, MESSAGE_BODY_LIMIT);
+    setLengthError(problem);
+    if (problem) {
+      document.getElementById('message-reply')?.focus();
+      return;
+    }
     reply.mutate(body.trim(), {
       onSuccess: () => {
         setBody('');
@@ -306,16 +332,19 @@ function ReplyForm({ admin, id }: { admin: boolean; id: string }) {
       },
     });
   };
-  const error = communityFieldMessage(reply.error, 'body');
+  const error = lengthError ?? communityFieldMessage(reply.error, 'body');
   return (
     <form noValidate onSubmit={submit} className="stack">
       <TextArea
         id="message-reply"
         label="Reply"
         rows={4}
-        maxLength={5000}
+        limit={MESSAGE_BODY_LIMIT}
         value={body}
-        onChange={(event) => setBody(event.target.value)}
+        onChange={(event) => {
+          setBody(event.target.value);
+          setLengthError(null);
+        }}
         error={error}
       />
       {reply.isError && !error && (

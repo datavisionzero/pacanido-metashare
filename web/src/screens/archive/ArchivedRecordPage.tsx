@@ -34,6 +34,8 @@ import {
   useToast,
 } from '../../components';
 import { formatCount, formatDateTime } from '../../lib/format';
+import { tooLong } from '../../lib/forms';
+import { VERSION_LABEL_MAX } from '../../lib/versionCorrections';
 import { isOshash, normalizeOshash } from '../../lib/oshash';
 import { recordPath, reviewPath, technicalDetails, typeLabel } from '../../lib/records';
 import { VideoPicker, type PickedVideo } from '../hashes/VideoPicker';
@@ -352,7 +354,7 @@ function ReactivateDialog({
   const [reason, setReason] = useState('');
   const [oshash, setOshash] = useState('');
   const [label, setLabel] = useState('');
-  const [errors, setErrors] = useState<{ reason?: string; oshash?: string }>({});
+  const [errors, setErrors] = useState<{ reason?: string; oshash?: string; label?: string }>({});
   const [problem, setProblem] = useState<string | null>(null);
   const title = archival.title || 'Untitled';
   const needsHash = archival.requiresOshash;
@@ -374,8 +376,11 @@ function ReactivateDialog({
     else if (oshash && !isOshash(oshash)) {
       found.oshash = 'An OSHash has exactly 16 characters from 0–9 and a–f.';
     }
+    const labelError = oshash ? tooLong(label, VERSION_LABEL_MAX) : null;
+    if (labelError) found.label = labelError;
     setErrors(found);
     if (found.oshash) document.getElementById('reactivate-oshash')?.focus();
+    else if (found.label) document.getElementById('reactivate-label')?.focus();
     else if (found.reason) document.getElementById('reactivate-reason')?.focus();
     if (Object.keys(found).length > 0) return;
     setProblem(null);
@@ -473,8 +478,12 @@ function ReactivateDialog({
                 label="Label of the new version"
                 optional
                 value={label}
-                onChange={(event) => setLabel(event.target.value)}
-                maxLength={100}
+                onChange={(event) => {
+                  setLabel(event.target.value);
+                  setErrors((current) => ({ ...current, label: undefined }));
+                }}
+                error={errors.label}
+                limit={VERSION_LABEL_MAX}
                 autoComplete="off"
               />
             )}
@@ -546,8 +555,11 @@ function TransferDialog({
     if (!target) found.target = 'Choose the published video that should receive the OSHash.';
     const reasonError = reasonProblem(reason, 'Explain why the OSHash moves.');
     if (reasonError) found.reason = reasonError;
+    const labelError = tooLong(label, VERSION_LABEL_MAX);
+    if (labelError) found.label = labelError;
     setErrors(found);
     if (found.target) document.getElementById('transfer-target')?.focus();
+    else if (found.label) document.getElementById('transfer-label')?.focus();
     else if (found.reason) document.getElementById('transfer-reason')?.focus();
     if (Object.keys(found).length > 0 || !target) return;
     setProblem(null);
@@ -629,9 +641,12 @@ function TransferDialog({
             optional
             hint={version?.label ? `Leave empty to keep “${version.label}”.` : undefined}
             value={label}
-            onChange={(event) => setLabel(event.target.value)}
+            onChange={(event) => {
+              setLabel(event.target.value);
+              setErrors((current) => ({ ...current, label: undefined }));
+            }}
             error={errors.label}
-            maxLength={100}
+            limit={VERSION_LABEL_MAX}
             autoComplete="off"
           />
           <div className="consequence" aria-live="polite">

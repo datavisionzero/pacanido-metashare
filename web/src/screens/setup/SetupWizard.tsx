@@ -27,8 +27,11 @@ import {
 import { CatalogStep, EmailStep, LimitsStep, RegistrationStep } from './SetupStepForms';
 import { formatWait } from '../../lib/format';
 import {
+  DISPLAY_NAME_MAX,
   MIN_PASSWORD_LENGTH,
+  SHARE_NAME_MAX,
   looksLikeEmail,
+  tooLong,
   splitServerErrors,
   summarize,
   withoutError,
@@ -172,6 +175,10 @@ function validate(values: Values): FieldErrors {
   const errors: FieldErrors = {};
   if (!values.setupCode.trim()) errors.setupCode = 'Enter the setup code from the server log.';
   if (!values.shareName.trim()) errors.shareName = 'Enter a name for the share.';
+  const shareNameTooLong = tooLong(values.shareName, SHARE_NAME_MAX);
+  if (shareNameTooLong) errors.shareName = shareNameTooLong;
+  const displayNameTooLong = tooLong(values.displayName, DISPLAY_NAME_MAX);
+  if (displayNameTooLong) errors['administrator.displayName'] = displayNameTooLong;
   if (!values.username.trim()) errors['administrator.username'] = 'Enter a username.';
   if (!values.password) errors['administrator.password'] = 'Enter a password.';
   else if (values.password.length < MIN_PASSWORD_LENGTH) {
@@ -564,6 +571,7 @@ export function SetupWizard() {
           value={values.shareName}
           onChange={update('shareName')}
           error={errors.shareName}
+          limit={SHARE_NAME_MAX}
           required
         />
         <fieldset className="setup-group">
@@ -618,7 +626,7 @@ export function SetupWizard() {
             onChange={update('displayName')}
             error={errors['administrator.displayName']}
             autoComplete="nickname"
-            maxLength={80}
+            limit={DISPLAY_NAME_MAX}
           />
         </fieldset>
         <div className="form-actions">
