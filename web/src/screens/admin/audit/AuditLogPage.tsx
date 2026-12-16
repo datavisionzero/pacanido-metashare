@@ -13,6 +13,7 @@ import {
   Table,
   TextField,
   type Column,
+  MemberLinkContext,
   MemberName,
 } from '../../../components';
 import { formatDateTime } from '../../../lib/format';
@@ -28,6 +29,8 @@ import {
 import './AuditLogPage.css';
 
 const PAGE_SIZE = 50;
+
+const noLink = () => null;
 
 const FILTER_KEYS = ['category', 'outcome', 'action', 'actor', 'account', 'from', 'to'] as const;
 type FilterKey = (typeof FILTER_KEYS)[number];
@@ -125,7 +128,10 @@ export function AuditLogPage() {
         entry.actor?.deleted ? (
           <span className="text-muted">{actorText(entry)}</span>
         ) : entry.actor ? (
-          <MemberName member={entry.actor} />
+          // The log is a read-only record: the actor shows with picture and role, without a link.
+          <MemberLinkContext.Provider value={noLink}>
+            <MemberName member={entry.actor} />
+          </MemberLinkContext.Provider>
         ) : (
           actorText(entry)
         ),
