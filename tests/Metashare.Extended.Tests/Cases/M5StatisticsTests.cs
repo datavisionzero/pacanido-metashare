@@ -386,7 +386,7 @@ public sealed class M5StatisticsTests(PostgresFixture postgres)
         Assert.Equal("off", health["object_storage"]["state"]!.GetValue<string>());
         Assert.Equal("/admin/storage", health["object_storage"]["link"]!.GetValue<string>());
         Assert.Equal("off", health["email"]["state"]!.GetValue<string>());
-        Assert.StartsWith("/admin/settings", health["email"]["link"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("/admin/settings/email", health["email"]["link"]!.GetValue<string>());
         Assert.Equal(("ok", "/admin#tasks"), (health["background_tasks"]["state"]!.GetValue<string>(), health["background_tasks"]["link"]!.GetValue<string>()));
 
         // A failing scheduled task shows as failing with its kind and exception type, never its payload.

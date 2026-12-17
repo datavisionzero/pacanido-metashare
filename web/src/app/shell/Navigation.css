@@ -109,3 +109,26 @@ button.nav-link:hover {
     padding-top: 4px;
   }
 }
+
+button.nav-reopen {
+  background: var(--color-accent-tint);
+}
+
+.nav-reopen svg:last-child,
+.nav-unsaved {
+  margin-left: auto;
+}
+
+.nav-unsaved {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warning);
+}
+
+@media (min-width: 941px) and (max-height: 800px) {
+  .nav-sections .nav-group .nav-link {
+    min-height: 30px;
+  }
+}

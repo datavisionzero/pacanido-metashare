@@ -271,7 +271,7 @@ export function SignedInRoutes() {
         <Route path="admin/members" element={administrator(<MembersPage />)} />
         <Route path="admin/members/:memberId" element={administrator(<MemberDetailPage />)} />
         <Route path="admin/invitations" element={administrator(<InvitationsPage />)} />
-        <Route path="admin/settings" element={administrator(<SettingsPage />)} />
+        <Route path="admin/settings/:groupId?" element={administrator(<SettingsPage />)} />
         <Route path="admin/storage" element={administrator(<StoragePage />)} />
         <Route path="admin/documents" element={administrator(<DocumentsAdminPage />)} />
         <Route path="admin/documents/:kind" element={administrator(<DocumentEditorPage />)} />

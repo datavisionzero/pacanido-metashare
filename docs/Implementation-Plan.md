@@ -26,6 +26,8 @@ Keep the current state here so a new session can resume without chat history. Th
 
 **Date entry, 2026-12-17.** The [shared popover](decisions/0041-date-entry.md) covers every calendar date in forms and filters. Fast checks, the production web build, browser type checking and 44 focused browser cases [passed locally](verification/M5.md#date-entry-2026-12-17). Check the full browser suite in the next scheduled nightly run.
 
+**Share settings, 2026-12-17.** [Decision 0042](decisions/0042-share-settings-navigation.md) gives every settings group a page in the shared sidebar. Fast checks, production and Docker builds, browser type checking, 48 browser cases and five dashboard integration tests [passed locally](verification/M5.md#share-settings-2026-12-17). The local demo runs the new image. Check full coverage in the next scheduled nightly run.
+
 Use the sequence to prioritize dependencies. Start a milestone only after the previous milestone's acceptance cases pass locally, and commit each completed milestone with the updated table. The [milestone gate](../AGENTS.md#verification-and-handoff) describes what to do when a milestone cannot pass. Work can continue while nightly evidence is pending. Apply the server-side access rules, privacy constraints, and desktop design from M1 onward. As each feature lands, update operator and user documentation, examples, and the relevant acceptance coverage.
 
 ## M1 First community workflow

@@ -290,7 +290,7 @@ describe('daily limit settings', () => {
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('administrator') })),
       'GET /api/web/admin/settings': json(200, apiSettings()),
     });
-    renderApp('/admin/settings');
+    renderApp('/admin/settings/api-access');
     const group = await screen.findByRole('form', { name: 'API access' });
     for (const role of [
       'Readers',
@@ -338,7 +338,7 @@ describe('daily limit settings', () => {
       'PATCH /api/web/admin/settings': json(200, apiSettings(8)),
     });
     const user = userEvent.setup();
-    renderApp('/admin/settings');
+    renderApp('/admin/settings/api-access');
     const group = await screen.findByRole('form', { name: 'API access' });
     const input = within(group).getByLabelText(/^Daily limit for Readers/);
     await user.clear(input);

@@ -80,3 +80,4 @@ Add each record to this table.
 | [0039](0039-administration-and-review-lists.md) | Accepted | A shared list width, toolbar and paging footer for Administration and Review, with tables for comparison and text rows for reading |
 | [0040](0040-audit-log-infinite-scroll.md) | Accepted | Infinite scroll in server batches of 20 across web lists, with stable cursors for live review queues |
 | [0041](0041-date-entry.md) | Accepted | One anchored popover for single dates and ranges across forms and filters |
+| [0042](0042-share-settings-navigation.md) | Accepted | One vertical menu and a separate page for each settings destination |

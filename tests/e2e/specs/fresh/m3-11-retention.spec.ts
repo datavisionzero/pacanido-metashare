@@ -24,7 +24,7 @@ test("M3-11 the retention setting sets the deadline in the archive, and cleanup 
   browser,
 }) => {
   const page = await share.page(browser, "admin");
-  await page.goto("/admin/settings");
+  await page.goto("/admin/settings/archive");
   await expect(
     page.getByRole("spinbutton", { name: "Keep archived records for (days)" }),
   ).toHaveValue("0");

@@ -1,6 +1,6 @@
 import { PageTitle } from '../../../app/shell/PageTitle';
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import {
   isApiError,
   useSettings,
@@ -30,6 +30,8 @@ import {
   validateSetting,
 } from './settingFields';
 import { withoutKeys } from '../../../lib/forms';
+import { NotFoundPage } from '../../NotFoundPage';
+import { groupTitle, settingsPath, useSettingsMenu } from './settingsMenu';
 import './SettingsPage.css';
 
 type Values = Record<string, SettingValue | undefined>;
@@ -75,8 +77,26 @@ const GROUP_INTROS: Record<string, string> = {
 
 /** Administration → Share settings, grouped by task as the server groups them. Each group saves on its own. */
 export function SettingsPage() {
-  useDocumentTitle('Share settings');
   const settings = useSettings();
+  const { groupId } = useParams();
+  const { hash } = useLocation();
+  const groups = settings.data?.groups ?? [];
+  const group = groups.find((item) => item.id.replaceAll('_', '-') === groupId);
+  useDocumentTitle(group ? `${groupTitle(group)} · Share settings` : 'Share settings');
+
+  if (settings.isSuccess && !groupId && groups[0]) {
+    // Keep bookmarks and links from the former single-page editor working.
+    const fieldGroup = groups.find((item) =>
+      item.settings.some((field) => '#' + settingFieldId(field.key) === hash),
+    );
+    const target =
+      fieldGroup ??
+      groups.find((item) => '#settings-' + item.id === hash) ??
+      groups.find((item) => item.id === 'general') ??
+      groups[0];
+    return <Navigate replace to={settingsPath(target.id) + (fieldGroup ? hash : '')} />;
+  }
+  if (settings.isSuccess && !group) return <NotFoundPage />;
 
   return (
     <div className="page settings-page">
@@ -90,7 +110,7 @@ export function SettingsPage() {
           retrying={settings.isFetching}
         />
       ) : (
-        <SettingsForm settings={settings.data} />
+        group && <SettingsForm settings={settings.data} group={group} />
       )}
     </div>
   );
@@ -106,10 +126,20 @@ interface GroupMessage {
   tone: 'success' | 'danger';
   text: string;
   /** Errors the server reported for settings in other groups. */
-  elsewhere?: { key: string; message: string }[];
+  elsewhere?: { key: string; message: string; group: SettingsGroup }[];
 }
 
-function SettingsForm({ settings }: { settings: Settings }) {
+function SettingsForm({ settings, group }: { settings: Settings; group: SettingsGroup }) {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash.startsWith('#setting-')) return;
+    // The shell scrolls to the top on a page change. Focus the linked field afterwards.
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(hash.slice(1));
+      field?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, group.id]);
   const update = useUpdateSettings();
   const toast = useToast();
   const stored = storedValues(settings);
@@ -159,7 +189,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           ),
         );
         setMessages((current) => ({ ...current, [group.id]: { tone: 'success', text: 'Saved.' } }));
-        toast.show({ message: `${group.title} saved.` });
+        toast.show({ message: `${groupTitle(group)} saved.` });
       },
       onError: (error) => {
         setConfirming(null);
@@ -171,13 +201,14 @@ function SettingsForm({ settings }: { settings: Settings }) {
           return;
         }
         const fieldErrors: Record<string, string> = {};
-        const elsewhere: { key: string; message: string }[] = [];
+        const elsewhere: NonNullable<GroupMessage['elsewhere']> = [];
         const general: string[] = [];
         for (const field of error.fields) {
-          if (groupOf(field.field)) {
+          const owner = groupOf(field.field);
+          if (owner) {
             fieldErrors[field.field] ??= field.message;
-            if (groupOf(field.field)?.id !== group.id)
-              elsewhere.push({ key: field.field, message: field.message });
+            if (owner.id !== group.id)
+              elsewhere.push({ key: field.field, message: field.message, group: owner });
           } else {
             general.push(field.message);
           }
@@ -233,167 +264,165 @@ function SettingsForm({ settings }: { settings: Settings }) {
     else submit(pending);
   };
 
+  const dirtyGroups = settings.groups.filter(isDirty);
+  useSettingsMenu(settings.groups, dirtyGroups);
+  const dirty = dirtyGroups.includes(group);
+  const message = messages[group.id];
+  const title = groupTitle(group);
+  const warnings = settings.warnings.filter(
+    (warning) =>
+      (group.id === 'registration' && warning.code === 'minimum_confirmations_recommended') ||
+      warning.keys.some((key) => groupOf(key) === group),
+  );
   return (
-    <div className="settings-layout">
-      <nav className="settings-toc" aria-label="Setting groups">
-        <ul>
-          {settings.groups.map((group) => (
-            <li key={group.id}>
-              <a href={`#settings-${group.id}`}>
-                {group.title}
-                {isDirty(group) && <span className="settings-toc-dirty"> · unsaved</span>}
-              </a>
-            </li>
+    <>
+      {warnings.length > 0 && (
+        <Notice tone="warning" title="Recommendations">
+          <ul className="settings-warnings">
+            {warnings.map((warning) => (
+              <li key={warning.code}>
+                {warning.message}{' '}
+                {settings.groups
+                  .filter(
+                    (item) =>
+                      item !== group &&
+                      item.settings.some((field) => warning.keys.includes(field.key)),
+                  )
+                  .map((item) => (
+                    <Link key={item.id} to={settingsPath(item.id)}>
+                      {groupTitle(item)}
+                    </Link>
+                  ))}
+              </li>
+            ))}
+          </ul>
+          <p className="text-meta">Recommendations never change a setting on their own.</p>
+        </Notice>
+      )}
+
+      <section
+        key={group.id}
+        id={`settings-${group.id}`}
+        className="settings-group"
+        aria-labelledby={`settings-${group.id}-heading`}
+      >
+        <div className="settings-group-heading">
+          <h2 id={`settings-${group.id}-heading`}>{title}</h2>
+          {GROUP_INTROS[group.id] && <p className="text-secondary">{GROUP_INTROS[group.id]}</p>}
+        </div>
+        <form
+          noValidate
+          className="settings-fields"
+          aria-label={title}
+          onSubmit={(event) => {
+            event.preventDefault();
+            save(group);
+          }}
+        >
+          {group.settings.map((setting) => (
+            <SettingField
+              key={setting.key}
+              setting={setting}
+              value={draft[setting.key]}
+              onChange={(value) => {
+                setDraft((current) => ({ ...current, [setting.key]: value }));
+                clearError(setting.key);
+              }}
+              secret={secrets[setting.key]}
+              onSecretChange={(value) => {
+                setSecrets((current) => ({ ...current, [setting.key]: value }));
+                clearError(setting.key);
+              }}
+              error={errors[setting.key]}
+              warning={warningsFor(setting.key).join(' ') || undefined}
+            />
           ))}
-        </ul>
-      </nav>
-
-      <div className="settings-groups">
-        {settings.warnings.length > 0 && (
-          <Notice tone="warning" title="Recommendations">
-            <ul className="settings-warnings">
-              {settings.warnings.map((warning) => (
-                <li key={warning.code}>{warning.message}</li>
-              ))}
-            </ul>
-            <p className="text-meta">Recommendations never change a setting on their own.</p>
-          </Notice>
-        )}
-
-        {settings.groups.map((group) => {
-          const message = messages[group.id];
-          const dirty = isDirty(group);
-          return (
-            <section
-              key={group.id}
-              id={`settings-${group.id}`}
-              className="settings-group"
-              aria-labelledby={`settings-${group.id}-heading`}
+          {group.id === 'review' && (
+            <p className="text-meta">
+              Direct publication for trusted roles is under{' '}
+              {settings.groups.some((item) => item.id === 'moderation') ? (
+                <Link to={settingsPath('moderation')}>Catalog and moderation</Link>
+              ) : (
+                'Moderation'
+              )}
+              . Manual reviews have no time limit. Drafts and unsuccessful submissions are always
+              kept for 30 days, with a reminder seven days before deletion.
+            </p>
+          )}
+          {group.id === 'email' && stored['registration.email_policy'] === 'required' && (
+            <p className="text-meta">
+              Members must verify their email address, so new SMTP settings are saved only after
+              they deliver a test message to your own address. Saving sends it.
+            </p>
+          )}
+          {group.id === 'landing' && (
+            <p className="text-meta">
+              Visitors see only published documents. Write and publish them in{' '}
+              <Link to="/admin/documents">Community documents</Link>. Documents that registration
+              requires are always readable before joining.
+            </p>
+          )}
+          {group.settings.some(
+            (setting) =>
+              setting.key === 'artwork.enabled' || setting.key === 'profiles.pictures_enabled',
+          ) && (
+            <p className="text-meta">
+              Artwork and profile pictures need a verified object storage connection. See{' '}
+              <Link to="/admin/storage">Storage and artwork</Link> for the connection test and what
+              turning artwork off affects.
+            </p>
+          )}
+          {message && (
+            <Notice tone={message.tone}>
+              <p>{message.text}</p>
+              {message.elsewhere && message.elsewhere.length > 0 && (
+                <ul className="settings-elsewhere">
+                  {message.elsewhere.map((item) => (
+                    <li key={item.key}>
+                      <Link to={settingsPath(item.group.id) + `#${settingFieldId(item.key)}`}>
+                        {settingLabel(item.key)} in {groupTitle(item.group)}
+                      </Link>
+                      : {item.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Notice>
+          )}
+          <div className="settings-actions">
+            <Button
+              type="submit"
+              variant={dirty ? 'primary' : 'secondary'}
+              disabled={!dirty || savingGroup !== null}
+              loading={savingGroup === group.id}
             >
-              <div className="settings-group-heading">
-                <h2 id={`settings-${group.id}-heading`}>{group.title}</h2>
-                {GROUP_INTROS[group.id] && (
-                  <p className="text-secondary">{GROUP_INTROS[group.id]}</p>
-                )}
-              </div>
-              <form
-                noValidate
-                className="settings-fields"
-                aria-label={group.title}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  save(group);
+              Save {title.toLowerCase()}
+            </Button>
+            {dirty && (
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setDraft((current) => {
+                    const next = { ...current };
+                    for (const setting of group.settings) next[setting.key] = stored[setting.key];
+                    return next;
+                  });
+                  setSecrets((current) => withoutKeys(current, groupKeys(group)));
+                  for (const setting of group.settings) clearError(setting.key);
                 }}
               >
-                {group.settings.map((setting) => (
-                  <SettingField
-                    key={setting.key}
-                    setting={setting}
-                    value={draft[setting.key]}
-                    onChange={(value) => {
-                      setDraft((current) => ({ ...current, [setting.key]: value }));
-                      clearError(setting.key);
-                    }}
-                    secret={secrets[setting.key]}
-                    onSecretChange={(value) => {
-                      setSecrets((current) => ({ ...current, [setting.key]: value }));
-                      clearError(setting.key);
-                    }}
-                    error={errors[setting.key]}
-                    warning={warningsFor(setting.key).join(' ') || undefined}
-                  />
-                ))}
-                {group.id === 'review' && (
-                  <p className="text-meta">
-                    Direct publication for trusted roles is under{' '}
-                    {settings.groups.some((item) => item.id === 'moderation') ? (
-                      <a href="#settings-moderation">Moderation</a>
-                    ) : (
-                      'Moderation'
-                    )}
-                    . Manual reviews have no time limit. Drafts and unsuccessful submissions are
-                    always kept for 30 days, with a reminder seven days before deletion.
-                  </p>
-                )}
-                {group.id === 'email' && stored['registration.email_policy'] === 'required' && (
-                  <p className="text-meta">
-                    Members must verify their email address, so new SMTP settings are saved only
-                    after they deliver a test message to your own address. Saving sends it.
-                  </p>
-                )}
-                {group.id === 'landing' && (
-                  <p className="text-meta">
-                    Visitors see only published documents. Write and publish them in{' '}
-                    <Link to="/admin/documents">Community documents</Link>. Documents that
-                    registration requires are always readable before joining.
-                  </p>
-                )}
-                {group.settings.some(
-                  (setting) =>
-                    setting.key === 'artwork.enabled' ||
-                    setting.key === 'profiles.pictures_enabled',
-                ) && (
-                  <p className="text-meta">
-                    Artwork and profile pictures need a verified object storage connection. See{' '}
-                    <Link to="/admin/storage">Storage and artwork</Link> for the connection test and
-                    what turning artwork off affects.
-                  </p>
-                )}
-                {message && (
-                  <Notice tone={message.tone}>
-                    <p>{message.text}</p>
-                    {message.elsewhere && message.elsewhere.length > 0 && (
-                      <ul className="settings-elsewhere">
-                        {message.elsewhere.map((item) => (
-                          <li key={item.key}>
-                            <a href={`#${settingFieldId(item.key)}`}>
-                              {settingLabel(item.key)} in {groupOf(item.key)?.title}
-                            </a>
-                            : {item.message}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Notice>
-                )}
-                <div className="settings-actions">
-                  <Button
-                    type="submit"
-                    variant={dirty ? 'primary' : 'secondary'}
-                    disabled={!dirty}
-                    loading={savingGroup === group.id}
-                  >
-                    Save {group.title.toLowerCase()}
-                  </Button>
-                  {dirty && (
-                    <Button
-                      variant="quiet"
-                      onClick={() => {
-                        setDraft((current) => {
-                          const next = { ...current };
-                          for (const setting of group.settings)
-                            next[setting.key] = stored[setting.key];
-                          return next;
-                        });
-                        setSecrets((current) => withoutKeys(current, groupKeys(group)));
-                        for (const setting of group.settings) clearError(setting.key);
-                      }}
-                    >
-                      Undo changes
-                    </Button>
-                  )}
-                </div>
-              </form>
-              {group.id === 'email' && <EmailTestPanel status={settings.email} unsaved={dirty} />}
-              {group.id === 'general' && <ShareLogoPanel />}
-            </section>
-          );
-        })}
-      </div>
+                Undo changes
+              </Button>
+            )}
+          </div>
+        </form>
+        {group.id === 'email' && <EmailTestPanel status={settings.email} unsaved={dirty} />}
+        {group.id === 'general' && <ShareLogoPanel />}
+      </section>
 
       <ConfirmDialog
         open={confirming !== null}
-        title={`Save ${confirming?.group.title.toLowerCase() ?? 'settings'}?`}
+        title={`Save ${confirming ? groupTitle(confirming.group).toLowerCase() : 'settings'}?`}
         confirmLabel="Save changes"
         tone="primary"
         pending={update.isPending}
@@ -407,6 +436,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
           ))}
         </ul>
       </ConfirmDialog>
-    </div>
+    </>
   );
 }

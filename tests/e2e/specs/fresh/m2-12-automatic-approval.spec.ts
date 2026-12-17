@@ -15,7 +15,7 @@ test("M2-12 an Administrator turns on automatic approval in the review settings;
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/review");
   const form = admin.getByRole("form", { name: "Review policy" });
   await expect(form).toBeVisible();
   await expect(form).toContainText("Manual reviews have no time limit");

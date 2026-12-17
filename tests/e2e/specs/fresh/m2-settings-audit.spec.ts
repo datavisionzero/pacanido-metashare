@@ -72,7 +72,7 @@ test("M2-01 SMTP test delivery succeeds with a working server and reports a fail
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/email");
   const email = admin.getByRole("form", { name: "Email delivery" });
   await expect(
     admin.getByRole("button", { name: "Send test email" }),
@@ -124,4 +124,67 @@ test("M2-01 SMTP test delivery succeeds with a working server and reports a fail
     table.getByRole("row").filter({ hasText: "SMTP password" }).first(),
   ).toContainText("value not recorded");
   await expect(table).not.toContainText("captured-only-secret");
+});
+
+test("M5-01 Share settings replaces the menu and opens one page per destination", async ({ browser }) => {
+  const page = await share.page(browser, "admin");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/admin");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: "Share settings" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\/general$/);
+  await expect(nav.getByRole("link", { name: "Invitations" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Help & community rules" })).toBeVisible();
+  expect(await nav.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+
+  const pages = [
+    ["General", "general"],
+    ["Public landing page", "landing"],
+    ["Registration", "registration"],
+    ["Account security", "security"],
+    ["Member profiles", "member-profiles"],
+    ["Catalog and moderation", "moderation"],
+    ["Contributions", "contributions"],
+    ["Review policy", "review"],
+    ["Archive", "archive"],
+    ["Email delivery", "email"],
+    ["API access", "api-access"],
+    ["Audit log retention", "audit"],
+  ] as const;
+  for (const [label, slug] of pages) {
+    const link = nav.getByRole("link", { name: label, exact: true });
+    await link.click();
+    await expect(page).toHaveURL(new RegExp("/admin/settings/" + slug + "$"));
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("form", { name: label })).toBeVisible();
+    await expect(page.locator("form.settings-fields")).toHaveCount(1);
+    await expect(page.getByRole("main").getByRole("navigation")).toHaveCount(0);
+  }
+
+  await page.goBack();
+  await expect(page.getByRole("form", { name: "API access" })).toBeVisible();
+  await page.goForward();
+  const days = page.getByLabel("Keep audit entries for (days)");
+  await days.fill("64");
+  await nav.getByRole("button", { name: "Administration" }).click();
+  await expect(nav.getByRole("link", { name: "Invitations" })).toBeVisible();
+  await expect(days).toHaveValue("64");
+  await nav.getByRole("button", { name: "Share settings" }).click();
+  await nav.getByRole("link", { name: "Review policy" }).click();
+  await expect(days).toHaveCount(0);
+  await page.getByRole("main").getByRole("link", { name: "Catalog and moderation" }).click();
+  await expect(page.getByRole("form", { name: "Catalog and moderation" })).toBeVisible();
+  await nav.getByRole("link", { name: /Audit log retention.*Unsaved changes/ }).click();
+  await expect(days).toHaveValue("64");
+  await page.getByRole("button", { name: "Undo changes" }).click();
+  await expect(nav.getByRole("link", { name: /Unsaved changes/ })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto("/admin/settings#settings-api_access");
+  await expect(page).toHaveURL(/\/admin\/settings\/api-access$/);
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await nav.getByRole("link", { name: "Registration" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("form", { name: "Registration" })).toBeVisible();
 });

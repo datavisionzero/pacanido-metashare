@@ -27,8 +27,8 @@ test("M3-20 without storage the page explains how to connect it, artwork and pro
   }
   await admin.setViewportSize({ width: 1360, height: 900 });
 
-  // The general settings refuse to turn artwork on and say why.
-  await admin.goto("/admin/settings");
+  // The moderation settings refuse to turn artwork on and say why.
+  await admin.goto("/admin/settings/moderation");
   const artwork = admin.getByLabel("Members can upload covers and images");
   const form = admin.getByRole("form").filter({ has: artwork });
   await artwork.check();
@@ -36,7 +36,7 @@ test("M3-20 without storage the page explains how to connect it, artwork and pro
   await expect(form.getByText("Connect and verify object storage before enabling artwork.")).toBeVisible();
 
   // The share logo needs no storage: it shows in the header and on the sign-in page.
-  await admin.reload();
+  await admin.getByRole("link", { name: "General" }).click();
   await admin
     .getByRole("region", { name: "Logo" })
     .getByLabel("Choose a logo file")
