@@ -11,7 +11,7 @@
 #   scripts/extended-tests.sh upgrade              updates from an earlier commit, failed migrations, rollback, and
 #                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
-#   scripts/extended-tests.sh client               the real pinned pacanido client against a test share (M4-11 to M4-13)
+#   scripts/extended-tests.sh client               pinned pacanido clients for source reads and automatic observations
 #   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
@@ -41,8 +41,10 @@ usage() {
 # the integration suite always excludes them, also when the caller passes a filter.
 reference_exclusion="Suite!=reference-provider&Suite!=conformance&Suite!=client&Suite!=load"
 
-suite_integration() {
-  local args=() filter="" next_is_filter=false
+# VSTest accepts a single --filter. Keep the suite boundary when selecting individual cases.
+run_filtered_tests() {
+  local name="$1" boundary="$2" arg args=() filter="" next_is_filter=false
+  shift 2
   for arg in "$@"; do
     if $next_is_filter; then filter="$arg"; next_is_filter=false; continue; fi
     case "$arg" in
@@ -51,14 +53,18 @@ suite_integration() {
       *) args+=("$arg") ;;
     esac
   done
-  if [[ -n "$filter" ]]; then filter="($filter)&$reference_exclusion"; else filter="$reference_exclusion"; fi
+  if [[ -n "$filter" ]]; then filter="($filter)&$boundary"; else filter="$boundary"; fi
   dotnet test tests/Metashare.Extended.Tests \
     --configuration "$configuration" \
-    --results-directory "$results/integration" \
-    --logger "trx;LogFileName=integration.trx" \
+    --results-directory "$results/$name" \
+    --logger "trx;LogFileName=$name.trx" \
     --logger "console;verbosity=normal" \
     --filter "$filter" \
     ${args[@]+"${args[@]}"}
+}
+
+suite_integration() {
+  run_filtered_tests integration "$reference_exclusion" "$@"
 }
 
 # --- reference-provider suite: optional check against the Bunny Storage test zone (opt-in, never by default) ---
@@ -117,40 +123,37 @@ suite_conformance() {
 }
 # --- end of conformance suite ---
 
-# --- client suite: the real pinned pacanido client against a test share (M4-11 to M4-13, decision record 0023) ---
-# Builds pacanido 0.1.0-rc.29 unmodified from the pinned commit (scripts/build-pacanido-client.sh), then runs the tests of
+# --- client suite: real pacanido clients against test shares (decisions 0023 and 0045) ---
+# Builds pacanido 0.1.0-rc.29 and 0.3.0 from pinned commits (scripts/build-pacanido-client.sh), then runs the tests of
 # Suite=client. Each test starts a share, exposes it on a loopback port, and starts a fresh pacanido container on the host
 # network with synthetic media. pacanido instances use loopback ports from METASHARE_TEST_CLIENT_PORT (default 5540) up
-# to 19 above it; give a second run on the same machine another range. Each run tags the image and labels its
-# containers with a run ID of its own, so it removes only what it created and never touches a concurrent run. The image
-# tag is removed afterwards unless METASHARE_TEST_KEEP_PACANIDO_IMAGE=1 or METASHARE_TEST_PACANIDO_IMAGE names an image
-# of the caller's; Docker's build cache keeps the next build short.
-suite_client() {
-  local image status=0 run own_image=0
+# to 19 above it; give a second run on the same machine another range. Each run labels its containers and tags both images with its own run ID.
+# Keep tags supplied by the caller and both tags when METASHARE_TEST_KEEP_PACANIDO_IMAGE=1.
+suite_client() (
+  local image sender run
   run="$(date +%s)-$$-$RANDOM"
-  if [[ -z "${METASHARE_TEST_PACANIDO_IMAGE:-}" ]]; then
-    own_image=1
-    image="$(METASHARE_TEST_PACANIDO_IMAGE="metashare-test-pacanido:daa6daba603a-run-$run" scripts/build-pacanido-client.sh)"
-  else
-    image="$(scripts/build-pacanido-client.sh)"
+  image="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:daa6daba603a-run-$run}"
+  sender="${METASHARE_TEST_SENDER_IMAGE:-metashare-test-pacanido:f3c2201a1eba-run-$run}"
+  if [[ "$image" == "$sender" ]]; then
+    echo "The baseline and sender need different image tags." >&2
+    exit 2
   fi
-  METASHARE_TEST_PACANIDO_IMAGE="$image" METASHARE_TEST_CLIENT_RUN="$run" dotnet test tests/Metashare.Extended.Tests \
-    --configuration "$configuration" \
-    --results-directory "$results/client" \
-    --logger "trx;LogFileName=client.trx" \
-    --logger "console;verbosity=normal" \
-    --filter "Suite=client" \
-    "$@" || status=$?
-  # A test that was interrupted can leave its pacanido container behind. Only this run's containers are removed.
-  local leftover
-  for leftover in $(docker ps --all --quiet --filter label=metashare.test=client --filter "label=metashare.test.run=$run"); do
-    docker rm --force --volumes "$leftover" >/dev/null
-  done
-  if [[ "$own_image" == "1" && "${METASHARE_TEST_KEEP_PACANIDO_IMAGE:-0}" != "1" ]]; then
-    docker image rm "$image" >/dev/null || true
-  fi
-  return $status
-}
+  cleanup_client_run() {
+    local leftover
+    for leftover in $(docker ps --all --quiet --filter label=metashare.test=client --filter "label=metashare.test.run=$run"); do
+      docker rm --force --volumes "$leftover" >/dev/null
+    done
+    if [[ "${METASHARE_TEST_KEEP_PACANIDO_IMAGE:-0}" != "1" ]]; then
+      if [[ -z "${METASHARE_TEST_PACANIDO_IMAGE:-}" ]]; then docker image rm "$image" >/dev/null 2>&1 || true; fi
+      if [[ -z "${METASHARE_TEST_SENDER_IMAGE:-}" ]]; then docker image rm "$sender" >/dev/null 2>&1 || true; fi
+    fi
+  }
+  trap cleanup_client_run EXIT
+  METASHARE_TEST_PACANIDO_IMAGE="$image" scripts/build-pacanido-client.sh baseline >/dev/null
+  METASHARE_TEST_PACANIDO_IMAGE="$sender" scripts/build-pacanido-client.sh sender >/dev/null
+  METASHARE_TEST_PACANIDO_IMAGE="$image" METASHARE_TEST_SENDER_IMAGE="$sender" METASHARE_TEST_CLIENT_RUN="$run" \
+    run_filtered_tests client "Suite=client" "$@"
+)
 # --- end of client suite ---
 
 # --- load suite: the M6-08 capacity scenario (decision record 0031) ---

@@ -18,7 +18,7 @@ namespace Metashare.Extended.Tests.Infrastructure;
 /// </summary>
 public sealed class LoopbackProxy : IAsyncDisposable
 {
-    private static readonly string[] RequestHeaders = ["Authorization", "Accept", "If-None-Match"];
+    private static readonly string[] RequestHeaders = ["Authorization", "Accept", "If-None-Match", "Idempotency-Key"];
 
     private readonly WebApplication _app;
     private readonly HttpClient _client;
