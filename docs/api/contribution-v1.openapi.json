@@ -5947,7 +5947,7 @@
       "post": {
         "operationId": "batchRecords",
         "summary": "Read visible documents and live versions",
-        "description": "Read visible documents and live versions. Send 1 to 50 items, one result per input in order. See the [editor guide](contribution-v1.md#editor-batches).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
+        "description": "Read visible documents and live versions. Send 1 to 50 items, one result per input in order. Effective Read receives readProof for each directly published record. See the [editor guide](contribution-v1.md#bounded-record-reads).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
         "tags": [
           "Records"
         ],
@@ -6073,7 +6073,7 @@
       "post": {
         "operationId": "checkRecords",
         "summary": "Compare known revisions and optional visible snapshot tokens",
-        "description": "Compare known revisions and optional visible snapshot tokens. Send 1 to 50 items, one result per input in order. See the [editor guide](contribution-v1.md#editor-batches).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
+        "description": "Compare known revisions and optional visible snapshot tokens. Send 1 to 50 items, one result per input in order. A directly addressed archive returns only id and archived with effective Contribute or Read and a valid proof of this snapshot. Otherwise it returns missing, as do deleted or withheld records. See the [editor guide](contribution-v1.md#bounded-record-reads).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
         "tags": [
           "Records"
         ],
@@ -11326,6 +11326,14 @@
             "type": "string",
             "format": "uuid",
             "description": "Stable opaque identity of the caller on this share."
+          },
+          "recordReadProof": {
+            "type": "boolean",
+            "description": "Effective Read can obtain readProof on published batch items. If absent or false, omit readProof on changes and skip backfill."
+          },
+          "studioLogoArtwork": {
+            "type": "boolean",
+            "description": "With effective Read and Source artwork, download a visible published studio document.logoImageId via GET /api/v1/artwork/{id}. Absent or false disables this extension."
           }
         },
         "required": [
@@ -11814,6 +11822,10 @@
           "changeToken": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "readProof": {
+            "type": "string",
+            "description": "Opaque proof of a directly published batch snapshot. Echo only with the same key, id, revision and changeToken when recordReadProof is true."
           }
         },
         "required": [
@@ -11852,7 +11864,7 @@
           },
           "document": {
             "type": "object",
-            "description": "Visible fields of the indicated record type."
+            "description": "Visible fields of the indicated record type. For a studio, optional logoImageId names the Source artwork use when studioLogoArtwork is true."
           },
           "versions": {
             "type": "array",
@@ -11861,6 +11873,12 @@
             },
             "minItems": 0,
             "maxItems": 100
+          },
+          "readProof": {
+            "type": "string",
+            "description": "Opaque proof of a directly published batch snapshot. Echo only with the same key, id, revision and changeToken when recordReadProof is true.",
+            "pattern": "^[A-Za-z0-9_-]{1,512}$",
+            "maxLength": 512
           }
         },
         "required": [
@@ -11912,6 +11930,20 @@
                 "required": [
                   "versions"
                 ]
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "readProof"
+              ]
+            },
+            "then": {
+              "properties": {
+                "status": {
+                  "const": "published"
+                }
               }
             }
           }
@@ -12676,7 +12708,9 @@
             "resetAt": "2026-12-16T00:00:00Z"
           },
           "shareId": "11b86410-17e0-4066-bfd9-e94ba63b86b5",
-          "memberId": "9ebae425-e054-4165-9354-28514719fbc9"
+          "memberId": "9ebae425-e054-4165-9354-28514719fbc9",
+          "recordReadProof": true,
+          "studioLogoArtwork": true
         }
       },
       "Draft": {
@@ -13734,7 +13768,9 @@
             "resetAt": "2026-12-16T00:00:00Z"
           },
           "shareId": "11b86410-17e0-4066-bfd9-e94ba63b86b5",
-          "memberId": "9ebae425-e054-4165-9354-28514719fbc9"
+          "memberId": "9ebae425-e054-4165-9354-28514719fbc9",
+          "recordReadProof": true,
+          "studioLogoArtwork": true
         }
       },
       "Report": {

@@ -92,11 +92,23 @@ Documents leave out:
 - records and values hidden after a community content report;
 - artwork while it is switched off, and image uses that a moderator hid.
 
-With artwork on, a person's `portrait` and each entry of a video's `previewImages` hold an opaque artwork ID. `GET v1/artwork/{id}` returns the static WebP image to a key with Read. It answers 404 for hidden uses, studio logos, images that no published record uses, and while artwork is off.
+With artwork on, a person's `portrait` and each entry of a video's `previewImages` hold an opaque artwork ID. `GET v1/artwork/{id}` returns the static WebP image to a key with Read. It answers 404 for hidden uses, images that no published record uses, and while artwork is off.
 
 Publication keeps every video's complete document within the single-result limit. A shared edit that would push a linked video past it is refused with `document_too_large` and names the video.
 
 Before it commits, publication also validates each written record and every affected video document against the pinned pacanido contract and sidecar schema, which the server embeds from `docs/api/vendor/`, and refuses a document the schema does not accept with `schema_mismatch`, naming the record and field. String limits are counted in code points, as JSON Schema defines them. Each published artwork file must fit 16 MiB; a larger stored file is refused with `artwork_too_large`, naming the image.
+
+### Studio logos
+
+Metashare also accepts the visible use ID in a studio's `document.logoImageId` from [Contribution batch](contribution-v1.md#read-proofs-and-studio-artwork) on the same origin. Check `studioLogoArtwork: true` in Contribution discovery and `artwork` in Source discovery. The pinned Source document schemas and capability names stay unchanged. See the [Metashare artwork OpenAPI supplement](artwork.openapi.json).
+
+For example, send `GET /api/v1/artwork/ExampleStudioLogo00001` with the same Read bearer key. A visible published use returns HTTP 200 with static `image/webp`, an ETag and `Cache-Control: private, no-cache`. Revalidate with `If-None-Match` on every reuse. A matching validator may return 304 only after authentication, quota and visibility checks. Never follow redirects. An upload, draft, hidden, replaced or archived use alone gives HTTP 404 even with a matching ETag:
+
+```json
+{"code":"artwork_not_found","message":"This artwork does not exist or is not available."}
+```
+
+A missing or invalid key gives 401, missing Read gives 403, exhausted allowance gives 429 and a storage outage gives 503. Each authenticated attempt within the allowance costs one request.
 
 ## Limits
 

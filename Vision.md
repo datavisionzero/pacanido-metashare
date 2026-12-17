@@ -850,6 +850,8 @@ Pacanido should periodically recheck the OSHashes of previously imported files t
 
 For a manually linked record without a file, a compatible client can search the source collection by its stored record ID and verify the returned ID. A title or name match alone never authorizes an update. A changed ID requires review unless the client can verify a confirmed merge. The current source contract has no explicit merge signal. Clients must preserve the local record in ambiguous cases, on failures, and while access is unavailable.
 
+**Targeted archive status.** With effective Read, a library can prove a previous authorized batch read of the same published ID and snapshot to receive only its archived status through Contribution changes. Require the same share, member and key. Preserve the existing Contribute rule. Withheld or deleted records always remain unavailable. See [read proofs](docs/api/contribution-v1.md#read-proofs-and-studio-artwork).
+
 **Pacanido decides which local records to update.** After a record has been imported from this share, pacanido should automatically apply later published changes to that same record while it remains locally unedited and eligible under the library's ownership and lock rules. Each record is evaluated separately. A local metadata edit protects the whole affected record. Updates previously applied from the same source leave it eligible for future updates. A lookup never authorizes a local deletion.
 
 When the share publishes a change to a locally edited record, pacanido should show an update notice in the library. The user can compare the published changes with the local record and choose which changes to apply. Until the user confirms, the entire local record stays unchanged.
@@ -918,7 +920,7 @@ Images uploaded by members are stored only in S3-compatible object storage. This
 
 **Each video can have up to 20 images in total.** The cover is one of the 20. Contributors can choose the cover and reorder the gallery under the usual review rules. The limit applies to the resulting gallery in both the web app and the Contribution API. A contributor can replace an image in a full gallery in one edit. Generated thumbnails and images kept only for older revisions do not count. Administrators cannot change the limit.
 
-Each person can have one portrait and each studio one logo. Categories, genres, and tags have no artwork. When artwork is enabled, the Metadata Source API returns the published gallery in order and identifies the cover with `video.primaryPreviewImageId`. Studio logos stay in Metashare because the current pacanido studio schema has no logo field.
+Each person can have one portrait and each studio one logo. Categories, genres, and tags have no artwork. When artwork is enabled, the Metadata Source API returns the published gallery in order and identifies the cover with `video.primaryPreviewImageId`. The source studio schema has no logo field. A Read key can use a published studio’s visible `logoImageId` from Contribution batch on the existing source artwork route when Contribution discovery advertises `studioLogoArtwork`.
 
 **Automatic optimization is mandatory for catalog artwork.** The web app and Contribution API accept uploads of up to **20 MB per image**. Metashare applies the image's orientation before stripping EXIF metadata and GPS location data from all output. It encodes images and thumbnails as static WebP at **quality 85**. Administrators cannot change these settings or retain original uploads.
 

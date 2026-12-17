@@ -1,0 +1,101 @@
+{
+  "title": "Refresh a studio with Read alone",
+  "exchanges": [
+    {
+      "name": "Read a published studio with recordReadProof and studioLogoArtwork enabled",
+      "operationId": "batchRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            "exstudio00000001"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "exstudio00000001",
+              "revision": 3,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readProof": "ExampleReadProof",
+              "status": "published",
+              "currentId": "exstudio00000001",
+              "type": "studio",
+              "document": {
+                "name": "Example Studio",
+                "logoImageId": "ExampleStudioLogo00001"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "After archival only the original tuple proves the read",
+      "operationId": "checkRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/changes",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            {
+              "id": "exstudio00000001",
+              "revision": 3,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readProof": "ExampleReadProof"
+            },
+            {
+              "id": "exstudio00000001",
+              "revision": 2,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readProof": "ExampleReadProof"
+            },
+            {
+              "id": "exstudio00000001",
+              "revision": 3,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "readProof": "AlteredReadProof"
+            },
+            {
+              "id": "exstudio00000001",
+              "revision": 3
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "exstudio00000001",
+              "status": "archived"
+            },
+            {
+              "id": "exstudio00000001",
+              "status": "missing"
+            },
+            {
+              "id": "exstudio00000001",
+              "status": "missing"
+            },
+            {
+              "id": "exstudio00000001",
+              "status": "missing"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Metashare supplement to Metadata Source v1 artwork",
+    "version": "1.0.0-draft.8"
+  },
+  "paths": {
+    "/api/v1/artwork/{id}": {
+      "get": {
+        "operationId": "downloadArtwork",
+        "description": "Requires Read. With Contribution studioLogoArtwork and Source artwork, a published studio's visible document.logoImageId is also a valid use ID. Each request checks current access and publication before cache validation.",
+        "security": [{"bearer": []}],
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9]{22}$"}, "example": "ExampleStudioLogo00001"},
+          {"in": "header", "name": "If-None-Match", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Published static WebP, up to 16 MiB",
+            "headers": {
+              "Cache-Control": {"schema": {"const": "private, no-cache"}},
+              "ETag": {"schema": {"type": "string"}}
+            },
+            "content": {"image/webp": {}}
+          },
+          "304": {"description": "Authorized and unchanged"},
+          "401": {"description": "Missing or invalid key"},
+          "403": {"description": "Access denied"},
+          "404": {"description": "No deliverable use", "content": {"application/json": {"example": {"code": "artwork_not_found", "message": "This artwork does not exist or is not available."}}}},
+          "429": {"description": "Daily allowance exhausted"},
+          "503": {"description": "Service unavailable"}
+        }
+      }
+    }
+  },
+  "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}}
+}
