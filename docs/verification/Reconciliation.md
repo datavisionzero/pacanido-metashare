@@ -356,18 +356,18 @@ Each open point appears here once. The verification records point here instead o
 
 ### (a) Evidence still pending
 
-1. **Every Nightly cell is Pending.** The branch has never been pushed, so the nightly workflow has never run, also not the closure rounds' new tests. A maintainer starts it manually only on explicit request.
-2. **The final M6 gate on `3fd618b`** is running; its figures go into the placeholder in the [M6 record](M6.md#final-m6-gate). The orchestrator's interim runs passed: on `61e70aa`, `scripts/check.sh` (Core 365, Server 180, web 402), integration 489/489, and e2e 179/179; on a tree identical to `cbab6af`, `scripts/check.sh` (Core 382, Server 180, web 426), integration 500/500, and e2e 182/182. `3fd618b` changes one test after `cbab6af`.
+1. **Every Nightly cell is Pending.** `main` was pushed on 2026-12-17, but the nightly workflow has never run, also not the closure rounds' new tests. A maintainer starts it manually only on explicit request.
+2. **Done: the final M6 gate** ran on `359d49d` with every suite passing; see the [M6 record](M6.md#final-m6-gate).
 3. **M6-03 and M6-08** passed locally on the security strand's branch (`71b9d8d`, the load run on `35dd1fc`), and the load suite again on `73dfb3f` after the capacity closure. The figures come from one development machine with requests in process and no TLS, proxy, or network; 10,000 members are not simulated.
-4. **M6-01, parts not runnable locally:** a published image from GHCR, `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
-5. **M6-06 and M6-07:** the release workflow and the nightly `failure-issue` job have never run on GitHub (GHCR push, generated notes, `--latest`, the rerun path, package visibility, `ci.yml` as a called workflow, label creation, issue commands).
-6. **M6-10:** the reference provider check ran once on the image strand's tree. The nightly workflow has no credentials, so it stays pending there. Neither closure round reran it.
+4. **M6-01, parts not runnable locally:** an installation from the published image (the image itself exists since `v0.1.0-rc.1`), `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
+5. **M6-06 and M6-07:** the release workflow ran once, for `v0.1.0-rc.1` on 2026-12-17 ([M6 record](M6.md#the-first-release-candidate-on-github)): GHCR push, release notes, `ci.yml` as a called workflow, and a public package are evidenced. Still pending: `--latest`, the rerun path, and the nightly `failure-issue` job (label creation, issue commands).
+6. **M6-10:** the reference provider check passed in the final M6 gate on `359d49d`. The nightly workflow has no credentials, so it stays pending there.
 7. **M4-01 and M4-08:** the Contribution API contract stays 1.0.0-draft.1 until a real client completes the M4-08 flow.
 8. **M2-16:** releasing images when an unsuccessful submission expires has no dedicated test.
 9. **M3-20:** no browser spec for unreachable storage, because setup always verifies it.
 10. **M5:** no first-time participants (M5-05); viewport emulation only, no real devices (M5-06); an unreadable file simulated with `NotReadableError` (M5-04); M5-10's backup point ([still open](#still-open) row 15) and the points [still open](M5.md#still-open) in the M5 record.
 11. **Closure tests that prove less than they claim** ([closure items](#closure-items-that-did-not-hold) #1, #3, #4, #8): the profile draft test stops at 401 emoji; the editor warning test mocks an error as a warning; the report detail cap and the reassignment message have no test; the web **Next in queue** test asserts no filter; the merge's 409 does not assert the record IDs; the paste tests use precomposed letters.
-12. **The four defects and 21 limits** in [still open](#still-open), each with an example. The defects contradict vision 110, 817, 386, and 896; the limits meet the vision in the main case.
+12. **One defect and 21 limits** in [still open](#still-open), each with an example, accepted for 0.1.0-rc.1 ([0033](../decisions/0033-maintainer-decisions-for-the-first-release-candidate.md)). Of the four defects found, two were fixed in `b717cdf` (vision 110, 817), one is now the agreed behaviour (896), and one remains (386); the limits meet the vision in the main case.
 
 ### (b) pacanido dependencies and client limitations
 
@@ -517,7 +517,7 @@ The eleven M5-05 usability observations are the rows 0026 #6 to #13 and 0028 #7 
 2. **Done: the final M6 gate** ran on `359d49d` and is recorded in the [M6 record](M6.md#final-m6-gate).
 3. **Decided on 2026-12-17 ([0033](../decisions/0033-maintainer-decisions-for-the-first-release-candidate.md)):** row 3 is accepted for 0.1.0-rc.1, and row 4 is the agreed behaviour. For the record: Decide or fix the two remaining defects in [still open](#still-open) rows 3 and 4: the image the migration reveals on the reported page, and the profile picture switch. Row 3 needs a decision on reports made before `202612153100`; row 4 is 0017 #1 in list (c). Rows 1 and 2 (the profile draft's server error, and the 2 MiB check of affected videos after a change of a studio's owner or a category's parent) were fixed in `b717cdf`.
 4. **Pin the Compose file before tagging.** `deploy/compose.yaml` pins `0.1.0-rc.1`, which is the first release candidate, so the first tag needs no change. For a later release: Run `node scripts/ci/pin-compose.mjs --pin ghcr.io/datavisionzero/pacanido-metashare:<version> deploy/compose.yaml` and commit it on the release branch; the release workflow's `plan` job refuses a tag whose version does not match the pin. See [Starting a release](../Releases.md#starting-a-release-maintainers).
-5. **Make the GHCR package public after the first publication,** so operators can pull without signing in. A new package's visibility is set on GitHub, not by the workflow.
+5. **Done on 2026-12-17: the package is public** (the manifest of `0.1.0-rc.1` is served to an anonymous token). For the record: Make the GHCR package public after the first publication, so operators can pull without signing in. A new package's visibility is set on GitHub, not by the workflow.
 6. **Run the nightly workflow once on request** after the push, to fill the Nightly cells. Its results do not gate the release.
 7. **Decided on 2026-12-17 ([0033](../decisions/0033-maintainer-decisions-for-the-first-release-candidate.md)):** the tier 1 items of list (c) stay as built, and the vision was amended.
 
