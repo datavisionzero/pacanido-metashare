@@ -154,6 +154,70 @@ public sealed class WriteGuardAndCatalogTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_new_owner_of_a_linked_studio_that_would_push_a_video_past_two_mebibytes_is_refused()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var description = new string('\u20AC', 5000);
+
+        // A studio owned by a person with a short document, and a second person whose document is larger than a tag
+        // with a full description: the same description and fifty alternative names.
+        var people = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("p1", "person", new { name = $"Owner {Guid.NewGuid():N}" }),
+            M2Scenario.Create("p2", "person", new
+            {
+                name = $"Owner {Guid.NewGuid():N}",
+                description,
+                alternativeNames = Enumerable.Range(0, 50).Select(i => $"Alias {i} {Guid.NewGuid():N} {new string('\u20AC', 40)}").ToArray(),
+            }));
+        var studio = (await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("s", "studio", new { name = $"Studio {Guid.NewGuid():N}", ownerPersonId = people["p1"] })))["s"];
+
+        // A video that links the studio and enough tags with full descriptions to end within one tag of 2 MiB.
+        var tags = new List<string>();
+        foreach (var count in Enumerable.Repeat(13, 10).Append(5))
+        {
+            var ids = await world.Admin.PublishDirectlyAsync([.. Enumerable.Range(0, count)
+                .Select(i => M2Scenario.Create($"new-{i}", "tag", new { name = $"Tag {Guid.NewGuid():N}", description }))]);
+            tags.AddRange(ids.Values);
+        }
+        var video = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("new-1", "video", new
+        {
+            title = "Signal study",
+            studioIds = new[] { studio },
+            tagIds = tags.ToArray(),
+        })))["new-1"];
+        using var client = new ContributionClient(share, (await world.Admin.CreateApiKeyAsync("Organizer", "read", "contribute")).Secret);
+        var revision = 1;
+        while (true)
+        {
+            var next = (await world.Admin.PublishDirectlyAsync(
+                M2Scenario.Create("new-1", "tag", new { name = $"Tag {Guid.NewGuid():N}", description })))["new-1"];
+            var added = await client.PostAsync("proposals", ApiItems.Proposal(ApiItems.Edit(video, "video", revision, new { tagIds = tags.Append(next).ToArray() })));
+            if (added.Status == HttpStatusCode.UnprocessableEntity)
+            {
+                Assert.Equal("document_too_large", added.Code);
+                break;
+            }
+            Assert.True((int)added.Status is >= 200 and < 300, $"Adding tag {tags.Count + 1} answered {(int)added.Status}: {added.Code}");
+            tags.Add(next);
+            revision++;
+            Assert.True(tags.Count < 200, "The video never reached the document limit.");
+        }
+        var revisions = await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_revisions");
+
+        // The studio's own document does not grow: both owner IDs have the same length. The video's document would.
+        Assert.Equal(people["p1"].Length, people["p2"].Length);
+        var refusedCall = (await client.PostAsync("proposals", ApiItems.Proposal(ApiItems.Edit(studio, "studio", 1, new { ownerPersonId = people["p2"] }))))
+            .Expect(HttpStatusCode.UnprocessableEntity).Json;
+        Assert.Equal(("document_too_large", video),
+            (refusedCall["code"]!.GetValue<string>(), refusedCall["details"]!["recordId"]!.GetValue<string>()));
+        Assert.Equal(revisions, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM record_revisions"));
+        Assert.Equal(people["p1"], (await world.Reader.RecordAsync(studio))["ownerPersonId"]!.GetValue<string>());
+        await M2Scenario.AssertIndexMatchesDocumentsAsync(share);
+    }
+
+    [Fact]
     [Trait("Case", "M1-05")]
     public async Task A_repeat_of_a_live_hash_by_another_contributor_creates_neither_a_version_nor_a_confirmation()
     {

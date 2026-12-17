@@ -128,8 +128,23 @@ public sealed class TextLimitCharacterCountTests(PostgresFixture postgres)
             version = (await saved.Content.ReadFromJsonAsync<JsonObject>())!["version"]!.GetValue<int>();
         }
 
-        // A draft is still bounded: far past the limit it is refused with a validation answer.
-        AssertValidation(await StatusAsync(world.Admin.SendAsync(HttpMethod.Put, draft, new { version, name = Repeat(Family, 401) })),
-            "A profile name of 401 characters");
+        // A draft is still bounded, and never by the database: 250 family emoji are 1,750 code points, more than the
+        // 1,600 the backstop allows, and the answer is a refusal that names the field, not a server error.
+        foreach (var count in new[] { 229, 250, 401 })
+        {
+            using var refused = await world.Admin.SendAsync(HttpMethod.Put, draft, new { version, name = Repeat(Family, count) });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("\"name\"", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        using (var description = await world.Admin.SendAsync(HttpMethod.Put, draft, new { version, description = Repeat(Family, 2500) }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, description.StatusCode);
+            Assert.Contains("\"description\"", await description.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        // Exactly at the backstop the draft is kept: 228 family emoji are 1,596 code points.
+        using (var kept = await world.Admin.SendAsync(HttpMethod.Put, draft, new { version, name = Repeat(Family, 228) }))
+        {
+            Assert.True(kept.IsSuccessStatusCode, $"A name of 1,596 code points answered {(int)kept.StatusCode}.");
+        }
     }
 }

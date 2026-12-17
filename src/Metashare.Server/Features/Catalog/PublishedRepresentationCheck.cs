@@ -39,7 +39,7 @@ public sealed record ProposedState(
 /// the published representation against pacanido's schema and size limits before committing a change ... identify any
 /// offending record or image during validation so the contributor can correct it"). Every written person, studio,
 /// category, genre, tag, and source is checked as its collection item; every written video, and every published video
-/// that a grown shared record reaches, as a complete document within 2 MiB and the schema; every artwork file within
+/// that a grown shared record or one with a new owner or parent reaches, as a complete document within 2 MiB and the schema; every artwork file within
 /// 16 MiB. The proposal evaluator runs it at preview, submission, and revision against the proposed state, and
 /// publication runs it again against the written rows before it commits, so the same code decides at both moments.
 /// </summary>
@@ -81,9 +81,13 @@ public sealed class PublishedRepresentationCheck(MetashareDbContext db, CatalogQ
             }
         }
         var videos = written.Where(w => w.Document is VideoDocument).Select(w => w.RecordId).ToHashSet(StringComparer.Ordinal);
+        // A shared record changes the documents of the videos that reach it when it grows itself, and also when it
+        // names another owner or parent: the new one's document replaces the old one's in every such video, whatever
+        // the length of the two IDs.
         var grownShared = written
             .Where(w => w.Document is not VideoDocument && w.Before is not null
-                && RecordDocuments.Serialize(w.Document).Length > RecordDocuments.Serialize(w.Before).Length)
+                && (RecordDocuments.Serialize(w.Document).Length > RecordDocuments.Serialize(w.Before).Length
+                    || NamesAnotherOwnerOrParent(w.Document, w.Before)))
             .Select(w => w.RecordId).ToArray();
         if (grownShared.Length > 0)
         {
@@ -101,6 +105,13 @@ public sealed class PublishedRepresentationCheck(MetashareDbContext db, CatalogQ
         return await CheckVideosAsync(videos, refById, state, cancellationToken)
             ?? await CheckArtworkAsync(written, refById, cancellationToken);
     }
+
+    private static bool NamesAnotherOwnerOrParent(RecordDocument now, RecordDocument before) => (now, before) switch
+    {
+        (StudioDocument a, StudioDocument b) => a.OwnerPersonId is not null && !string.Equals(a.OwnerPersonId, b.OwnerPersonId, StringComparison.Ordinal),
+        (CategoryDocument a, CategoryDocument b) => a.ParentId is not null && !string.Equals(a.ParentId, b.ParentId, StringComparison.Ordinal),
+        _ => false,
+    };
 
     /// <summary>
     /// Checks that each video's complete source document with its linked records and versions fits the 2 MiB

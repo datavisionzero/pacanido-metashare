@@ -288,12 +288,24 @@ public sealed class ProfileEditorService(
         var description = body.ContainsKey("description") ? body["description"]?.GetValue<string>() : draft.Description;
         var definition = body["definition"]?.ToJsonString() ?? draft.Definition;
         // A draft may be saved while it is still too long to publish (publication validates the exact limits), but not
-        // without bound. Characters are counted as members see them, like every other text limit.
-        if (AccountRules.CountCharacters(name) > 4 * ProfileRules.NameMaxLength
-            || (description is not null && AccountRules.CountCharacters(description) > 4 * ProfileRules.DescriptionMaxLength)
-            || Encoding.UTF8.GetByteCount(definition) > 512 * 1024)
+        // without bound: the database allows 16 code points for each character of the limit as a backstop, and a
+        // save must never reach that check.
+        var tooLarge = new List<FieldError>();
+        if (name.EnumerateRunes().Count() > 16 * ProfileRules.NameMaxLength)
         {
-            throw MetashareException.Validation([new FieldError("definition", "too_large", "This draft is too large to save.")]);
+            tooLarge.Add(new FieldError("name", "length", $"Give the profile a name of 1 to {ProfileRules.NameMaxLength} characters."));
+        }
+        if (description is not null && description.EnumerateRunes().Count() > 16 * ProfileRules.DescriptionMaxLength)
+        {
+            tooLarge.Add(new FieldError("description", "length", $"Use at most {ProfileRules.DescriptionMaxLength} characters for the description."));
+        }
+        if (Encoding.UTF8.GetByteCount(definition) > 512 * 1024)
+        {
+            tooLarge.Add(new FieldError("definition", "too_large", "This draft is too large to save."));
+        }
+        if (tooLarge.Count > 0)
+        {
+            throw MetashareException.Validation(tooLarge);
         }
         var unchanged = name == draft.Name && description == draft.Description
             && JsonNode.DeepEquals(JsonNode.Parse(definition), JsonNode.Parse(draft.Definition));

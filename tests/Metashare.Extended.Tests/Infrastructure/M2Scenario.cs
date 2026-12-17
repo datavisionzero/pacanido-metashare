@@ -108,7 +108,9 @@ public static class M2Scenario
     {
         // Archived records keep their names and links, so they can return under their original ID; both are checked.
         var documents = await RowsAsync(share.Database, "SELECT id, type, document::text FROM records WHERE state IN ('published', 'archived') ORDER BY id");
-        var names = (await RowsAsync(share.Database, "SELECT record_id, position::text, name FROM record_names ORDER BY record_id, position"))
+        // Ordered by the numeric column: a bare "position" would name the text column of the select list, and a
+        // record with ten or more names would come back as 0, 1, 10, 11, …
+        var names = (await RowsAsync(share.Database, "SELECT n.record_id, n.position::text, n.name FROM record_names n ORDER BY n.record_id, n.position"))
             .GroupBy(r => r[0]).ToDictionary(g => g.Key, g => g.Select(r => $"{r[1]}:{r[2]}").ToList());
         var links = (await RowsAsync(share.Database, "SELECT record_id, kind, target_id, position::text FROM record_links ORDER BY record_id, kind, target_id"))
             .GroupBy(r => r[0]).ToDictionary(g => g.Key, g => g.Select(r => $"{r[1]}|{r[2]}|{r[3]}").Order(StringComparer.Ordinal).ToList());
