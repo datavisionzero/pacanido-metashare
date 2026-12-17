@@ -291,6 +291,10 @@ public sealed class M4EditorTests(PostgresFixture postgres)
         var merged = (await ReadAsync(editor, "changes", known))[0]!;
         Assert.Equal(("merged", survivorId), (merged.Str("status"), merged.Str("currentId")));
         Assert.Equal(survivorId, (await ReadAsync(editor, "batch", retiredId))[0]!.Str("currentId"));
+        reader.Http.DefaultRequestHeaders.Add("Prefer", "include-read-proof");
+        var redirected = await ReadAsync(reader, "batch", retiredId, survivorId);
+        Assert.Null(redirected[0]!["readProof"]);
+        Assert.NotNull(redirected[1]!["readProof"]);
         await world.Admin.DecideAsync((await world.Reader.ReportRecordAsync(survivorId)).Str("subjectKey"), "hide");
         Assert.Equal("missing", (await ReadAsync(editor, "changes", known))[0]!.Str("status"));
         Assert.Equal("missing", (await ReadAsync(editor, "resolve", new { id = retiredId, type = "tag" }))[0]!.Str("status"));

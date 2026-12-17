@@ -22,7 +22,7 @@ Members choose the permissions of each key. Only **Read** is selected by default
 
 | Permission | Allows | Lowest role |
 |---|---|---|
-| Read | Every Metadata Source API operation and the Contribution API profile export | Reader |
+| Read | Every Metadata Source API operation, Contribution API profile export and archive status with proof of a previous read | Reader |
 | Confirm | Sending automatic file observations, confirming OSHash matches with optional consented technical details, reporting incorrect matches, reading one's own reports | Reader |
 | Contribute | Previewing and submitting new records and edits, adding OSHashes and file versions, uploading images, requesting reassignment, archival, or reactivation | Contributor |
 | Manage submissions | Drafts, following one's own submissions, feedback and replies, withdrawal | Contributor |

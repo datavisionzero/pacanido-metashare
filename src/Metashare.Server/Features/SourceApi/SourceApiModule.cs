@@ -73,7 +73,8 @@ public sealed class SourceApiModule : IFeatureModule
         routes.SourceApi.MapPost("/catalog", async (HttpRequest request, RequestActor current, SourceCatalogService catalog, CancellationToken ct) =>
             (await catalog.QueryAsync(current.Require(), "catalog", await ReadBodyAsync(request, ct), ct)).ToResult());
         routes.SourceApi.MapGet("/artwork/{id}", async (string id, HttpContext http, RequestActor current, SourceArtworkService artwork, CancellationToken ct) =>
-            new StoredImageResult(await artwork.AuthorizeAsync(current.Require(), id, ct), http.RequestServices.GetRequiredService<IObjectStorage>()));
+            new StoredImageResult(await artwork.AuthorizeAsync(current.Require(), id, ct), http.RequestServices.GetRequiredService<IObjectStorage>()))
+            .AddEndpointFilter<ReadSnapshotFilter>();
         routes.SourceApi.MapPost("/search", async (HttpRequest request, RequestActor current, SourceCatalogService catalog, CancellationToken ct) =>
             (await catalog.QueryAsync(current.Require(), "search", await ReadBodyAsync(request, ct), ct)).ToResult());
     }

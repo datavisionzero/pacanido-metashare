@@ -89,6 +89,8 @@ After changing a package version in `Directory.Packages.props`, refresh the lock
 
 A pacanido source needs **Read** for lookups. To allow [automatic match observations](docs/api/contribution-v1.md#automatic-match-observations), add **Confirm** to its own key and opt in per library and source on a compatible server. Each member counts once, including probable matches. In the web app, use **Report incorrect match** to withdraw your evidence and tell reviewers why. Turning the option off stops future observations. Older clients keep working with Read alone.
 
+Check [Read proofs and studio artwork](docs/api/contribution-v1.md#read-proofs-and-studio-artwork) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ReadExtensionTests|FullyQualifiedName~M4EditorTests|FullyQualifiedName~M4SourceApiTests"`. This uses isolated PostgreSQL databases and private RustFS buckets. The [request example](docs/api/examples/contribution/13-read-proof.json) includes the batch preference required to receive proofs.
+
 Check the [published profile download](docs/api/contribution-v1.md#published-profile-export) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ProfileExportTests"`. Run `scripts/extended-tests.sh client -- --filter "FullyQualifiedName~M4ClientProfileTests"` to import the downloaded file with the pinned pacanido client.
 
 Run the observation tests with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~MatchObservationTests"` and `scripts/extended-tests.sh e2e -- --grep M3-06`.

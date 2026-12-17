@@ -78,7 +78,7 @@ On every request Metashare intersects the key's selected permissions with the ow
 
 | Key permission | Allows in this API | Lowest role |
 |---|---|---|
-| Read | Published profile download, discovery and published records (`getProfileExport`, `getCapabilities`, `searchRecords`, `getRecord`) | Reader |
+| Read | Published profile download, discovery, published records and [archive status with proof of a previous read](#read-proofs-and-studio-artwork) | Reader |
 | Confirm | Observe matches, confirm matches with optional consented details, report incorrect matches, read own reports | Reader |
 | Contribute | Preview and submit proposals, read archived duplicate matches, upload images, add file versions, request archival, reactivation, or reassignment | Contributor |
 | Manage submissions | Drafts, own submissions, status changes, feedback and replies, withdrawal, reuse of unsuccessful work | Contributor |

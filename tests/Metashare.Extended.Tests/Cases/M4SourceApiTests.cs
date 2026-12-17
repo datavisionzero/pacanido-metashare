@@ -73,8 +73,8 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
             Assert.Equal("image/webp", image.Content.Headers.ContentType!.MediaType);
             Assert.Equal((640, 360), TestImages.SizeOf(await image.Content.ReadAsByteArrayAsync()));
         }
-        // Studio logos have no source v1 field; an image that is only an upload or a draft is not approved artwork.
-        foreach (var unavailable in new[] { logo, draftOnly, "unknown-image-id-000000", "not valid!" })
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync($"v1/artwork/{logo}")).StatusCode);
+        foreach (var unavailable in new[] { draftOnly, "unknown-image-id-000000", "not valid!" })
         {
             using var response = await api.GetAsync($"v1/artwork/{Uri.EscapeDataString(unavailable)}");
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

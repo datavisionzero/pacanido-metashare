@@ -27,10 +27,8 @@ public sealed class ArtworkCapability(ObjectStorageConfiguration storage) : ISou
 }
 
 /// <summary>
-/// <c>GET v1/artwork/{id}</c>: the published static WebP of one image use that a source v1 document can name, a video
-/// gallery image or a person portrait. Every request rechecks the artwork setting, that use's visibility, and that a
-/// published record that is not withheld uses it now. Drafts, archives, older revisions, studio logos, and profile
-/// pictures are never delivered here, and every refusal is a 404. The image is streamed, never redirected.
+/// Delivers one current published gallery image, portrait or studio logo. Studio use IDs come from Contribution
+/// batch. Neither a private holder nor a hidden use of the same stored object grants access.
 /// </summary>
 public sealed class SourceArtworkService(
     MetashareDbContext db, ShareSettingsStore settings, ObjectStorageConfiguration storage, ContentRestrictions restrictions)
@@ -43,10 +41,16 @@ public sealed class SourceArtworkService(
             throw NotFound();
         }
         var row = await db.Set<ImageUseEntity>().AsNoTracking()
-            .Where(u => u.Id == id && u.HiddenAt == null && (u.Purpose == ImagePurposes.Video || u.Purpose == ImagePurposes.Portrait))
+            .Where(u => u.Id == id && u.HiddenAt == null)
             .Join(db.Set<ImageFileEntity>().AsNoTracking(), u => u.FileSha256, f => f.Sha256, (u, f) => new { Use = u, File = f })
             .SingleOrDefaultAsync(cancellationToken) ?? throw NotFound();
-        var recordType = row.Use.Purpose == ImagePurposes.Video ? "video" : "person";
+        var recordType = row.Use.Purpose switch
+        {
+            ImagePurposes.Video => "video",
+            ImagePurposes.Portrait => "person",
+            ImagePurposes.Logo => "studio",
+            _ => throw NotFound(),
+        };
         var holders = await db.QueryAsync("""
             SELECT rec.id, rec.document::text
             FROM image_references r

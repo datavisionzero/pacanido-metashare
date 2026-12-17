@@ -95,6 +95,30 @@ public sealed partial class ContributionContractTests
     }
 
     [Fact]
+    public void Read_extensions_are_optional_and_proofs_belong_only_to_directly_published_batch_items()
+    {
+        var discovery = BuildSchema(Components["schemas"]!["Capabilities"]!);
+        var legacy = Components["examples"]!["Contributor"]!["value"]!.DeepClone().AsObject();
+        Assert.True(legacy.Remove("recordReadProof"));
+        Assert.True(legacy.Remove("studioLogoArtwork"));
+        AssertValid(discovery, legacy, "discovery without read extensions");
+        foreach (var flag in new[] { "recordReadProof", "studioLogoArtwork" })
+        {
+            legacy[flag] = "true";
+            Assert.False(discovery.Evaluate(ToElement(legacy), Strict).IsValid);
+            legacy.Remove(flag);
+        }
+
+        var batch = BuildSchema(Components["schemas"]!["BatchRecord"]!);
+        var item = Contract.Value["paths"]!["/records/batch"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["example"]!["items"]![0]!.DeepClone();
+        AssertValid(batch, item, "legacy batch");
+        item["readProof"] = "ExampleReadProof";
+        AssertValid(batch, item, "published batch");
+        item["status"] = "merged";
+        Assert.False(batch.Evaluate(ToElement(item), Strict).IsValid);
+    }
+
+    [Fact]
     public void Profile_export_is_optional_in_discovery_and_has_only_the_pacanido_file_members()
     {
         var discovery = BuildSchema(Components["schemas"]!["Capabilities"]!);
@@ -126,6 +150,8 @@ public sealed partial class ContributionContractTests
         var schemaText = File.ReadAllText(Path.Combine(RepoRoot.Value, "tests", "Metashare.Server.Tests", "Contracts", "openapi-3.1-schema-2022-10-07.json"));
         var schema = JsonSchema.FromText(schemaText, NewBuildOptions());
         AssertValid(schema, Contract.Value, "the OpenAPI 3.1 document schema");
+        var artwork = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot.Value, "docs", "api", "artwork.openapi.json")))!;
+        AssertValid(schema, artwork, "the Metadata Source artwork supplement");
     }
 
     [Fact]

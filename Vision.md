@@ -454,7 +454,7 @@ Members choose permissions independently for each named API key and can set an e
 
 | Permission | What the key allows |
 |---|---|
-| Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. Download the published profile through the Contribution API. |
+| Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. Download the published profile and check archive status with proof of a prior published read through the Contribution API. |
 | Confirm | Send automatic match observations, confirm OSHash matches, optionally supply missing technical details with consent, and report incorrect matches. |
 | Contribute | Submit new catalog records and proposed edits, add OSHashes and file versions, request reassignment of reserved OSHashes, and request archival or reactivation of catalog records. |
 | Manage submissions | Manage the owner's drafts, follow their submissions, read and reply to feedback, and withdraw their submissions. Sending a revised proposal also requires **Contribute**. |

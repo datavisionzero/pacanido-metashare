@@ -1,4 +1,3 @@
-using System.Data;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Metashare.Core.Access;
@@ -9,21 +8,10 @@ using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.ContentReports;
 using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Merges;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.ContributionApi;
-
-/// <summary>After authentication and quota accounting, evaluate all reads against one immutable view.</summary>
-public sealed class ReadSnapshotFilter(MetashareDbContext db) : IEndpointFilter
-{
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var ct = context.HttpContext.RequestAborted;
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        await db.ExecuteAsync("SET TRANSACTION READ ONLY", ct);
-        return await next(context);
-    }
-}
 
 public static class EditorInputs
 {
@@ -42,10 +30,11 @@ public static class EditorInputs
     public static bool IsId(string? value) => value is { Length: 16 } && value.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c));
 }
 
-public sealed record KnownRecord(string Id, int Revision, string? ChangeToken);
+public sealed record KnownRecord(string Id, int Revision, string? ChangeToken, string? ReadProof);
 
 public sealed class EditorRecords(
-    MetashareDbContext db, CatalogQueries queries, RecordRedirects redirects, ContentRestrictions restrictions, PublishedArtwork artwork)
+    MetashareDbContext db, CatalogQueries queries, RecordRedirects redirects, ContentRestrictions restrictions, PublishedArtwork artwork,
+    IDataProtectionProvider dataProtection)
 {
     private sealed record Snapshot(string CurrentId, string Type, int Revision, JsonObject Document, VersionView[]? Versions)
     {
@@ -53,10 +42,10 @@ public sealed class EditorRecords(
     }
 
     private sealed record Result(string Id, string Status, string? CurrentId = null, int? Revision = null, string? ChangeToken = null,
-        string? Comparison = null, string? Type = null, JsonObject? Document = null, VersionView[]? Versions = null);
+        string? Comparison = null, string? Type = null, JsonObject? Document = null, VersionView[]? Versions = null, string? ReadProof = null);
 
-    public Task<IResult> BatchAsync(Actor actor, string[] ids, CancellationToken ct) =>
-        ReadAsync(actor, ids, null, ct);
+    public Task<IResult> BatchAsync(Actor actor, string[] ids, bool includeReadProof, CancellationToken ct) =>
+        ReadAsync(actor, ids, null, includeReadProof, ct);
 
     public Task<IResult> ChangesAsync(Actor actor, KnownRecord[] items, CancellationToken ct)
     {
@@ -65,10 +54,10 @@ public sealed class EditorRecords(
         {
             throw ApiJson.Invalid("Send positive revisions and optional change tokens from the last batch.");
         }
-        return ReadAsync(actor, [.. items.Select(i => i.Id)], items, ct);
+        return ReadAsync(actor, [.. items.Select(i => i.Id)], items, includeReadProof: false, ct);
     }
 
-    private async Task<IResult> ReadAsync(Actor actor, string[] ids, KnownRecord[]? known, CancellationToken ct)
+    private async Task<IResult> ReadAsync(Actor actor, string[] ids, KnownRecord[]? known, bool includeReadProof, CancellationToken ct)
     {
         ContributionRecords.ReadingActor(actor).Require(Permission.BrowseCatalog);
         if (!ids.All(EditorInputs.IsId))
@@ -80,13 +69,6 @@ public sealed class EditorRecords(
         var current = ids.Select(id => redirected.GetValueOrDefault(id, id)).Distinct(StringComparer.Ordinal).ToArray();
         var records = await queries.LoadAsync(current, ct);
         var visible = await restrictions.CurrentAsync(ct);
-        var archived = new HashSet<string>(StringComparer.Ordinal);
-        if (known is not null && actor.Can(Permission.ContributeChanges))
-        {
-            archived = (await db.Set<RecordEntity>().AsNoTracking()
-                .Where(r => ids.Contains(r.Id) && r.State == RecordStates.Archived)
-                .Select(r => r.Id).ToListAsync(ct)).Where(id => !visible.IsWithheld(id)).ToHashSet(StringComparer.Ordinal);
-        }
         var documents = await artwork.FilterManyAsync([.. records.Select(row =>
         {
             var type = RecordTypes.Parse(row.Type);
@@ -99,18 +81,26 @@ public sealed class EditorRecords(
             r.Type == "video" ? [.. versions[r.Id].Select(v => CatalogReadService.VersionViewOf(v, threshold))] : null))
             .ToDictionary(s => s.CurrentId, s => (Row: s, Token: s.Token()), StringComparer.Ordinal);
 
+        var proofs = includeReadProof ? await RecordReadProof.ForAsync(db, dataProtection, actor, ct) : null;
+        var issued = new Dictionary<string, string>(StringComparer.Ordinal);
+        var archived = known is null ? [] : await ArchivedPositionsAsync(actor, known, visible, ct);
+
         Result Item(string id, int index)
         {
             var target = redirected.GetValueOrDefault(id, id);
             if (visible.IsWithheld(id) || !snapshots.TryGetValue(target, out var entry))
             {
-                return new Result(id, archived.Contains(id) ? "archived" : "missing");
+                return new Result(id, archived.Contains(index) ? "archived" : "missing");
             }
             var (row, token) = entry;
             if (known is null)
             {
+                if (target == id && proofs is not null && !issued.ContainsKey(id))
+                {
+                    issued[id] = proofs.Issue(id, row.Revision, token);
+                }
                 return new Result(id, target == id ? "published" : "merged", target, row.Revision, token,
-                    Type: row.Type, Document: row.Document, Versions: row.Versions);
+                    Type: row.Type, Document: row.Document, Versions: row.Versions, ReadProof: issued.GetValueOrDefault(id));
             }
             var last = known[index];
             var changed = row.Revision != last.Revision || last.ChangeToken is not null && last.ChangeToken != token;
@@ -119,5 +109,25 @@ public sealed class EditorRecords(
         }
 
         return ApiJson.Result(new { items = ids.Select(Item).ToArray() });
+    }
+
+    // Repeated IDs may carry different proofs. Only the original key scopes count, never ReadingActor's added Read.
+    private async Task<HashSet<int>> ArchivedPositionsAsync(Actor actor, KnownRecord[] items, RestrictionSnapshot visible, CancellationToken ct)
+    {
+        var contribute = actor.Can(Permission.ContributeChanges);
+        var proofs = !contribute && items.Any(i => i.ReadProof is not null)
+            ? await RecordReadProof.ForAsync(db, dataProtection, actor, ct) : null;
+        var eligible = Enumerable.Range(0, items.Length)
+            .Where(i => !visible.IsWithheld(items[i].Id) && (contribute || proofs?.Matches(items[i]) == true)).ToArray();
+        if (eligible.Length == 0)
+        {
+            return [];
+        }
+
+        var ids = eligible.Select(i => items[i].Id).ToArray();
+        var archived = await db.Set<RecordEntity>().AsNoTracking()
+            .Where(r => ids.Contains(r.Id) && r.State == RecordStates.Archived)
+            .Select(r => r.Id).ToHashSetAsync(ct);
+        return [.. eligible.Where(i => archived.Contains(items[i].Id))];
     }
 }

@@ -9,6 +9,7 @@ using Metashare.Server.Features.Access;
 using Metashare.Server.Features.ApiAllowance;
 using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
+using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Members;
 using Metashare.Server.Features.Profiles;
 using Metashare.Server.Features.Settings;
@@ -31,6 +32,7 @@ public sealed class CapabilitiesService(
     CatalogQueries queries,
     UnpublishedImageUsage images,
     MemberWriteGate writeGate,
+    ObjectStorageConfiguration storage,
     DailyApiAllowance allowance)
 {
     public const string ContractVersion = "1.0.0-draft.2";
@@ -111,6 +113,8 @@ public sealed class CapabilitiesService(
             ["contractVersion"] = ContractVersion,
             ["shareId"] = identity.Share,
             ["memberId"] = identity.Member,
+            ["recordReadProof"] = effective.HasFlag(ApiKeyScope.Read),
+            ["studioLogoArtwork"] = effective.HasFlag(ApiKeyScope.Read) && artwork && storage.IsConfigured,
             ["name"] = snapshot.Get(ShareSettings.ShareName) ?? "Metashare",
             ["authentication"] = "bearer",
             ["member"] = new JsonObject { ["username"] = actor.Username, ["role"] = actor.Role.ToWire() },

@@ -122,7 +122,8 @@ public sealed class ContributionApiModule : IFeatureModule
             await resolver.ResolveAsync(current.Require(), await EditorInputs.ReadAsync<ResolveInput>(http), http.RequestAborted))
             .WithMetadata(ContributionOperation.Any("resolveRecords", any), new ExemptFromWriteChecksAttribute());
         reads.MapPost("/records/batch", async (HttpContext http, RequestActor current, EditorRecords records) =>
-            await records.BatchAsync(current.Require(), await EditorInputs.ReadAsync<string>(http), http.RequestAborted))
+            await records.BatchAsync(current.Require(), await EditorInputs.ReadAsync<string>(http),
+                http.Request.Headers.GetCommaSeparatedValues("Prefer").Contains("include-read-proof", StringComparer.OrdinalIgnoreCase), http.RequestAborted))
             .WithMetadata(ContributionOperation.Any("batchRecords", any), new ExemptFromWriteChecksAttribute());
         reads.MapPost("/records/changes", async (HttpContext http, RequestActor current, EditorRecords records) =>
             await records.ChangesAsync(current.Require(), await EditorInputs.ReadAsync<KnownRecord>(http), http.RequestAborted))
