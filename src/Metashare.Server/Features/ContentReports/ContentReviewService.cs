@@ -146,15 +146,31 @@ public sealed class ContentReviewService(
 
     private const int LockNamespace = 2101;
 
-    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
+    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null)
     {
         RequireArea(actor, profiles);
         var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported items");
         var kinds = profiles ? new[] { ContentSubjectKinds.Profile } : [ContentSubjectKinds.Record, ContentSubjectKinds.Field, ContentSubjectKinds.Image];
         // Every open report counts: the subjects are grouped, counted, ordered, and paged in PostgreSQL. The reports of one
         // subject share its record, field, and image; a profile subject names its member in the key.
-        var subjects = db.Set<ContentReportEntity>().AsNoTracking()
-            .Where(r => r.Status == ContentReportStatuses.Open && kinds.Contains(r.SubjectKind))
+        var reports = db.Set<ContentReportEntity>().AsNoTracking()
+            .Where(r => r.Status == ContentReportStatuses.Open && kinds.Contains(r.SubjectKind));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            if (profiles)
+            {
+                var username = AccountRules.NormalizeUsername(q.Trim());
+                reports = reports.Where(r => db.Set<MemberEntity>().Any(m =>
+                    m.Id == r.MemberId && m.Status != MemberStatus.Deleted && m.UsernameNormalized.Contains(username)));
+            }
+            else
+            {
+                var key = NameNormalizer.Normalize(q);
+                reports = reports.Where(r => db.Set<RecordEntity>().Any(record =>
+                    record.Id == r.RecordId && record.SortKey.Contains(key)));
+            }
+        }
+        var subjects = reports
             .GroupBy(r => new { r.SubjectKey, r.SubjectKind })
             .Select(g => new
             {

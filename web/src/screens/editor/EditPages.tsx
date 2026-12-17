@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { FileQuestion, Lock } from 'lucide-react';
@@ -83,9 +84,8 @@ export function EditRecordPage() {
 
   const heading = (
     <div className="page-heading">
-      <h1>Edit {title}</h1>
+      <PageTitle help="Only you can see your draft until you submit it.">{`Edit ${title}`}</PageTitle>
       <p>
-        Only you can see the draft until you submit it.{' '}
         <Link to={recordPath(published.type, published.id)}>Back to the {singular}</Link>
       </p>
     </div>
@@ -269,10 +269,9 @@ export function DraftEditorPage() {
   return (
     <div className="page">
       <div className="page-heading">
-        <h1>{isNew ? `Add a ${singular}` : `Edit ${itemTitle(main) || singular}`}</h1>
+        <PageTitle>{isNew ? `Add a ${singular}` : `Edit ${itemTitle(main) || singular}`}</PageTitle>
         <p>
-          Only you can see this draft until you submit it. It is kept until{' '}
-          {formatDateTime(data.expiresAt)} unless you change it.
+          This private draft is kept until {formatDateTime(data.expiresAt)} unless you change it.
         </p>
       </div>
       <DraftEditor

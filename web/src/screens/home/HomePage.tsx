@@ -1,3 +1,5 @@
+import { PageTitle } from '../../app/shell/PageTitle';
+import { SearchBox } from '../../app/shell/SearchBox';
 import { Link } from 'react-router';
 import {
   FilePen,
@@ -46,8 +48,8 @@ const CATALOG_TOTALS: readonly (keyof HomeTotals)[] = [
 ];
 
 /**
- * The community dashboard (vision: dashboards). Order: the Identify shortcut beside the heading
- * (global search is in the header), requested corrections with their deadlines, other personal
+ * The community dashboard (vision: dashboards). Order: catalog search and the Identify shortcut,
+ * requested corrections with their deadlines, other personal
  * tasks, the optional getting-started checklist, the latest announcement, then either the
  * empty-share welcome or the ways to help improve the catalog with recently added videos and
  * recently updated records, and the compact community totals last.
@@ -95,8 +97,9 @@ export function HomePage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>{shareName}</h1>
+      <PageTitle>Home</PageTitle>
+      <div className="home-actions">
+        <SearchBox />
         <ButtonLink to="/identify" icon={<ScanSearch />}>
           Identify a video
         </ButtonLink>

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { ScrollText } from 'lucide-react';
@@ -148,16 +149,19 @@ export function AuditLogPage() {
 
   return (
     <div className="page audit-page">
-      <div className="page-heading">
-        <h1>Audit log</h1>
-        <p>
-          Security events and administrative changes. Entries cannot be edited or deleted
-          {audit.data
-            ? ` and are kept for ${audit.data.retentionDays.toLocaleString('en')} days`
-            : ''}
-          .
-        </p>
-      </div>
+      <PageTitle
+        help={
+          <>
+            Security events and administrative changes. Entries cannot be edited or deleted
+            {audit.data
+              ? ` and are kept for ${audit.data.retentionDays.toLocaleString('en')} days`
+              : ''}
+            .
+          </>
+        }
+      >
+        Audit log
+      </PageTitle>
 
       <form className="audit-filters" noValidate onSubmit={apply} aria-label="Filter the audit log">
         <Select

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
-import { headerSearch, proposeVideo } from "../../support/catalog";
+import { catalogSearch, proposeVideo } from "../../support/catalog";
 import { bell, requestChanges } from "../../support/review";
 import { signIn } from "../../support/share";
 
@@ -206,7 +206,7 @@ test("M5-06 on a phone a Contributor signs in, searches, reads details and notif
   expect((await homeSections(contributor))[0]).toBe("Changes requested");
   await checkScreen(contributor, "home");
 
-  await headerSearch(contributor, "coastal");
+  await catalogSearch(contributor, "coastal");
   const results = contributor.getByRole("table", { name: "Videos" });
   await expect(results.getByRole("link", { name: PUBLISHED })).toBeVisible();
   await checkScreen(contributor, "search");

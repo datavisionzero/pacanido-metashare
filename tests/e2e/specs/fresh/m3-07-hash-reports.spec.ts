@@ -201,10 +201,15 @@ test("M3-07 two reports on one match become one decision, and dismissal keeps th
 
   // The reviewer sees one item with both explanations and decides once.
   const page = await share.page(browser, "admin");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await page
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Hash reports" })
     .click();
+  const search = page.getByRole("searchbox", {name: /Search reported matches/});
+  await search.fill("absent title");
+  await expect(page.getByText("No matching reports")).toBeVisible();
+  await search.fill("lanterns");
   const row = page.getByRole("row", { name: /Copper Lanterns/ });
   await expect(row).toContainText("2 reports");
   await row.getByRole("link", { name: "Copper Lanterns" }).click();

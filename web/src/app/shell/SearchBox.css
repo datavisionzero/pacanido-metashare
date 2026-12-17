@@ -58,3 +58,32 @@
     display: none;
   }
 }
+
+.catalog-dialog {
+  margin-top: min(12vh, 96px);
+}
+.catalog-dialog .search-suggestions,
+.catalog-dialog .search-box-hint {
+  position: static;
+  margin-top: var(--space-2);
+  box-shadow: none;
+}
+.catalog-dialog .search-suggestions {
+  max-height: 55vh;
+}
+.home-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+@media (max-width: 620px) {
+  .home-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .home-actions .search-box {
+    max-width: none;
+    flex: none;
+  }
+}

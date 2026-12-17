@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { restrictionRefusal } from '../reports/reportLabels';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -128,11 +129,7 @@ function History({ data }: { data: HistoryView }) {
       )}
       <div className="page-heading">
         <p className="text-meta">{typeLabel(data.type)}</p>
-        <h1>History of {published ? `“${title}”` : data.recordId}</h1>
-        <p>
-          Each published change is a revision. Details of a revision are kept for 30 days unless it
-          is the current one; after that only who made the change and when remain.
-        </p>
+        <PageTitle help="Revision details are kept for 30 days or while the revision is current. After that, only who made the change and when remain.">{`History of ${published ? `“${title}”` : data.recordId}`}</PageTitle>
       </div>
 
       {data.mergedInto && (

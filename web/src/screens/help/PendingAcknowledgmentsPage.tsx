@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { CircleCheck } from 'lucide-react';
 import { useAccess, useDocumentTitle } from '../../app/useSession';
 import { ButtonLink, EmptyState } from '../../components';
@@ -9,8 +10,8 @@ export function PendingAcknowledgmentsPage() {
   const access = useAccess();
   return (
     <div className="page page-narrow">
+      <PageTitle>Documents to acknowledge</PageTitle>
       <div className="page-heading">
-        <h1>Documents to acknowledge</h1>
         <p>Read each updated document and acknowledge it. Your changes are paused until then.</p>
       </div>
       <AcknowledgmentFlow

@@ -1,3 +1,5 @@
+import { PageTitle } from '../../app/shell/PageTitle';
+import { BrowseAdd } from './BrowseAdd';
 import {
   useEffect,
   useEffectEvent,
@@ -129,7 +131,15 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   const [params, setParams] = useSearchParams();
   const preferences = useListPreferences();
   const savePreferences = useSaveListPreferences();
-  const q = params.get('q')?.trim() ?? '';
+  const raw = params.get('q')?.trim() ?? '';
+  const q = looksLikeOshash(raw) ? '' : raw;
+  const [value, setValue] = useState(q);
+  const [synced, setSynced] = useState(q);
+  if (synced !== q) {
+    setSynced(q);
+    setValue(q);
+  }
+
   const page = readPage(params.get('page'));
   const savedId = params.get('saved');
   const filters = readFilters(params);
@@ -197,6 +207,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     ...(sort !== defaultSort ? { sort } : {}),
   };
 
+  const canAdd = hasRole(member.role, 'contributor');
   const results: ResultsProps = {
     collection,
     query: {
@@ -209,7 +220,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     from,
     view,
     returning,
-    canAdd: hasRole(member.role, 'contributor'),
+    canAdd,
     filtered: hasFilters(filters),
     onCount: setCount,
     onClearSearch: () => update({ q: null, page: null }),
@@ -233,13 +244,20 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     count === null
       ? ''
       : `${count.toLocaleString('en')} ${count === 1 ? collection.singular : collection.label.toLowerCase()}`;
+  // A tab or Add can be clicked before the search debounce updates the URL.
+  const currentTerm = looksLikeOshash(value) ? '' : value.trim();
   const builtInViews = viewsOf(collection.id, share.artworkEnabled);
   const filterCount = Object.keys(filters).filter((key) => !key.endsWith('Mode')).length;
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Browse</h1>
+      <PageTitle
+        help="Switch tabs to see the same search across record types. Press / to focus this search, or Ctrl+K (⌘K on Mac) to search the catalog from any page."
+        action={canAdd && <BrowseAdd collection={collection} query={currentTerm} />}
+      >
+        Browse
+      </PageTitle>
+      <CollectionTabs current={collection} count={countLabel} q={q} currentTerm={currentTerm}>
         <div className="browse-controls">
           <Menu
             label="Built-in views"
@@ -264,14 +282,13 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
             savedId={savedId}
           />
         </div>
-      </div>
-
-      <CollectionTabs current={collection} count={countLabel} q={q} />
-
+      </CollectionTabs>
       <div className="browse-toolbar">
         <ListSearch
           label={`Search ${collection.label.toLowerCase()}`}
           query={q}
+          value={value}
+          setValue={setValue}
           onSearch={(text) => update({ q: text || null, page: null })}
         />
         <div className="browse-controls">
@@ -558,13 +575,17 @@ function ResultsState<T>({
  * type match, so one search covers every type.
  */
 function CollectionTabs({
+  children,
   current,
   count,
   q,
+  currentTerm,
 }: {
+  children: ReactNode;
   current: CollectionInfo;
   count: string;
   q: string;
+  currentTerm: string;
 }) {
   const inMore = MORE_COLLECTIONS.some((collection) => collection.id === current.id);
   const suggestions = useSuggestions(q);
@@ -573,7 +594,7 @@ function CollectionTabs({
   );
   const matches = (id: CatalogCollection) =>
     q && suggestions.data ? (totals.get(id) ?? 0) : undefined;
-  const pathOf = (id: CatalogCollection) => browsePath(id, q ? { q } : {});
+  const pathOf = (id: CatalogCollection) => browsePath(id, currentTerm ? { q: currentTerm } : {});
   const moreMatches = MORE_COLLECTIONS.reduce(
     (sum, collection) => sum + (matches(collection.id) ?? 0),
     0,
@@ -624,6 +645,7 @@ function CollectionTabs({
           {count}
         </p>
       )}
+      {children}
     </div>
   );
 }
@@ -642,7 +664,8 @@ function TabCount({ value }: { value: number | undefined }) {
 
 interface ListSearchProps {
   label: string;
-  /** The search in the address, which changes when the member clears it or uses the header search. */
+  value: string;
+  setValue: (text: string) => void;
   query: string;
   onSearch: (text: string) => void;
 }
@@ -652,23 +675,17 @@ interface ListSearchProps {
  * can be shared and restored, except for values that look like an OSHash, which belong in
  * Identify a video and never enter a URL.
  */
-function ListSearch({ label, query, onSearch }: ListSearchProps) {
+function ListSearch({ label, query, value, setValue, onSearch }: ListSearchProps) {
   const id = useId();
-  const [value, setValue] = useState(query);
-  const [syncedQuery, setSyncedQuery] = useState(query);
-  if (syncedQuery !== query) {
-    setSyncedQuery(query);
-    setValue(query);
-  }
   const hashLike = looksLikeOshash(value);
   const search = useEffectEvent((text: string) => onSearch(text));
 
   useEffect(() => {
     const text = value.trim();
-    if (text === syncedQuery || looksLikeOshash(text)) return;
+    if (text === query || looksLikeOshash(text)) return;
     const timer = window.setTimeout(() => search(text), 350);
     return () => window.clearTimeout(timer);
-  }, [value, syncedQuery]);
+  }, [value, query]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -688,7 +705,7 @@ function ListSearch({ label, query, onSearch }: ListSearchProps) {
           type="search"
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          placeholder={`${label}…`}
+          placeholder="Search catalog…"
           autoComplete="off"
           enterKeyHint="search"
           aria-describedby={hashLike ? `${id}-hash` : undefined}

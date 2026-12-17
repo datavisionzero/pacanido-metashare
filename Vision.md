@@ -195,7 +195,11 @@ These priorities guide layout and testing. Screen size never changes a member's 
 
 ### Navigation
 
-**Everyday navigation.** The header contains global search, the notification bell, and the member's account menu. The main navigation starts with **Home**, **Browse**, and **Identify a video**. Contributors also see **My contributions** and a clearly labeled **Add** action. Group **Review** and **Administration** separately for eligible members. Keep **API access** in the account menu and link it from the connection guide. Provide a persistent **Help & community rules** link. Show only destinations the member can access.
+**Everyday navigation.** The main menu starts with **Home**, **Browse**, and **Identify a video**. Contributors also see **My contributions**. For eligible members, **Review** and **Administration** each replace the main menu in the same space. **Main menu** takes members back without changing the open page. Keep **API access** in the account menu and link it from the connection guide. Provide a persistent **Help & community rules** link. Show only destinations the member can access.
+
+**Page headings and search.** The header carries the page title, optional help, the notification bell, and the account menu. Keep content titles with the records, profiles, or announcements they identify. Home offers catalog search. Elsewhere, show the search for the current task. In Browse, keep the query across record types. Ctrl+K or ⌘K opens catalog search on demand.
+
+**Adding records.** For Contributors and above, offer **Add** on Home and My contributions. In Browse, name the primary action after the selected type, such as **Add video**. The adjacent menu offers other types and reactivation. Carry ordinary search text into the check for an existing record of the selected type.
 
 | Section | Contents | Access |
 | --- | --- | --- |

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, FileQuestion } from 'lucide-react';
@@ -93,8 +94,8 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
         <ArrowLeft aria-hidden="true" />
         Back to hash reports
       </Link>
+      <PageTitle>Reported match</PageTitle>
       <div className="page-heading">
-        <h1>Reported match</h1>
         <p>
           {openSummary(data.openReports, data.openClaims)} on a version of{' '}
           <strong>{data.video.title}</strong>

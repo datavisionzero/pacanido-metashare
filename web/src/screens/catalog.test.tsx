@@ -366,16 +366,15 @@ describe('browse', () => {
     expect(within(tabs).getByRole('button', { name: 'More record types' })).toHaveTextContent('2');
   });
 
-  it('opens Browse → Videos with the header search text', async () => {
+  it('opens Browse → Videos with the Home search text', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
       'GET /api/web/home': json(200, emptyHome()),
       'GET /api/web/catalog/videos': json(200, videoPage([VIDEO])),
     });
     renderApp('/');
-    const header = await screen.findByRole('banner');
     await userEvent.type(
-      within(header).getByRole('combobox', { name: 'Search the catalog' }),
+      await screen.findByRole('combobox', { name: 'Search the catalog' }),
       'harbor{Enter}',
     );
     await waitFor(() => expect(testLocation().pathname).toBe('/browse/videos'));

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, CircleCheck, FileQuestion, Send, Upload } from 'lucide-react';
@@ -112,9 +113,7 @@ export function PreviewPage() {
     if (isApiError(preview.error) && preview.error.code === 'draft_conflict') {
       return (
         <div className="page page-narrow">
-          <div className="page-heading">
-            <h1>Preview changes</h1>
-          </div>
+          <PageTitle>Preview changes</PageTitle>
           <Notice
             tone="warning"
             title="This draft changed in another tab or on another device"
@@ -292,10 +291,9 @@ export function PreviewPage() {
         <ArrowLeft aria-hidden="true" />
         Back to the editor
       </Link>
-      <div className="page-heading">
-        <h1>Preview changes</h1>
-        <p>Check every affected record before you confirm. They are decided together.</p>
-      </div>
+      <PageTitle help="Check every affected record before you confirm. They are decided together.">
+        Preview changes
+      </PageTitle>
 
       <PreviewBody
         preview={data}

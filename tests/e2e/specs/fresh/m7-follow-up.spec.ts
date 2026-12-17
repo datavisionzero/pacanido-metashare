@@ -327,13 +327,15 @@ test("M7-06 the navigation and dashboard icons are captured at 16 px for review"
   await admin.goto("/admin");
   const nav = admin.getByRole("navigation", { name: "Main" });
   for (const label of [
-    "Browse",
     "Overview",
     "Community documents",
     "Metadata Profile",
     "Catalog requirements",
+    "Browse",
     "Submissions",
   ]) {
+    if(label==="Browse") await nav.getByRole("button",{name:"Main menu"}).click();
+    if(label==="Submissions") await nav.getByRole("button",{name:"Review"}).click();
     const icon = nav
       .getByRole("link", { name: label, exact: true })
       .locator("svg")
@@ -343,6 +345,8 @@ test("M7-06 the navigation and dashboard icons are captured at 16 px for review"
     expect(Math.round(box!.width), label).toBeLessThanOrEqual(20);
   }
   mkdirSync(screens, { recursive: true });
+  await nav.getByRole("button",{name:"Main menu"}).click();
+  await nav.getByRole("button",{name:"Administration"}).click();
   await nav.screenshot({
     path: path.join(screens, "m7-06-navigation-icons.png"),
   });

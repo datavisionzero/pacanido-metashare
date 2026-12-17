@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, ArrowLeftRight, Combine } from 'lucide-react';
@@ -187,8 +188,8 @@ function Merge({ first, duplicateId }: { first: RecordView; duplicateId: string 
         <ArrowLeft aria-hidden="true" />
         Back to {firstTitle}
       </Link>
+      <PageTitle>Merge duplicates</PageTitle>
       <div className="page-heading">
-        <h1>Merge duplicates</h1>
         <p>
           Two published {typeLabel(type).toLowerCase()} records describe the same thing. One keeps
           its ID; the other’s ID resolves to it. This takes effect at once.

@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Role } from '../api';
@@ -64,8 +65,8 @@ describe('app shell', () => {
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).queryByRole('link', { name: 'My contributions' })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole('heading', { name: 'Administration' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: 'Administration' })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Help & community rules' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Add' })).not.toBeInTheDocument();
   });
@@ -80,8 +81,10 @@ describe('app shell', () => {
   it('shows an Administrator both groups', async () => {
     renderShell('administrator');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('heading', { name: 'Review' })).toBeInTheDocument();
-    expect(within(nav).getByRole('heading', { name: 'Administration' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: 'Review' })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: 'Administration' })).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole('button', { name: 'Administration' }));
+    expect(within(nav).queryByRole('link', { name: 'Browse' })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Invitations' })).toBeInTheDocument();
   });
 
@@ -106,7 +109,8 @@ describe('app shell', () => {
     const header = await screen.findByRole('banner');
     expect(within(header).getByRole('link', { name: 'Notifications' })).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: 'Account menu' })).toBeInTheDocument();
-    expect(within(header).getByRole('search')).toBeInTheDocument();
+    expect(within(header).queryByRole('search')).not.toBeInTheDocument();
+    expect(screen.getByRole('search')).toBeVisible();
     expect(screen.getAllByText('Test Share').length).toBeGreaterThan(0);
   });
 });

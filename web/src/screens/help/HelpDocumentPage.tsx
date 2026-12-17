@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
 import { useAccess, useDocumentTitle } from '../../app/useSession';
@@ -23,9 +24,7 @@ export function HelpDocumentPage() {
       </Link>
       {pending.length > 0 ? (
         <>
-          <div className="page-heading">
-            <h1>{DOCUMENT_TITLES[kind]}</h1>
-          </div>
+          <PageTitle>{DOCUMENT_TITLES[kind]}</PageTitle>
           <AcknowledgmentFlow pending={pending} />
         </>
       ) : (

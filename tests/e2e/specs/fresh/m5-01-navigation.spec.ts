@@ -203,7 +203,7 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
   expect(await navigationLinks(reader)).toEqual([...MAIN, HELP]);
   const readerHeader = reader.getByRole("banner");
   await expect(
-    readerHeader.getByRole("combobox", { name: "Search the catalog" }),
+    reader.getByRole("combobox", { name: "Search the catalog" }),
   ).toBeVisible();
   await expect(
     readerHeader.getByRole("link", { name: /^Notifications/ }),
@@ -282,16 +282,17 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
 
   const reviewer = await reviewerPage(browser);
   const reviewerLinks = await navigationLinks(reviewer);
-  expect(reviewerLinks).toEqual([...MAIN, "My contributions", ...REVIEW, HELP]);
+  expect(reviewerLinks).toEqual([...MAIN, "My contributions", HELP]);
+  const reviewerNav = reviewer.getByRole("navigation", { name: "Main" });
+  await reviewerNav.getByRole("button", { name: "Review" }).click();
+  expect(await reviewerNav.getByRole("link").allInnerTexts()).toEqual([...REVIEW, HELP]);
   await expect(
     reviewer
       .getByRole("navigation", { name: "Main" })
       .getByRole("heading", { name: "Review" }),
   ).toBeVisible();
-  await expect(
-    reviewer
-      .getByRole("navigation", { name: "Main" })
-      .getByRole("heading", { name: "Administration" }),
+  await reviewerNav.getByRole("button", { name: "Main menu" }).click();
+  await expect(reviewerNav.getByRole("button", { name: "Administration" }),
   ).toHaveCount(0);
   await expect(
     reviewer.getByRole("link", { name: "Add the first video" }),
@@ -309,12 +310,14 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
   await screenshot(reviewer, "reviewer-empty");
 
   const admin = await share.page(browser, "admin");
-  const adminLinks = await navigationLinks(admin);
-  expect(adminLinks.slice(0, 4 + REVIEW.length)).toEqual([
-    ...MAIN,
-    "My contributions",
-    ...REVIEW,
-  ]);
+  expect(await navigationLinks(admin)).toEqual([...MAIN, "My contributions", HELP]);
+  const adminNav = admin.getByRole("navigation", { name: "Main" });
+  await adminNav.getByRole("button", { name: "Review" }).click();
+  expect(await adminNav.getByRole("link").allInnerTexts()).toEqual([...REVIEW, HELP]);
+  await adminNav.getByRole("button", { name: "Main menu" }).click();
+  await adminNav.getByRole("button", { name: "Administration" }).click();
+  const adminLinks = await adminNav.getByRole("link").allInnerTexts();
+
   expect(adminLinks).toContain("Members");
   expect(adminLinks).toContain("Share settings");
   expect(adminLinks.at(-1)).toBe(HELP);
@@ -338,7 +341,7 @@ test("M5-01 each role sees its own navigation and a useful first action on the e
   ).toBeVisible();
   await signIn(admin, share.member("admin"));
   await expect(
-    admin.getByRole("heading", { name: share.name, level: 1 }),
+    admin.getByRole("heading", { name: "Home", level: 1 }),
   ).toBeVisible();
   expect(new URL(admin.url()).pathname).toBe("/");
 

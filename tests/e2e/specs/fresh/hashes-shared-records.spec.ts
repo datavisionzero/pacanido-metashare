@@ -26,9 +26,8 @@ test.afterAll(async () => {
   for (const context of [admin, contributor]) await context?.dispose();
 });
 
-function headerField(page: Page) {
+function catalogField(page: Page) {
   return page
-    .getByRole("banner")
     .getByRole("combobox", { name: "Search the catalog" });
 }
 
@@ -87,6 +86,7 @@ test("A claim of another video's OSHash names the holder, reaches review, and th
 
   // The reviewer sees one queue entry with the report and the claim and dismisses both.
   const reviewer = await share.page(browser, "admin");
+  await reviewer.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await reviewer
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Hash reports" })
@@ -172,8 +172,8 @@ test("An OSHash in the search field goes to Identify in memory and finds its vid
   const requests: string[] = [];
   reader.on("request", (request) => requests.push(request.url()));
   await reader.goto("/");
-  await headerField(reader).fill(hash);
-  await headerField(reader).press("Enter");
+  await catalogField(reader).fill(hash);
+  await catalogField(reader).press("Enter");
   const hint = reader.getByText("That looks like an OSHash.");
   await expect(hint).toBeVisible();
   await hint.getByRole("link", { name: "Identify a video" }).click();
@@ -186,7 +186,8 @@ test("An OSHash in the search field goes to Identify in memory and finds its vid
   expect(reader.url()).not.toContain(hash);
   expect(requests.filter((url) => url.includes(hash))).toEqual([]);
   // The search field gave the hash away and the browser history holds no copy of it.
-  await expect(headerField(reader)).toHaveValue("");
+  await reader.keyboard.press("Control+k");
+  await expect(catalogField(reader)).toHaveValue("");
   const state = await reader.evaluate(() => JSON.stringify(history.state));
   expect(state).not.toContain(hash);
 });

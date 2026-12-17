@@ -73,6 +73,7 @@ export interface ReportedSubjectList {
 
 /** A page of a moderation queue, one-based. */
 export interface QueuePage {
+  q?: string;
   page?: number;
   pageSize?: number;
 }

@@ -1,3 +1,5 @@
+import { ReportSearch } from '../reports/ReportSearch';
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Flag, IdCard } from 'lucide-react';
@@ -55,19 +57,17 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
   useDocumentTitle(text.title);
   const [params, setParams] = useSearchParams();
   const tab: TabId = params.get('tab') === 'decisions' ? 'decisions' : 'open';
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   // The server pages every reported subject, so none hides behind a fixed cap.
-  const queue = useReportedSubjects(area, { page, pageSize });
+  const queue = useReportedSubjects(area, { page, pageSize, q: query });
   const items = queue.data?.items ?? [];
   const total = queue.data?.total ?? items.length;
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>{text.title}</h1>
-        <p>{text.intro}</p>
-      </div>
+      <PageTitle help={text.intro}>{text.title}</PageTitle>
       <Tabs
         label={text.title}
         idPrefix="content-reports"
@@ -78,6 +78,20 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
           { id: 'decisions', label: 'Decisions' },
         ]}
       />
+      {tab === 'open' && (
+        <ReportSearch
+          label={
+            area === 'catalog'
+              ? 'Search reported records by title or name'
+              : 'Search reported profiles by username'
+          }
+          query={query}
+          onChange={(text) => {
+            setPage(1);
+            setQuery(text);
+          }}
+        />
+      )}
       <TabPanel idPrefix="content-reports" id={tab}>
         {tab === 'open' ? (
           queue.isPending ? (
@@ -93,10 +107,10 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
             <EmptyState
               compact
               icon={area === 'catalog' ? <Flag /> : <IdCard />}
-              title="No open reports"
+              title={query ? 'No matching reports' : 'No open reports'}
               headingLevel={2}
             >
-              <p>{text.empty}</p>
+              {!query && <p>{text.empty}</p>}
             </EmptyState>
           ) : (
             <>
@@ -177,10 +191,16 @@ function SubjectTable({
 
 function DecisionsPanel({ area }: { area: ContentReviewArea }) {
   const [params, setParams] = useSearchParams();
+  const [query, setQuery] = useState('');
   const activeOnly = params.get('active') === 'true';
   const decisions = useContentDecisions(area, { activeOnly });
   return (
     <div className="stack">
+      <ReportSearch
+        label="Search decisions by reason, username or record ID"
+        query={query}
+        onChange={setQuery}
+      />
       <Checkbox
         label="Only restrictions in force"
         checked={activeOnly}
@@ -203,7 +223,11 @@ function DecisionsPanel({ area }: { area: ContentReviewArea }) {
       ) : (
         <DecisionHistory
           area={area}
-          decisions={decisions.data.items}
+          decisions={decisions.data.items.filter((item) =>
+            [item.username, item.reason, item.recordId].some((field) =>
+              field?.toLowerCase().includes(query.toLowerCase()),
+            ),
+          )}
           highlight={params.get('decision')}
           headingLevel={2}
         />

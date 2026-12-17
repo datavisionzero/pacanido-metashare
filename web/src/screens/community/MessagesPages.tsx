@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Lock, Mail, Plus } from 'lucide-react';
@@ -71,10 +72,9 @@ export function MessagesPage() {
   const items = conversations.data?.items ?? [];
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Messages</h1>
-        <p>Private messages between you and the Administrators. Nobody else can read them.</p>
-      </div>
+      <PageTitle help="Private messages between you and the Administrators. Nobody else can read them.">
+        Messages
+      </PageTitle>
       {conversations.isPending ? (
         <LoadingState label="Loading your messages" rows={2} />
       ) : conversations.isError ? (
@@ -106,18 +106,19 @@ export function AdminMessagesPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Member messages</h1>
-        {!composing && (
-          <Button variant="primary" icon={<Plus />} onClick={() => setComposing(true)}>
-            New message
-          </Button>
-        )}
-        <p>
-          Private conversations with single members. Every Administrator can read and answer them;
-          Moderators and other members cannot.
-        </p>
-      </div>
+      <PageTitle help="Private conversations with single members. Every Administrator can read and answer them; Moderators and other members cannot.">
+        Member messages
+      </PageTitle>
+      {!composing && (
+        <Button
+          className="compose-button"
+          variant="primary"
+          icon={<Plus />}
+          onClick={() => setComposing(true)}
+        >
+          New message
+        </Button>
+      )}
       {composing && (
         <StartConversationForm
           initialUsername={to}
@@ -281,7 +282,7 @@ export function ConversationPage({ admin }: { admin: boolean }) {
         {backLabel}
       </Link>
       <div className="page-heading">
-        <h1>{data.subject}</h1>
+        <PageTitle>{data.subject}</PageTitle>
         <p>
           <Lock aria-hidden="true" className="community-inline-icon" />
           {admin ? (

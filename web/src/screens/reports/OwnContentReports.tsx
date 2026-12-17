@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { ReportSearch } from '../reports/ReportSearch';
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Flag } from 'lucide-react';
 import {
@@ -44,6 +47,17 @@ function SubjectName({ report }: { report: OwnContentReport }) {
 export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const reports = useOwnContentReports();
   const items = reports.data?.items ?? [];
+  const [query, setQuery] = useState('');
+  const matching = items.filter((report) =>
+    [
+      report.recordTitle,
+      report.username,
+      report.field,
+      report.explanation,
+      report.decisionReason,
+      REPORT_STATUS[report.status].label,
+    ].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
+  );
   const Heading = `h${headingLevel + 1}` as 'h3' | 'h4';
 
   if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
@@ -68,35 +82,42 @@ export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 
     );
   }
   return (
-    <ul className="own-content-report-list" aria-label="Your content reports">
-      {items.map((report) => {
-        const status = REPORT_STATUS[report.status];
-        return (
-          <li key={report.id} className="own-content-report">
-            <div className="own-content-report-head">
-              <Heading>
-                <Link to={ownContentReportPath(report.id)}>
-                  <SubjectName report={report} />
-                </Link>
-              </Heading>
-              <Badge tone={status.tone}>{status.label}</Badge>
-            </div>
-            <p className="content-text">{report.explanation}</p>
-            {report.decisionReason && (
-              <p className="text-secondary content-text">
-                Reviewer’s reason: {report.decisionReason}
-              </p>
-            )}
-            <p className="text-meta">
-              {KIND_LABELS[report.kind]} ·{' '}
-              {report.resolvedAt
-                ? `Decided ${formatDateTime(report.resolvedAt)}`
-                : `Reported ${formatDateTime(report.updatedAt)}`}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="stack">
+      <ReportSearch label="Search your content reports" query={query} onChange={setQuery} />
+      {matching.length === 0 ? (
+        <p role="status">No matching reports</p>
+      ) : (
+        <ul className="own-content-report-list" aria-label="Your content reports">
+          {matching.map((report) => {
+            const status = REPORT_STATUS[report.status];
+            return (
+              <li key={report.id} className="own-content-report">
+                <div className="own-content-report-head">
+                  <Heading>
+                    <Link to={ownContentReportPath(report.id)}>
+                      <SubjectName report={report} />
+                    </Link>
+                  </Heading>
+                  <Badge tone={status.tone}>{status.label}</Badge>
+                </div>
+                <p className="content-text">{report.explanation}</p>
+                {report.decisionReason && (
+                  <p className="text-secondary content-text">
+                    Reviewer’s reason: {report.decisionReason}
+                  </p>
+                )}
+                <p className="text-meta">
+                  {KIND_LABELS[report.kind]} ·{' '}
+                  {report.resolvedAt
+                    ? `Decided ${formatDateTime(report.resolvedAt)}`
+                    : `Reported ${formatDateTime(report.updatedAt)}`}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -105,13 +126,9 @@ export function OwnContentReportsPage() {
   useDocumentTitle('My reports');
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>My reports</h1>
-        <p>
-          Content you reported and what reviewers decided. A report alone changes nothing that
-          members see.
-        </p>
-      </div>
+      <PageTitle help="Content you reported and what reviewers decided. A report alone changes nothing that members see.">
+        My reports
+      </PageTitle>
       <OwnContentReportList />
     </div>
   );
@@ -158,8 +175,8 @@ export function OwnContentReportPage() {
         <ArrowLeft aria-hidden="true" />
         My reports
       </Link>
+      <PageTitle>Content report</PageTitle>
       <div className="page-heading">
-        <h1>Content report</h1>
         <p>
           <Badge tone={status.tone}>{status.label}</Badge> {status.detail}
         </p>

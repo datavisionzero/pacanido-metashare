@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSuggestions, type NamedSummary, type VideoSummary } from '../../api';
 import { collectionInfo, recordPath } from '../../lib/records';
 
-// Suggestions under the header search box (Vision: simple search first). They come from the shared catalog search,
+// Suggestions under the catalog search box (Vision: simple search first). They come from the shared catalog search,
 // grouped by record type, and are never stored. Typing pauses briefly before asking, and each answer belongs to
 // its own query, so a late answer to older text never replaces the current suggestions.
 

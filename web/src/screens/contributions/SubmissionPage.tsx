@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Copy, FileQuestion, PenLine, Undo2 } from 'lucide-react';
@@ -128,7 +129,7 @@ function SubmissionBody({ data, title }: { data: SubmissionDetail; title: string
         My contributions
       </Link>
       <div className="page-heading">
-        <h1>{title}</h1>
+        <PageTitle>{title}</PageTitle>
         <p>
           <Badge tone={badge.tone}>{badge.label}</Badge> Submitted{' '}
           {formatDateTime(data.submittedAt)}

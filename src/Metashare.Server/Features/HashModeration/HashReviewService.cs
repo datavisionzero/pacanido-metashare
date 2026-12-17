@@ -137,13 +137,20 @@ public sealed class HashReviewService(
     public const string NoOpenReports = "no_open_reports";
     public const string ReportObsolete = "report_obsolete";
 
-    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
+    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null)
     {
         RequireReviewer(actor);
         var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported matches");
         // Every association with open reports counts: grouped, counted, ordered, and paged in PostgreSQL.
-        var groups = db.Set<HashReportEntity>().AsNoTracking()
-            .Where(r => r.Status == HashReportStatuses.Open)
+        var reports = db.Set<HashReportEntity>().AsNoTracking().Where(r => r.Status == HashReportStatuses.Open);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var key = NameNormalizer.Normalize(q);
+            var videosMatching = db.Set<RecordEntity>().Where(v => v.SortKey.Contains(key)).Select(v => v.Id);
+            var matches = db.Set<HashAssociationEntity>().Where(a => videosMatching.Contains(a.VideoId)).Select(a => a.Id);
+            reports = reports.Where(r => matches.Contains(r.AssociationId));
+        }
+        var groups = reports
             .GroupBy(r => r.AssociationId)
             .Select(g => new
             {

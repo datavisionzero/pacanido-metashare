@@ -18,7 +18,7 @@ test.afterAll(async () => {
   await admin?.dispose();
 });
 
-test("header suggestions name the parent of each child category", async ({
+test("catalog suggestions name the parent of each child category", async ({
   browser,
 }) => {
   const created = await propose(admin, [
@@ -52,7 +52,6 @@ test("header suggestions name the parent of each child category", async ({
   const page = await share.page(browser, "reader");
   await page.goto("/");
   await page
-    .getByRole("banner")
     .getByRole("combobox", { name: "Search the catalog" })
     .fill("Live");
   const suggestions = page.getByRole("listbox");

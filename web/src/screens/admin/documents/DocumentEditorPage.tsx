@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useEffect, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router';
 import { ArrowLeft, Eye } from 'lucide-react';
@@ -157,7 +158,7 @@ function DocumentEditor({ document, onReload }: { document: AdminDocument; onRel
         <ArrowLeft aria-hidden="true" /> Community documents
       </Link>
       <div className="page-heading">
-        <h1>{document.title}</h1>
+        <PageTitle>{document.title}</PageTitle>
         <div className="row">
           {document.published ? (
             <Badge tone="success">Published · revision {document.published.revision}</Badge>

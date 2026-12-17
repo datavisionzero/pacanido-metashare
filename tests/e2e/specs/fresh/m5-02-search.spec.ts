@@ -115,9 +115,8 @@ async function arrange(): Promise<Catalog> {
   return catalog;
 }
 
-function headerField(page: Page) {
+function catalogField(page: Page) {
   return page
-    .getByRole("banner")
     .getByRole("combobox", { name: "Search the catalog" });
 }
 
@@ -162,7 +161,7 @@ test("M5-02 search finds aliases, umlaut spellings, accents, and typos, once per
   const reader = await share.page(browser, "reader");
 
   // Suggestions while typing, grouped by type; the keyboard opens one.
-  const field = headerField(reader);
+  const field = catalogField(reader);
   await field.fill("mueller");
   const list = reader.getByRole("listbox", { name: "Suggestions" });
   const people = list.getByRole("group", { name: "People" });
@@ -191,15 +190,17 @@ test("M5-02 search finds aliases, umlaut spellings, accents, and typos, once per
   ).toBeVisible();
 
   // An alternative title finds the video once, under its primary title, and names the alternative.
-  await headerField(reader).fill("morning tide");
-  await headerField(reader).press("Enter");
+  await reader.keyboard.press("Control+k");
+  await catalogField(reader).fill("morning tide");
+  await catalogField(reader).press("Enter");
   await expect(reader).toHaveURL(/\/browse\/videos\?q=morning/);
   await expect(resultTitles(reader)).toHaveText(["Harbor at Dawn"]);
   await expect(reader.getByText("Matches “Morning Tide”")).toBeVisible();
 
   // A minor typo, a primary title that also matches its alternatives, an alias, and an accent.
-  await headerField(reader).fill("Harbr at Dawn");
-  await headerField(reader).press("Enter");
+  await reader.keyboard.press("Control+k");
+  await catalogField(reader).fill("Harbr at Dawn");
+  await catalogField(reader).press("Enter");
   await expect(resultTitles(reader)).toHaveText(["Harbor at Dawn"]);
   await reader.goto("/browse/people?q=Stonebridge");
   await expect(
@@ -224,18 +225,19 @@ test("M5-02 search finds aliases, umlaut spellings, accents, and typos, once per
 
   // A complete OSHash is a lookup: no suggestions, and it never enters the address.
   const hash = unknownOshash();
-  await headerField(reader).fill(hash);
+  await reader.keyboard.press("Control+k");
+  await catalogField(reader).fill(hash);
   await expect(
     reader.getByRole("listbox", { name: "Suggestions" }),
   ).toHaveCount(0);
-  await headerField(reader).press("Enter");
+  await catalogField(reader).press("Enter");
   await expect(reader.getByText("That looks like an OSHash.")).toBeVisible();
   expect(reader.url()).not.toContain(hash);
 
   // Suggestions fit a phone.
   await reader.setViewportSize({ width: 390, height: 844 });
   await reader.goto("/");
-  await headerField(reader).fill("harbor");
+  await catalogField(reader).fill("harbor");
   await expect(
     reader
       .getByRole("listbox", { name: "Suggestions" })

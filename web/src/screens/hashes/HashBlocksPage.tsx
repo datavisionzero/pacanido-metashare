@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Ban, Unlock } from 'lucide-react';
 import { isApiError, useHashBlocks, useLiftHashBlock, type HashBlock } from '../../api';
@@ -81,13 +82,9 @@ export function HashBlocksPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Blocked hashes</h1>
-        <p>
-          A blocked OSHash matches no video, and nobody can assign it while the block is active.
-          Blocks come from decisions on hash reports.
-        </p>
-      </div>
+      <PageTitle help="A blocked OSHash matches no video, and nobody can assign it while the block is active. Blocks come from decisions on hash reports.">
+        Blocked hashes
+      </PageTitle>
       <Checkbox
         label="Show lifted blocks"
         checked={includeLifted}

@@ -45,6 +45,7 @@ export const hashApi = {
       withQuery(paths.reviewMatchReports, {
         page: paging.page && paging.page > 1 ? paging.page : undefined,
         pageSize: paging.pageSize,
+        q: paging.q || undefined,
       }),
       { signal },
     ),

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ExternalLink, KeyRound, Plus } from 'lucide-react';
@@ -162,10 +163,9 @@ export function ApiAccessPage() {
 
   return (
     <div className="page page-narrow api-access-page">
-      <div className="page-heading">
-        <h1>API access</h1>
-        <p>Connect pacanido and other applications with a personal API key.</p>
-      </div>
+      <PageTitle help="Connect pacanido and other applications with a personal API key.">
+        API access
+      </PageTitle>
 
       <ApiUsagePanel />
 

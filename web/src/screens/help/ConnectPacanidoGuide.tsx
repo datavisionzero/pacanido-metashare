@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
 import { useApiKeys } from '../../api';
@@ -18,13 +19,9 @@ export function ConnectPacanidoGuide() {
       <Link to="/help" className="quiet-link help-back">
         <ArrowLeft aria-hidden="true" /> Help &amp; community rules
       </Link>
-      <div className="page-heading">
-        <h1>Connect pacanido</h1>
-        <p>
-          Use this share as a metadata source for a pacanido library. pacanido sends only the OSHash
-          of each file. File names, paths, and videos stay on your computer.
-        </p>
-      </div>
+      <PageTitle help="Use this share as a metadata source for a pacanido library. pacanido sends only the OSHash of each file. File names, paths, and videos stay on your computer.">
+        Connect pacanido
+      </PageTitle>
 
       <section className="section" aria-labelledby="guide-key-heading">
         <h2 id="guide-key-heading">1. Create a key with Read</h2>

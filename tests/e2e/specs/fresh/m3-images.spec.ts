@@ -62,6 +62,7 @@ test("M3-20 with storage the connection verifies, the bucket refuses anonymous r
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Administration" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Storage and artwork" })
@@ -296,6 +297,7 @@ test("M3-15 a new video and its image are reviewed and published together; a rej
   }
 
   // A second new video with its image is rejected: neither the record nor the image is published.
+  await contributor.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My contributions" }).click();
   await startVideo(contributor, REJECTED_TITLE);
   await chooseImages(contributor, [pngFile("relay.png", 1200, 675, 21)]);
   const relayTile = contributor

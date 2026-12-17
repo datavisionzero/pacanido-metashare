@@ -125,6 +125,7 @@ test("M3-15 a reported cover is hidden for members while its byte-identical twin
   // The Moderator finds one item with both reports in Review → Content reports.
   const moderator = await memberPage(share, browser, mona);
   pages.push(moderator);
+  await moderator.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await moderator
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Content reports" })
@@ -132,6 +133,10 @@ test("M3-15 a reported cover is hidden for members while its byte-identical twin
   await expect(
     moderator.getByRole("heading", { name: "Content reports", level: 1 }),
   ).toBeVisible();
+  const search = moderator.getByRole("searchbox", {name: /Search reported records/});
+  await search.fill("missing sample");
+  await expect(moderator.getByText("No matching reports")).toBeVisible();
+  await search.fill("harbor");
   const row = moderator.getByRole("row").filter({ hasText: HARBOR });
   await expect(row).toContainText("2 reports");
   await row.getByRole("link").click();
@@ -415,6 +420,7 @@ test("M3-15 a Moderator is refused on profile reports while an Administrator dec
   ).toBe(403);
 
   const adminPage = await share.page(browser, "admin");
+  await adminPage.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Administration" }).click();
   await adminPage
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Profile reports" })
@@ -422,6 +428,7 @@ test("M3-15 a Moderator is refused on profile reports while an Administrator dec
   await expect(
     adminPage.getByRole("heading", { name: "Profile reports", level: 1 }),
   ).toBeVisible();
+  await adminPage.getByRole("button", { name: "Help about Profile reports" }).click();
   await expect(
     adminPage.getByText(
       /leaves the member’s role and sign-in status unchanged/,
@@ -432,6 +439,10 @@ test("M3-15 a Moderator is refused on profile reports while an Administrator dec
     await checkLayout(adminPage, "profile-report-queue", width);
   }
   await adminPage.setViewportSize({ width: 1360, height: 900 });
+  const profileSearch = adminPage.getByRole("searchbox", {name: /Search reported profiles/});
+  await profileSearch.fill("missing sample");
+  await expect(adminPage.getByText("No matching reports")).toBeVisible();
+  await profileSearch.fill(rita.username);
   await adminPage
     .getByRole("link", { name: `The profile of ${rita.username}` })
     .click();

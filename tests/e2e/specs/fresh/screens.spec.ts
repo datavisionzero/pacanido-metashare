@@ -77,8 +77,8 @@ test("Signed-in screens of an empty share and of a share with records", async ({
   const admin = await share.page(browser, "admin");
   const contributor = await share.page(browser, "contributor");
   const reader = await share.page(browser, "reader");
-  await shoot(admin, "home-empty-admin", share.name, true);
-  await shoot(reader, "home-empty-reader", share.name, true);
+  await shoot(admin, "home-empty-admin", "Home", true);
+  await shoot(reader, "home-empty-reader", "Home", true);
   await reader.goto("/browse/videos");
   await shoot(reader, "browse-empty", "Browse", true);
 
@@ -99,9 +99,9 @@ test("Signed-in screens of an empty share and of a share with records", async ({
   await contributorApi.dispose();
 
   await reader.goto("/");
-  await shoot(reader, "home-reader", share.name, true);
+  await shoot(reader, "home-reader", "Home", true);
   await contributor.goto("/");
-  await shoot(contributor, "home-contributor", share.name, true);
+  await shoot(contributor, "home-contributor", "Home", true);
   await reader.goto("/browse/videos");
   await shoot(reader, "browse-videos", "Browse", true);
   await reader.goto("/browse/videos?q=harbor");

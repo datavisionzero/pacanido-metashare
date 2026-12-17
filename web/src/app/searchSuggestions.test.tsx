@@ -35,7 +35,7 @@ function signedIn() {
   };
 }
 
-describe('header search suggestions', () => {
+describe('catalog search suggestions', () => {
   it('groups suggestions by type, shows the matched name, and opens one with the keyboard', async () => {
     const calls = mockFetch({
       ...signedIn(),

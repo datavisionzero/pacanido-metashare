@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Eraser, Search } from 'lucide-react';
@@ -73,13 +74,9 @@ export function MatchCleanupPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Match cleanup</h1>
-        <p>
-          Undo a member’s matches and confirmations together after misuse. Each removed match
-          follows Remove match; each removed confirmation stops counting.
-        </p>
-      </div>
+      <PageTitle help="Undo a member’s matches and confirmations together after misuse. Each removed match follows Remove match; each removed confirmation stops counting.">
+        Match cleanup
+      </PageTitle>
       <form className="cleanup-filters" role="search" aria-label="Member and date" onSubmit={show}>
         <TextField
           id="cleanup-member"

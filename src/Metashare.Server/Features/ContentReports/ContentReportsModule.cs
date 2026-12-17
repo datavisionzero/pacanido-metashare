@@ -36,8 +36,8 @@ public sealed class ContentReportsModule : IFeatureModule
 
         // Catalog reports: Moderators and Administrators in the review area.
         var review = routes.Web.MapGroup("/review/content-reports");
-        review.MapGet("", (int? page, int? pageSize, RequestActor current, ContentReviewService service, CancellationToken ct) =>
-            service.ListAsync(current.Require(), profiles: false, ct, page, pageSize));
+        review.MapGet("", (int? page, int? pageSize, string? q, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), profiles: false, ct, page, pageSize, q));
         review.MapGet("/{subjectKey}", (string subjectKey, RequestActor current, ContentReviewService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), subjectKey, profiles: false, ct));
         review.MapPost("/{subjectKey}/decide", (string subjectKey, ContentDecisionRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>
@@ -53,8 +53,8 @@ public sealed class ContentReportsModule : IFeatureModule
 
         // Member profile reports: Administrators only, in administration.
         var profiles = routes.Web.MapGroup("/admin/profile-reports");
-        profiles.MapGet("", (int? page, int? pageSize, RequestActor current, ContentReviewService service, CancellationToken ct) =>
-            service.ListAsync(current.Require(), profiles: true, ct, page, pageSize));
+        profiles.MapGet("", (int? page, int? pageSize, string? q, RequestActor current, ContentReviewService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), profiles: true, ct, page, pageSize, q));
         profiles.MapGet("/{subjectKey}", (string subjectKey, RequestActor current, ContentReviewService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), subjectKey, profiles: true, ct));
         profiles.MapPost("/{subjectKey}/decide", (string subjectKey, ContentDecisionRequest request, RequestActor current, ContentReviewService service, CancellationToken ct) =>

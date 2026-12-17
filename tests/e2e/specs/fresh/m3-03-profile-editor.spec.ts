@@ -26,6 +26,7 @@ test("M3-03 customizes Standard, saves privately, previews, publishes, and downl
 }) => {
   test.setTimeout(120_000);
   const admin = await share.page(browser, "admin");
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Administration" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Metadata Profile", exact: true })

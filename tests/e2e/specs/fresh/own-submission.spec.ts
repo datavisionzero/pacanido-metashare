@@ -36,6 +36,7 @@ test("A sole reviewer sees why they cannot decide their own submission", async (
   await expect(admin.getByRole("link", { name: /to review$/ })).toHaveCount(0);
 
   // The queue lists it, and the review page explains why there is no decision to make.
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Submissions" })

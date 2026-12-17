@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link } from 'react-router';
 import {
   BookOpen,
@@ -69,9 +70,7 @@ export function AdminHomePage() {
   useDocumentTitle('Administration');
   return (
     <div className="page admin-home">
-      <div className="page-heading">
-        <h1>Administration</h1>
-      </div>
+      <PageTitle>Administration</PageTitle>
       <AdminDashboardPanel />
       <h2 className="admin-areas-heading">Areas</h2>
       <ul className="admin-areas">

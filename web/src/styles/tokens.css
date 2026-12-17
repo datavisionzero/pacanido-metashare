@@ -58,6 +58,7 @@
   --font-size-display: 28px;
   --font-size-heading: 24px;
   --font-size-section: 19px;
+  --font-size-shell-title: 22px;
   --font-size-title: 16px;
   --font-size-small: 14px;
   --font-size-meta: 13px;
@@ -68,8 +69,8 @@
   --font-size-inline-note: 0.85em;
 
   /* Layout */
-  --nav-width: 226px;
-  --header-height: 72px;
+  --nav-width: 240px;
+  --header-height: 66px;
   --content-inset: 32px;
   --content-max: 1360px;
 

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { Link } from 'react-router';
 import { useAdminDocuments, type AdminDocumentSummary } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
@@ -49,13 +50,9 @@ export function DocumentsAdminPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Community documents</h1>
-        <p>
-          Write the documents in Markdown and publish numbered revisions. Members can read every
-          published document under Help &amp; community rules.
-        </p>
-      </div>
+      <PageTitle help="Write the documents in Markdown and publish numbered revisions. Members can read every published document under Help &amp; community rules.">
+        Community documents
+      </PageTitle>
       {documents.isPending ? (
         <LoadingState label="Loading the documents" rows={5} />
       ) : documents.isError ? (

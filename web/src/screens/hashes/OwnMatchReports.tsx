@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { ReportSearch } from '../reports/ReportSearch';
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Flag } from 'lucide-react';
 import {
@@ -53,6 +56,15 @@ function reportHeading(report: OwnMatchReport): string {
 export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const reports = useOwnMatchReports();
   const items = reports.data?.items ?? [];
+  const [query, setQuery] = useState('');
+  const matching = items.filter((report) =>
+    [
+      reportHeading(report),
+      report.explanation,
+      report.decisionReason,
+      REPORT_STATUS[report.status].label,
+    ].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
+  );
   const Heading = `h${headingLevel}` as const;
 
   if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
@@ -77,35 +89,42 @@ export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 
     );
   }
   return (
-    <ul className="own-report-list" aria-label="Your match reports">
-      {items.map((report) => {
-        const status = REPORT_STATUS[report.status];
-        return (
-          <li key={report.id} className="own-report">
-            <div className="own-report-title">
-              <Heading className="own-report-heading">
-                <Link to={ownReportPath(report.id)}>{reportHeading(report)}</Link>
-              </Heading>
-              <Badge tone={status.tone}>{status.label}</Badge>
-              {report.noLongerPublished && <Badge tone="neutral">No longer published</Badge>}
-            </div>
-            <p className="report-explanation">
-              {report.kind === 'claim'
-                ? 'You tried to add this file to another video. Reviewers check the match.'
-                : report.explanation}
-            </p>
-            {report.decisionReason && (
-              <p className="text-secondary">Reviewer’s reason: {report.decisionReason}</p>
-            )}
-            <p className="text-meta">
-              {report.decidedAt
-                ? `Decided ${formatDateTime(report.decidedAt)}`
-                : `Reported ${formatDateTime(report.updatedAt)}`}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="stack">
+      <ReportSearch label="Search your match reports" query={query} onChange={setQuery} />
+      {matching.length === 0 ? (
+        <p role="status">No matching reports</p>
+      ) : (
+        <ul className="own-report-list" aria-label="Your match reports">
+          {matching.map((report) => {
+            const status = REPORT_STATUS[report.status];
+            return (
+              <li key={report.id} className="own-report">
+                <div className="own-report-title">
+                  <Heading className="own-report-heading">
+                    <Link to={ownReportPath(report.id)}>{reportHeading(report)}</Link>
+                  </Heading>
+                  <Badge tone={status.tone}>{status.label}</Badge>
+                  {report.noLongerPublished && <Badge tone="neutral">No longer published</Badge>}
+                </div>
+                <p className="report-explanation">
+                  {report.kind === 'claim'
+                    ? 'You tried to add this file to another video. Reviewers check the match.'
+                    : report.explanation}
+                </p>
+                {report.decisionReason && (
+                  <p className="text-secondary">Reviewer’s reason: {report.decisionReason}</p>
+                )}
+                <p className="text-meta">
+                  {report.decidedAt
+                    ? `Decided ${formatDateTime(report.decidedAt)}`
+                    : `Reported ${formatDateTime(report.updatedAt)}`}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -114,10 +133,9 @@ export function OwnMatchReportsPage() {
   useDocumentTitle('My match reports');
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>My match reports</h1>
-        <p>Reports you sent about OSHash matches and what reviewers decided.</p>
-      </div>
+      <PageTitle help="Reports you sent about OSHash matches and what reviewers decided.">
+        My match reports
+      </PageTitle>
       <OwnMatchReportList />
     </div>
   );
@@ -164,8 +182,8 @@ export function OwnMatchReportPage() {
         <ArrowLeft aria-hidden="true" />
         My match reports
       </Link>
+      <PageTitle>Match report</PageTitle>
       <div className="page-heading">
-        <h1>Match report</h1>
         <p>
           <Badge tone={status.tone}>{status.label}</Badge> {status.detail}
         </p>

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import {
   useEffect,
   useEffectEvent,
@@ -197,9 +198,7 @@ export function IdentifyPage() {
 
   return (
     <div className="page identify-page">
-      <div className="page-heading">
-        <h1>Identify a video</h1>
-      </div>
+      <PageTitle>Identify a video</PageTitle>
       {step.kind === 'start' || step.kind === 'unusable' ? (
         <>
           {step.kind === 'unusable' && <UnusableFile reason={step.reason} />}

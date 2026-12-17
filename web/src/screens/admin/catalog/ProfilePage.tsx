@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useEffect, useMemo, useState } from 'react';
 import { Download, Eye, Save, Send, Trash2 } from 'lucide-react';
 import {
@@ -91,9 +92,7 @@ export function ProfilePage() {
 
   return (
     <div className="page catalog-admin-page">
-      <div className="page-heading">
-        <h1>Metadata profile</h1>
-      </div>
+      <PageTitle>Metadata profile</PageTitle>
       <CatalogNav />
       {body}
     </div>

@@ -157,6 +157,7 @@ test("M3-02 a newly required studio is marked for new videos and leaves older vi
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Administration" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Catalog requirements", exact: true })

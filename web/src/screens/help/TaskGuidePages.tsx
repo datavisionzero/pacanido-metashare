@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
@@ -22,10 +23,7 @@ function TaskGuide({
       <Link to="/help" className="quiet-link help-back">
         <ArrowLeft aria-hidden="true" /> Help &amp; community rules
       </Link>
-      <div className="page-heading">
-        <h1>{title}</h1>
-        <p>{intro}</p>
-      </div>
+      <PageTitle help={intro}>{title}</PageTitle>
       {steps.map((step, index) => (
         <section key={step.heading} className="section" aria-label={step.heading}>
           <h2>

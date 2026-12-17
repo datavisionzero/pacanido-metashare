@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Mail } from 'lucide-react';
 import {
@@ -214,10 +215,9 @@ export function InvitationsPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Invitations</h1>
-        <p>Each link works once and assigns the role you choose.</p>
-      </div>
+      <PageTitle help="Each link works once and assigns the role you choose.">
+        Invitations
+      </PageTitle>
 
       <section className="section" aria-labelledby="create-invitation-heading">
         <h2 id="create-invitation-heading">Create an invitation</h2>

@@ -8,14 +8,14 @@ test("Phone width: a Reader signs in and reaches Home at 390 px", async ({
   await signIn(page, READER);
 
   await expect(
-    page.getByRole("heading", { name: SHARE_NAME, level: 1 }),
+    page.getByRole("heading", { name: "Home", level: 1 }),
   ).toBeVisible();
-  // The sidebar folds into a menu; search and notifications stay in the header.
+  // The sidebar folds into a menu; Home search and notifications remain available.
   const header = page.getByRole("banner");
   await expect(
     header.getByRole("button", { name: "Open navigation" }),
   ).toBeVisible();
-  await expect(header.getByRole("combobox", { name: "Search the catalog" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Search the catalog" })).toBeVisible();
   await expect(
     header.getByRole("link", { name: "Notifications" }),
   ).toBeVisible();

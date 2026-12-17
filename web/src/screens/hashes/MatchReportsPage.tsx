@@ -1,3 +1,5 @@
+import { ReportSearch } from '../reports/ReportSearch';
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Flag } from 'lucide-react';
@@ -20,10 +22,11 @@ import './Hashes.css';
 /** Review → Hash reports: every reported match with open reports. Several reports on one match form one item. */
 export function MatchReportsPage() {
   useDocumentTitle('Hash reports');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   // The server pages every reported match, so none hides behind a fixed cap.
-  const queue = useReportedMatches({ page, pageSize });
+  const queue = useReportedMatches({ page, pageSize, q: query });
   const items = queue.data?.items ?? [];
   const total = queue.data?.total ?? items.length;
 
@@ -79,13 +82,17 @@ export function MatchReportsPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Hash reports</h1>
-        <p>
-          Members reported these OSHash matches as wrong. The matches stay available until you
-          decide. One decision resolves every report on a match.
-        </p>
-      </div>
+      <PageTitle help="Members reported these OSHash matches as wrong. The matches stay available until you decide. One decision resolves every report on a match.">
+        Hash reports
+      </PageTitle>
+      <ReportSearch
+        label="Search reported matches by video title"
+        query={query}
+        onChange={(text) => {
+          setPage(1);
+          setQuery(text);
+        }}
+      />
       {queue.isPending ? (
         <LoadingState label="Loading the reported matches" rows={3} />
       ) : queue.isError ? (
@@ -96,11 +103,13 @@ export function MatchReportsPage() {
           retrying={queue.isFetching}
         />
       ) : items.length === 0 && page === 1 ? (
-        <EmptyState icon={<Flag />} title="No reported matches">
-          <p>
-            When members report an incorrect match, or try to add a file whose OSHash belongs to
-            another video, it appears here.
-          </p>
+        <EmptyState icon={<Flag />} title={query ? 'No matching reports' : 'No reported matches'}>
+          {!query && (
+            <p>
+              When members report an incorrect match, or try to add a file whose OSHash belongs to
+              another video, it appears here.
+            </p>
+          )}
         </EmptyState>
       ) : (
         <>

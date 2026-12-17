@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { Link } from 'react-router';
 import { ChevronRight, FileText } from 'lucide-react';
 import { useDocuments, type DocumentSummary } from '../../api';
@@ -24,9 +25,7 @@ export function HelpPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Help &amp; community rules</h1>
-      </div>
+      <PageTitle>Help &amp; community rules</PageTitle>
 
       {pending.length > 0 && (
         <Notice

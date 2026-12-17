@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { History } from 'lucide-react';
 import { useHashHistory, type HashDecisionKind, type HashHistoryFilter } from '../../api';
@@ -44,14 +45,9 @@ export function HashHistoryPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Hash history</h1>
-        <p>
-          Every decision on an OSHash match, newest first: who took it, when, and why. Decisions on
-          hash reports, the cleanup after misuse, lifted blocks, and matches that ended with an
-          approved edit all appear here.
-        </p>
-      </div>
+      <PageTitle help="Every decision on an OSHash match, newest first: who took it, when, and why. Decisions on hash reports, the cleanup after misuse, lifted blocks, and matches that ended with an approved edit all appear here.">
+        Hash history
+      </PageTitle>
       <form
         className="history-filter row"
         role="search"

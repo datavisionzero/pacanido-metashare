@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { KeyRound } from 'lucide-react';
 import { useAccount, useChangeDisplayName, useResendVerification, type Account } from '../../api';
@@ -33,9 +34,7 @@ export function AccountPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Account</h1>
-      </div>
+      <PageTitle>Account</PageTitle>
       {account.isPending ? (
         <LoadingState label="Loading your account" rows={3} />
       ) : account.isError ? (

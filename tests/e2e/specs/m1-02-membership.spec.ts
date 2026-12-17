@@ -50,7 +50,7 @@ async function join(
   await page.getByRole("button", { name: "Create account" }).click();
 
   await expect(
-    page.getByRole("heading", { name: SHARE_NAME, level: 1 }),
+    page.getByRole("heading", { name: "Home", level: 1 }),
   ).toBeVisible();
   await expectRole(page, member);
   return page;
@@ -80,7 +80,7 @@ test("M1-02 invitations assign roles once and a Reader key can call discovery", 
     contributor.getByRole("link", { name: "Add", exact: true }),
   ).toBeVisible();
   await expect(
-    contributorNav.getByRole("heading", { name: "Review" }),
+    contributorNav.getByRole("button", { name: "Review" }),
   ).toHaveCount(0);
 
   const reader = await join(browser, readerLink, READER);

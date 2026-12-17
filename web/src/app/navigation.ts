@@ -33,6 +33,7 @@ import { hasRole } from './roles';
 export interface NavItem {
   to: string;
   label: string;
+  section?: 'Community' | 'Catalog' | 'System';
   icon: LucideIcon;
   minRole: Role;
   /** Match the path exactly, for index routes such as Home. */
@@ -80,42 +81,72 @@ export const NAVIGATION: readonly NavGroup[] = [
         minRole: 'administrator',
         end: true,
       },
-      { to: '/admin/members', label: 'Members', icon: Users, minRole: 'administrator' },
-      { to: '/admin/invitations', label: 'Invitations', icon: Mail, minRole: 'administrator' },
+      {
+        to: '/admin/members',
+        section: 'Community',
+        label: 'Members',
+        icon: Users,
+        minRole: 'administrator',
+      },
+      {
+        to: '/admin/invitations',
+        section: 'Community',
+        label: 'Invitations',
+        icon: Mail,
+        minRole: 'administrator',
+      },
       {
         to: '/admin/messages',
+        section: 'Community',
         label: 'Member messages',
         icon: MessagesSquare,
         minRole: 'administrator',
       },
       {
         to: '/admin/documents',
+        section: 'Community',
         label: 'Community documents',
         icon: BookOpen,
         minRole: 'administrator',
       },
       {
         to: '/admin/profile-reports',
+        section: 'Community',
         label: 'Profile reports',
         icon: IdCard,
         minRole: 'administrator',
       },
-      { to: '/admin/audit-log', label: 'Audit log', icon: ScrollText, minRole: 'administrator' },
+      {
+        to: '/admin/audit-log',
+        section: 'System',
+        label: 'Audit log',
+        icon: ScrollText,
+        minRole: 'administrator',
+      },
       {
         to: '/admin/metadata-profile',
+        section: 'Catalog',
         label: 'Metadata Profile',
         icon: SlidersHorizontal,
         minRole: 'administrator',
       },
       {
         to: '/admin/catalog/requirements',
+        section: 'Catalog',
         label: 'Catalog requirements',
         icon: ClipboardList,
         minRole: 'administrator',
       },
-      { to: '/admin/settings', label: 'Share settings', icon: Settings, minRole: 'administrator' },
+      {
+        to: '/admin/settings',
+        section: 'System',
+        label: 'Share settings',
+        icon: Settings,
+        minRole: 'administrator',
+      },
       {
         to: '/admin/storage',
+        section: 'System',
         label: 'Storage and artwork',
         icon: HardDrive,
         minRole: 'administrator',
@@ -132,7 +163,7 @@ export const HELP_ITEM: NavItem = {
   minRole: 'reader',
 };
 
-/** The header action that starts a contribution. */
+/** The record picker on Home and My contributions. */
 export const ADD_ACTION = { to: '/add', label: 'Add', minRole: 'contributor' as Role };
 
 /** API access lives in the account menu. */

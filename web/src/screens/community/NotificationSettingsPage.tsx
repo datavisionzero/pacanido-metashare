@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
@@ -29,13 +30,9 @@ export function NotificationSettingsPage() {
         <ArrowLeft aria-hidden="true" />
         Notifications
       </Link>
-      <div className="page-heading">
-        <h1>Notification settings</h1>
-        <p>
-          Every notice appears in the app. For each type, choose whether it also arrives by email at
-          once or in a daily summary.
-        </p>
-      </div>
+      <PageTitle help="Every notice appears in the app. For each type, choose whether it also arrives by email at once or in a daily summary.">
+        Notification settings
+      </PageTitle>
       {settings.isPending ? (
         <LoadingState label="Loading your settings" rows={4} />
       ) : settings.isError ? (

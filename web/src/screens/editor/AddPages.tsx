@@ -1,5 +1,6 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useEffect, useId, useState, type SubmitEvent } from 'react';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import {
   ArrowRight,
   Building2,
@@ -62,10 +63,7 @@ export function AddPage() {
   useDocumentTitle('Add');
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Add</h1>
-        <p>Choose what to add. You can check whether it already exists first.</p>
-      </div>
+      <PageTitle>Add</PageTitle>
       <ul className="type-choices">
         {TYPES.map(({ type, icon: Icon, description }) => (
           <li key={type}>
@@ -115,26 +113,18 @@ export function AddReactivationPage() {
   if (view) {
     return (
       <div className="page">
-        <div className="page-heading">
-          <h1>{heading}</h1>
-          <p>
-            Only you can see the draft until you submit it. A Moderator or Administrator decides
-            every reactivation.
-          </p>
-        </div>
+        <PageTitle help="Only you can see the draft until you submit it. A Moderator or Administrator decides every reactivation.">
+          {heading}
+        </PageTitle>
         <DraftEditor draft={null} items={[reactivationItem(view)]} mainRef={view.recordId} />
       </div>
     );
   }
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>{heading}</h1>
-        <p>
-          An archived record keeps its metadata until its time in the archive ends. Reactivating it
-          brings it back unchanged, with its links and history.
-        </p>
-      </div>
+      <PageTitle help="An archived record keeps its metadata until its time in the archive ends. Reactivating it brings it back unchanged, with its links and history.">
+        {heading}
+      </PageTitle>
       <ReactivateByIdForm onInclude={setView} />
     </div>
   );
@@ -166,10 +156,7 @@ function AddRecord({ type }: { type: RecordType }) {
     };
     return (
       <div className="page">
-        <div className="page-heading">
-          <h1>{heading}</h1>
-          <p>Only you can see the draft until you submit it.</p>
-        </div>
+        <PageTitle>{heading}</PageTitle>
         <DraftEditor
           draft={null}
           items={[item]}
@@ -182,10 +169,7 @@ function AddRecord({ type }: { type: RecordType }) {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>{heading}</h1>
-        <p>Check whether the {singular} is already in the catalog.</p>
-      </div>
+      <PageTitle>{heading}</PageTitle>
       {fileVersion && (
         <Notice tone="info" title="Your file is included">
           <p>
@@ -210,7 +194,11 @@ function ExistingSearch({
   onCreate: (text: string) => void;
 }) {
   const id = useId();
-  const [text, setText] = useState('');
+  const location = useLocation();
+  const initial = (location.state as { existingSearch?: unknown } | null)?.existingSearch;
+  const [text, setText] = useState(
+    typeof initial === 'string' && !looksLikeOshash(initial) ? initial : '',
+  );
   const [query, setQuery] = useState('');
   const hashLike = looksLikeOshash(text);
   const isVideo = type === 'video';

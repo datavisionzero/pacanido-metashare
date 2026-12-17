@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Archive } from 'lucide-react';
@@ -114,13 +115,9 @@ export function ArchivePage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Archived records</h1>
-        <p>
-          Archived records left the published catalog. They keep their IDs and relationships and can
-          be reactivated while retained.
-        </p>
-      </div>
+      <PageTitle help="Archived records left the published catalog. They keep their IDs and relationships and can be reactivated while retained.">
+        Archived records
+      </PageTitle>
       <div className="archive-filters" role="search" aria-label="Filter the archive">
         <TextField
           label="Search"

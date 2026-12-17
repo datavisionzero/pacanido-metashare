@@ -1,5 +1,9 @@
 /* Community communication: profiles, announcements, administrative messages, onboarding, delivery settings. */
 
+.compose-button {
+  justify-self: start;
+}
+
 .community-text {
   max-width: 72ch;
   white-space: pre-wrap;

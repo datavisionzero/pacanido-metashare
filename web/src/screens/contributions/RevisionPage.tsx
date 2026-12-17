@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useRef, useState } from 'react';
 import { Link, useBeforeUnload, useBlocker, useParams } from 'react-router';
 import { ArrowLeft, Eye, FileQuestion, Send } from 'lucide-react';
@@ -218,8 +219,8 @@ function RevisionEditor({
         <ArrowLeft aria-hidden="true" />
         Back to the submission
       </Link>
+      <PageTitle>Revise submission</PageTitle>
       <div className="page-heading">
-        <h1>Revise submission</h1>
         <p>
           Revision {submission.revision + 1}.{' '}
           {corrections

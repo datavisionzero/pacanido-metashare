@@ -113,7 +113,7 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await signIn(page, ADMINISTRATOR);
   await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { name: SHARE_NAME, level: 1 }),
+    page.getByRole("heading", { name: "Home", level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: `Welcome to ${SHARE_NAME}` }),
@@ -131,9 +131,9 @@ test("M1-01 guided setup on an empty share, completion page, sign-in, and empty 
   await expectRole(page, ADMINISTRATOR);
 
   const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Review" })).toBeVisible();
   await expect(
-    nav.getByRole("heading", { name: "Administration" }),
+    nav.getByRole("button", { name: "Administration" }),
   ).toBeVisible();
 
   // Sign out returns to the sign-in page.

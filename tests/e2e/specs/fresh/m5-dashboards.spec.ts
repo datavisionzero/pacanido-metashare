@@ -223,7 +223,9 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(
     admin.getByRole("heading", { name: "Audit log", level: 1 }),
   ).toBeVisible();
+  await admin.getByRole("button", { name: "Help about Audit log" }).click();
   await expect(admin.getByText(/kept for 90 days/)).toBeVisible();
+  await admin.keyboard.press("Escape");
   const table = admin.getByRole("table", { name: "Audit log entries" });
   await expect(table.getByRole("row")).toHaveCount(51);
   // No edit or delete controls on entries.

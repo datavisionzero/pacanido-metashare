@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -58,15 +59,17 @@ export function AnnouncementsPage() {
 
   return (
     <div className="page page-narrow">
-      <div className="page-heading">
-        <h1>Announcements</h1>
-        {isAdministrator && !composing && (
-          <Button variant="primary" icon={<Plus />} onClick={() => setComposing(true)}>
-            New announcement
-          </Button>
-        )}
-        <p>News from the Administrators for everyone on this share.</p>
-      </div>
+      <PageTitle>Announcements</PageTitle>
+      {isAdministrator && !composing && (
+        <Button
+          className="compose-button"
+          variant="primary"
+          icon={<Plus />}
+          onClick={() => setComposing(true)}
+        >
+          New announcement
+        </Button>
+      )}
       {composing && (
         <AnnouncementForm
           onDone={() => setComposing(false)}

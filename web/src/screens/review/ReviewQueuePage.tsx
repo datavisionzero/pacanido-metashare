@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Eye, ListChecks } from 'lucide-react';
@@ -234,8 +235,8 @@ function QueueView({
 
   return (
     <div className="page">
+      <PageTitle>Submissions</PageTitle>
       <div className="page-heading">
-        <h1>Submissions</h1>
         <p>
           {queue.data
             ? `${formatCount(total, 'submission')} · ${SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ?? ''}`

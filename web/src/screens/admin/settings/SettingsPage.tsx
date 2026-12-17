@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -79,9 +80,7 @@ export function SettingsPage() {
 
   return (
     <div className="page settings-page">
-      <div className="page-heading">
-        <h1>Share settings</h1>
-      </div>
+      <PageTitle>Share settings</PageTitle>
       {settings.isPending ? (
         <LoadingState label="Loading the share settings" rows={6} />
       ) : settings.isError ? (

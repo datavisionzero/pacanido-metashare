@@ -16,11 +16,12 @@ import { AccessNotice } from './AccessNotice';
 import { AccountMenu } from './AccountMenu';
 import { Navigation } from './Navigation';
 import { RestoreReviewBanner } from './RestoreReviewBanner';
-import { SearchBox } from './SearchBox';
+import { CatalogShortcut } from './CatalogShortcut';
+import { TitleTarget } from './titleContext';
 import { useUnreadCount } from './useUnreadCount';
 import './AppShell.css';
 
-/** The signed-in frame: brand, header with search and account, navigation, and content. */
+/** The signed-in frame: brand, page title and account, navigation, and content. */
 export function AppShell() {
   const share = useShare();
   const member = useSignedInMember();
@@ -38,8 +39,8 @@ export function AppShell() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
-  // The solid accent belongs to Add on Browse. Elsewhere the page has its own main action.
-  const addProminent = location.pathname.startsWith('/browse');
+  const [titleTarget, setTitleTarget] = useState<HTMLDivElement | null>(null);
+  const showAdd = location.pathname === '/' || location.pathname === '/contributions';
 
   return (
     <MemberLinkContext value={memberLink}>
@@ -61,16 +62,16 @@ export function AppShell() {
             onClick={() => setMenuOpen(true)}
             aria-haspopup="dialog"
           />
-          <Link to="/" className="shell-compact-brand">
+          <Link to="/" className="shell-compact-brand" aria-label={shareName}>
             <ShareLogo share={share} size={26} />
             <span>{shareName}</span>
           </Link>
-          <SearchBox />
+          <div className="shell-title" ref={setTitleTarget} />
           <div className="shell-actions">
-            {canAdd(member.role) && (
+            {showAdd && canAdd(member.role) && (
               <ButtonLink
                 to={ADD_ACTION.to}
-                variant={addProminent ? 'primary' : 'secondary'}
+                variant="secondary"
                 icon={<Plus />}
                 className="shell-add"
               >
@@ -89,13 +90,16 @@ export function AppShell() {
         </header>
 
         <nav className="shell-nav" aria-label="Main">
-          <Navigation role={member.role} />
+          <Navigation key={location.pathname} role={member.role} />
         </nav>
 
         <main id="main" className="shell-main" tabIndex={-1}>
           <RestoreReviewBanner />
           <AccessNotice />
-          <Outlet />
+          <TitleTarget value={titleTarget}>
+            <Outlet />
+          </TitleTarget>
+          <CatalogShortcut />
         </main>
 
         <Dialog
@@ -106,7 +110,11 @@ export function AppShell() {
           className="shell-drawer"
         >
           <nav aria-label="Main">
-            <Navigation role={member.role} onNavigate={() => setMenuOpen(false)} />
+            <Navigation
+              key={location.pathname}
+              role={member.role}
+              onNavigate={() => setMenuOpen(false)}
+            />
           </nav>
         </Dialog>
       </div>

@@ -38,6 +38,7 @@ test("Direct publication: the preview offers Publish now and the record goes liv
   const recordId = new URL(admin.url()).pathname.split("/").pop();
 
   // No review item and no submission exist.
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Submissions" })

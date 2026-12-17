@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { ReportProfileButton } from '../../reports/ReportActions';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -84,7 +85,7 @@ function MemberDetails({ member }: { member: MemberDetail }) {
     <>
       <div className="page-heading">
         <div className="member-heading">
-          <h1>{name}</h1>
+          <PageTitle>{name}</PageTitle>
           <div className="member-heading-meta">
             <Badge tone="accent">{roleLabel(member.role)}</Badge>
             <Badge tone={status.tone}>{status.label}</Badge>

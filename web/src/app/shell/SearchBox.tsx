@@ -1,12 +1,5 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type SubmitEvent,
-} from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useId, useState, type KeyboardEvent as ReactKeyboardEvent, type SubmitEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
 import { SearchSuggestions } from './SearchSuggestions';
 import { useSuggestionOptions, type SuggestionOption } from './useSuggestionOptions';
@@ -18,46 +11,20 @@ import './SearchBox.css';
 // or the browser history, so the search box points to Identify a video instead.
 const OSHASH_PATTERN = /^[0-9a-f]{16}$/i;
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
-
-/** Global catalog search. Submitting opens Browse → Videos with the query. Press / to focus it. */
-export function SearchBox() {
+export function SearchBox({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [params] = useSearchParams();
-  const urlQuery = location.pathname === '/browse/videos' ? (params.get('q') ?? '') : '';
-  const [value, setValue] = useState(urlQuery);
+  const [value, setValue] = useState('');
   const [looksLikeHash, setLooksLikeHash] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const suggestions = useSuggestionOptions(OSHASH_PATTERN.test(value.trim()) ? '' : value);
   const showSuggestions = open && suggestions.options.length > 0;
 
-  const [syncedQuery, setSyncedQuery] = useState(urlQuery);
-  if (syncedQuery !== urlQuery) {
-    setSyncedQuery(urlQuery);
-    setValue(urlQuery);
-  }
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isTypingTarget(event.target) || document.querySelector('dialog[open]')) return;
-      event.preventDefault();
-      inputRef.current?.focus();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const choose = (option: SuggestionOption) => {
     setOpen(false);
     setActive(null);
+    onNavigate?.();
     void navigate(option.path);
   };
 
@@ -104,6 +71,7 @@ export function SearchBox() {
     setLooksLikeHash(false);
     setOpen(false);
     setActive(null);
+    onNavigate?.();
     void navigate(`/browse/videos?q=${encodeURIComponent(query)}`);
   };
 
@@ -113,7 +81,7 @@ export function SearchBox() {
         <Search aria-hidden="true" />
         <span className="visually-hidden">Search the catalog</span>
         <input
-          ref={inputRef}
+          data-autofocus={onNavigate ? true : undefined}
           type="search"
           name="q"
           value={value}
@@ -139,7 +107,7 @@ export function SearchBox() {
           enterKeyHint="search"
           aria-describedby={looksLikeHash ? 'search-box-hash' : undefined}
         />
-        <kbd aria-hidden="true">/</kbd>
+        {!onNavigate && <kbd aria-hidden="true">/</kbd>}
       </label>
       {showSuggestions && (
         <SearchSuggestions
@@ -158,6 +126,7 @@ export function SearchBox() {
             onClick={() => {
               // The hash moves to Identify in memory and leaves the search field.
               handOffHash(normalizeOshash(value));
+              onNavigate?.();
               setValue('');
               setLooksLikeHash(false);
             }}

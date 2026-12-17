@@ -13,13 +13,13 @@
 }
 
 .nav-group + .nav-group {
-  margin-top: 14px;
-  padding-top: 16px;
+  margin-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--color-border);
 }
 
 .nav-group-heading {
-  margin: 0 12px 8px;
+  margin: 0 10px 4px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-label);
   font-weight: 650;
@@ -30,9 +30,9 @@
 .nav-link {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: var(--radius);
   color: var(--color-text-secondary);
   font-size: var(--font-size-base);
@@ -63,7 +63,7 @@
 
 .nav-help {
   margin-top: auto;
-  padding-top: 18px;
+  padding-top: 10px;
 }
 
 .nav-help .nav-link {
@@ -77,4 +77,35 @@
 .nav-help .nav-link svg.lucide {
   width: 16px;
   height: 16px;
+}
+
+button.nav-link {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+}
+button.nav-link:hover {
+  background: var(--color-hover);
+}
+.nav-areas .nav-link svg:last-child {
+  margin-left: auto;
+  width: 16px;
+}
+.nav-back {
+  font-size: var(--font-size-small);
+  margin-bottom: var(--space-2);
+}
+@media (min-width: 941px) and (max-height: 800px) {
+  .nav-group:not(:first-child) .nav-link,
+  .nav-back {
+    min-height: 32px;
+  }
+  .nav-group + .nav-group {
+    margin-top: 4px;
+    padding-top: 6px;
+  }
+  .nav-help {
+    padding-top: 4px;
+  }
 }

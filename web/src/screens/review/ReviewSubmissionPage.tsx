@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Combine, Eye, FileQuestion, RefreshCw } from 'lucide-react';
@@ -169,7 +170,7 @@ function ReviewBody({ data, reload, reloading }: ReviewBodyProps) {
         Back to results
       </Link>
       <div className="page-heading">
-        <h1>{title}</h1>
+        <PageTitle>{title}</PageTitle>
         <p>
           <Badge tone={status.tone}>
             {data.status === 'pending' && data.phase === 'awaiting_corrections' && !decided

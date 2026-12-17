@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, FileQuestion } from 'lucide-react';
@@ -119,8 +120,8 @@ function SubjectBody({
         <ArrowLeft aria-hidden="true" />
         {area === 'catalog' ? 'Back to content reports' : 'Back to profile reports'}
       </Link>
+      <PageTitle>{area === 'catalog' ? 'Reported content' : 'Reported profile'}</PageTitle>
       <div className="page-heading">
-        <h1>{area === 'catalog' ? 'Reported content' : 'Reported profile'}</h1>
         <p>
           {formatCount(openReports.length, 'open report')} on <strong>{name}</strong>
         </p>

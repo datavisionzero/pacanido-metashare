@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -50,9 +51,18 @@ export function RequirementsPage() {
   else body = <RequirementsEditor key={JSON.stringify(view.data.requirements)} view={view.data} />;
   return (
     <div className="page catalog-admin-page">
-      <div className="page-heading">
-        <h1>Catalog requirements</h1>
-      </div>
+      <PageTitle
+        help={
+          <>
+            A new video needs a title. Other records need a name. Additional requirements apply to
+            new records. Published records stay editable, but edits cannot remove required values.
+            Requirements are excluded from the downloadable profile. Enable fields{' '}
+            <Link to={PROFILE_PATH}>in the profile</Link> before requiring them.
+          </>
+        }
+      >
+        Catalog requirements
+      </PageTitle>
       <CatalogNav />
       {body}
     </div>
@@ -172,13 +182,6 @@ function RequirementsEditor({ view }: { view: CatalogRequirementsView }) {
 
   return (
     <div className="requirements-editor">
-      <p className="text-secondary requirements-intro">
-        By default a new video needs only a title and every other record only a name. Require more
-        for new records here. Published records stay published and editable; an edit cannot remove a
-        required value they already have. The downloadable profile never includes these
-        requirements. Fields of the metadata profile must be enabled{' '}
-        <Link to={PROFILE_PATH}>in the profile</Link> before they can be required.
-      </p>
       {problem && (
         <Notice tone="danger" onDismiss={() => setProblem(null)}>
           {problem}

@@ -4,7 +4,7 @@ import { apiRequest } from './client';
 import { withQuery } from './paths';
 import type { CatalogCollection, NamedSummary, VideoSummary } from './types';
 
-// Catalog search (decision record 0025): suggestions for the header search, personal saved searches, and the
+// Catalog search (decision record 0025): suggestions for the catalog search, personal saved searches, and the
 // member's list preferences. The server checks every request; saved searches are visible to their owner only.
 
 const web = '/api/web';

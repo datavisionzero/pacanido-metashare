@@ -49,8 +49,9 @@
 
 .browse-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -202,14 +203,23 @@
 }
 
 @media (max-width: 690px) {
-  .page-heading .browse-controls {
-    flex-wrap: wrap;
-  }
   .browse-toolbar .browse-controls {
     flex-wrap: wrap;
   }
+  .browse-tabs nav {
+    width: 100%;
+    position: relative;
+  }
   .browse-tab-list {
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 0 14px;
+  }
+  .browse-tab-list .menu {
+    position: static;
+  }
+  .browse-tab-list .menu-popover {
+    left: auto;
+    right: 0;
   }
   .browse-tab,
   .menu-trigger.browse-tab {
@@ -232,4 +242,59 @@
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.browse-tabs > .browse-controls {
+  margin-left: auto;
+  padding-bottom: var(--space-2);
+  flex-wrap: wrap;
+}
+.browse-tabs .browse-count + .browse-controls {
+  margin-left: 0;
+}
+.browse-add {
+  display: flex;
+}
+.browse-add .button {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.menu-trigger.add-options {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  padding: 0 8px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  border-left: 1px solid var(--color-accent-border);
+}
+.menu-trigger.add-options:hover,
+.menu-trigger.add-options[aria-expanded='true'] {
+  background: var(--color-accent-hover);
+  color: var(--color-on-accent);
+}
+.browse-add .menu-popover {
+  max-height: calc(100dvh - var(--header-height) - 16px);
+  overflow: auto;
+}
+@media (max-width: 690px) {
+  .browse-tabs > .browse-controls {
+    order: -1;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .browse-tabs .browse-controls .menu:first-child .menu-popover {
+    right: auto;
+    left: 0;
+  }
+  .browse-add .menu-popover {
+    position: fixed;
+    right: var(--content-inset);
+    top: var(--header-height);
+  }
+  .browse-add .button {
+    font-size: var(--font-size-small);
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .browse-add .button svg.lucide {
+    display: none;
+  }
 }

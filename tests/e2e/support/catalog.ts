@@ -86,10 +86,11 @@ export async function browseVideoId(
   return recordIdFromLink(page, title);
 }
 
-/** Searches with the header search box, which opens Browse → Videos with the query. */
-export async function headerSearch(page: Page, text: string): Promise<void> {
+/** Searches with the catalog shortcut, which opens Browse → Videos with the query. */
+export async function catalogSearch(page: Page, text: string): Promise<void> {
+  await expect(page.getByRole("banner")).toBeVisible();
+  await page.keyboard.press("Control+k");
   const search = page
-    .getByRole("banner")
     .getByRole("combobox", { name: "Search the catalog" });
   await search.fill(text);
   await search.press("Enter");

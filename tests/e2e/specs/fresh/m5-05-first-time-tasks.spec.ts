@@ -160,7 +160,7 @@ test("M5-05 task 1: a Reader finds a video by an alternative title, checks a loc
   const reader = await share.page(browser, "reader");
   await shot(reader, "task1-01-home");
   // Search by the alternative title without its accent.
-  const search = reader.getByRole("banner").getByRole("combobox", { name: "Search the catalog" });
+  const search = reader.getByRole("combobox", { name: "Search the catalog" });
   await search.fill("phare au crepuscule");
   const option = reader.getByRole("option", { name: /Lighthouse at Dusk/ });
   await expect(option).toBeVisible();
@@ -217,7 +217,7 @@ test("M5-05 task 2: a Contributor corrects one credit, adds a missing person, an
   const harbor = arranged.recordIds["harbor"]!;
 
   const contributor = await share.page(browser, "contributor");
-  const search = contributor.getByRole("banner").getByRole("combobox", { name: "Search the catalog" });
+  const search = contributor.getByRole("combobox", { name: "Search the catalog" });
   await search.fill("Harbor Lights");
   // A suggestion chosen with the pointer opens the record.
   await contributor.getByRole("option", { name: /^Harbor Lights/ }).click();
@@ -354,6 +354,7 @@ test("M5-05 task 4: a Moderator handles a submission, returns to the filtered qu
 
   const page = await pageFor(browser, moderator);
   await shot(page, "task4-01-home");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Submissions" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await shot(page, "task4-02-queue");

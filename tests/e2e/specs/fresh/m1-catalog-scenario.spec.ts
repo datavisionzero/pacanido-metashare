@@ -5,7 +5,7 @@ import {
   KNOWN_OSHASH,
   browseVideoId,
   createReadKey,
-  headerSearch,
+  catalogSearch,
   openPreview,
   recordIdFromLink,
   saveDraft,
@@ -41,13 +41,13 @@ test.afterAll(async () => {
   await readerApi.dispose();
 });
 
-/** The Reader finds nothing in Browse, the header search, or the source API. */
+/** The Reader finds nothing in Browse, the catalog search, or the source API. */
 async function expectHiddenFromReader(request: APIRequestContext) {
   await reader.goto("/browse/videos");
   await expect(
     reader.getByRole("heading", { name: "No videos yet" }),
   ).toBeVisible();
-  await headerSearch(reader, TITLE);
+  await catalogSearch(reader, TITLE);
   await expect(
     reader.getByRole("heading", { name: `No videos match “${TITLE}”` }),
   ).toBeVisible();
@@ -113,6 +113,7 @@ test("M1-03 a title-only draft stays private, is submitted after preview, and wa
   await expect(
     admin.getByRole("link", { name: "1 submission to review" }),
   ).toBeVisible();
+  await admin.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Review" }).click();
   await admin
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Submissions" })
@@ -144,11 +145,12 @@ test("M1-04 one approval publishes the video for every member with no versions y
   ).toBeVisible();
   await expect(admin.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
-  // Browse and the header search show the same record ID to all three members.
+  // Browse and the catalog search show the same record ID to all three members.
+  await admin.getByRole("button", { name: "Main menu" }).click();
   recordId = await browseVideoId(admin, TITLE);
   for (const page of [admin, contributor, reader]) {
     expect(await browseVideoId(page, TITLE)).toBe(recordId);
-    await headerSearch(page, TITLE);
+    await catalogSearch(page, TITLE);
     const results = page.getByRole("table", { name: "Videos" });
     await expect(results.getByRole("row")).toHaveCount(2);
     expect(await recordIdFromLink(page, TITLE)).toBe(recordId);

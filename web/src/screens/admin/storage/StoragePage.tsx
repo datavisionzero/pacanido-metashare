@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { HardDrive, ImageOff, PlugZap, RefreshCw } from 'lucide-react';
@@ -56,9 +57,7 @@ export function StoragePage() {
   const status = useStorageStatus();
   return (
     <div className="page storage-page">
-      <div className="page-heading">
-        <h1>Storage and artwork</h1>
-      </div>
+      <PageTitle>Storage and artwork</PageTitle>
       {status.isPending ? (
         <LoadingState label="Checking the storage connection" rows={4} />
       ) : status.isError ? (

@@ -2,7 +2,7 @@ import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
 import { signIn } from "../../support/share";
 import {
-  headerSearch,
+  catalogSearch,
   horizontalOverflow,
   proposeVideo,
 } from "../../support/catalog";
@@ -38,7 +38,7 @@ test("Phone width: a Reader signs in, searches, browses, and reads a record at 3
   ).toBeVisible();
   await expect(reader.getByRole("link", { name: PUBLISHED })).toBeVisible();
 
-  await headerSearch(reader, "coastal");
+  await catalogSearch(reader, "coastal");
   const results = reader.getByRole("table", { name: "Videos" });
   await expect(results.getByRole("link", { name: PUBLISHED })).toBeVisible();
   await expect(results.getByRole("link", { name: PENDING })).toHaveCount(0);

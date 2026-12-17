@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { FilePen, History, Hourglass, MessageSquareWarning } from 'lucide-react';
@@ -78,12 +79,7 @@ export function ContributionsPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>My contributions</h1>
-        <ButtonLink to="/add" variant="secondary">
-          Add a record
-        </ButtonLink>
-      </div>
+      <PageTitle>My contributions</PageTitle>
       <LimitsSummary />
       <Tabs
         label="My contributions"

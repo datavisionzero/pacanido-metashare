@@ -1,3 +1,4 @@
+import { PageTitle } from '../../app/shell/PageTitle';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Bell, CheckCheck, Settings2 } from 'lucide-react';
 import {
@@ -36,8 +37,8 @@ export function NotificationsPage() {
 
   return (
     <div className="page page-narrow">
+      <PageTitle>Notifications</PageTitle>
       <div className="page-heading">
-        <h1>Notifications</h1>
         <div className="row">
           <Button
             variant="secondary"

@@ -1,3 +1,4 @@
+import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Search, Users } from 'lucide-react';
@@ -125,10 +126,9 @@ export function MembersPage() {
 
   return (
     <div className="page">
-      <div className="page-heading">
-        <h1>Members</h1>
-        <p>Open a member to change their role, suspend the account, or help them regain access.</p>
-      </div>
+      <PageTitle help="Open a member to change their role, suspend the account, or help them regain access.">
+        Members
+      </PageTitle>
 
       <div className="members-toolbar">
         <form role="search" onSubmit={search} className="members-search">
