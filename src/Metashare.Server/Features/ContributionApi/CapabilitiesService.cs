@@ -33,7 +33,7 @@ public sealed class CapabilitiesService(
     MemberWriteGate writeGate,
     DailyApiAllowance allowance)
 {
-    public const string ContractVersion = "1.0.0-draft.1";
+    public const string ContractVersion = "1.0.0-draft.2";
 
     private static readonly (string Action, ApiKeyScope Scopes, Role MinimumRole, bool Writes)[] Actions =
     [
@@ -56,6 +56,10 @@ public sealed class CapabilitiesService(
 
     public async Task<JsonObject> GetAsync(Actor actor, MemberEntity member, CancellationToken cancellationToken)
     {
+        var identity = (await db.QueryAsync("""
+            SELECT s.share_id, m.contribution_id FROM setup_state s CROSS JOIN members m
+            WHERE s.id = 1 AND m.id = @member
+            """, r => (Share: r.GetGuid(0), Member: r.GetGuid(1)), cancellationToken, RawSql.Param("member", actor.MemberId))).Single();
         var now = clock.GetUtcNow();
         var snapshot = await settings.GetAsync(cancellationToken);
         var rules = await profiles.GetRulesAsync(cancellationToken);
@@ -103,6 +107,8 @@ public sealed class CapabilitiesService(
         {
             ["apiVersion"] = "1",
             ["contractVersion"] = ContractVersion,
+            ["shareId"] = identity.Share,
+            ["memberId"] = identity.Member,
             ["name"] = snapshot.Get(ShareSettings.ShareName) ?? "Metashare",
             ["authentication"] = "bearer",
             ["member"] = new JsonObject { ["username"] = actor.Username, ["role"] = actor.Role.ToWire() },

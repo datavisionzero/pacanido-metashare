@@ -1,0 +1,194 @@
+{
+  "title": "Validate before deciding whether to report a conflict",
+  "exchanges": [
+    {
+      "name": "Check an OSHash conflict without creating or refreshing a claim",
+      "operationId": "validateProposal",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/proposals/validate",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            {
+              "ref": "new-video",
+              "type": "video",
+              "action": "create",
+              "document": {
+                "title": "Harbor Lights",
+                "publishedOn": "2026-03-14",
+                "studioIds": [
+                  "new-studio"
+                ],
+                "credits": [
+                  {
+                    "personId": "new-person",
+                    "role": "Actor"
+                  }
+                ],
+                "tagIds": [
+                  "extag00000000001"
+                ]
+              },
+              "versions": [
+                {
+                  "oshash": "a1b2c3d4e5f60718",
+                  "label": "1080p",
+                  "width": 1920,
+                  "height": 1080,
+                  "durationSeconds": 1834.5
+                }
+              ]
+            },
+            {
+              "ref": "new-studio",
+              "type": "studio",
+              "action": "create",
+              "document": {
+                "name": "Northwind Pictures"
+              }
+            },
+            {
+              "ref": "new-person",
+              "type": "person",
+              "action": "create",
+              "document": {
+                "name": "Rowan Example",
+                "birthDate": "1990-05-01"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "valid": false,
+          "outcome": "submit_for_review",
+          "review": {
+            "route": "manual_decision",
+            "reason": "automatic_approval_off",
+            "noEligibleReviewer": false
+          },
+          "records": [
+            {
+              "ref": "new-video",
+              "type": "video",
+              "action": "create",
+              "label": "New",
+              "title": "Harbor Lights",
+              "changes": [
+                {
+                  "field": "title",
+                  "kind": "added",
+                  "after": "Harbor Lights"
+                },
+                {
+                  "field": "publishedOn",
+                  "kind": "added",
+                  "after": "2026-03-14"
+                },
+                {
+                  "field": "studioIds",
+                  "kind": "added",
+                  "after": [
+                    "new-studio"
+                  ]
+                },
+                {
+                  "field": "credits",
+                  "kind": "added",
+                  "after": [
+                    {
+                      "personId": "new-person",
+                      "role": "Actor"
+                    }
+                  ]
+                },
+                {
+                  "field": "tagIds",
+                  "kind": "added",
+                  "after": [
+                    "extag00000000001"
+                  ]
+                }
+              ],
+              "versions": [
+                {
+                  "oshash": "a1b2c3d4e5f60718",
+                  "label": "1080p",
+                  "width": 1920,
+                  "height": 1080,
+                  "durationSeconds": 1834.5,
+                  "status": "new"
+                }
+              ]
+            },
+            {
+              "ref": "new-studio",
+              "type": "studio",
+              "action": "create",
+              "label": "New",
+              "title": "Northwind Pictures",
+              "changes": [
+                {
+                  "field": "name",
+                  "kind": "added",
+                  "after": "Northwind Pictures"
+                }
+              ]
+            },
+            {
+              "ref": "new-person",
+              "type": "person",
+              "action": "create",
+              "label": "New",
+              "title": "Rowan Example",
+              "changes": [
+                {
+                  "field": "name",
+                  "kind": "added",
+                  "after": "Rowan Example"
+                },
+                {
+                  "field": "birthDate",
+                  "kind": "added",
+                  "after": "1990-05-01"
+                }
+              ]
+            }
+          ],
+          "errors": [
+            {
+              "code": "hash_conflict",
+              "message": "This OSHash already belongs to another video. The published match stays unchanged. Report the match if it is wrong.",
+              "ref": "new-video",
+              "field": "versions[0].oshash",
+              "match": {
+                "videoId": "exvideo000000002",
+                "versionId": "exver00001",
+                "nextStep": "report_match"
+              }
+            }
+          ],
+          "warnings": [],
+          "conflicts": [],
+          "duplicates": [],
+          "linkedRecords": {
+            "extag00000000001": {
+              "type": "tag",
+              "name": "Night"
+            }
+          },
+          "currentRevisions": {},
+          "profile": {
+            "id": "metashare.examplecustomprof",
+            "revision": 3
+          }
+        }
+      }
+    }
+  ]
+}

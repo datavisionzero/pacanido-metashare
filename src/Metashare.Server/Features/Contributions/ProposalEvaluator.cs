@@ -40,7 +40,12 @@ public sealed record PreviewIssue(
     /// <summary>For a <c>hash_conflict</c> in a preview: the claim flagged for reviewers and the match that holds the hash.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashModeration.HashClaim? Claim { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConflictingMatch? Match { get; init; }
 }
+
+public sealed record ConflictingMatch(string VideoId, string VersionId, string NextStep);
 
 /// <summary>
 /// The archived record a link points to: its ID, type, and primary name (Contributors may open it by ID during a

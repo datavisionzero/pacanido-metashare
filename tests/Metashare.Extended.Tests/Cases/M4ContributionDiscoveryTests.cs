@@ -31,7 +31,7 @@ public sealed class M4ContributionDiscoveryTests(PostgresFixture postgres)
         using var full = new ContributionClient(share, (await carla.CreateApiKeyAsync("Organizer", "read", "confirm", "contribute", "manage_submissions")).Secret);
         var capabilities = (await full.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json;
         Assert.Equal("1", capabilities.Str("apiVersion"));
-        Assert.Equal("1.0.0-draft.1", capabilities.Str("contractVersion"));
+        Assert.Equal("1.0.0-draft.2", capabilities.Str("contractVersion"));
         Assert.Equal("carla", capabilities["member"]!.Str("username"));
         Assert.Equal("contributor", capabilities["member"]!.Str("role"));
         Assert.Equal(["read", "confirm", "contribute", "manage_submissions"], Strings(capabilities["rights"]!["effectivePermissions"]));
@@ -103,7 +103,7 @@ public sealed class M4ContributionDiscoveryTests(PostgresFixture postgres)
             Assert.Equal(Strings(list).Order(StringComparer.Ordinal), ApiPermissions.Names(declared.Required).Order(StringComparer.Ordinal));
             Assert.Equal(operation["x-metashare-write"]!.GetValue<bool>(), declared.Write);
         }
-        Assert.Equal(32, documented.Count);
+        Assert.Equal(38, documented.Count);
         Assert.Equal(ApiKeyScope.Read | ApiKeyScope.Confirm | ApiKeyScope.Contribute | ApiKeyScope.ManageSubmissions, ApiPermissions.Every);
     }
 

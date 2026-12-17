@@ -1,0 +1,162 @@
+{
+  "title": "Reconcile selected records",
+  "exchanges": [
+    {
+      "name": "Resolve published identities and suggest candidates",
+      "operationId": "resolveRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/resolve",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            {
+              "type": "video",
+              "names": [
+                "Harbor"
+              ],
+              "publishedOn": "2026-03-14"
+            },
+            {
+              "type": "person",
+              "names": [
+                "Example"
+              ]
+            },
+            {
+              "type": "video",
+              "id": "exvideo000000001"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "status": "candidates",
+              "truncated": false,
+              "candidates": [
+                {
+                  "id": "exvideo000000001",
+                  "name": "Harbor",
+                  "revision": 2,
+                  "reasons": [
+                    "name",
+                    "published_on"
+                  ]
+                }
+              ]
+            },
+            {
+              "status": "missing",
+              "truncated": false,
+              "candidates": []
+            },
+            {
+              "status": "matched",
+              "truncated": false,
+              "candidates": [
+                {
+                  "id": "exvideo000000001",
+                  "name": "Harbor",
+                  "revision": 2,
+                  "reasons": [
+                    "id"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Read visible documents and live versions",
+      "operationId": "batchRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            "exvideo000000001",
+            "exvideo000000002"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "status": "published",
+              "currentId": "exvideo000000001",
+              "type": "video",
+              "revision": 2,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "document": {
+                "title": "Harbor",
+                "publishedOn": "2026-03-14"
+              },
+              "versions": []
+            },
+            {
+              "id": "exvideo000000002",
+              "status": "missing"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Compare known revisions and optional visible snapshot tokens",
+      "operationId": "checkRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/changes",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "revision": 2,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "id": "exvideo000000002",
+              "revision": 1
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "status": "unchanged",
+              "currentId": "exvideo000000001",
+              "revision": 2,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "comparison": "snapshot"
+            },
+            {
+              "id": "exvideo000000002",
+              "status": "missing"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

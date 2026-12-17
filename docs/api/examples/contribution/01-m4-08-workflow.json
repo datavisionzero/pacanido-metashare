@@ -21,7 +21,7 @@
         },
         "body": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.1",
+          "contractVersion": "1.0.0-draft.2",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {
@@ -407,7 +407,9 @@
             "limit": 10000,
             "remaining": 9987,
             "resetAt": "2026-12-16T00:00:00Z"
-          }
+          },
+          "shareId": "11b86410-17e0-4066-bfd9-e94ba63b86b5",
+          "memberId": "9ebae425-e054-4165-9354-28514719fbc9"
         }
       }
     },
