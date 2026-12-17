@@ -4,6 +4,8 @@
 
 **Date** — 2026-12-15
 
+**[0045 follow-up](0045-match-observations.md).** The shared count now includes file observations. Reports withdraw the reporter’s evidence.
+
 ## Context
 
 M3 adds [file versions and OSHash matches](../../Vision.md#videos-and-file-versions): confirmations, reports of incorrect matches, hash blocks, the loss of a video's last valid version, and the [cleanup after misuse](../../Vision.md#videos-and-file-versions). It also needs the first piece of [archival](../../Vision.md#catalog-archival-and-reactivation) that the loss of the last version triggers. M1 stored a bare `confirmation_count` on `hash_associations`. Records [0012](0012-multi-record-contributions.md) and [0014](0014-review-policy-timers-retention-and-notifications.md) provide the lock order, `SubmissionCloser`, `OpenSubmissionRecheck`, the review policy, and notifications. The web screens arrive later and the Contribution API arrives in M4, so all rules live in shared services and the web endpoints are thin.

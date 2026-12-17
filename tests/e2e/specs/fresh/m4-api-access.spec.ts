@@ -169,7 +169,7 @@ test("M4-02 a Reader sees what each permission allows and can create keys with R
     "browse and search the catalog, and load approved artwork",
   );
   await expect(dialog).toContainText(
-    "Confirm OSHash matches, add missing technical details with your consent, and report incorrect matches",
+    "Confirm OSHash matches, send automatic file observations when enabled, add missing technical details with your consent, and report incorrect matches",
   );
   await expect(dialog).toContainText(
     "Contribute and Manage submissions need the Contributor role.",
@@ -463,6 +463,8 @@ test("M4 Help walks a member through connecting pacanido and links the served do
       /With a weekly recheck your library finds such a match within a week/,
     ),
   ).toBeVisible();
+  await expect(reader.getByText("Optional automatic match observations")).toBeVisible();
+  await expect(reader.getByText(/Never reuse your editor key/)).toBeVisible();
   await checkLayout(reader, "connect-pacanido", 1360);
   await checkLayout(reader, "connect-pacanido", 390);
   await reader.setViewportSize({ width: 1360, height: 900 });

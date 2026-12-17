@@ -10,8 +10,10 @@ using static Metashare.Server.Data.RawSql;
 
 namespace Metashare.Server.Features.Catalog;
 
+public readonly record struct MatchCounts(int Total, int Automatic);
+
 /// <summary>A live file version with its association and the confirmations that count, for catalog pages and lookups.</summary>
-public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEntity Association, int Confirmations = 0);
+public sealed record LiveVersion(VideoVersionEntity Version, HashAssociationEntity Association, int Confirmations = 0, int AutomaticObservations = 0);
 
 /// <summary>
 /// Read queries over the published catalog shared by the web app and the Metadata Source API. Drafts and pending
@@ -118,11 +120,22 @@ public sealed class CatalogQueries(MetashareDbContext db, ShareSettingsStore set
             .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live),
                 v => new { v.VideoId, VersionId = v.Id }, a => new { a.VideoId, a.VersionId }, (v, a) => new { v, a })
             .ToListAsync(cancellationToken);
-        var counts = await ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
+        var counts = await MatchCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
         return rows
             .OrderBy(r => r.v.CreatedAt).ThenBy(r => r.v.Id, StringComparer.Ordinal)
-            .ToLookup(r => r.v.VideoId, r => new LiveVersion(r.v, r.a, counts.GetValueOrDefault(r.a.Id)), StringComparer.Ordinal);
+            .ToLookup(r => r.v.VideoId, r =>
+            {
+                var count = counts.GetValueOrDefault(r.a.Id);
+                return new LiveVersion(r.v, r.a, count.Total, count.Automatic);
+            }, StringComparer.Ordinal);
     }
+
+    /// <summary>Separate automatic file presence from deliberate checks on version and moderation screens.</summary>
+    public async Task<Dictionary<long, MatchCounts>> MatchCountsAsync(long[] ids, CancellationToken cancellationToken) =>
+        await db.Set<HashModeration.HashConfirmationEntity>().AsNoTracking()
+            .Where(c => ids.Contains(c.AssociationId) && c.RemovedAt == null)
+            .GroupBy(c => c.AssociationId).Select(g => new { g.Key, Total = g.Count(), Automatic = g.Count(c => c.Automatic) })
+            .ToDictionaryAsync(g => g.Key, g => new MatchCounts(g.Total, g.Automatic), cancellationToken);
 
     /// <summary>The confirmations that count per association: given by another member and not removed.</summary>
     public async Task<Dictionary<long, int>> ConfirmationCountsAsync(IReadOnlyCollection<long> associationIds, CancellationToken cancellationToken)

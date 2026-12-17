@@ -72,13 +72,13 @@ public sealed class M4ContributionMatchTests(PostgresFixture postgres)
                 continue;
             }
 
-            // A report through the API changes nothing until a Moderator decides it in the web app, and the reporter
+            // A report withdraws only the reporter’s evidence and leaves the match published, and the reporter
             // reads the outcome and the reason back through the API without learning about other reporters.
             var report = (await laptop.PostAsync($"videos/{video}/versions/{version}/reports", new { explanation = "The file is the trailer." }))
                 .Expect(HttpStatusCode.Created).Json;
             (await cleoKey.PostAsync($"videos/{video}/versions/{version}/reports", new { explanation = "Cleo thinks it is a different cut." }))
                 .Expect(HttpStatusCode.Created);
-            Assert.Equal("exact", await HashScenario.LookupConfidenceAsync(lookups, hash));
+            Assert.Equal("probable", await HashScenario.LookupConfidenceAsync(lookups, hash));
             var open = (await living.GetAsync($"match-reports/{report.Str("id")}")).Expect(HttpStatusCode.OK).Json;
             Assert.Equal("open", open.Str("status"));
             Assert.DoesNotContain("Cleo", open.ToJsonString(), StringComparison.OrdinalIgnoreCase);
@@ -86,7 +86,7 @@ public sealed class M4ContributionMatchTests(PostgresFixture postgres)
             var decided = (await living.GetAsync($"match-reports/{report.Str("id")}")).Expect(HttpStatusCode.OK).Json;
             Assert.Equal(("dismissed", "The match is the feature."), (decided.Str("status"), decided.Str("decisionReason")));
             Assert.Single((await laptop.GetAsync("match-reports")).Expect(HttpStatusCode.OK).Json["items"]!.AsArray());
-            Assert.Equal("exact", await HashScenario.LookupConfidenceAsync(lookups, hash));
+            Assert.Equal("probable", await HashScenario.LookupConfidenceAsync(lookups, hash));
         }
     }
 

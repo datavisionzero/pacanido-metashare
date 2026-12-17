@@ -63,7 +63,7 @@ The server never redirects an API request and sets no cookies for it.
 
 ### Lookups
 
-- A match answers HTTP 200 with its confidence and the complete video document. The document carries only the matching version, without its version ID. The confidence is `exact` when the match has at least the share's minimum number of independent confirmations (0 by default, so every match starts `exact`) or was supplied by a Trusted Contributor, Moderator, or Administrator; otherwise it is `probable`.
+- A match answers HTTP 200 with its confidence and the complete video document. The document carries only the matching version, without its version ID. The confidence is `exact` when the match has at least the share's minimum number of independent confirmations, including [opted-in file observations](contribution-v1.md#automatic-match-observations) through the Contribution API (0 by default, so every match starts `exact`) or was supplied by a Trusted Contributor, Moderator, or Administrator; otherwise it is `probable`.
 - An unknown hash, a blocked hash, a hash reserved for an archived video, and a hash of a withheld video all answer 404. They are indistinguishable.
 - A batch holds 1 to 100 items with unique IDs from 0 to 99. It answers one result per ID in any order: `match`, `missing`, `error` for an invalid item, or `retry`.
 - `retry` means the item could not be answered now. Either the database was briefly unavailable, or the match did not fit into this response (see [Limits](#limits)). Send the item again. A failure is never reported as `missing`.

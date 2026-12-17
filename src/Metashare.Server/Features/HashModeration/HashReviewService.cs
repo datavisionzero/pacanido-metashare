@@ -29,6 +29,7 @@ public sealed record ReportedMatchItem(
     int OpenReports,
     int OpenClaims,
     int Confirmations,
+    int AutomaticObservations,
     DateTimeOffset FirstReportedAt,
     DateTimeOffset LastReportedAt);
 
@@ -68,6 +69,7 @@ public sealed record ReportedMatchDetail(
     string SupplierRole,
     DateTimeOffset SuppliedAt,
     int Confirmations,
+    int AutomaticObservations,
     int OpenReports,
     int OpenClaims,
     bool ArchivesVideo,
@@ -180,12 +182,13 @@ public sealed class HashReviewService(
         var rows = await db.Set<HashAssociationEntity>().AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
         var versions = await VersionsAsync(rows.Values, cancellationToken);
         var videos = await VideosAsync(rows.Values.Select(a => a.VideoId), cancellationToken);
-        var counts = await queries.ConfirmationCountsAsync(ids, cancellationToken);
+        var counts = await queries.MatchCountsAsync(ids, cancellationToken);
         return new ReportedMatchList([.. open.Select(o =>
         {
             var a = rows[o.AssociationId];
+            var count = counts.GetValueOrDefault(a.Id);
             return new ReportedMatchItem(a.Id, a.Hash, videos[a.VideoId], a.VersionId, versions.GetValueOrDefault((a.VideoId, a.VersionId))?.Label,
-                o.Count, o.Claims, counts.GetValueOrDefault(a.Id), o.First, o.Last);
+                o.Count, o.Claims, count.Total, count.Automatic, o.First, o.Last);
         })], total, pageNumber, size, next, next is not null);
     }
 
@@ -202,12 +205,12 @@ public sealed class HashReviewService(
         var videos = await VideosAsync(videoIds, cancellationToken);
         var names = await members.LoadAsync(reports.Select(r => r.ReporterId).Append(association.SuppliedBy), cancellationToken);
         MemberRef? Ref(Guid? id) => names.Find(id);
-        var confirmations = (await queries.ConfirmationCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
+        var confirmations = (await queries.MatchCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
         var archives = association.State == AssociationStates.Live && (await associations.WouldArchiveAsync([association], cancellationToken)).Count > 0;
         return new ReportedMatchDetail(
             association.Id, association.Hash, association.State, videos[association.VideoId], association.VersionId,
             version.Label, version.FileSize, version.Width, version.Height, version.DurationSeconds,
-            Ref(association.SuppliedBy), association.SupplierRole.ToWire(), association.CreatedAt, confirmations,
+            Ref(association.SuppliedBy), association.SupplierRole.ToWire(), association.CreatedAt, confirmations.Total, confirmations.Automatic,
             reports.Count(r => r.Kind == HashReportKinds.Report), reports.Count(r => r.Kind == HashReportKinds.Claim), archives,
             [.. reports.Select(r => new ReportView(r.Id, Ref(r.ReporterId), r.Kind, r.Explanation,
                 r.SuggestedVideoId is { } suggested && videos.TryGetValue(suggested, out var video) ? video : null, r.CreatedAt, r.UpdatedAt))]);

@@ -311,6 +311,9 @@ export interface FileVersion {
   suppliedByYou?: boolean;
   /** The signed-in member already confirmed this match. */
   confirmedByYou?: boolean;
+  automaticObservations?: number;
+  observedByYou?: boolean;
+  disputedByYou?: boolean;
 }
 
 /** The editable fields of a video record document. Other fields are kept as they are. */

@@ -12,7 +12,7 @@ using System.Text.Json.Nodes;
 namespace Metashare.Extended.Tests.Client;
 
 /// <summary>
-/// A disposable installation of the real pinned pacanido client (0.1.0-rc.29), built unmodified from the pinned commit
+/// A disposable installation of the real pinned pacanido client (baseline or observation sender), built unmodified from the pinned commit
 /// by <c>scripts/build-pacanido-client.sh</c>. It runs in a container on the host network, so it reaches the share's
 /// loopback proxy with plain HTTP, which pacanido accepts only on loopback. Its data lives in a tmpfs of the container
 /// and its media folder is a temporary host directory with synthetic files, mounted read-only. The harness drives it
@@ -55,10 +55,10 @@ public sealed class PacanidoInstance : IAsyncDisposable
     /// <summary>The host directory mounted read-only as <c>/media</c>.</summary>
     public string MediaDirectory { get; }
 
-    public static string Image()
+    private static string Image(string variable)
     {
-        var image = Environment.GetEnvironmentVariable(ImageVariable);
-        Assert.False(string.IsNullOrEmpty(image), $"Set {ImageVariable}, or run scripts/extended-tests.sh client.");
+        var image = Environment.GetEnvironmentVariable(variable);
+        Assert.False(string.IsNullOrEmpty(image), $"Set {variable}, or run scripts/extended-tests.sh client.");
         return image;
     }
 
@@ -66,9 +66,12 @@ public sealed class PacanidoInstance : IAsyncDisposable
     /// Starts a fresh installation with an empty data directory and an administrator, checks that it reports the pinned
     /// version, and signs in.
     /// </summary>
-    public static async Task<PacanidoInstance> StartAsync()
+    public static Task<PacanidoInstance> StartAsync() => StartAsync(Image(ImageVariable), Version);
+
+    public static Task<PacanidoInstance> StartSenderAsync() => StartAsync(Image("METASHARE_TEST_SENDER_IMAGE"), "0.3.0");
+
+    private static async Task<PacanidoInstance> StartAsync(string image, string version)
     {
-        var image = Image();
         var port = NextPort();
         var media = Directory.CreateTempSubdirectory("metashare-client-media-").FullName;
         // The container runs as 1000:1000 and only reads the media folder.
@@ -93,7 +96,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
         try
         {
             await instance.WaitUntilReadyAsync();
-            Assert.Equal(Version, await instance.ServerVersionAsync());
+            Assert.Equal(version, await instance.ServerVersionAsync());
             var login = await instance.CallAsync(HttpMethod.Post, "api/login", new { username = "operator", password });
             instance._token = login!["token"]!.GetValue<string>();
             return instance;

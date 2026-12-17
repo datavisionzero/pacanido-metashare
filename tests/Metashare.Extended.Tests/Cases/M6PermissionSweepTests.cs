@@ -500,8 +500,9 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
         {
             var operation = route.Metadata.GetMetadata<ContributionOperation>()!;
             var granted = operation.AnyOf ? (effective & operation.Required) != 0 : (effective & operation.Required) == operation.Required;
-            // Under a read-only restriction every unsafe request is refused, also a preview, as in the web app.
-            var allowed = granted && (caller.State == State.Active || (caller.State == State.ReadOnly && !route.Unsafe));
+            // Only draft 2's three read-only batch POSTs bypass the write gate. Previews and validation stay blocked.
+            var read = !route.Unsafe || operation.Id is "resolveRecords" or "batchRecords" or "checkRecords";
+            var allowed = granted && (caller.State == State.Active || (caller.State == State.ReadOnly && read));
             using var response = await SendApiAsync(api, route, fill);
             Check(failures, caller.Name, route.Id, allowed, response.StatusCode, await response.Content.ReadAsStringAsync());
         }

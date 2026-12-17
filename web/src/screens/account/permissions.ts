@@ -23,7 +23,7 @@ export const PERMISSIONS: readonly PermissionInfo[] = [
     id: 'confirm',
     label: 'Confirm',
     description:
-      'Confirm OSHash matches, add missing technical details with your consent, and report incorrect matches.',
+      'Confirm OSHash matches, send automatic file observations when enabled, add missing technical details with your consent, and report incorrect matches.',
     minRole: 'reader',
   },
   {
@@ -54,6 +54,7 @@ export interface Recommendation {
 /** The vision's recommended permissions per kind of application. */
 export const RECOMMENDATIONS: readonly Recommendation[] = [
   { application: 'pacanido library', permissions: ['read'] },
+  { application: 'Source with automatic match observations', permissions: ['read', 'confirm'] },
   { application: 'Confirming or reporting matches', permissions: ['read', 'confirm'] },
   {
     application: 'Editor that submits and follows proposals',

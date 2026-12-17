@@ -6,6 +6,8 @@
 
 **Draft 2 follow-up.** [0044](0044-editor-integration.md) adds separate validation routes that never flag claims. The existing preview routes and the web workflow retain their behavior.
 
+**[0045 follow-up](0045-match-observations.md).** A conflicting claim also withdraws the claimant’s own evidence and suppresses future automatic observations.
+
 ## Context
 
 The vision's [videos and file versions](../../Vision.md#videos-and-file-versions) section says: "If the member explicitly claims the hash for a different video or version, Metashare flags the conflict for reviewers and preserves the published match." It also says: "The history records each decision, including who lifted a block and when."

@@ -83,3 +83,4 @@ Add each record to this table.
 | [0042](0042-infinite-scroll-throttling.md) | Accepted | Space automatic list requests at least 300 ms apart in the browser and keep manual controls immediate |
 | [0043](0043-share-settings-navigation.md) | Accepted | One vertical menu and a separate page for each settings destination |
 | [0044](0044-editor-integration.md) | Accepted | Side-effect-free validation, scoped editor identities and targeted catalog checks |
+| [0045](0045-match-observations.md) | Accepted | Count observed files once per member and association, and respect disputes across scans |

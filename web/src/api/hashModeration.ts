@@ -138,6 +138,7 @@ export function useReportMatch(videoId: string) {
       hashApi.reportMatch(videoId, versionId, body),
     gcTime: 0,
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.record(videoId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.ownMatchReports });
       void queryClient.invalidateQueries({ queryKey: queryKeys.reviewMatchReports });
     },

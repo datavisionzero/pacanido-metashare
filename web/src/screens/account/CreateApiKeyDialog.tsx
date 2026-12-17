@@ -158,7 +158,7 @@ export function CreateApiKeyDialog({ role, replacing = null, onClose }: CreateAp
       <Fieldset
         id={FIELD_IDS.permissions}
         legend="Permissions"
-        hint="A pacanido library needs only Read. Choose only what the application needs."
+        hint="Choose Read for lookup. Add Confirm if you enable automatic match observations for this source."
         error={errors.permissions}
       >
         {offered.map((permission) => (

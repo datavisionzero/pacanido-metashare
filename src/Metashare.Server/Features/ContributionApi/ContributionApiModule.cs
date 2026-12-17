@@ -17,6 +17,8 @@ using Metashare.Server.Hosting;
 
 namespace Metashare.Server.Features.ContributionApi;
 
+public sealed record ObservationBody(MatchObservation[]? Items);
+
 public sealed record ApiResolution(string? Ref, string? Field, string? Item, string? Choice, JsonNode? Value);
 
 public sealed record ProposalBody(IReadOnlyList<JsonObject?>? Items, IReadOnlyList<ApiResolution?>? Resolutions, string? PreviewToken);
@@ -317,6 +319,22 @@ public sealed class ContributionApiModule : IFeatureModule
             .WithMetadata(ContributionOperation.All("deleteImage", Contribute, write: true));
 
         // File versions and matches.
+        api.MapPost("/match-observations", async (HttpContext http, RequestActor current, MatchObservations observations, OperationReceipts receipts) =>
+        {
+            var (body, digest) = await ApiJson.ReadAsync<ObservationBody>(http, includeErrorPath: false);
+            if (body.Items is not { Length: >= 1 and <= 50 } items || items.Any(i => i is null || !EditorInputs.IsId(i.VideoId)
+                || i.VersionId is not { Length: 10 } || !i.VersionId.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c))
+                || !OsHash.IsValid(i.Oshash)))
+            {
+                throw ApiJson.Invalid("Send 1 to 50 items, each with a video ID, version ID and lowercase OSHash.");
+            }
+            return await receipts.RunAsync(http, digest, async ct =>
+            {
+                var statuses = await observations.ObserveAsync(current.Require(), items, ct);
+                var result = new JsonObject { ["items"] = new JsonArray([.. statuses.Select(s => new JsonObject { ["status"] = s })]) };
+                return new ApiWrite(StatusCodes.Status200OK, result, result);
+            }, (_, receipt, _) => Task.FromResult<object?>(receipt));
+        }).WithMetadata(ContributionOperation.All("observeMatches", Confirm, write: true));
         api.MapPost("/videos/{videoId}/versions", async (string videoId, HttpContext http, RequestActor current, VersionService versions, ContributionRecords records, OperationReceipts receipts) =>
         {
             var (body, digest) = await ApiJson.ReadAsync<AddVersionBody>(http);

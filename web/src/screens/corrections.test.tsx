@@ -201,6 +201,14 @@ describe('confirmations on the video page', () => {
             version({ id: 'fv-1', label: 'Mine', confirmations: 0, suppliedByYou: true }),
             version({ id: 'fv-2', label: 'Confirmed', confirmations: 1, confirmedByYou: true }),
             version({ id: 'fv-3', label: 'Other', confirmations: 2, confidence: 'exact' }),
+            version({
+              id: 'fv-4',
+              label: 'Observed',
+              confirmations: 2,
+              automaticObservations: 1,
+              observedByYou: true,
+            }),
+            version({ id: 'fv-5', label: 'Disputed', disputedByYou: true }),
           ],
         }),
       ),
@@ -214,6 +222,15 @@ describe('confirmations on the video page', () => {
     const confirmed = screen.getByRole('listitem', { name: 'Confirmed' });
     expect(within(confirmed).getByText('Confirmed by you')).toBeInTheDocument();
     expect(within(confirmed).getByText('1 of 2 confirmations')).toBeInTheDocument();
+    const observed = screen.getByRole('listitem', { name: 'Observed' });
+    expect(observed).toHaveTextContent('1 automatic, 1 manually checked');
+    expect(observed).toHaveTextContent('Found by your library');
+    expect(observed).not.toHaveTextContent('Confirmed by you');
+    const disputed = screen.getByRole('listitem', { name: 'Disputed' });
+    expect(disputed).toHaveTextContent('Reported by you');
+    expect(
+      within(disputed).queryByRole('button', { name: /Confirm match/ }),
+    ).not.toBeInTheDocument();
     const other = screen.getByRole('listitem', { name: 'Other' });
     expect(
       within(other).getByRole('button', { name: 'Confirm match of Other' }),

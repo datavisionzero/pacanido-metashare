@@ -345,8 +345,13 @@ function CleanupBody({ list, data, reload }: CleanupBodyProps) {
       render: (entry) => <EntryName video={entry.video} label={entry.label} />,
     },
     {
+      key: 'method',
+      header: 'Method',
+      render: (entry) => (entry.automatic ? 'Automatic observation' : 'Manual check'),
+    },
+    {
       key: 'confirmed',
-      header: 'Confirmed',
+      header: 'Counted',
       hideOnPhone: true,
       render: (entry) => formatDateTime(entry.confirmedAt),
     },

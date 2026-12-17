@@ -240,8 +240,8 @@ export function ApiAccessPage() {
           </li>
           <li>Paste the API base URL.</li>
           <li>
-            Create a key and paste its secret. A library connection needs only <strong>Read</strong>
-            .
+            Create a separate key for this source and paste its secret. Choose <strong>Read</strong>
+            for lookup. Add <strong>Confirm</strong> only if you enable automatic observations.
           </li>
           <li>
             Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files

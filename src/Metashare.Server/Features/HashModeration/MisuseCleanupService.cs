@@ -29,7 +29,7 @@ public sealed record SuppliedMatchView(
     bool ConfirmedByOthers,
     bool LastValidVersion);
 
-public sealed record GivenConfirmationView(long ConfirmationId, long AssociationId, string Oshash, VideoRef Video, string VersionId, string? Label, DateTimeOffset ConfirmedAt);
+public sealed record GivenConfirmationView(long ConfirmationId, long AssociationId, string Oshash, VideoRef Video, string VersionId, string? Label, DateTimeOffset ConfirmedAt, bool Automatic);
 
 public sealed record MemberHashContributions(CleanupMember Member, DateTimeOffset? Since, IReadOnlyList<SuppliedMatchView> Matches, IReadOnlyList<GivenConfirmationView> Confirmations, int MatchTotal, int ConfirmationTotal);
 
@@ -181,7 +181,7 @@ public sealed class MisuseCleanupService(
             [.. matches.Select(a => new SuppliedMatchView(a.Id, a.Hash, videos[a.VideoId], a.VersionId, labels.GetValueOrDefault((a.VideoId, a.VersionId)), a.CreatedAt,
                 counts.GetValueOrDefault(a.Id), counts.GetValueOrDefault(a.Id) > 0, videos[a.VideoId].State == RecordStates.Published && live[a.VideoId] == 1))],
             [.. confirmations.Select(x => new GivenConfirmationView(x.Confirmation.Id, x.Association.Id, x.Association.Hash, videos[x.Association.VideoId],
-                x.Association.VersionId, labels.GetValueOrDefault((x.Association.VideoId, x.Association.VersionId)), x.Confirmation.ConfirmedAt))]);
+                x.Association.VersionId, labels.GetValueOrDefault((x.Association.VideoId, x.Association.VersionId)), x.Confirmation.ConfirmedAt, x.Confirmation.Automatic))]);
     }
 
     private async Task<Dictionary<string, VideoRef>> VideosAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)

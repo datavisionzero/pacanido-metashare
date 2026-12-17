@@ -46,6 +46,8 @@ export function VersionList({
                   >
                     <Badge tone="neutral">Your match</Badge>
                   </span>
+                ) : version.disputedByYou ? (
+                  <Badge tone="warning">Reported by you</Badge>
                 ) : version.confirmedByYou ? (
                   <span className="version-viewer-state" title="Your confirmation counts once.">
                     <Badge tone="success">
@@ -126,7 +128,17 @@ export function VersionSummary({
         <Badge tone={version.confidence === 'exact' ? 'success' : 'warning'}>
           {confidenceText(version.confidence, confidenceWording)}
         </Badge>
-        <span className="text-meta">{confirmationText(version.confirmations, threshold)}</span>
+        <span className="text-meta">
+          {confirmationText(version.confirmations, threshold)}
+          {!!version.automaticObservations && (
+            <>
+              {' '}
+              · {version.automaticObservations} automatic,{' '}
+              {version.confirmations - version.automaticObservations} manually checked
+            </>
+          )}
+        </span>
+        {version.observedByYou && <Badge tone="neutral">Found by your library</Badge>}
       </div>
       <div className="version-hash">
         <span className="text-meta">OSHash</span>

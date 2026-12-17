@@ -125,6 +125,8 @@ public sealed class ConflictClaims(
     private async Task<HashClaim> FlagClaimAsync(Actor actor, HashAssociationEntity association, string? claimedVideoId, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
+        // Serialize with the shared association lock of manual confirmations, including legacy previews.
+        await db.Database.ExecuteSqlAsync($"SELECT id FROM hash_associations WHERE id = {association.Id} FOR UPDATE", cancellationToken);
         var firstForMatch = !await db.Set<HashReportEntity>()
             .AnyAsync(r => r.AssociationId == association.Id && r.Status == HashReportStatuses.Open, cancellationToken);
         // A claim refreshes an open claim of the member; an open report keeps the member's explanation and suggestion.
@@ -140,6 +142,7 @@ public sealed class ConflictClaims(
             """, r => r.GetGuid(0), cancellationToken,
             RawSql.Param("id", Guid.CreateVersion7(now)), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
             RawSql.Param("claimed", NpgsqlTypes.NpgsqlDbType.Text, claimedVideoId), RawSql.Param("now", now));
+        await WithdrawEvidenceAsync(association.Id, actor.MemberId, now, cancellationToken);
         if (firstForMatch)
         {
             await NotifyReviewersAsync(association.Id, actor.MemberId, now, cancellationToken);
@@ -147,6 +150,12 @@ public sealed class ConflictClaims(
         var hidden = (await restrictions.CurrentAsync(cancellationToken)).IsWithheld(association.VideoId);
         return hidden ? new HashClaim(rows[0], null, null, null) : new HashClaim(rows[0], association.VideoId, association.VersionId, ReportMatchStep);
     }
+
+    public Task<int> WithdrawEvidenceAsync(long associationId, Guid memberId, DateTimeOffset now, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            UPDATE hash_confirmations SET removed_at = {now}, removal_reason = 'Member disputed this match.'
+            WHERE association_id = {associationId} AND member_id = {memberId} AND removed_at IS NULL
+            """, ct);
 
     /// <summary>The conflict a member receives: the claim, and the match that holds the hash unless it is hidden from members.</summary>
     public static MetashareException Conflict(Guid reportId, string? videoId, string? versionId)

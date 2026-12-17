@@ -16,6 +16,7 @@ public sealed class HashModerationModule : IFeatureModule
         services.AddScoped<HashDecisionHistory>();
         services.AddScoped<AssociationLifecycle>();
         services.AddScoped<MatchService>();
+        services.AddScoped<MatchObservations>();
         services.AddScoped<HashReviewService>();
         services.AddScoped<MisuseCleanupService>();
     }

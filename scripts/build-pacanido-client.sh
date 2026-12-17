@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the pinned pacanido client (0.1.0-rc.29, Metadata Source 1.0.0-draft.8) as a local Docker image for the client
+# Builds the pinned pacanido Metadata Source baseline or match observation sender as a local Docker image for the client
 # interoperability suite. Fetches exactly the pinned commit from the public repository into the git-ignored
 # .cache/pacanido-src/<commit>/, checks that the checkout is that commit with no local change, and builds pacanido's own
 # Dockerfile unmodified. No sibling checkout is needed and nothing of pacanido is copied into this repository.
@@ -8,8 +8,17 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-COMMIT="daa6daba603aa6730abb2e0ded95e8aec8b38c1e"
-VERSION="0.1.0-rc.29"
+case "${1:-baseline}" in
+  baseline)
+    COMMIT="daa6daba603aa6730abb2e0ded95e8aec8b38c1e"
+    VERSION="0.1.0-rc.29"
+    ;;
+  sender)
+    COMMIT="f3c2201a1ebaa7909b7e940916c17fa8da973c37"
+    VERSION="0.3.0"
+    ;;
+  *) echo "Usage: $0 [baseline|sender]" >&2; exit 2 ;;
+esac
 REPOSITORY="https://github.com/datavisionzero/pacanido.git"
 DEST=".cache/pacanido-src/${COMMIT}"
 IMAGE="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:${COMMIT:0:12}}"

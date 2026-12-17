@@ -1,0 +1,147 @@
+{
+  "title": "Observe a published match",
+  "exchanges": [
+    {
+      "name": "Report a file after opt-in",
+      "operationId": "observeMatches",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/match-observations",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000b1"
+        },
+        "body": {
+          "items": [
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00001",
+              "oshash": "0123456789abcdef"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "status": "counted"
+            }
+          ]
+        }
+      },
+      "note": "The source found the file locally and matched its hash and version in this published video. Its member opted in. The lookup was probable."
+    },
+    {
+      "name": "Read back the version and its independent count",
+      "operationId": "batchRecords",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/records/batch",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        },
+        "body": {
+          "items": [
+            "exvideo000000001"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "status": "published",
+              "currentId": "exvideo000000001",
+              "type": "video",
+              "revision": 2,
+              "changeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "document": {
+                "title": "Harbor",
+                "publishedOn": "2026-03-14"
+              },
+              "versions": [
+                {
+                  "id": "exver00001",
+                  "oshash": "0123456789abcdef",
+                  "confirmations": 1,
+                  "automaticObservations": 1,
+                  "confidence": "probable",
+                  "addedAt": "2026-03-16T10:00:00Z"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "note": "The threshold is two. The first member alone leaves the version probable. Use this same read before observing when the version ID is unknown."
+    },
+    {
+      "name": "A later scan with mixed outcomes",
+      "operationId": "observeMatches",
+      "request": {
+        "method": "POST",
+        "path": "/api/contributions/v1/match-observations",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Idempotency-Key": "6d0e1f22-0000-4000-8000-0000000000b2"
+        },
+        "body": {
+          "items": [
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00001",
+              "oshash": "0123456789abcdef"
+            },
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00001",
+              "oshash": "0123456789abcdef"
+            },
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00002",
+              "oshash": "2123456789abcdef"
+            },
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00003",
+              "oshash": "3123456789abcdef"
+            },
+            {
+              "videoId": "exvideo000000001",
+              "versionId": "exver00004",
+              "oshash": "4123456789abcdef"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "status": "already_counted"
+            },
+            {
+              "status": "already_counted"
+            },
+            {
+              "status": "own_match"
+            },
+            {
+              "status": "disputed"
+            },
+            {
+              "status": "unavailable"
+            }
+          ]
+        }
+      },
+      "note": "The first two entries repeat the earlier association. The member supplied the third and reported the fourth. The final association is no longer available."
+    }
+  ]
+}

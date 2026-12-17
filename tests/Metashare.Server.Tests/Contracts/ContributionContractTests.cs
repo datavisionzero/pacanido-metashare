@@ -69,6 +69,32 @@ public sealed partial class ContributionContractTests
     }
 
     [Fact]
+    public void Observation_contract_limits_file_data_and_returns_only_ordered_statuses()
+    {
+        var operation = Contract.Value["paths"]!["/match-observations"]!["post"]!;
+        Assert.True(operation["x-metashare-write"]!.GetValue<bool>());
+        Assert.Equal("confirm", Assert.Single(operation["x-metashare-permissions"]!["all"]!.AsArray())!.GetValue<string>());
+        var request = operation["requestBody"]!["content"]!["application/json"]!;
+        var input = BuildSchema(request["schema"]!);
+        foreach (var field in new[] { "path", "filename", "libraryId", "fileSize", "durationSeconds", "width", "height" })
+        {
+            var invalid = request["example"]!.DeepClone();
+            invalid["items"]![0]![field] = "unexpected";
+            Assert.False(input.Evaluate(ToElement(invalid), Strict).IsValid);
+        }
+        var result = operation["responses"]!["200"]!["content"]!["application/json"]!;
+        var output = BuildSchema(result["schema"]!);
+        foreach (var status in new[] { "counted", "already_counted", "own_match", "disputed", "unavailable" })
+        {
+            var body = result["example"]!.DeepClone();
+            body["items"]![0]!["status"] = status;
+            Assert.True(output.Evaluate(ToElement(body), Strict).IsValid);
+            body["items"]![0]!["oshash"] = request["example"]!["items"]![0]!["oshash"]!.DeepClone();
+            Assert.False(output.Evaluate(ToElement(body), Strict).IsValid);
+        }
+    }
+
+    [Fact]
     public void Contract_is_valid_OpenAPI_3_1()
     {
         var schemaText = File.ReadAllText(Path.Combine(RepoRoot.Value, "tests", "Metashare.Server.Tests", "Contracts", "openapi-3.1-schema-2022-10-07.json"));
