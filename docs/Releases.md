@@ -2,7 +2,9 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
-**Status** — The first release candidate, [0.1.0-rc.1](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.1), was published on 2026-12-17 by the release workflow ([run 49981979007](https://github.com/datavisionzero/pacanido-metashare/actions/runs/49981979007)). Its image `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.1` is public on GHCR for `linux/amd64`, and the moving tag `rc` names the same image. No stable release exists yet, so `latest` names no image. On another architecture, build the image locally as the [deployment guide](Deployment.md#building-the-image-locally-from-a-tag) describes. Not exercised yet: a stable release and the `latest` tag, a second release moving `rc`, and re-running a failed release. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) has the details.
+**Release candidate [0.1.0-rc.2](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.2)** includes [M7](verification/M7.md), navigation and administration improvements, and [Contribution API draft 2](#contribution-api-changes-in-010-rc2). The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
+
+When [updating](Deployment.md#updates) from rc.1, create and verify a backup first. Replace the Compose files to pick up the new 256 MB shared memory limit for PostgreSQL. Keep your configuration, secrets and backups. PostgreSQL stays on major version 18. Startup applies the database migrations, including the change to how open match disputes affect confidence.
 
 ## Versions and tags
 
@@ -99,7 +101,7 @@ No workflow other than `nightly.yml` invokes an extended suite; `WorkflowSchedul
 
 **Nightly failure issue.** CI keeps at most one open issue with the label `nightly-failure`. The first failed scheduled run opens it. Each further failed scheduled run adds one comment, even if other suites fail. A canceled or incomplete run leaves it as it is. The next fully successful scheduled run posts a closing comment with the tested commit and the run link and closes it; a later failure opens a new issue. A manually started run and a re-run of a scheduled run never open, comment on, or close the issue. Each report names the tested commit, links the run, and lists the failed suites with their job links and failed step names. It is built from those fields alone, never from log lines or the environment, so it contains no secrets, personal data, or lookup hashes. Read the job logs and the uploaded test results for details. Nightly failures never block development, merges, or releases.
 
-## Unreleased Contribution API changes
+## Contribution API changes in 0.1.0-rc.2
 
 [Draft 2](api/contribution-v1.md#editor-batches) adds stable share and caller IDs, three validation routes without claims and bounded resolution, batch reads and change checks. The path stays at v1. Clients that pin the discovery version must recognize 1.0.0-draft.2. Existing previews still flag conflicting hashes. The editor should use `/validate`. M4-08 with a real client remains necessary before a stable contract.
 
