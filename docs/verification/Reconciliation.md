@@ -356,7 +356,7 @@ Each open point appears here once. The verification records point here instead o
 
 ### (a) Evidence still pending
 
-1. **Every Nightly cell is Pending.** `main` was pushed on 2026-12-17. The first nightly run ([run 49986291846](https://github.com/datavisionzero/pacanido-metashare/actions/runs/49986291846), by hand on `f5173a4`) passed six suites and failed e2e and load; [decision 0036](../decisions/0036-findings-of-the-first-nightly-run.md) fixes both. The second run ([run 50016748155](https://github.com/datavisionzero/pacanido-metashare/actions/runs/50016748155), on `34aeea7`) failed upgrade, e2e, and load for new reasons, also fixed there, and no run has passed since. A maintainer starts it manually only on explicit request.
+1. **Done: the Nightly cells show a passing run.** `main` was pushed on 2026-12-17. The first nightly run ([run 49986291846](https://github.com/datavisionzero/pacanido-metashare/actions/runs/49986291846), by hand on `f5173a4`) passed six suites and failed e2e and load; [decision 0036](../decisions/0036-findings-of-the-first-nightly-run.md) fixes both. The second run ([run 50016748155](https://github.com/datavisionzero/pacanido-metashare/actions/runs/50016748155), on `34aeea7`) failed upgrade, e2e, and load for new reasons, also fixed there. The third run ([run 50026300799](https://github.com/datavisionzero/pacanido-metashare/actions/runs/50026300799), on `c63c5e1`) passed every suite; the reference provider check stays pending without credentials. A maintainer starts it manually only on explicit request.
 2. **Done: the final M6 gate** ran on `359d49d` with every suite passing; see the [M6 record](M6.md#final-m6-gate).
 3. **M6-03 and M6-08** passed locally on the security strand's branch (`71b9d8d`, the load run on `35dd1fc`), and the load suite again on `73dfb3f` after the capacity closure. The figures come from one development machine with requests in process and no TLS, proxy, or network; 10,000 members are not simulated.
 4. **M6-01, parts not runnable locally:** an installation from the published image (the image itself exists since `v0.1.0-rc.1`), `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
@@ -556,7 +556,7 @@ Vision: [Deployment by an AI agent](../../Vision.md#deployment-by-an-ai-agent)
 
 | Requirement | Implementation | Case and test | Status |
 |---|---|---|---|
-| Deploy and verify with Compose, without browser automation or prompts. README links a guide covering prerequisites, DNS, object storage, inputs, example config, startup, setup and HTTPS verification (23) | `README.md:94` → `docs/Deployment.md`; `deploy/*` | M6-01 ops `guide` (marked blocks run word for word, both proxy modes); M6-09 review | Verified by test (local; nightly pending) |
+| Deploy and verify with Compose, without browser automation or prompts. README links a guide covering prerequisites, DNS, object storage, inputs, example config, startup, setup and HTTPS verification (23) | `README.md:94` → `docs/Deployment.md`; `deploy/*` | M6-01 ops `guide` (marked blocks run word for word, both proxy modes); M6-09 review | Verified by test (local and nightly) |
 | Secrets come through protected files or stdin. They stay out of arguments, version control, logs and status output (25) | `CliInputs.ReadSecret`, Compose secrets, `deploy/.gitignore`, `Hosting/RequestLogging.cs` | ops `caddy`/`guide` `assert_no_secret`; `M6AdminRecoverTests` (inline password exits 2); M1-08 `M1CredentialPrivacyTests` | Verified by test |
 | Machine-readable status, meaningful exit codes, actionable errors. An agent can tell starting, awaiting setup and ready apart (25) | `Cli/StatusCommands.cs` (0/6/4), `Cli/CliSupport.cs` `ExitCodes` | `CliTests.Status_distinguishes_starting_awaiting_setup_and_ready`, `Status_reports_starting_…`; ops `caddy` | Verified by test |
 | Verify in a clean disposable Docker environment with a locally trusted certificate. Rerun against a configured share with no second Admin, no credential reset and no overwrite (27) | `tests/ops/guide.sh`, `caddy.sh`, `proxy.sh`; guide "Safe reruns" | M6-01 ops `guide` (second run of every block, DB-state compare) | Verified by test |
@@ -1272,7 +1272,7 @@ Vision: [Connecting a library](../../Vision.md#connecting-a-library)
 | **Weekly recheck** | | | |
 | Connection guide recommends weekly and explains the delay | `docs/api/metadata-source.md:155-157`, `integration-guide.md:111`, `ConnectPacanidoGuide.tsx:64-70`, `ApiAccessPage.tsx` step 4 | M6-09 review; `m4-api-access.spec.ts:460` | Verified by test / review |
 | **Conformance** | | | |
-| Nightly pinned conformance suite; omit empty optional fields | `.github/workflows/nightly.yml` (`conformance`), `SourceDocuments` | M4-04 `PacanidoConformanceTests`; `WorkflowScheduleTests` | Verified by test (nightly on GitHub still Pending) |
+| Nightly pinned conformance suite; omit empty optional fields | `.github/workflows/nightly.yml` (`conformance`), `SourceDocuments` | M4-04 `PacanidoConformanceTests`; `WorkflowScheduleTests` | Verified by test (nightly passed on GitHub) |
 | End-to-end with a real pacanido; ordering with and without filter | client suite | M4-11 `M4ClientProfileTests`; M4-06 | Verified by test / Client dependency |
 | Standalone live results (owner, parent) | server returns `ownerPersonId`, `parentId`, exact-ID lookup | M4-11 (502 in rc.29 recorded) | Client dependency |
 
@@ -1328,7 +1328,7 @@ Vision: [API errors, documentation, and compatibility](../../Vision.md#api-error
 | OpenAPI 3.1, examples, guide shipped per release; permissions per action | `docs/api/*`, `x-metashare-permissions`; `/api-docs/` | `ContributionContractTests`, `ApiDocumentationTests`, `tests/ops/image.sh`, `caddy.sh` | Verified by test |
 | Six required examples, placeholder credentials | `docs/api/examples/source/01,02,03`, `contribution/08,01,02` | `ApiDocumentationTests.The_integration_guide_names_every_required_example…`, `…Owned_documentation_holds_placeholder_keys…` | Verified by test |
 | Versioning policy, draft exception, deprecations announced | `integration-guide.md#versions-and-deprecation` | M4-01/M6-09 review | Verified by review (0024 PD4: no minimum period) |
-| Nightly coverage list | `nightly.yml` matrix | M4 record "Nightly coverage" table | Verified by test locally; nightly Pending |
+| Nightly coverage list | `nightly.yml` matrix | M4 record "Nightly coverage" table | Verified by test locally and nightly |
 
 ### Identity and images
 
