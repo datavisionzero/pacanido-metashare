@@ -358,6 +358,7 @@ test("M5-05 task 4: a Moderator handles a submission, returns to the filtered qu
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Submissions" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await shot(page, "task4-02-queue");
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Contributor").fill("e2e-contributor");
   await page.getByLabel("Contributor").press("Enter");
   await expect(page.getByRole("link", { name: "Elsewhere Lane" })).toHaveCount(0);
@@ -374,7 +375,7 @@ test("M5-05 task 4: a Moderator handles a submission, returns to the filtered qu
   // Never moves on by itself: the decided submission stays open until the Moderator chooses.
   await expect(page.getByRole("heading", { level: 1, name: "Northern Ferry" })).toBeVisible();
   await page.getByRole("link", { name: "Back to results" }).first().click();
-  await expect(page.getByLabel("Contributor")).toHaveValue("e2e-contributor");
+  await expect(page.getByRole("button", { name: "Remove filter: Contributor: e2e-contributor" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Northern Ferry" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Elsewhere Lane" })).toHaveCount(0);
   await shot(page, "task4-07-back-to-queue");

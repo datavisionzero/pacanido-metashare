@@ -20,16 +20,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router';
-import {
-  ChevronDown,
-  LayoutGrid,
-  ListFilter,
-  Plus,
-  Search,
-  SlidersHorizontal,
-  Table2,
-  X,
-} from 'lucide-react';
+import { ChevronDown, LayoutGrid, ListFilter, Plus, Search, Table2, X } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import {
   isApiError,
@@ -50,6 +41,9 @@ import { useDocumentTitle, useShare, useSignedInMember } from '../../app/useSess
 import {
   Button,
   ButtonLink,
+  FilterBar,
+  ListSelect,
+  ListSearchField,
   EmptyState,
   IconButton,
   LoadingState,
@@ -66,7 +60,7 @@ import {
   collectionInfo,
   type CollectionInfo,
 } from '../../lib/records';
-import { ActiveFilters } from './ActiveFilters';
+import { useFilterChips } from './useFilterChips';
 import { NamedGrid, NamedTable, VideoGrid, VideoTable, type RestoreState } from './CatalogViews';
 import { FilterPanel } from './FilterPanel';
 import { viewsOf, browsePath, hasFilters, isFilterKey, readFilters, type Filters } from './filters';
@@ -155,7 +149,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     ? (preferences.data?.views[collection.id as ViewCollection] ?? 'grid')
     : 'table';
   const [count, setCount] = useState<number | null>(null);
-  const [showFilters, setShowFilters] = useState(() => hasFilters(filters));
+
   const keepInSight = useRef<string | null>(null);
   const from = `${location.pathname}${location.search}`;
   const returning =
@@ -185,7 +179,9 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     for (const [key, value] of newestParams.current) {
       if (!isFilterKey(key) && key !== 'page') result.set(key, value);
     }
-    for (const [key, value] of Object.entries(next)) result.set(key, value);
+    for (const [key, value] of Object.entries(next)) {
+      if (value.trim()) result.set(key, value.trim());
+    }
     newestParams.current = result;
     setParams(result);
   };
@@ -247,7 +243,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   // A tab or Add can be clicked before the search debounce updates the URL.
   const currentTerm = looksLikeOshash(value) ? '' : value.trim();
   const builtInViews = viewsOf(collection.id, share.artworkEnabled);
-  const filterCount = Object.keys(filters).filter((key) => !key.endsWith('Mode')).length;
+  const chips = useFilterChips(collection.id, filters);
 
   return (
     <div className="page">
@@ -276,76 +272,59 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
               to: browsePath(candidate.collection, candidate.params),
             }))}
           />
-          <SavedSearchControls
-            collection={collection.id}
-            parameters={listParameters}
-            savedId={savedId}
-          />
         </div>
       </CollectionTabs>
-      <div className="browse-toolbar">
-        <ListSearch
-          label={`Search ${collection.label.toLowerCase()}`}
-          query={q}
-          value={value}
-          setValue={setValue}
-          onSearch={(text) => update({ q: text || null, page: null })}
-        />
-        <div className="browse-controls">
-          <Button
-            variant="secondary"
-            icon={<SlidersHorizontal />}
-            aria-expanded={showFilters}
-            aria-controls="browse-filters"
-            onClick={() => setShowFilters((open) => !open)}
-          >
-            Filters{filterCount > 0 ? ` (${filterCount})` : ''}
-          </Button>
-          <label className="browse-sort">
-            <span className="visually-hidden">Sort {collection.label.toLowerCase()}</span>
-            <select
+      <FilterBar<Filters>
+        value={filters}
+        empty={{}}
+        chips={chips}
+        onApply={setFilters}
+        primary={
+          <ListSearch
+            label={`Search ${collection.label.toLowerCase()}`}
+            query={q}
+            value={value}
+            setValue={setValue}
+            onSearch={(text) => update({ q: text || null, page: null })}
+          />
+        }
+        actions={
+          <>
+            <ListSelect
+              sort
+              label={`Sort ${collection.label.toLowerCase()}`}
               value={sort}
-              onChange={(event) =>
-                update({
-                  sort: event.target.value === defaultSort ? null : event.target.value,
-                  page: null,
-                })
-              }
-            >
-              {sortOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown aria-hidden="true" />
-          </label>
-          {hasViewChoice && (
-            <div className="view-switch" role="group" aria-label="View">
-              <IconButton
-                label="Grid view"
-                icon={<LayoutGrid />}
-                aria-pressed={view === 'grid'}
-                onClick={() => changeView('grid')}
-              />
-              <IconButton
-                label="Table view"
-                icon={<Table2 />}
-                aria-pressed={view === 'table'}
-                onClick={() => changeView('table')}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {showFilters && (
-        <div id="browse-filters">
-          <FilterPanel collection={collection.id} filters={filters} onChange={setFilters} />
-        </div>
-      )}
-      <ActiveFilters collection={collection.id} filters={filters} onChange={setFilters} />
-
+              options={sortOptions}
+              onChange={(next) => update({ sort: next === defaultSort ? null : next, page: null })}
+            />
+            {hasViewChoice && (
+              <div className="view-switch" role="group" aria-label="View">
+                <IconButton
+                  label="Grid view"
+                  icon={<LayoutGrid />}
+                  aria-pressed={view === 'grid'}
+                  onClick={() => changeView('grid')}
+                />
+                <IconButton
+                  label="Table view"
+                  icon={<Table2 />}
+                  aria-pressed={view === 'table'}
+                  onClick={() => changeView('table')}
+                />
+              </div>
+            )}
+            <SavedSearchControls
+              collection={collection.id}
+              parameters={listParameters}
+              savedId={savedId}
+            />
+          </>
+        }
+      >
+        {(draft, change) => (
+          <FilterPanel collection={collection.id} filters={draft} onChange={change} />
+        )}
+      </FilterBar>
       {preferences.isPending ? (
         <LoadingState label={`Loading ${collection.label.toLowerCase()}`} rows={6} />
       ) : isVideos ? (
@@ -695,22 +674,15 @@ function ListSearch({ label, query, value, setValue, onSearch }: ListSearchProps
 
   return (
     <form className="list-search" role="search" aria-label={label} onSubmit={submit}>
-      <label htmlFor={id} className="visually-hidden">
-        {label}
-      </label>
-      <div className="list-search-field">
-        <Search aria-hidden="true" />
-        <input
-          id={id}
-          type="search"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          placeholder="Search catalog…"
-          autoComplete="off"
-          enterKeyHint="search"
-          aria-describedby={hashLike ? `${id}-hash` : undefined}
-        />
-      </div>
+      <ListSearchField
+        label={label}
+        id={id}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        placeholder="Search catalog…"
+        enterKeyHint="search"
+        aria-describedby={hashLike ? `${id}-hash` : undefined}
+      />
       {hashLike && (
         <p className="list-search-hint" id={`${id}-hash`} role="status">
           That looks like an OSHash.{' '}

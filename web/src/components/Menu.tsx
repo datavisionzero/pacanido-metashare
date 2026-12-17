@@ -11,6 +11,7 @@ export interface MenuItem {
   /** An action to run. */
   onSelect?: () => void;
   danger?: boolean;
+  disabled?: boolean;
 }
 
 interface MenuProps {
@@ -41,7 +42,9 @@ export function Menu({
   const listRef = useRef<HTMLDivElement>(null);
 
   const itemElements = () =>
-    Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [],
+    );
 
   useEffect(() => {
     if (!open) return;
@@ -100,6 +103,7 @@ export function Menu({
         type="button"
         className={['menu-trigger', triggerClassName].filter(Boolean).join(' ')}
         aria-label={label}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -145,6 +149,7 @@ export function Menu({
                 <button
                   key={item.key}
                   type="button"
+                  disabled={item.disabled}
                   role="menuitem"
                   tabIndex={-1}
                   className={className}

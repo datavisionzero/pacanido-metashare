@@ -45,6 +45,7 @@ import {
   LoadingState,
   Notice,
   TextField,
+  ListSearchField,
 } from '../../components';
 import { formatCalendarDate, formatCount, formatDuration, formatFileSize } from '../../lib/format';
 import {
@@ -654,8 +655,9 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
           ? 'Find the video by its title and add your file to it, or propose a new video.'
           : 'Find the video by its title.'}
       </p>
-      <form role="search" className="identify-search" onSubmit={submit} aria-label="Find by title">
-        <TextField
+      <form role="search" className="list-toolbar" onSubmit={submit} aria-label="Find by title">
+        <ListSearchField
+          placeholder="Search by title…"
           id="identify-title"
           label="Title"
           value={text}
@@ -663,7 +665,7 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
           autoComplete="off"
         />
         <div>
-          <Button type="submit" variant="secondary" icon={<Search />}>
+          <Button type="submit" variant="secondary">
             Search
           </Button>
         </div>

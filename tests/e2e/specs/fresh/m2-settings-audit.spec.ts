@@ -59,6 +59,7 @@ test("M5-10 a changed share setting appears in the audit log with before and aft
   await expect(table.getByRole("button")).toHaveCount(0);
 
   // A filter narrows the list and stays in the address.
+  await admin.getByRole("button", { name: /^Filters/ }).click();
   await admin.getByLabel("Action").selectOption({ label: "Failed sign-in" });
   await admin.getByRole("button", { name: "Apply filters" }).click();
   await expect(admin).toHaveURL(/action=session\.sign_in_failed/);

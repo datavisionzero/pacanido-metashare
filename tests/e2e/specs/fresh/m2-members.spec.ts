@@ -33,9 +33,12 @@ test("M2-04 the last active Administrator cannot be demoted, suspended, or delet
     .click();
   const table = admin.getByRole("table", { name: "Members" });
   await expect(table.getByRole("row")).toHaveCount(4);
+  await admin.getByRole("button", { name: /^Filters/ }).click();
   await admin
     .getByRole("combobox", { name: "Role" })
     .selectOption({ label: "Administrator" });
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await admin.getByRole("button", { name: "Apply filters" }).click();
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText(adminMember.username);
 

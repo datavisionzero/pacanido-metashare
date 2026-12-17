@@ -202,17 +202,6 @@
 
 /* ---- Match cleanup ---- */
 
-.cleanup-filters {
-  display: grid;
-  grid-template-columns: minmax(200px, 320px) minmax(160px, 220px) auto;
-  align-items: end;
-  gap: var(--space-3) var(--space-4);
-}
-
-.cleanup-filter-action {
-  padding-bottom: 2px;
-}
-
 .cleanup-member {
   font-size: var(--font-size-section);
 }
@@ -254,16 +243,4 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
-}
-
-@media (max-width: 720px) {
-  .cleanup-filters {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* ---- Hash history ---- */
-
-.history-filter {
-  max-width: 420px;
 }

@@ -14,8 +14,8 @@ export interface DialogProps {
   /** Actions shown at the bottom, usually a cancel and a confirm button. */
   footer?: ReactNode;
   size?: 'small' | 'medium' | 'large';
-  /** Slides in from the start edge, used for the navigation menu on small screens. */
-  placement?: 'center' | 'start';
+  /** Navigation opens at the start edge, filters at the end edge. */
+  placement?: 'center' | 'start' | 'end';
   /** When false, Escape and the close button are disabled, for example during a request. */
   dismissible?: boolean;
   className?: string;

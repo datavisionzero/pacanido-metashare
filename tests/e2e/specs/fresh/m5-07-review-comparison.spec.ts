@@ -111,6 +111,7 @@ test("M5-07: the reviewer compares a multi-record change with images and keeps t
   // Filter the queue to one contributor: the other member's submission disappears, and the address keeps the view.
   await page.goto("/review/submissions");
   await expect(page.getByRole("link", { name: OTHER })).toBeVisible();
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Contributor").fill("e2e-contributor");
   await page.getByLabel("Contributor").press("Enter");
   await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
@@ -160,7 +161,7 @@ test("M5-07: the reviewer compares a multi-record change with images and keeps t
   // Back to results keeps the filter.
   await page.getByRole("link", { name: "Back to results" }).first().click();
   await expect(page).toHaveURL(/contributor=e2e-contributor/);
-  await expect(page.getByLabel("Contributor")).toHaveValue("e2e-contributor");
+  await expect(page.getByRole("button", { name: "Remove filter: Contributor: e2e-contributor" })).toBeVisible();
   await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
 
   // The author renames the studio. The comment stays on revision 1 and the studio's name field.
@@ -224,7 +225,9 @@ test("M5-07: Returned to me lists only resubmissions that come back to this revi
   const page = await pageFor(browser, mira);
   await page.goto("/review/submissions");
   await expect(page.getByRole("link", { name: OTHER })).toBeVisible();
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Returned to me").check();
+  await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page).toHaveURL(/[?&]mine=1/);
   const returned = page.getByRole("row", { name: new RegExp(HARBOR) });
   await expect(returned).toContainText("Returned to you");
@@ -234,22 +237,24 @@ test("M5-07: Returned to me lists only resubmissions that come back to this revi
 
   // A reload and a round trip through the submission keep the toggle.
   await page.reload();
-  await expect(page.getByLabel("Returned to me")).toBeChecked();
+  await expect(page.getByRole("button", { name: "Remove filter: Returned to me" })).toBeVisible();
   await returned.getByRole("link", { name: HARBOR, exact: false }).first().click();
   await expect(page).toHaveURL(new RegExp(`/review/submissions/${multi}\\?.*mine=1`));
   await page.getByRole("link", { name: "Back to results" }).first().click();
-  await expect(page.getByLabel("Returned to me")).toBeChecked();
+  await expect(page.getByRole("button", { name: "Remove filter: Returned to me" })).toBeVisible();
   await expect(page.getByRole("link", { name: OTHER })).toHaveCount(0);
 
   // The same submission is not returned to another reviewer, whose list stays empty, but every reviewer can act on
   // it: without the toggle it is in the Administrator's queue.
   const administrator = await share.page(browser, "admin");
   await administrator.goto("/review/submissions");
+  await administrator.getByRole("button", { name: /^Filters/ }).click();
   await administrator.getByLabel("Returned to me").check();
+  await administrator.getByRole("button", { name: "Apply filters" }).click();
   await expect(administrator).toHaveURL(/[?&]mine=1/);
   await expect(administrator.getByRole("link", { name: HARBOR, exact: false })).toHaveCount(0);
   await expect(administrator.getByRole("link", { name: OTHER })).toHaveCount(0);
-  await administrator.getByLabel("Returned to me").uncheck();
+  await administrator.getByRole("button", { name: "Remove filter: Returned to me" }).click();
   await expect(administrator.getByRole("link", { name: HARBOR, exact: false }).first()).toBeVisible();
 });
 

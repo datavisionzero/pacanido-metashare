@@ -53,7 +53,10 @@ test("M3-11 the retention setting sets the deadline in the archive, and cleanup 
   await expect(archiveRow(page, expiring)).toContainText(
     /Deleted after \w{3} \d{1,2}, \d{4}/,
   );
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByRole("combobox", { name: "Cause" }).selectOption("manual");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/cause=manual/);
   await expect(archiveRow(page, expiring)).toBeVisible();
 
   await advanceClock(share, 31 * 24 * 3600);

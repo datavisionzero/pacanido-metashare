@@ -1,11 +1,13 @@
 import { PageTitle } from '../../../app/shell/PageTitle';
-import { useState, type SubmitEvent } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ScrollText } from 'lucide-react';
 import { useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
 import {
   Badge,
+  FilterBar,
+  type FilterChip,
   Button,
   EmptyState,
   LoadingState,
@@ -67,29 +69,40 @@ export function AuditLogPage() {
   useDocumentTitle('Audit log');
   const [params, setParams] = useSearchParams();
   const filters = readFilters(params);
-  const [form, setForm] = useState<Filters>(filters);
+
   // Cursors of the pages before the current one, for going back. The first page has no cursor.
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors[cursors.length - 1];
   const audit = useAuditLog(toQuery(filters, cursor));
 
-  const apply = (event: SubmitEvent) => {
-    event.preventDefault();
+  const apply = (form: Filters) => {
     const next = new URLSearchParams();
     for (const key of FILTER_KEYS) if (form[key].trim()) next.set(key, form[key].trim());
     setCursors([undefined]);
     setParams(next, { replace: true });
   };
 
-  const clear = () => {
-    const empty = Object.fromEntries(FILTER_KEYS.map((key) => [key, ''])) as Filters;
-    setForm(empty);
-    setCursors([undefined]);
-    setParams(new URLSearchParams(), { replace: true });
-  };
-
-  const filtered = FILTER_KEYS.some((key) => filters[key]);
-
+  const chips: FilterChip<Filters>[] = [];
+  for (const key of ['category', 'action', 'outcome', 'actor', 'account'] as const) {
+    const value = filters[key];
+    if (!value) continue;
+    const label =
+      key === 'actor'
+        ? 'Actor: ' + value
+        : key === 'account'
+          ? 'Affected account: ' + value
+          : actionLabel(value);
+    chips.push({ key, label, without: { ...filters, [key]: '' } });
+  }
+  if (filters.from || filters.to)
+    chips.push({
+      key: 'date',
+      label: [filters.from && 'From ' + filters.from, filters.to && 'To ' + filters.to]
+        .filter(Boolean)
+        .join(' '),
+      without: { ...filters, from: '', to: '' },
+    });
+  const filtered = chips.length > 0;
   const columns: Column<AuditEntry>[] = [
     {
       key: 'time',
@@ -163,83 +176,84 @@ export function AuditLogPage() {
         Audit log
       </PageTitle>
 
-      <form className="audit-filters" noValidate onSubmit={apply} aria-label="Filter the audit log">
-        <Select
-          id="audit-category"
-          label="Category"
-          value={form.category}
-          onChange={(event) => setForm({ ...form, category: event.target.value })}
-          options={[
-            { value: '', label: 'All categories' },
-            { value: 'security', label: 'Security' },
-            { value: 'administration', label: 'Administration' },
-          ]}
-        />
-        <Select
-          id="audit-action"
-          label="Action"
-          value={form.action}
-          onChange={(event) => setForm({ ...form, action: event.target.value })}
-          options={[
-            { value: '', label: 'All actions' },
-            ...KNOWN_ACTIONS.map((action) => ({ value: action, label: actionLabel(action) })),
-          ]}
-        />
-        <Select
-          id="audit-outcome"
-          label="Outcome"
-          value={form.outcome}
-          onChange={(event) => setForm({ ...form, outcome: event.target.value })}
-          options={[
-            { value: '', label: 'All outcomes' },
-            { value: 'success', label: 'Success' },
-            { value: 'failure', label: 'Failure' },
-          ]}
-        />
-        <TextField
-          id="audit-actor"
-          label="Actor"
-          placeholder="Username"
-          value={form.actor}
-          onChange={(event) => setForm({ ...form, actor: event.target.value })}
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <TextField
-          id="audit-account"
-          label="Affected account"
-          placeholder="Username"
-          value={form.account}
-          onChange={(event) => setForm({ ...form, account: event.target.value })}
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <TextField
-          id="audit-from"
-          label="From"
-          type="date"
-          value={form.from}
-          onChange={(event) => setForm({ ...form, from: event.target.value })}
-        />
-        <TextField
-          id="audit-to"
-          label="To"
-          type="date"
-          value={form.to}
-          onChange={(event) => setForm({ ...form, to: event.target.value })}
-        />
-        <div className="audit-filter-actions">
-          <Button type="submit" variant="primary">
-            Apply filters
-          </Button>
-          {filtered && (
-            <Button variant="quiet" onClick={clear}>
-              Clear
-            </Button>
-          )}
-        </div>
-      </form>
-
+      <FilterBar
+        value={filters}
+        empty={readFilters(new URLSearchParams())}
+        chips={chips}
+        onApply={apply}
+      >
+        {(form, setForm) => (
+          <>
+            <Select
+              id="audit-category"
+              label="Category"
+              value={form.category}
+              onChange={(event) => setForm({ ...form, category: event.target.value })}
+              options={[
+                { value: '', label: 'All categories' },
+                { value: 'security', label: 'Security' },
+                { value: 'administration', label: 'Administration' },
+              ]}
+            />
+            <Select
+              id="audit-action"
+              label="Action"
+              value={form.action}
+              onChange={(event) => setForm({ ...form, action: event.target.value })}
+              options={[
+                { value: '', label: 'All actions' },
+                ...KNOWN_ACTIONS.map((action) => ({ value: action, label: actionLabel(action) })),
+              ]}
+            />
+            <Select
+              id="audit-outcome"
+              label="Outcome"
+              value={form.outcome}
+              onChange={(event) => setForm({ ...form, outcome: event.target.value })}
+              options={[
+                { value: '', label: 'All outcomes' },
+                { value: 'success', label: 'Success' },
+                { value: 'failure', label: 'Failure' },
+              ]}
+            />
+            <TextField
+              id="audit-actor"
+              label="Actor"
+              placeholder="Username"
+              value={form.actor}
+              onChange={(event) => setForm({ ...form, actor: event.target.value })}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <TextField
+              id="audit-account"
+              label="Affected account"
+              placeholder="Username"
+              value={form.account}
+              onChange={(event) => setForm({ ...form, account: event.target.value })}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <div className="filter-pair">
+              <TextField
+                id="audit-from"
+                label="From"
+                type="date"
+                value={form.from}
+                onChange={(event) => setForm({ ...form, from: event.target.value })}
+              />
+              <TextField
+                id="audit-to"
+                min={form.from}
+                label="To"
+                type="date"
+                value={form.to}
+                onChange={(event) => setForm({ ...form, to: event.target.value })}
+              />
+            </div>
+          </>
+        )}
+      </FilterBar>
       {audit.isPending ? (
         <LoadingState label="Loading the audit log" rows={8} />
       ) : audit.isError ? (

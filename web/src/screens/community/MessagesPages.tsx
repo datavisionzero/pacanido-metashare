@@ -13,6 +13,7 @@ import {
 import { useDocumentTitle } from '../../app/useSession';
 import {
   Badge,
+  ListSearchField,
   Button,
   ButtonLink,
   EmptyState,
@@ -128,15 +129,15 @@ export function AdminMessagesPage() {
           }}
         />
       )}
-      <TextField
-        id="admin-messages-filter"
-        label="Member"
-        optional
-        hint="Show the conversations with one username."
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-        autoComplete="off"
-      />
+      <div className="list-toolbar">
+        <ListSearchField
+          id="admin-messages-filter"
+          label="Member"
+          placeholder="Filter conversations by username…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+      </div>
       {conversations.isPending ? (
         <LoadingState label="Loading conversations" rows={2} />
       ) : conversations.isError ? (

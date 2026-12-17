@@ -1,5 +1,5 @@
 import { PageTitle } from '../../app/shell/PageTitle';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Eye, ListChecks } from 'lucide-react';
 import {
@@ -16,7 +16,10 @@ import {
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
   Badge,
-  Button,
+  FilterBar,
+  ListSelect,
+  ViewOptions,
+  type FilterChip,
   Checkbox,
   EmptyState,
   LoadingState,
@@ -63,40 +66,57 @@ const SORT_OPTIONS: { value: QueueSort; label: string }[] = [
   { value: 'submitted_desc', label: 'Newest first' },
 ];
 
-/** Each flag filters both ways: a reviewer can also leave out, for example, every resubmission. */
-const FLAG_FILTERS: {
-  key: 'manualReview' | 'potentialDuplicates' | 'resubmission';
-  label: string;
-  options: { value: FlagFilter; label: string }[];
-}[] = [
-  {
-    key: 'manualReview',
-    label: 'Manual review',
-    options: [
-      { value: 'any', label: 'Any' },
-      { value: 'yes', label: 'Manual review only' },
-      { value: 'no', label: 'No manual review' },
-    ],
-  },
-  {
-    key: 'potentialDuplicates',
-    label: 'Potential duplicates',
-    options: [
-      { value: 'any', label: 'Any' },
-      { value: 'yes', label: 'Potential duplicates only' },
-      { value: 'no', label: 'No potential duplicates' },
-    ],
-  },
-  {
-    key: 'resubmission',
-    label: 'Resubmissions',
-    options: [
-      { value: 'any', label: 'Any' },
-      { value: 'yes', label: 'Resubmissions only' },
-      { value: 'no', label: 'Not resubmissions' },
-    ],
-  },
-];
+const FLAG_FILTERS = [
+  { key: 'manualReview', label: 'Manual review' },
+  { key: 'potentialDuplicates', label: 'Potential duplicates' },
+  { key: 'resubmission', label: 'Resubmissions' },
+] as const;
+const FLAG_VALUES: FlagFilter[] = ['any', 'yes', 'no'];
+type QueueSelection = QueueFilters & { returnedToMe: boolean };
+
+function queueChips(value: QueueSelection) {
+  const chips: FilterChip<QueueSelection>[] = [];
+  const { recordType, contributor, submittedFrom, submittedTo, returnedToMe } = value;
+  if (recordType)
+    chips.push({
+      key: 'type',
+      label: typeLabel(recordType),
+      without: { ...value, recordType: '' },
+    });
+  if (contributor)
+    chips.push({
+      key: 'contributor',
+      label: 'Contributor: ' + contributor,
+      without: { ...value, contributor: '' },
+    });
+  if (submittedFrom || submittedTo)
+    chips.push({
+      key: 'dates',
+      label: [
+        'Submitted',
+        submittedFrom && 'from ' + submittedFrom,
+        submittedTo && 'until ' + submittedTo,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      without: { ...value, submittedFrom: '', submittedTo: '' },
+    });
+  for (const { key, label } of FLAG_FILTERS) {
+    if (value[key] !== 'any')
+      chips.push({
+        key,
+        label: value[key] === 'yes' ? label : 'No ' + label.toLowerCase(),
+        without: { ...value, [key]: 'any' },
+      });
+  }
+  if (returnedToMe)
+    chips.push({
+      key: 'mine',
+      label: 'Returned to me',
+      without: { ...value, returnedToMe: false },
+    });
+  return chips;
+}
 
 const TYPE_OPTIONS = [
   { value: '', label: 'Any record type' },
@@ -140,7 +160,7 @@ function QueueView({
   const savePreferences = useSaveQueuePreferences();
   const [, setParams] = useSearchParams();
   const [filters, setFilters] = useState<QueueFilters>(initial.filters);
-  const [contributorText, setContributorText] = useState(initial.filters.contributor);
+
   const [returnedToMe, setReturnedToMe] = useState(initial.returnedToMe);
   const [page, setPage] = useState(initial.page ?? 1);
   const [pageSize, setPageSize] = useState(initial.pageSize ?? DEFAULT_PAGE_SIZE);
@@ -163,12 +183,21 @@ function QueueView({
     JSON.stringify(preferencesFromFilters(filters)) ===
     JSON.stringify(preferencesFromFilters(filtersFromPreferences(saved)));
 
-  const applyContributor = (event?: SubmitEvent) => {
-    event?.preventDefault();
-    if (contributorText.trim() !== filters.contributor)
-      update({ contributor: contributorText.trim() });
+  const selection = { ...filters, returnedToMe };
+  const apply = ({ returnedToMe: mine, ...next }: QueueSelection) => {
+    setFilters({ ...next, contributor: next.contributor.trim() });
+    setReturnedToMe(mine);
+    setPage(1);
   };
-
+  const save = () =>
+    savePreferences.mutate(preferencesFromFilters(filters), {
+      onSuccess: () => toast.show({ message: 'Saved as your default view.' }),
+      onError: (error) =>
+        toast.show({
+          message: isApiError(error) ? error.message : 'Your view could not be saved.',
+          tone: 'danger',
+        }),
+    });
   const items = queue.data?.items ?? [];
   const total = queue.data?.total ?? 0;
 
@@ -236,115 +265,131 @@ function QueueView({
   return (
     <div className="page">
       <PageTitle>Submissions</PageTitle>
-      <div className="page-heading">
-        <p>
-          {queue.data
-            ? `${formatCount(total, 'submission')} · ${SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ?? ''}`
-            : 'Proposals waiting for a decision.'}
-        </p>
-      </div>
+      <FilterBar
+        value={selection}
+        empty={{
+          ...DEFAULT_FILTERS,
+          phase: filters.phase,
+          sort: filters.sort,
+          returnedToMe: false,
+        }}
+        chips={queueChips(selection)}
+        onApply={apply}
+        primary={
+          <ListSelect
+            label="Show"
+            value={filters.phase}
+            options={PHASE_OPTIONS}
+            onChange={(phase) => update({ phase })}
+          />
+        }
+        actions={
+          <>
+            <ListSelect
+              sort
+              label="Sort"
+              value={filters.sort}
+              options={SORT_OPTIONS}
+              onChange={(sort) => update({ sort })}
+            />
+            <ViewOptions
+              header={
+                <span className="text-meta">
+                  Your default view is private. “Returned to me” is temporary.
+                </span>
+              }
+              items={[
+                {
+                  key: 'save',
+                  label: 'Save as my default view',
+                  onSelect: save,
+                  disabled: matchesSaved || savePreferences.isPending,
+                },
+                {
+                  key: 'restore',
+                  label: 'Restore my default view',
+                  onSelect: () => apply({ ...filtersFromPreferences(saved), returnedToMe: false }),
+                },
+                {
+                  key: 'reset',
+                  label: 'Reset view',
+                  onSelect: () => apply({ ...DEFAULT_FILTERS, returnedToMe: false }),
+                },
+              ]}
+            />
+          </>
+        }
+      >
+        {(draft, change) => (
+          <>
+            <div className="filter-pair">
+              <Select
+                label="Record type"
+                value={draft.recordType}
+                options={TYPE_OPTIONS}
+                onChange={(event) =>
+                  change({ ...draft, recordType: event.target.value as RecordType | '' })
+                }
+              />
+              <TextField
+                label="Contributor"
+                value={draft.contributor}
+                placeholder="Username"
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => change({ ...draft, contributor: event.target.value })}
+              />
+            </div>
+            <div className="filter-pair">
+              <TextField
+                label="Submitted from"
+                type="date"
+                value={draft.submittedFrom}
+                onChange={(event) => change({ ...draft, submittedFrom: event.target.value })}
+              />
+              <TextField
+                label="Submitted until"
+                type="date"
+                min={draft.submittedFrom}
+                value={draft.submittedTo}
+                onChange={(event) => change({ ...draft, submittedTo: event.target.value })}
+              />
+            </div>
+            <div className="queue-flags">
+              {FLAG_FILTERS.map(({ key, label }) => (
+                <div className="queue-flag" key={key} role="group" aria-label={label}>
+                  {label}
+                  <div>
+                    {FLAG_VALUES.map((option) => (
+                      <button
+                        type="button"
+                        key={option}
+                        aria-pressed={draft[key] === option}
+                        onClick={() => change({ ...draft, [key]: option })}
+                      >
+                        {option === 'yes' ? 'Yes' : option === 'no' ? 'No' : 'Any'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <Checkbox
+                label="Returned to me"
+                checked={draft.returnedToMe}
+                onChange={(event) => change({ ...draft, returnedToMe: event.target.checked })}
+              />
+            </div>
+          </>
+        )}
+      </FilterBar>
+      {queue.data && <p className="queue-count">{formatCount(total, 'submission')}</p>}
 
       {queue.data?.warnings?.map((warning) => (
         <Notice key={warning.code} tone="warning" title={formatCount(warning.count, 'submission')}>
           {warning.message}
         </Notice>
       ))}
-
-      <form className="queue-filters" aria-label="Queue filters" onSubmit={applyContributor}>
-        <Select
-          label="Show"
-          value={filters.phase}
-          options={PHASE_OPTIONS}
-          onChange={(event) => update({ phase: event.target.value as QueuePhase })}
-        />
-        <Select
-          label="Sort"
-          value={filters.sort}
-          options={SORT_OPTIONS}
-          onChange={(event) => update({ sort: event.target.value as QueueSort })}
-        />
-        <Select
-          label="Record type"
-          value={filters.recordType}
-          options={TYPE_OPTIONS}
-          onChange={(event) => update({ recordType: event.target.value as RecordType | '' })}
-        />
-        <TextField
-          label="Contributor"
-          value={contributorText}
-          placeholder="Username"
-          autoCapitalize="none"
-          spellCheck={false}
-          onChange={(event) => setContributorText(event.target.value)}
-          onBlur={() => applyContributor()}
-        />
-        <TextField
-          label="Submitted from"
-          type="date"
-          value={filters.submittedFrom}
-          onChange={(event) => update({ submittedFrom: event.target.value })}
-        />
-        <TextField
-          label="Submitted until"
-          type="date"
-          value={filters.submittedTo}
-          onChange={(event) => update({ submittedTo: event.target.value })}
-        />
-        {FLAG_FILTERS.map((flag) => (
-          <Select
-            key={flag.key}
-            label={flag.label}
-            value={filters[flag.key]}
-            options={flag.options}
-            onChange={(event) => update({ [flag.key]: event.target.value as FlagFilter })}
-          />
-        ))}
-        <div className="queue-filter-flags">
-          <Checkbox
-            label="Returned to me"
-            checked={returnedToMe}
-            onChange={(event) => {
-              setReturnedToMe(event.target.checked);
-              setPage(1);
-            }}
-          />
-        </div>
-        <div className="queue-filter-actions">
-          <Button
-            size="small"
-            variant="secondary"
-            disabled={matchesSaved}
-            loading={savePreferences.isPending}
-            onClick={() =>
-              savePreferences.mutate(preferencesFromFilters(filters), {
-                onSuccess: () => toast.show({ message: 'Saved as your default view.' }),
-                onError: (error) =>
-                  toast.show({
-                    message: isApiError(error) ? error.message : 'Your view could not be saved.',
-                    tone: 'danger',
-                  }),
-              })
-            }
-          >
-            Save as my default view
-          </Button>
-          {!isDefault && (
-            <Button
-              size="small"
-              variant="quiet"
-              onClick={() => {
-                setFilters(DEFAULT_FILTERS);
-                setContributorText('');
-                setReturnedToMe(false);
-                setPage(1);
-              }}
-            >
-              Reset filters
-            </Button>
-          )}
-          <span className="text-meta">Only your own view changes.</span>
-        </div>
-      </form>
 
       {queue.isPending ? (
         <LoadingState label="Loading the queue" rows={4} />
@@ -367,7 +412,7 @@ function QueueView({
           <p>
             {isDefault
               ? 'New proposals from contributors appear here.'
-              : 'Change or reset the filters to see more.'}
+              : 'Change the filters or choose Reset view in View options.'}
           </p>
         </EmptyState>
       ) : (

@@ -1,5 +1,4 @@
 import { PageTitle } from '../../app/shell/PageTitle';
-import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Archive } from 'lucide-react';
 import {
@@ -10,6 +9,7 @@ import {
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  DebouncedSearch,
   Badge,
   Button,
   EmptyState,
@@ -17,7 +17,7 @@ import {
   Select,
   ServiceFailureState,
   Table,
-  TextField,
+  FilterBar,
   type Column,
   MemberName,
 } from '../../components';
@@ -38,38 +38,23 @@ export function ArchivePage() {
   const type = TYPES.has(typeParam) ? (typeParam as RecordType) : null;
   const cause = CAUSES.has(causeParam) ? (causeParam as ArchiveCause) : null;
   const q = params.get('q') ?? '';
-  const [text, setText] = useState(q);
+
   const archive = useArchiveList({ type, cause, q: q || null });
   const items = archive.data?.pages.flatMap((page) => page.items) ?? [];
 
-  // Search as the reviewer types, after a short pause.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (text.trim() === q) return;
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          if (text.trim()) next.set('q', text.trim());
-          else next.delete('q');
-          return next;
-        },
-        { replace: true },
-      );
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [text, q, setParams]);
-
-  const setFilter = (key: 'type' | 'cause', value: string) =>
+  const update = (changes: Record<string, string>) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
-        if (value) next.set(key, value);
-        else next.delete(key);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
         return next;
       },
       { replace: true },
     );
-
+  const values = { type: type ?? '', cause: cause ?? '' };
   const columns: Column<ArchiveListItem>[] = [
     {
       key: 'record',
@@ -118,37 +103,53 @@ export function ArchivePage() {
       <PageTitle help="Archived records left the published catalog. They keep their IDs and relationships and can be reactivated while retained.">
         Archived records
       </PageTitle>
-      <div className="archive-filters" role="search" aria-label="Filter the archive">
-        <TextField
-          label="Search"
-          type="search"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          autoComplete="off"
-        />
-        <Select
-          label="Type"
-          value={type ?? ''}
-          onChange={(event) => setFilter('type', event.target.value)}
-          options={[
-            { value: '', label: 'All types' },
-            ...COLLECTIONS.map((collection) => ({
-              value: collection.type,
-              label: typeLabel(collection.type),
-            })),
-          ]}
-        />
-        <Select
-          label="Cause"
-          value={cause ?? ''}
-          onChange={(event) => setFilter('cause', event.target.value)}
-          options={[
-            { value: '', label: 'Any cause' },
-            { value: 'manual', label: causeLabel('manual') },
-            { value: 'last_version_lost', label: causeLabel('last_version_lost') },
-          ]}
-        />
-      </div>
+      <FilterBar<{ type: string; cause: string }>
+        value={values}
+        empty={{ type: '', cause: '' }}
+        onApply={update}
+        primary={
+          <DebouncedSearch
+            label="Search archived records"
+            query={q}
+            onChange={(text) => update({ q: text })}
+          />
+        }
+        chips={[
+          ...(type
+            ? [{ key: 'type', label: typeLabel(type), without: { ...values, type: '' } }]
+            : []),
+          ...(cause
+            ? [{ key: 'cause', label: causeLabel(cause), without: { ...values, cause: '' } }]
+            : []),
+        ]}
+      >
+        {(draft, change) => (
+          <>
+            <Select
+              label="Type"
+              value={draft.type}
+              onChange={(event) => change({ ...draft, type: event.target.value })}
+              options={[
+                { value: '', label: 'All types' },
+                ...COLLECTIONS.map((collection) => ({
+                  value: collection.type,
+                  label: typeLabel(collection.type),
+                })),
+              ]}
+            />
+            <Select
+              label="Cause"
+              value={draft.cause}
+              onChange={(event) => change({ ...draft, cause: event.target.value })}
+              options={[
+                { value: '', label: 'Any cause' },
+                { value: 'manual', label: causeLabel('manual') },
+                { value: 'last_version_lost', label: causeLabel('last_version_lost') },
+              ]}
+            />
+          </>
+        )}
+      </FilterBar>
       {archive.isPending ? (
         <LoadingState label="Loading the archive" rows={4} />
       ) : archive.isError ? (

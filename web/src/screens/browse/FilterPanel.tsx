@@ -31,8 +31,8 @@ interface FilterPanelProps {
 }
 
 /**
- * Filters of a list. Common filters come first; the rest sit under More filters. Every change applies at once on the
- * server. Videos have the full set; other types offer missing metadata, artwork, and custom fields.
+ * Common video filters come first. Other types offer missing metadata, artwork and custom fields.
+ * The drawer applies these draft values in one request.
  */
 export function FilterPanel({ collection, filters, onChange }: FilterPanelProps) {
   const share = useShare();
@@ -200,6 +200,7 @@ export function FilterPanel({ collection, filters, onChange }: FilterPanelProps)
                 <span className="visually-hidden">Released until</span>
                 <input
                   type="date"
+                  min={filters.releasedFrom}
                   value={filters.releasedTo ?? ''}
                   onChange={(event) => set({ releasedTo: event.target.value })}
                 />
@@ -340,12 +341,8 @@ function CustomFilter({
         <input
           type="text"
           placeholder="Contains…"
-          defaultValue={value ?? ''}
-          onBlur={(event) => onChange({ [key]: event.target.value.trim() || null })}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter')
-              onChange({ [key]: event.currentTarget.value.trim() || null });
-          }}
+          value={value ?? ''}
+          onChange={(event) => onChange({ [key]: event.target.value || null })}
         />
       </label>
     </fieldset>
@@ -424,6 +421,9 @@ function FacetFilter({
         <input
           id={inputId}
           type="search"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.preventDefault();
+          }}
           value={text}
           autoComplete="off"
           placeholder={`Add a ${singular}…`}

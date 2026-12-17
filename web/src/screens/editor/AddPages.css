@@ -37,12 +37,6 @@
   color: var(--color-text-secondary);
 }
 
-.add-search {
-  display: grid;
-  gap: var(--space-2);
-  max-width: 560px;
-}
-
 .existing-list {
   display: grid;
   padding: 0;

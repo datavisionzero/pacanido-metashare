@@ -69,3 +69,7 @@ a.notification-title:hover {
     justify-self: start;
   }
 }
+
+.list-actions.notification-options {
+  flex-wrap: wrap;
+}

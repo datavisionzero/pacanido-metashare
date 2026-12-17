@@ -250,6 +250,7 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(admin.getByText("Page 1")).toBeVisible();
 
   // Filters: category, then the affected account.
+  await admin.getByRole("button", { name: /^Filters/ }).click();
   await admin.getByLabel("Category").selectOption({ label: "Security" });
   await admin.getByRole("button", { name: "Apply filters" }).click();
   await expect(admin).toHaveURL(/category=security/);
@@ -259,7 +260,8 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(
     table.getByRole("row").filter({ hasText: "Failed sign-in" }),
   ).toHaveCount(1);
-  await admin.getByRole("button", { name: "Clear" }).click();
+  await admin.getByRole("button", { name: "Clear filters" }).click();
+  await admin.getByRole("button", { name: /^Filters/ }).click();
   await admin
     .getByLabel("Affected account")
     .fill(share.member("contributor").username);
@@ -273,6 +275,7 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   ).toHaveCount(0);
 
   // Every action in the filter has a readable name, never a code.
+  await admin.getByRole("button", { name: /^Filters/ }).click();
   const options = await admin
     .getByLabel("Action")
     .locator("option")

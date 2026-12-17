@@ -38,8 +38,18 @@ export function NotificationsPage() {
   return (
     <div className="page page-narrow">
       <PageTitle>Notifications</PageTitle>
-      <div className="page-heading">
-        <div className="row">
+      <div className="list-toolbar">
+        <Tabs
+          label="Notifications"
+          idPrefix="notifications"
+          value={filter}
+          onChange={(next) => setParams(next === 'all' ? {} : { show: next }, { replace: true })}
+          tabs={[
+            { id: 'all', label: 'All' },
+            { id: 'unread', label: 'Unread', count: list.data ? unread : undefined },
+          ]}
+        />
+        <div className="list-actions notification-options">
           <Button
             variant="secondary"
             icon={<CheckCheck />}
@@ -58,16 +68,6 @@ export function NotificationsPage() {
           </ButtonLink>
         </div>
       </div>
-      <Tabs
-        label="Notifications"
-        idPrefix="notifications"
-        value={filter}
-        onChange={(next) => setParams(next === 'all' ? {} : { show: next }, { replace: true })}
-        tabs={[
-          { id: 'all', label: 'All' },
-          { id: 'unread', label: 'Unread', count: list.data ? unread : undefined },
-        ]}
-      />
       <TabPanel idPrefix="notifications" id={filter}>
         {list.isPending ? (
           <LoadingState label="Loading notifications" rows={4} />

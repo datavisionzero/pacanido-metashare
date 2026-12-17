@@ -1,4 +1,3 @@
-import { ReportSearch } from '../reports/ReportSearch';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -11,6 +10,7 @@ import {
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  DebouncedSearch,
   Badge,
   Checkbox,
   EmptyState,
@@ -79,7 +79,7 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
         ]}
       />
       {tab === 'open' && (
-        <ReportSearch
+        <DebouncedSearch
           label={
             area === 'catalog'
               ? 'Search reported records by title or name'
@@ -196,21 +196,23 @@ function DecisionsPanel({ area }: { area: ContentReviewArea }) {
   const decisions = useContentDecisions(area, { activeOnly });
   return (
     <div className="stack">
-      <ReportSearch
-        label="Search decisions by reason, username or record ID"
-        query={query}
-        onChange={setQuery}
-      />
-      <Checkbox
-        label="Only restrictions in force"
-        checked={activeOnly}
-        onChange={(event) => {
-          const next = new URLSearchParams(params);
-          if (event.target.checked) next.set('active', 'true');
-          else next.delete('active');
-          setParams(next, { replace: true });
-        }}
-      />
+      <div className="list-toolbar">
+        <DebouncedSearch
+          label="Search decisions by reason, username or record ID"
+          query={query}
+          onChange={setQuery}
+        />
+        <Checkbox
+          label="Only restrictions in force"
+          checked={activeOnly}
+          onChange={(event) => {
+            const next = new URLSearchParams(params);
+            if (event.target.checked) next.set('active', 'true');
+            else next.delete('active');
+            setParams(next, { replace: true });
+          }}
+        />
+      </div>
       {decisions.isPending ? (
         <LoadingState label="Loading the decisions" rows={3} />
       ) : decisions.isError ? (

@@ -8,9 +8,9 @@ import {
   EmptyState,
   LoadingState,
   Pagination,
-  Select,
+  ListSelect,
   ServiceFailureState,
-  TextField,
+  ListSearchField,
 } from '../../components';
 import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import { HashDecisionTable } from './HashDecisionTable';
@@ -48,51 +48,52 @@ export function HashHistoryPage() {
       <PageTitle help="Every decision on an OSHash match, newest first: who took it, when, and why. Decisions on hash reports, the cleanup after misuse, lifted blocks, and matches that ended with an approved edit all appear here.">
         Hash history
       </PageTitle>
-      <form
-        className="history-filter row"
-        role="search"
-        aria-label="Filter the hash history"
-        onSubmit={applyFilter}
-      >
-        <TextField
-          label="Filter"
-          hint="OSHash, video, member, reason, or decision. The filter never appears in the page address."
-          type="search"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Select
-          label="Decision"
-          value={kind}
-          onChange={(event) => {
-            setKind(event.target.value as HashDecisionKind | '');
-            setPage(1);
-          }}
-          options={[
-            { value: '', label: 'All decisions' },
-            ...KINDS.map((value) => ({ value, label: HASH_DECISION_LABEL[value].label })),
-          ]}
-        />
-        <div className="row">
-          <Button type="submit" variant="secondary">
-            Filter
-          </Button>
-          {filter && (
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setDraft('');
-                setFilter(null);
-                setPage(1);
-              }}
-            >
-              Clear filter
+      <div className="filter-bar">
+        <form
+          className="list-toolbar"
+          role="search"
+          aria-label="Filter the hash history"
+          onSubmit={applyFilter}
+        >
+          <ListSearchField
+            label="Filter"
+            placeholder="OSHash, video, member, reason or decision…"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            spellCheck={false}
+          />
+          <ListSelect
+            label="Decision"
+            value={kind}
+            onChange={(next) => {
+              setKind(next);
+              setPage(1);
+            }}
+            options={[
+              { value: '', label: 'All decisions' },
+              ...KINDS.map((value) => ({ value, label: HASH_DECISION_LABEL[value].label })),
+            ]}
+          />
+          <div className="row">
+            <Button type="submit" variant="secondary">
+              Filter
             </Button>
-          )}
-        </div>
-      </form>
+            {filter && (
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setDraft('');
+                  setFilter(null);
+                  setPage(1);
+                }}
+              >
+                Clear filter
+              </Button>
+            )}
+          </div>
+        </form>
+        <p className="list-search-hint">The filter never appears in the page address.</p>
+      </div>
       {history.isPending ? (
         <LoadingState label="Loading the hash history" rows={4} />
       ) : history.isError ? (

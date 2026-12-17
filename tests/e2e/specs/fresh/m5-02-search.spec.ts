@@ -260,6 +260,7 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
   await addFacet(reader, "studios", "Blue", "Bluecrest");
   await reader.getByText("More filters").click();
   await addFacet(reader, "tags", "Trail", "Trailer", true);
+  await reader.getByRole("button", { name: "Apply filters" }).click();
   const active = reader.getByRole("group", { name: "Active filters" });
   await expect(
     active.getByText("Any of these studios: Amberline, Bluecrest"),
@@ -273,7 +274,8 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
   expect(await horizontalOverflow(reader)).toBeLessThanOrEqual(0);
 
   // Saving is explicit and private.
-  await reader.getByRole("button", { name: "Save search" }).click();
+  await reader.getByRole("button", { name: "View options" }).click();
+  await reader.getByRole("menuitem", { name: "Save search" }).click();
   const dialog = reader.getByRole("dialog", { name: "Save search" });
   await dialog
     .getByRole("textbox", { name: "Name" })
@@ -315,7 +317,7 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
   ]);
   await admin.dispose();
   await reader.goto("/browse/videos");
-  await reader.getByRole("button", { name: "Saved searches" }).click();
+  await reader.getByRole("button", { name: "View options" }).click();
   await reader
     .getByRole("menuitem", { name: "Studios without trailers" })
     .click();
@@ -336,8 +338,9 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
     "Salt Marsh",
     "Velvet Canyon",
   ]);
+  await reader.getByRole("button", { name: "View options" }).click();
   await expect(
-    reader.getByRole("button", { name: "Update “Studios without trailers”" }),
+    reader.getByRole("menuitem", { name: "Update “Studios without trailers”" }),
   ).toBeVisible();
 
   // No results: clear the filters and keep the search text, or reset everything.
@@ -366,7 +369,9 @@ test("M5-02 filters combine and exclude, and a private saved search reopens agai
       .getByRole("group", { name: "Active filters" })
       .getByText("All of these studios: Amberline, Bluecrest"),
   ).toBeVisible();
-  // Active filters open the panel on arrival.
+  // A filtered link shows the current conditions without obscuring results.
+  await expect(reader.getByRole("dialog")).toHaveCount(0);
+  await reader.getByRole("button", { name: /^Filters/ }).click();
   await expect(reader.getByRole("region", { name: "Filters" })).toBeVisible();
   expect(await horizontalOverflow(reader)).toBeLessThanOrEqual(0);
   await screenshot(reader, "filters-phone");
@@ -425,6 +430,7 @@ test("M5-02 returning from a record restores the filters, the sort, and the page
   await member.getByRole("button", { name: "Filters" }).click();
   await member.getByText("More filters").click();
   await addFacet(member, "tags", "Trail", "Trailer", true);
+  await member.getByRole("button", { name: "Apply filters" }).click();
   const active = member.getByRole("group", { name: "Active filters" });
   await expect(active.getByText("Exclude this tag: Trailer")).toBeVisible();
   await member.getByLabel("Sort videos").selectOption("name");
@@ -479,7 +485,8 @@ test("M5-02 a lookup never creates a saved search", async ({ browser }) => {
   await search.fill(hash);
   await expect(reader.getByText(/looks like an OSHash/)).toBeVisible();
   expect(reader.url()).not.toContain(hash);
-  await reader.getByRole("button", { name: "Save search" }).click();
+  await reader.getByRole("button", { name: "View options" }).click();
+  await reader.getByRole("menuitem", { name: "Save search" }).click();
   const dialog = reader.getByRole("dialog", { name: "Save search" });
   await dialog.getByRole("textbox", { name: "Name" }).fill("Every video");
   await dialog.getByRole("button", { name: "Save" }).click();

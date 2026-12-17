@@ -83,3 +83,9 @@
 .menu-item-danger svg.lucide {
   color: var(--color-danger);
 }
+
+.menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+  background: none;
+}

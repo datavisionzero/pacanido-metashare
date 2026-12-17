@@ -1,6 +1,5 @@
-import { X } from 'lucide-react';
 import { useActiveProfile, type CatalogCollection, type RecordType } from '../../api';
-import { Button } from '../../components';
+import type { FilterChip } from '../../components';
 import { formatCalendarDate } from '../../lib/format';
 import { creditRoleLabel, formFor, profileFieldLabel } from '../../lib/profileForms';
 import { roleLabel } from '../../lib/recordSchema';
@@ -37,22 +36,17 @@ const TYPES: Record<CatalogCollection, RecordType> = {
  * Every active filter in plain words above the results, such as "Any of these studios: Amberline, Bluecrest" or
  * "Exclude these tags: Trailer". Each condition can be removed on its own; Clear filters keeps the search text.
  */
-export function ActiveFilters({
-  collection,
-  filters,
-  onChange,
-}: {
-  collection: CatalogCollection;
-  filters: Filters;
-  onChange: (filters: Filters) => void;
-}) {
+export function useFilterChips(
+  collection: CatalogCollection,
+  filters: Filters,
+): FilterChip<Filters>[] {
   const profile = useActiveProfile().data;
   const ids = FACETS.flatMap((facet) => [
     ...listOf(filters[facet.key]),
     ...listOf(filters[`${facet.key}Not`]),
   ]);
   const nameOf = useRecordNames(ids);
-  if (!hasFilters(filters)) return null;
+  if (!hasFilters(filters)) return [];
 
   const conditions: Condition[] = [];
   for (const facet of FACETS) {
@@ -184,26 +178,9 @@ export function ActiveFilters({
     conditions.push({ key, label: `${label}: ${text}`, remove: { [key]: null } });
   }
 
-  return (
-    <div className="active-filters" aria-label="Active filters" role="group">
-      <ul>
-        {conditions.map((condition) => (
-          <li key={condition.key} className="active-filter">
-            <span>{condition.label}</span>
-            <button
-              type="button"
-              aria-label={`Remove filter: ${condition.label}`}
-              title="Remove this filter"
-              onClick={() => onChange(withFilters(filters, condition.remove))}
-            >
-              <X aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Button size="small" variant="quiet" onClick={() => onChange({})}>
-        Clear filters
-      </Button>
-    </div>
-  );
+  return conditions.map(({ key, label, remove }) => ({
+    key,
+    label,
+    without: withFilters(filters, remove),
+  }));
 }

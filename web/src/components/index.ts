@@ -27,3 +27,5 @@ export * from './MemberName';
 export * from './creditedName';
 export * from './memberLinkContext';
 export * from './ListThumbnail';
+export * from './FilterBar';
+export * from './DebouncedSearch';

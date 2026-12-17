@@ -1,6 +1,6 @@
 import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { Bookmark, ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { Bookmark, Pencil, Trash2 } from 'lucide-react';
 import {
   isApiError,
   useCreateSavedSearch,
@@ -10,7 +10,16 @@ import {
   type CatalogCollection,
   type SavedSearch,
 } from '../../api';
-import { Button, Dialog, IconButton, Menu, Notice, TextField, useToast } from '../../components';
+import {
+  Button,
+  Dialog,
+  IconButton,
+  ViewOptions,
+  type MenuItem,
+  Notice,
+  TextField,
+  useToast,
+} from '../../components';
 import { tooLong } from '../../lib/forms';
 import { looksLikeOshash } from '../../lib/oshash';
 import { COLLECTIONS } from '../../lib/records';
@@ -50,7 +59,44 @@ export function SavedSearchControls({ collection, parameters, savedId }: SavedSe
     (open.collection !== collection || !sameParameters(open.parameters, parameters));
   const lookup = looksLikeOshash(parameters.q ?? '');
 
-  const menuItems = [
+  const menuItems: MenuItem[] = [];
+  if (open && changed) {
+    menuItems.push({
+      key: 'update',
+      label: `Update “${open.name}”`,
+      icon: <Bookmark />,
+      disabled: update.isPending,
+      onSelect: () =>
+        update.mutate(
+          { id: open.id, collection, parameters },
+          {
+            onSuccess: () => toast.show({ message: `“${open.name}” now uses this search.` }),
+            onError: (error) =>
+              toast.show({
+                tone: 'danger',
+                message: isApiError(error) ? error.message : 'The saved search was not updated.',
+              }),
+          },
+        ),
+    });
+  }
+  if (!lookup && (!open || changed)) {
+    menuItems.push({
+      key: 'save',
+      label: 'Save search',
+      icon: <Bookmark />,
+      onSelect: () => setSaving(true),
+    });
+  }
+  if (items.length > 0) {
+    menuItems.push({
+      key: 'manage',
+      label: 'Rename or delete…',
+      icon: <Pencil />,
+      onSelect: () => setManaging(true),
+    });
+  }
+  menuItems.push(
     ...items.map((item) => ({
       key: item.id,
       label: (
@@ -63,62 +109,11 @@ export function SavedSearchControls({ collection, parameters, savedId }: SavedSe
       ),
       to: savedSearchPath(item),
     })),
-    ...(items.length > 0
-      ? [
-          {
-            key: 'manage',
-            label: 'Rename or delete…',
-            icon: <Pencil />,
-            onSelect: () => setManaging(true),
-          },
-        ]
-      : []),
-  ];
-
+  );
   return (
-    <div className="saved-search-controls">
-      {items.length > 0 && (
-        <Menu
-          label="Saved searches"
-          align="end"
-          triggerClassName="button button-secondary button-medium"
-          trigger={
-            <>
-              <Bookmark aria-hidden="true" />
-              Saved
-              <ChevronDown aria-hidden="true" />
-            </>
-          }
-          items={menuItems}
-        />
-      )}
-      {open && changed && (
-        <Button
-          variant="secondary"
-          loading={update.isPending}
-          onClick={() =>
-            update.mutate(
-              { id: open.id, collection, parameters },
-              {
-                onSuccess: () => toast.show({ message: `“${open.name}” now uses this search.` }),
-                onError: (error) =>
-                  toast.show({
-                    tone: 'danger',
-                    message: isApiError(error)
-                      ? error.message
-                      : 'The saved search was not updated.',
-                  }),
-              },
-            )
-          }
-        >
-          Update “{open.name}”
-        </Button>
-      )}
-      {!lookup && (!open || changed) && (
-        <Button variant="secondary" icon={<Bookmark />} onClick={() => setSaving(true)}>
-          Save search
-        </Button>
+    <>
+      {menuItems.length > 0 && (
+        <ViewOptions header={<span className="text-meta">Saved searches</span>} items={menuItems} />
       )}
       <SaveSearchDialog
         open={saving}
@@ -141,7 +136,7 @@ export function SavedSearchControls({ collection, parameters, savedId }: SavedSe
           }
         }}
       />
-    </div>
+    </>
   );
 }
 

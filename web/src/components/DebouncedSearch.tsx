@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { Search } from 'lucide-react';
-import { looksLikeOshash } from '../../lib/oshash';
+import { ListSearchField } from './FilterBar';
+import { looksLikeOshash } from '../lib/oshash';
 
-export function ReportSearch({
+export function DebouncedSearch({
   label,
   query,
   onChange,
@@ -22,17 +22,12 @@ export function ReportSearch({
   }, [term, hash, query]);
   return (
     <div className="list-search">
-      <label className="list-search-field">
-        <Search aria-hidden="true" />
-        <input
-          type="search"
-          aria-label={label}
-          autoComplete="off"
-          placeholder={label + '…'}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </label>
+      <ListSearchField
+        label={label}
+        placeholder={label + '…'}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
       {hash && (
         <p role="status" className="list-search-hint">
           Use Identify a video to check an OSHash.

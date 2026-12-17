@@ -1,4 +1,3 @@
-import { ReportSearch } from '../reports/ReportSearch';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -6,6 +5,7 @@ import { Flag } from 'lucide-react';
 import { useReportedMatches, type ReportedMatchItem } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  DebouncedSearch,
   Badge,
   EmptyState,
   LoadingState,
@@ -85,7 +85,7 @@ export function MatchReportsPage() {
       <PageTitle help="Members reported these OSHash matches as wrong. The matches stay available until you decide. One decision resolves every report on a match.">
         Hash reports
       </PageTitle>
-      <ReportSearch
+      <DebouncedSearch
         label="Search reported matches by video title"
         query={query}
         onChange={(text) => {

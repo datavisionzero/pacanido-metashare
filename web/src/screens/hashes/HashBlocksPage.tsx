@@ -85,11 +85,13 @@ export function HashBlocksPage() {
       <PageTitle help="A blocked OSHash matches no video, and nobody can assign it while the block is active. Blocks come from decisions on hash reports.">
         Blocked hashes
       </PageTitle>
-      <Checkbox
-        label="Show lifted blocks"
-        checked={includeLifted}
-        onChange={(event) => setIncludeLifted(event.target.checked)}
-      />
+      <div className="list-toolbar">
+        <Checkbox
+          label="Show lifted blocks"
+          checked={includeLifted}
+          onChange={(event) => setIncludeLifted(event.target.checked)}
+        />
+      </div>
       {blocks.isPending ? (
         <LoadingState label="Loading the blocked hashes" rows={3} />
       ) : blocks.isError ? (

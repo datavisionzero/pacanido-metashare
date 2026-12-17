@@ -70,12 +70,16 @@ test("Review flow: a comment on one item shows beside it, in the editor, and rev
 
   // The queue filters resubmissions both ways; "Back to results" keeps the view.
   await reviewer.goto("/review/submissions");
-  await reviewer.getByLabel("Resubmissions").selectOption({ label: "Not resubmissions" });
+  await reviewer.getByRole("button", { name: /^Filters/ }).click();
+  await reviewer.getByRole("group", { name: "Resubmissions" }).getByRole("button", { name: "No" }).click();
+  await reviewer.getByRole("button", { name: "Apply filters" }).click();
   await expect(reviewer).toHaveURL(/[?&]resubmissions=0/);
   await expect(reviewer.getByRole("link", { name: FIXED })).toHaveCount(0);
-  await reviewer.getByLabel("Resubmissions").selectOption({ label: "Resubmissions only" });
+  await reviewer.getByRole("button", { name: /^Filters/ }).click();
+  await reviewer.getByRole("group", { name: "Resubmissions" }).getByRole("button", { name: "Yes" }).click();
+  await reviewer.getByRole("button", { name: "Apply filters" }).click();
   await expect(reviewer).toHaveURL(/[?&]resubmissions=1/);
   await reviewer.getByRole("link", { name: FIXED }).first().click();
   await reviewer.getByRole("link", { name: "Back to results" }).first().click();
-  await expect(reviewer.getByLabel("Resubmissions")).toHaveValue("yes");
+  await expect(reviewer.getByRole("button", { name: "Remove filter: Resubmissions" })).toBeVisible();
 });

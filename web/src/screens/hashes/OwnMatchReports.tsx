@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ReportSearch } from '../reports/ReportSearch';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft, Flag } from 'lucide-react';
@@ -11,7 +10,14 @@ import {
   type OwnMatchReport,
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
-import { Badge, ButtonLink, EmptyState, LoadingState, ServiceFailureState } from '../../components';
+import {
+  DebouncedSearch,
+  Badge,
+  ButtonLink,
+  EmptyState,
+  LoadingState,
+  ServiceFailureState,
+} from '../../components';
 import { formatDateTime } from '../../lib/format';
 import { documentTitle, recordPath } from '../../lib/records';
 import { REPORT_STATUS } from './hashLabels';
@@ -90,7 +96,7 @@ export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 
   }
   return (
     <div className="stack">
-      <ReportSearch label="Search your match reports" query={query} onChange={setQuery} />
+      <DebouncedSearch label="Search your match reports" query={query} onChange={setQuery} />
       {matching.length === 0 ? (
         <p role="status">No matching reports</p>
       ) : (

@@ -1,12 +1,14 @@
 import { PageTitle } from '../../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Search, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { useMembers, type MemberListItem, type MemberStatus, type Role } from '../../../api';
 import { roleLabel } from '../../../app/roles';
 import { useDocumentTitle } from '../../../app/useSession';
 import {
   Badge,
+  FilterBar,
+  ListSearchField,
   EmptyState,
   LoadingState,
   Pagination,
@@ -130,48 +132,57 @@ export function MembersPage() {
         Members
       </PageTitle>
 
-      <div className="members-toolbar">
-        <form role="search" onSubmit={search} className="members-search">
-          <label htmlFor="members-search" className="visually-hidden">
-            Search members
-          </label>
-          <div className="list-search-field">
-            <Search aria-hidden="true" />
-            <input
+      <FilterBar<{ role: string; status: string }>
+        value={{ role, status }}
+        empty={{ role: '', status: '' }}
+        onApply={(next) => update({ ...next, page: null })}
+        chips={[
+          ...(role ? [{ key: 'role', label: roleLabel(role), without: { role: '', status } }] : []),
+          ...(status
+            ? [{ key: 'status', label: statusLabel(status).label, without: { role, status: '' } }]
+            : []),
+        ]}
+        primary={
+          <form role="search" onSubmit={search} className="list-search">
+            <ListSearchField
+              label="Search members"
               id="members-search"
-              type="search"
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               onBlur={() => {
                 if (typed.trim() !== query) update({ q: typed.trim() || null, page: null });
               }}
               placeholder="Search by username or display name…"
-              autoComplete="off"
               enterKeyHint="search"
             />
-          </div>
-        </form>
-        <Select
-          id="members-role"
-          label="Role"
-          value={role}
-          onChange={(event) => update({ role: event.target.value || null, page: null })}
-          options={[
-            { value: '', label: 'All roles' },
-            ...ROLES.map((value) => ({ value, label: roleLabel(value) })),
-          ]}
-        />
-        <Select
-          id="members-status"
-          label="Status"
-          value={status}
-          onChange={(event) => update({ status: event.target.value || null, page: null })}
-          options={[
-            { value: '', label: 'All statuses' },
-            ...STATUSES.map((value) => ({ value, label: statusLabel(value).label })),
-          ]}
-        />
-      </div>
+          </form>
+        }
+      >
+        {(draft, change) => (
+          <>
+            <Select
+              id="members-role"
+              label="Role"
+              value={draft.role}
+              onChange={(event) => change({ ...draft, role: event.target.value })}
+              options={[
+                { value: '', label: 'All roles' },
+                ...ROLES.map((value) => ({ value, label: roleLabel(value) })),
+              ]}
+            />
+            <Select
+              id="members-status"
+              label="Status"
+              value={draft.status}
+              onChange={(event) => change({ ...draft, status: event.target.value })}
+              options={[
+                { value: '', label: 'All statuses' },
+                ...STATUSES.map((value) => ({ value, label: statusLabel(value).label })),
+              ]}
+            />
+          </>
+        )}
+      </FilterBar>
 
       {members.isPending ? (
         <LoadingState label="Loading members" rows={6} />

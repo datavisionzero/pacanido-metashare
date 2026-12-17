@@ -26,7 +26,7 @@ import {
   ServiceFailureState,
   Table,
   TextArea,
-  TextField,
+  ListSearchField,
   type Column,
 } from '../../components';
 import { characterCount, tooLong } from '../../lib/forms';
@@ -77,29 +77,31 @@ export function MatchCleanupPage() {
       <PageTitle help="Undo a member’s matches and confirmations together after misuse. Each removed match follows Remove match; each removed confirmation stops counting.">
         Match cleanup
       </PageTitle>
-      <form className="cleanup-filters" role="search" aria-label="Member and date" onSubmit={show}>
-        <TextField
+      <form className="list-toolbar" role="search" aria-label="Member and date" onSubmit={show}>
+        <ListSearchField
+          type="text"
+          placeholder="Member’s username"
           id="cleanup-member"
           label="Member’s username"
           value={memberText}
           onChange={(event) => setMemberText(event.target.value)}
-          autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
         />
-        <TextField
-          id="cleanup-since"
-          label="Since"
-          type="date"
-          optional
-          value={sinceText}
-          onChange={(event) => setSinceText(event.target.value)}
-        />
-        <div className="cleanup-filter-action">
-          <Button type="submit" variant="secondary" icon={<Search />} disabled={!memberText.trim()}>
-            Show contributions
-          </Button>
-        </div>
+        <label className="list-date">
+          Since{' '}
+          <input
+            id="cleanup-since"
+            className="input"
+            type="date"
+            title="Optional start date"
+            value={sinceText}
+            onChange={(event) => setSinceText(event.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="secondary" icon={<Search />} disabled={!memberText.trim()}>
+          Show contributions
+        </Button>
       </form>
 
       {!member ? (

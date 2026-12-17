@@ -364,7 +364,7 @@ describe('review queue view', () => {
       'href',
       '/review/submissions/sub-1?phase=all&resubmissions=1',
     );
-    expect(screen.getByLabelText('Resubmissions')).toHaveValue('yes');
+    expect(screen.getByRole('button', { name: 'Remove filter: Resubmissions' })).toBeVisible();
     const request = calls.find((call) => call.path === '/api/web/review/submissions');
     expect(request?.query).toContain('resubmission=true');
   });
@@ -378,10 +378,16 @@ describe('review queue view', () => {
     renderApp(
       '/review/submissions?phase=awaiting_review&resubmissions=0&duplicates=0&mine=1&page=2',
     );
-    await screen.findByLabelText('Resubmissions');
-    expect(screen.getByLabelText('Resubmissions')).toHaveValue('no');
-    expect(screen.getByLabelText('Potential duplicates')).toHaveValue('no');
-    expect(screen.getByLabelText('Manual review')).toHaveValue('any');
+    await userEvent.click(await screen.findByRole('button', { name: /^Filters/ }));
+    for (const [name, option] of [
+      ['Resubmissions', 'No'],
+      ['Potential duplicates', 'No'],
+      ['Manual review', 'Any'],
+    ] as const) {
+      expect(
+        within(screen.getByRole('group', { name })).getByRole('button', { name: option }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
     const query = calls.find((call) => call.path === '/api/web/review/submissions')?.query ?? '';
     for (const part of [
       'resubmission=false',

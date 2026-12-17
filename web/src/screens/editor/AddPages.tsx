@@ -23,7 +23,7 @@ import {
   type RecordType,
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
-import { Button, EmptyState, LoadingState, Notice } from '../../components';
+import { Button, EmptyState, LoadingState, ListSearchField, Notice } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { looksLikeOshash } from '../../lib/oshash';
 import { recordPath, typeLabel } from '../../lib/records';
@@ -253,25 +253,18 @@ function ExistingSearch({
     <div className="stack">
       <form
         role="search"
-        className="add-search"
+        className="list-search"
         onSubmit={submit}
         aria-label={`Existing ${singular} records`}
       >
-        <label htmlFor={id} className="field-label">
-          {label}
-        </label>
-        <div className="list-search-field">
-          <Search aria-hidden="true" />
-          <input
-            id={id}
-            type="search"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder={`Search by ${label.toLowerCase()}`}
-            autoComplete="off"
-            autoFocus
-          />
-        </div>
+        <ListSearchField
+          label={label}
+          id={id}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder={`Search by ${label.toLowerCase()}`}
+          autoFocus
+        />
         {hashLike && (
           <p className="field-hint" role="status">
             That looks like an OSHash. Search by {label.toLowerCase()} here. You can add file
