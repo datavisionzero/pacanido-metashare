@@ -8,6 +8,7 @@ import {
   type Role,
 } from '../../api';
 import {
+  DateField,
   Checkbox,
   CopyField,
   FormPanel,
@@ -30,14 +31,6 @@ const FIELD_IDS = {
   permissions: 'api-key-permissions',
   expiresAt: 'api-key-expiry',
 };
-
-function tomorrow(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
 
 /** The end of the chosen local day, as an ISO timestamp. */
 function endOfDay(date: string): string {
@@ -136,6 +129,7 @@ export function CreateApiKeyDialog({ role, replacing = null, onClose }: CreateAp
     <FormPanel
       title={replacing ? `Replace ${replacing.name}` : 'Create an API key'}
       submitLabel="Create key"
+      hasChanges={!!expiry}
       pending={create.isPending}
       onClose={onClose}
       onSubmit={submit}
@@ -186,16 +180,15 @@ export function CreateApiKeyDialog({ role, replacing = null, onClose }: CreateAp
         <p className="text-meta">Contribute and Manage submissions need the Contributor role.</p>
       )}
       <p className="text-meta">{KEY_BOUNDARY}</p>
-      <TextField
+      <DateField
         id={FIELD_IDS.expiresAt}
         label="Expires on"
         optional
-        type="date"
-        min={tomorrow()}
+        min="tomorrow"
         hint="The key stops working at the end of this day. Leave it blank to keep it until you revoke it."
         value={expiry}
-        onChange={(event) => {
-          setExpiry(event.target.value);
+        onChange={(day) => {
+          setExpiry(day);
           setErrors((current) => withoutError(current, 'expiresAt'));
         }}
         error={errors.expiresAt}

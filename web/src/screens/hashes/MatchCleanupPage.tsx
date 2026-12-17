@@ -17,6 +17,7 @@ import {
 import { roleLabel } from '../../app/roles';
 import { useDocumentTitle } from '../../app/useSession';
 import {
+  DateField,
   Badge,
   Button,
   ScrollFooter,
@@ -89,17 +90,14 @@ export function MatchCleanupPage() {
           autoCapitalize="none"
           spellCheck={false}
         />
-        <label className="list-date">
-          Since{' '}
-          <input
-            id="cleanup-since"
-            className="input"
-            type="date"
-            title="Optional start date"
-            value={sinceText}
-            onChange={(event) => setSinceText(event.target.value)}
-          />
-        </label>
+        <DateField
+          utc
+          label="Since"
+          id="cleanup-since"
+          className="list-date"
+          value={sinceText}
+          onChange={setSinceText}
+        />
         <Button type="submit" variant="secondary" icon={<Search />} disabled={!memberText.trim()}>
           Show contributions
         </Button>

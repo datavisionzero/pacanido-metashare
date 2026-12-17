@@ -1,7 +1,15 @@
 import { useId, useState, type SubmitEvent } from 'react';
 import { useSuspendMember, type MemberDetail, type OpenSubmissionsPolicy } from '../../../api';
 import { memberName } from '../../../app/useSession';
-import { Button, Checkbox, Dialog, Notice, RadioGroup, TextField } from '../../../components';
+import {
+  DateField,
+  Button,
+  Checkbox,
+  Dialog,
+  Notice,
+  RadioGroup,
+  TextField,
+} from '../../../components';
 import { fieldMessage, securityErrorMessage } from '../../account/security/securityMessages';
 import { isoToLocalInput, localInputToIso, localTimeZone } from './memberLabels';
 
@@ -23,9 +31,11 @@ export function SuspendDialog({ member, onClose, onSuspended }: SuspendDialogPro
   const name = memberName(member);
   const zone = localTimeZone();
   const [duration, setDuration] = useState<Duration>('lifted');
-  const [until, setUntil] = useState(() =>
+  const [initialEnd] = useState(() =>
     isoToLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
   );
+  const [day, setDay] = useState(initialEnd.slice(0, 10));
+  const [time, setTime] = useState(initialEnd.slice(11));
   const [openSubmissions, setOpenSubmissions] = useState<OpenSubmissionsPolicy>('close');
   const [revokeKeys, setRevokeKeys] = useState(false);
   const [untilError, setUntilError] = useState<string | null>(null);
@@ -34,7 +44,7 @@ export function SuspendDialog({ member, onClose, onSuspended }: SuspendDialogPro
     event.preventDefault();
     let untilIso: string | null = null;
     if (duration === 'until') {
-      untilIso = localInputToIso(until);
+      untilIso = localInputToIso(day + 'T' + time);
       if (!untilIso) {
         setUntilError('Enter the date and time the suspension ends.');
         return;
@@ -89,13 +99,23 @@ export function SuspendDialog({ member, onClose, onSuspended }: SuspendDialogPro
           />
           {duration === 'until' && (
             <div className="member-until">
+              <DateField
+                label="Ends on"
+                min="today"
+                required
+                value={day}
+                onChange={(next) => {
+                  setDay(next);
+                  setUntilError(null);
+                }}
+              />
               <TextField
                 id="suspension-until"
                 label={`Ends at (${zone})`}
-                type="datetime-local"
-                value={until}
+                type="time"
+                value={time}
                 onChange={(event) => {
-                  setUntil(event.target.value);
+                  setTime(event.target.value);
                   setUntilError(null);
                 }}
                 error={untilError ?? serverUntilError}

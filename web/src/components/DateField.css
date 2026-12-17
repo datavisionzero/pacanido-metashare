@@ -1,0 +1,268 @@
+.date-trigger {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: var(--space-2);
+}
+.date-trigger span {
+  flex: 1;
+}
+.date-trigger svg,
+.date-trigger small {
+  color: var(--color-text-secondary);
+}
+.date-trigger small {
+  font-size: var(--font-size-meta);
+}
+.date-trigger[aria-expanded='true'] {
+  border-color: var(--color-accent);
+}
+.date-trigger[aria-expanded='true'] svg:first-child {
+  color: var(--color-accent);
+}
+.date-trigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.date-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  width: min(534px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-small);
+  line-height: 1.4;
+}
+.date-popover:focus {
+  outline: none;
+}
+.date-popover::backdrop {
+  background: transparent;
+}
+.date-body {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 1fr);
+}
+.date-body button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height-small);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+}
+.date-body button:hover:enabled {
+  background: var(--color-hover);
+}
+.date-body button:disabled {
+  opacity: 0.42;
+}
+.date-presets {
+  padding: var(--space-3) var(--space-2);
+  background: var(--color-bg);
+  border-right: 1px solid var(--color-border);
+}
+.date-presets button {
+  width: 100%;
+  align-items: flex-start;
+  flex-direction: column;
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  text-align: left;
+}
+.date-presets small {
+  font-weight: 400;
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+}
+.date-presets button[aria-pressed='true'] {
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+  border-color: var(--color-accent-border);
+}
+.date-presets button[aria-pressed='true'] small {
+  color: inherit;
+}
+.date-details {
+  padding: var(--space-3) var(--space-4);
+}
+.date-inputs,
+.date-slot,
+.date-month,
+.date-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.date-exact {
+  flex: 1;
+  min-width: 0;
+}
+.date-exact label {
+  font-size: var(--font-size-meta);
+  font-weight: 600;
+}
+.date-slot {
+  margin-top: var(--space-1);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: 0;
+  min-height: var(--control-height);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-input);
+}
+.date-active,
+.date-slot:focus-within {
+  border-color: var(--color-accent);
+}
+.date-slot input {
+  background: none;
+  border: 0;
+  outline: none;
+  padding: 0;
+  width: 100%;
+  min-height: var(--control-height-small);
+}
+.date-slot input::placeholder {
+  font-size: var(--font-size-caption);
+}
+.date-slot button {
+  min-width: 24px;
+  color: var(--color-text-secondary);
+}
+.date-slot svg.lucide {
+  width: 15px;
+}
+.date-month {
+  margin: var(--space-3) 0 var(--space-1);
+  justify-content: space-between;
+}
+.date-month button {
+  width: var(--control-height-small);
+}
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 2px;
+  text-align: center;
+}
+.date-grid span {
+  font-size: var(--font-size-caption);
+  color: var(--color-text-secondary);
+  line-height: 24px;
+}
+.date-grid button {
+  position: relative;
+}
+.date-grid .date-adjacent {
+  color: var(--color-text-muted);
+}
+.date-grid .date-between {
+  background: var(--color-accent-tint);
+  border-radius: 0;
+  color: var(--color-text);
+}
+.date-grid button[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 650;
+}
+.date-grid button[aria-pressed='true']:hover {
+  background: var(--color-accent-hover);
+}
+.date-grid button[aria-current]::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+.date-grid button[aria-pressed='true']::after {
+  background: var(--color-on-accent);
+}
+.date-actions {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.date-actions .field-error {
+  width: 100%;
+}
+.date-actions .button-quiet {
+  margin-right: auto;
+  padding-inline: var(--space-1);
+}
+.date-summary {
+  margin-right: auto;
+  font-size: var(--font-size-meta);
+  color: var(--color-text-secondary);
+}
+@media (min-width: 551px) and (max-height: 710px) {
+  .date-details,
+  .date-actions {
+    padding-block: var(--space-2);
+  }
+  .date-grid {
+    row-gap: 0;
+  }
+  .date-month {
+    margin-top: var(--space-1);
+  }
+}
+@media (max-width: 550px) {
+  .date-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .date-presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .date-presets button {
+    text-align: center;
+    align-items: center;
+    min-height: 36px;
+    font-size: var(--font-size-caption);
+    background: var(--color-raised);
+    padding: var(--space-1);
+  }
+  .date-presets small {
+    display: none;
+  }
+  .date-details,
+  .date-actions {
+    padding: var(--space-2);
+  }
+  .date-slot input {
+    font-size: var(--font-size-meta);
+  }
+  .date-grid button {
+    min-height: 36px;
+  }
+  .date-summary {
+    order: -1;
+    width: 100%;
+  }
+}

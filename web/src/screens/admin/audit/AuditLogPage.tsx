@@ -4,6 +4,7 @@ import { ScrollText } from 'lucide-react';
 import { BATCH_SIZE, useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
 import {
+  DateField,
   Badge,
   FilterBar,
   type FilterChip,
@@ -19,6 +20,7 @@ import {
   MemberLinkContext,
   MemberName,
 } from '../../../components';
+import { isDay } from '../../../lib/calendar';
 import { formatDateTime } from '../../../lib/format';
 import {
   KNOWN_ACTIONS,
@@ -43,9 +45,10 @@ function readFilters(params: URLSearchParams): Filters {
 
 /** A calendar date from the date input as the start of that day in the member's time zone. */
 function startOfDay(value: string, addDays = 0): string | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return undefined;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + addDays).toISOString();
+  if (!isDay(value)) return undefined;
+  const start = new Date(value + 'T00:00:00');
+  start.setDate(start.getDate() + addDays);
+  return start.toISOString();
 }
 
 function toQuery(filters: Filters): AuditFilter {
@@ -232,23 +235,12 @@ export function AuditLogPage() {
               autoCapitalize="none"
               spellCheck={false}
             />
-            <div className="filter-pair">
-              <TextField
-                id="audit-from"
-                label="From"
-                type="date"
-                value={form.from}
-                onChange={(event) => setForm({ ...form, from: event.target.value })}
-              />
-              <TextField
-                id="audit-to"
-                min={form.from}
-                label="To"
-                type="date"
-                value={form.to}
-                onChange={(event) => setForm({ ...form, to: event.target.value })}
-              />
-            </div>
+            <DateField
+              range
+              label="Date"
+              value={{ from: form.from, until: form.to }}
+              onChange={({ from, until }) => setForm({ ...form, from, to: until })}
+            />
           </>
         )}
       </FilterBar>

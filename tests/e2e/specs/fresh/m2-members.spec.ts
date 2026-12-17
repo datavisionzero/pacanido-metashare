@@ -198,7 +198,13 @@ test("M2-06 a timed suspension ends by the clock and keeps permanent key revocat
   await dialog.getByLabel("Until a date and time").check();
   // The label names the Administrator's time zone; the browser runs in UTC.
   const until = dialog.getByLabel(/Ends at \((Etc\/)?UTC\)/);
-  await until.fill("2020-01-01T10:00");
+  const picker = admin.getByRole("dialog", { name: "Ends on" });
+  await dialog.getByLabel("Ends on").click();
+  await picker.getByLabel("Exact date").fill("2020-01-01");
+  await expect(picker.getByRole("button", { name: "Done" })).toBeDisabled();
+  await picker.getByRole("button", { name: "Today" }).click();
+  await picker.getByRole("button", { name: "Done" }).click();
+  await until.fill("00:00");
   await dialog
     .getByRole("button", { name: `Suspend ${reader.username}` })
     .click();
@@ -210,7 +216,11 @@ test("M2-06 a timed suspension ends by the clock and keeps permanent key revocat
   const end = new Date(
     Math.max(now.getTime(), Date.now()) + 24 * 60 * 60 * 1000,
   );
-  await until.fill(end.toISOString().slice(0, 16));
+  await dialog.getByLabel("Ends on").click();
+  await picker.getByLabel("Exact date").fill(end.toISOString().slice(0, 10));
+  await picker.getByRole("button", { name: "Done" }).click();
+  await expect(until).toHaveValue("00:00");
+  await until.fill(end.toISOString().slice(11, 16));
   await dialog.getByLabel("Keep open for manual review").check();
   await dialog
     .getByRole("button", { name: `Suspend ${reader.username}` })

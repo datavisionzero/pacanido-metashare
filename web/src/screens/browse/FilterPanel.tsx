@@ -7,7 +7,7 @@ import {
   type FormFieldView,
   type RecordType,
 } from '../../api';
-import { IconButton } from '../../components';
+import { DateField, IconButton } from '../../components';
 import { useShare } from '../../app/useSession';
 import { CREDIT_ROLES, roleLabel } from '../../lib/recordSchema';
 import { creditRoleLabel, formFor, profileFieldLabel } from '../../lib/profileForms';
@@ -184,29 +184,12 @@ export function FilterPanel({ collection, filters, onChange }: FilterPanelProps)
           {FACETS.filter((facet) => facet.common).map((facet) => (
             <FacetFilter key={facet.key} facet={facet.key} filters={filters} onChange={set} />
           ))}
-          <fieldset className="filter-group">
-            <legend>Release date</legend>
-            <div className="filter-range">
-              <label>
-                <span className="visually-hidden">Released from</span>
-                <input
-                  type="date"
-                  value={filters.releasedFrom ?? ''}
-                  onChange={(event) => set({ releasedFrom: event.target.value })}
-                />
-              </label>
-              <span aria-hidden="true">–</span>
-              <label>
-                <span className="visually-hidden">Released until</span>
-                <input
-                  type="date"
-                  min={filters.releasedFrom}
-                  value={filters.releasedTo ?? ''}
-                  onChange={(event) => set({ releasedTo: event.target.value })}
-                />
-              </label>
-            </div>
-          </fieldset>
+          <DateField
+            range
+            label="Release date"
+            value={{ from: filters.releasedFrom ?? '', until: filters.releasedTo ?? '' }}
+            onChange={({ from, until }) => set({ releasedFrom: from, releasedTo: until })}
+          />
         </div>
       )}
       <details className="filter-more" open={isVideos ? advancedActive || undefined : true}>

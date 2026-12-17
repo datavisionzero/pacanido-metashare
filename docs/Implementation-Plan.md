@@ -24,6 +24,8 @@ Keep the current state here so a new session can resume without chat history. Th
 
 **List views, 2026-12-17.** [0039](decisions/0039-administration-and-review-lists.md) and [0040](decisions/0040-audit-log-infinite-scroll.md) define the [shared layout](Design-Guide.md#list-layout) and server-backed infinite scroll. The approved Audit log interaction now applies across growing web lists, including Submissions and Hash reports. [Local verification](verification/M5.md#infinite-scroll-2026-12-17) covers batch boundaries and continuation after queue changes. Check the rollout in the next scheduled nightly run.
 
+**Date entry, 2026-12-17.** The [shared popover](decisions/0041-date-entry.md) covers every calendar date in forms and filters. Fast checks, the production web build, browser type checking and 44 focused browser cases [passed locally](verification/M5.md#date-entry-2026-12-17). Check the full browser suite in the next scheduled nightly run.
+
 Use the sequence to prioritize dependencies. Start a milestone only after the previous milestone's acceptance cases pass locally, and commit each completed milestone with the updated table. The [milestone gate](../AGENTS.md#verification-and-handoff) describes what to do when a milestone cannot pass. Work can continue while nightly evidence is pending. Apply the server-side access rules, privacy constraints, and desktop design from M1 onward. As each feature lands, update operator and user documentation, examples, and the relevant acceptance coverage.
 
 ## M1 First community workflow

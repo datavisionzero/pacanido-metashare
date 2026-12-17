@@ -7,6 +7,8 @@ interface FormPanelProps {
   children: ReactNode;
   submitLabel: string;
   pending: boolean;
+  /** Committed changes from controls outside the form, such as a date popover. */
+  hasChanges?: boolean;
   onSubmit: (event: SubmitEvent) => void;
   onClose: () => void;
 }
@@ -17,6 +19,7 @@ export function FormPanel({
   children,
   submitLabel,
   pending,
+  hasChanges = false,
   onSubmit,
   onClose,
 }: FormPanelProps) {
@@ -24,7 +27,7 @@ export function FormPanel({
   const form = useRef<HTMLFormElement>(null);
   const [changed, setChanged] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const close = () => (changed ? setConfirming(true) : onClose());
+  const close = () => (changed || hasChanges ? setConfirming(true) : onClose());
 
   // The submit button stays visible even when the server rejects an offscreen field.
   useEffect(() => {

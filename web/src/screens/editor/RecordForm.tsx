@@ -8,6 +8,7 @@ import {
   type RecordType,
 } from '../../api';
 import {
+  DateField,
   Badge,
   Button,
   FormField,
@@ -395,14 +396,14 @@ function FieldControl(props: FieldControlProps) {
     }
     case 'date':
       return (
-        <TextField
+        <DateField
           id={id}
           label={field.label}
           optional={!field.required}
+          required={field.required}
           hint={hintsOf(field)}
-          type="date"
           value={textValue(item.document, field.name)}
-          onChange={(event) => onValue(event.target.value)}
+          onChange={onValue}
           error={error}
         />
       );

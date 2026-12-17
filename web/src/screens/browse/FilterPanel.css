@@ -30,7 +30,6 @@
 .filter-group input[type='search'],
 .filter-group input[type='text'],
 .filter-group input[type='number'],
-.filter-group input[type='date'],
 .filter-role select {
   width: 100%;
   min-height: var(--control-height);

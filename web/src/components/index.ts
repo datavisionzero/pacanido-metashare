@@ -3,6 +3,7 @@ export * from './Comparison';
 export * from './CopyField';
 export * from './CopyValue';
 export * from './Dialog';
+export * from './DateField';
 export * from './EmptyState';
 export * from './ErrorSummary';
 export * from './Field';

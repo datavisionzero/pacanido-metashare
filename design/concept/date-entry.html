@@ -1,0 +1,1047 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Date entry · Metashare</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
+        color: var(--foreground, CanvasText);
+      }
+      main {
+        max-width: 860px;
+        margin: auto;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        min-width: 0;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        white-space: nowrap;
+        font-weight: 550;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--ring, Highlight);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      nav,
+      .row,
+      footer,
+      header,
+      .switch,
+      .entry,
+      .month,
+      .slot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      nav,
+      .row,
+      header,
+      .month {
+        justify-content: space-between;
+      }
+      nav {
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .switch {
+        border-radius: var(--radius, 8px);
+        padding: 3px;
+        gap: 2px;
+        background: var(--secondary, ButtonFace);
+      }
+      .switch button {
+        border-radius: calc(var(--radius, 8px) - 2px);
+        padding: 6px 12px;
+        font-size: 13px;
+        color: var(--secondary-foreground, ButtonText);
+      }
+      .switch button[aria-pressed='true'] {
+        background: var(--foreground, CanvasText);
+        color: var(--background, Canvas);
+      }
+      /* This excerpt uses the Metashare palette, including when the study is opened on its own. */
+      #scene {
+        --bg: #20222a;
+        --surface: #292b35;
+        --raised: #31333e;
+        --well: #191b22;
+        --line: #4c4c53;
+        --soft: #3b3c45;
+        --text: #f4eee5;
+        --dim: #bebbc0;
+        --accent: #f2be70;
+        --ink: #231b12;
+        --tint: color-mix(in srgb, var(--accent) 14%, var(--bg));
+        --ring: var(--accent);
+        color: var(--text);
+        background: var(--bg);
+        border-radius: var(--radius, 8px);
+        position: relative;
+        overflow: hidden;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        min-height: 700px;
+        isolation: isolate;
+        color-scheme: dark;
+      }
+      #scene button {
+        border-radius: 8px;
+        min-height: 32px;
+      }
+      #scene button:enabled:hover {
+        background: var(--soft);
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      h2,
+      h3 {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 650;
+      }
+      h2 {
+        font-size: 22px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      #queue {
+        padding: 22px 24px;
+        position: absolute;
+        inset: 0;
+        opacity: 0.46;
+      }
+      #queue h2 {
+        margin-bottom: 20px;
+      }
+      .item {
+        border-bottom: 1px solid var(--line);
+        padding: 18px 0;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      small,
+      .muted,
+      .item span {
+        font-size: 13px;
+        color: var(--dim);
+        font-weight: 400;
+      }
+      .item span {
+        display: block;
+        margin-top: 4px;
+      }
+      #form {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-height: inherit;
+        padding: 18px 24px 0;
+        gap: 16px;
+      }
+      .range #form {
+        margin-left: auto;
+        width: min(440px, 100%);
+        background: var(--surface);
+        border-left: 1px solid var(--line);
+        box-shadow: 0 0 32px #15161c88;
+      }
+      header {
+        margin: 0 -24px;
+        padding: 0 24px 16px;
+        border-bottom: 1px solid var(--soft);
+        min-height: 48px;
+      }
+      header .muted {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      #context,
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .single #context,
+      .single .pair {
+        grid-template-columns: 1fr;
+      }
+      .single #target {
+        max-width: 340px;
+      }
+      label,
+      .label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .label small {
+        margin-left: 5px;
+      }
+      .box,
+      #scene .entry,
+      .slot {
+        padding: 0 11px;
+        background: var(--well);
+        border-radius: 8px;
+        min-height: 38px;
+        border: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #scene .entry {
+        width: 100%;
+        font-weight: 450;
+        text-align: left;
+        justify-content: flex-start;
+      }
+      .entry svg:last-child,
+      .box svg {
+        margin-left: auto;
+        color: var(--dim);
+      }
+      #scene .entry[aria-expanded='true'],
+      .slot.active,
+      .slot:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px #f2be7014;
+      }
+      .entry[aria-expanded='true'] svg:first-child {
+        color: var(--accent);
+      }
+      #target {
+        position: relative;
+      }
+      #picker {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--surface);
+      }
+      .pop #picker {
+        position: absolute;
+        top: calc(100% + 8px);
+        width: 534px;
+        z-index: 2;
+        box-shadow: 0 12px 40px #15161ccc;
+      }
+      .range #picker {
+        right: 0;
+      }
+      #content {
+        display: grid;
+        grid-template-columns: 192px 1fr;
+      }
+      #shortcuts {
+        padding: 14px 10px;
+        background: var(--bg);
+        border-radius: 14px 0 0 0;
+        border-right: 1px solid var(--soft);
+      }
+      #scene .shortcut {
+        display: flex;
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 1px;
+        width: 100%;
+        min-height: 50px;
+        padding: 6px 10px;
+        text-align: left;
+        border: 1px solid transparent;
+      }
+      #scene .shortcut[aria-pressed='true'] {
+        color: var(--accent);
+        background: var(--tint);
+        border-color: #f2be7055;
+      }
+      #scene .shortcut[aria-pressed='true'] small {
+        color: inherit;
+      }
+      #scene .shortcut small {
+        font-size: 12px;
+      }
+      #details {
+        padding: 14px 16px 10px;
+        min-width: 0;
+      }
+      #details label {
+        font-size: 13px;
+      }
+      .slot {
+        padding: 0 5px 0 10px;
+        gap: 0;
+      }
+      .slot input {
+        width: 100%;
+        outline: 0;
+        font-size: 14px;
+      }
+      .slot input::placeholder {
+        font-size: 12px;
+        color: var(--dim);
+      }
+      #scene .icon {
+        min-width: 26px;
+        color: var(--dim);
+      }
+      .icon svg {
+        width: 15px;
+        height: 15px;
+      }
+      .month {
+        margin: 12px 0 4px;
+      }
+      .month button {
+        width: 32px;
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        row-gap: 2px;
+        text-align: center;
+      }
+      .dayname {
+        font-size: 12px;
+        color: var(--dim);
+        line-height: 24px;
+      }
+      #scene .day {
+        font-size: 14px;
+        min-height: 32px;
+        font-weight: 450;
+        position: relative;
+        border-radius: 6px;
+      }
+      #scene .inside {
+        background: var(--tint);
+        border-radius: 0;
+      }
+      #scene .edge,
+      #scene .primary {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: 650;
+      }
+      #scene .edge:enabled:hover,
+      #scene .primary:enabled:hover {
+        background: #f6cb8f;
+      }
+      #scene .today:after {
+        content: '';
+        position: absolute;
+        bottom: 2px;
+        border-radius: 50%;
+        width: 4px;
+        height: 4px;
+        background: var(--accent);
+      }
+      #scene .today.edge:after {
+        background: var(--ink);
+      }
+      #scene .outside {
+        color: var(--dim);
+        opacity: 0.55;
+      }
+      #scene .outside.edge {
+        color: var(--ink);
+        opacity: 1;
+      }
+      footer {
+        padding: 12px 16px;
+        border-top: 1px solid var(--soft);
+        justify-content: flex-end;
+      }
+      footer button,
+      #scene .outline {
+        padding: 0 12px;
+        min-height: 36px;
+        border: 1px solid var(--line);
+      }
+      footer .quiet {
+        border: 0;
+        color: var(--dim);
+        margin-right: auto;
+        padding: 0 4px;
+      }
+      #summary {
+        font-size: 13px;
+        color: var(--dim);
+        margin-right: auto;
+      }
+      #summary.error {
+        color: #ffb6ad;
+      }
+      #below {
+        display: grid;
+        gap: 16px;
+        padding-bottom: 18px;
+      }
+      #below .row {
+        padding: 10px 0;
+        border-bottom: 1px solid var(--soft);
+      }
+      #below .box {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      #below .description {
+        height: 110px;
+      }
+      #actions {
+        margin: auto -24px 0;
+        padding: 16px 24px;
+        background: var(--surface);
+      }
+      #scene .open-pop #actions {
+        visibility: hidden;
+      }
+      #scene.embedded.range #done {
+        display: none;
+      }
+      .embedded.range #below {
+        gap: 0;
+      }
+      .embedded.range #below .row {
+        padding: 4px 0;
+      }
+      .embedded.range #below .box {
+        min-height: 30px;
+      }
+      .embedded.range #form {
+        gap: 12px;
+      }
+      #scene.embedded.range #below {
+        padding: 0;
+      }
+      .embedded.range #summary {
+        margin: 0;
+        text-align: right;
+      }
+      #scene.embedded.range #clear {
+        margin-right: auto;
+      }
+      #scene.embedded.range #form:has(#picker:not([hidden]) #calendar:not([hidden])) #below {
+        display: none;
+      }
+      #scene .open-pop #summary.error {
+        max-width: 155px;
+      }
+      #scene .open-pop #below {
+        opacity: 0.45;
+      }
+      #scene .open-pop #calendar {
+        min-height: 240px;
+      }
+      .embedded #picker {
+        margin-top: 8px;
+        background: var(--bg);
+        border-radius: 8px;
+      }
+      .embedded #content {
+        display: block;
+      }
+      .embedded #shortcuts {
+        border: 0;
+        background: transparent;
+        padding: 12px 12px 0;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #scene.embedded .shortcut {
+        width: auto;
+        min-height: 32px;
+        padding: 5px 9px;
+        border-color: var(--line);
+        font-size: 13px;
+        background: var(--raised);
+      }
+      #scene.embedded .shortcut[aria-pressed='true'] {
+        background: var(--tint);
+        border-color: var(--accent);
+      }
+      .embedded .shortcut small {
+        display: none;
+      }
+      .embedded #details {
+        padding: 12px;
+      }
+      #toggle {
+        margin-top: 8px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .embedded footer {
+        padding: 10px 12px;
+      }
+      .embedded #summary {
+        flex: 1;
+      }
+      #result {
+        padding: 24px;
+      }
+      #result .row {
+        flex-wrap: wrap;
+        margin: 20px 0;
+      }
+      #scene #chip {
+        border: 1px solid var(--line);
+        background: var(--raised);
+        font-size: 13px;
+        padding: 0 10px;
+        border-radius: 18px;
+      }
+      @media (max-width: 600px) {
+        nav {
+          justify-content: center;
+        }
+        .switch {
+          flex: 1;
+        }
+        .switch button {
+          flex: 1;
+          padding: 6px 8px;
+        }
+        #form {
+          padding: 16px 16px 0;
+          gap: 12px;
+        }
+        header,
+        #actions {
+          margin-inline: -16px;
+          padding-inline: 16px;
+        }
+        .single #target {
+          max-width: none;
+        }
+        .pop #picker {
+          position: relative;
+          top: 0;
+          width: 100%;
+          margin-top: 8px;
+        }
+        .pop #content {
+          display: block;
+        }
+        .pop #shortcuts {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 4px;
+          padding: 8px;
+          border: 0;
+          border-bottom: 1px solid var(--soft);
+          border-radius: 14px 14px 0 0;
+        }
+        #scene.pop .shortcut {
+          font-size: 12px;
+          min-height: 34px;
+          align-items: center;
+          justify-content: center;
+          padding: 4px;
+          background: var(--raised);
+        }
+        #scene.pop .shortcut[aria-pressed='true'] {
+          background: var(--tint);
+        }
+        .pop .shortcut small {
+          display: none;
+        }
+        .pop #details {
+          padding: 10px;
+        }
+        footer {
+          padding: 10px;
+          flex-wrap: wrap;
+        }
+        #scene .open-pop #summary.error {
+          max-width: none;
+        }
+        #summary {
+          order: -1;
+          width: 100%;
+        }
+        .pair {
+          gap: 6px;
+        }
+        .slot {
+          padding-left: 6px;
+        }
+        .slot input {
+          font-size: 13px;
+        }
+        .box {
+          padding: 0 8px;
+          font-size: 13px;
+        }
+        #scene .entry {
+          font-size: 13px;
+          gap: 6px;
+        }
+        #scene .day {
+          min-height: 36px;
+        }
+        #scene .open-pop #below {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav aria-label="Compare date controls">
+        <div class="switch">
+          <button id="single">Single date</button><button id="range">Date range</button>
+        </div>
+        <div class="switch">
+          <button id="pop">A · Popover</button><button id="embedded">B · Inline</button>
+        </div>
+      </nav>
+      <section id="scene">
+        <div id="queue" aria-hidden="true"></div>
+        <div id="form">
+          <header id="heading"></header>
+          <div id="context"></div>
+          <div id="target">
+            <div class="label" id="caption"></div>
+            <button
+              class="entry"
+              id="open"
+              aria-controls="picker"
+              aria-labelledby="caption display"
+            ></button>
+            <section id="picker" aria-labelledby="caption">
+              <div id="content">
+                <div id="shortcuts"></div>
+                <div id="details">
+                  <div id="dates" class="pair"></div>
+                  <button id="toggle"></button>
+                  <div id="calendar">
+                    <div class="month">
+                      <button id="prev" aria-label="Previous month"></button
+                      ><strong id="month"></strong
+                      ><button id="next" aria-label="Next month"></button>
+                    </div>
+                    <div id="grid"></div>
+                  </div>
+                </div>
+              </div>
+              <footer>
+                <button class="quiet" id="clear">Clear date</button
+                ><span id="summary" aria-live="polite"></span><button id="cancel">Cancel</button
+                ><button id="done" class="primary">Done</button>
+              </footer>
+            </section>
+          </div>
+          <div id="below"></div>
+          <footer id="actions">
+            <button class="quiet" id="reset">Clear</button><button id="discard">Cancel</button
+            ><button class="primary" id="apply">Apply filters</button>
+          </footer>
+        </div>
+        <div id="result" hidden></div>
+      </section>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const icons = {
+        calendar:
+          '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/>',
+        down: '<path d="m6 9 6 6 6-6"/>',
+        up: '<path d="m6 15 6-6 6 6"/>',
+        left: '<path d="m15 6-6 6 6 6"/>',
+        right: '<path d="m9 6 6 6-6 6"/>',
+        x: '<path d="m6 6 12 12M6 18 18 6"/>',
+        filters:
+          '<path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/>',
+      };
+      const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`;
+      const iso = (d) => d.toISOString().slice(0, 10);
+      const parse = (s) => new Date(s + 'T00:00:00Z');
+      const valid = (s) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+        !s.startsWith('0000') &&
+        Number.isFinite(+parse(s)) &&
+        iso(parse(s)) === s;
+      const shift = (s, n) => {
+        const d = parse(s);
+        d.setUTCDate(d.getUTCDate() + n);
+        return iso(d);
+      };
+      const first = (s) => s.slice(0, 8) + '01';
+      const monthBy = (s, n) => {
+        const d = parse(first(s));
+        d.setUTCMonth(d.getUTCMonth() + n);
+        return iso(d);
+      };
+      const fmt = (s, options) =>
+        parse(s).toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
+      const pretty = (s) => fmt(s, { month: 'short', day: 'numeric', year: 'numeric' });
+      const short = (s) => fmt(s, { month: 'short', day: 'numeric' });
+      function describe([a, b]) {
+        if (!a && !b) return range ? 'Any date' : 'Choose date';
+        if (!range || a === b) return pretty(a);
+        if (!a) return 'Until ' + pretty(b);
+        if (!b) return 'From ' + pretty(a);
+        return (a.slice(0, 4) === b.slice(0, 4) ? short(a) : pretty(a)) + ' – ' + pretty(b);
+      }
+      // Keep release dates local and follow the existing UTC boundaries for Submissions.
+      const now = new Date();
+      const localDay = iso(new Date(+now - now.getTimezoneOffset() * 60000));
+      const utcDay = iso(now);
+      let range = true,
+        inline = false,
+        expanded = false,
+        active = 0,
+        month,
+        today,
+        presets,
+        draft,
+        value;
+      // The surrounding filter panel applies its draft separately from the picker.
+      let applied = ['', ''];
+      const examples = [
+        ['The Far Shore', 0],
+        ['The Clearing', -2],
+        ['Morning Light', -5],
+        ['Relay', -12],
+        ['Signal', -38],
+      ];
+      function rows([from, to]) {
+        const matches = examples.filter(([, n]) => {
+          const s = shift(utcDay, n);
+          return (!from || s >= from) && (!to || s <= to);
+        });
+        return (
+          matches
+            .map(
+              ([title, n]) =>
+                `<div class="item">${title}<span>Video · ${pretty(shift(utcDay, n))}</span></div>`,
+            )
+            .join('') || '<p>No matching submissions.</p>'
+        );
+      }
+      function start() {
+        today = range ? utcDay : localDay;
+        const ago = (n) => shift(today, -n);
+        presets = range
+          ? [
+              ['Today', today, today],
+              ['Yesterday', ago(1), ago(1)],
+              ['Last 7 days', ago(6), today],
+              ['Last 30 days', ago(29), today],
+              ['Month to date', first(today), today],
+              ['Last month', monthBy(today, -1), shift(first(today), -1)],
+            ]
+          : [
+              ['Today', today],
+              ['Yesterday', ago(1)],
+              ['7 days ago', ago(7)],
+              ['30 days ago', ago(30)],
+              ['Start of month', first(today)],
+            ];
+        value = range ? [ago(6), today] : [ago(1)];
+        applied = ['', ''];
+        $('form').hidden = false;
+        $('result').hidden = true;
+        $('scene').className = (range ? 'range' : 'single') + (inline ? ' embedded' : ' pop');
+        for (const [id, on] of Object.entries({
+          single: !range,
+          range,
+          pop: !inline,
+          embedded: inline,
+        }))
+          $(id).setAttribute('aria-pressed', on);
+        $('queue').hidden = !range;
+        $('queue').innerHTML =
+          `<h2>Submissions</h2><div class="box">Waiting for review</div>${rows(applied)}`;
+        $('heading').innerHTML = range
+          ? `<h2>${icon('filters')} Filters</h2><button id="close" class="icon" aria-label="Close filters">${icon('x')}</button>`
+          : '<h2>Add video</h2><span class="muted">Basics</span>';
+        if (range) $('close').onclick = () => results(applied);
+        $('context').innerHTML = range
+          ? `<div><div class="label">Record type</div><div class="box">Any record type ${icon('down')}</div></div><div><div class="label">Contributor</div><div class="box muted">Username</div></div>`
+          : '<div><div class="label">Title</div><div class="box">The Far Shore</div></div>';
+        $('caption').innerHTML = range
+          ? 'Submitted <small>UTC</small>'
+          : 'Release date <small>Optional</small>';
+        $('below').innerHTML = range
+          ? ['Manual review', 'Potential duplicates', 'Resubmissions']
+              .map((k) => `<div class="row">${k}<span class="box">Any　 Yes　 No</span></div>`)
+              .join('')
+          : '<div><div class="label">Description <small>Optional</small></div><div class="box description"></div></div>';
+        $('actions').hidden = !range;
+        $('cancel').hidden = inline;
+        $('clear').textContent = range ? 'Clear dates' : 'Clear date';
+        $('toggle').hidden = !inline;
+        $('shortcuts').innerHTML = presets
+          .map(
+            ([name, a, b], i) =>
+              `<button class="shortcut" data-preset="${i}">${name}<small>${short(a)}${b && b !== a ? ' – ' + short(b) : ''}</small></button>`,
+          )
+          .join('');
+        $('dates').innerHTML = (range ? ['From', 'Until'] : ['Exact date'])
+          .map(
+            (name, i) =>
+              `<div><label for="d${i}">${name}</label><div class="slot"><input id="d${i}" placeholder="YYYY-MM-DD" autocomplete="off" maxlength="10" aria-describedby="summary" title="YYYY-MM-DD"><button class="icon" aria-label="Clear ${name}" data-clear="${i}">${icon('x')}</button></div></div>`,
+          )
+          .join('');
+        value.forEach((_, i) => {
+          const input = $('d' + i);
+          input.onfocus = () => {
+            active = i;
+            if (valid(draft[i])) month = first(draft[i]);
+            paint();
+          };
+          input.oninput = () => {
+            draft[i] = input.value;
+            if (valid(draft[i])) month = first(draft[i]);
+            paint();
+          };
+        });
+        openPicker();
+      }
+      function openPicker() {
+        $('picker').hidden = false;
+        $('form').classList.toggle('open-pop', !inline);
+        expanded = !inline;
+        active = 0;
+        draft = [...value];
+        month = first(value[0] || value[1] || today);
+        sync();
+      }
+      function sync() {
+        draft.forEach((s, i) => ($('d' + i).value = s));
+        paint();
+      }
+      function trigger(preview = value) {
+        const open = !$('picker').hidden;
+        $('open').setAttribute('aria-expanded', open);
+        $('open').innerHTML =
+          icon('calendar') + '<span id="display"></span>' + icon(open ? 'up' : 'down');
+        $('display').textContent = describe(preview);
+      }
+      function closePicker(save) {
+        if (save) value = [...draft];
+        $('picker').hidden = true;
+        $('form').classList.remove('open-pop');
+        trigger();
+        $('apply').disabled = false;
+        $('open').focus({ preventScroll: true });
+      }
+      function paint() {
+        const [a, b] = draft;
+        const invalid = draft.some((s) => s && !valid(s));
+        const reversed = range && a && b && a > b;
+        const error = invalid
+          ? 'Use a valid YYYY-MM-DD.'
+          : reversed
+            ? 'Until must be on or after From.'
+            : '';
+        $('summary').className = error ? 'error' : '';
+        const days = !error && b && a ? 1 + (parse(b) - parse(a)) / 86400000 : 0;
+        $('summary').textContent =
+          error ||
+          (range
+            ? days
+              ? days + (days === 1 ? ' day' : ' days')
+              : a
+                ? 'No end date'
+                : b
+                  ? 'No start date'
+                  : 'Any date'
+            : a
+              ? fmt(a, { weekday: 'long' })
+              : 'No date');
+        $('done').disabled = !!error;
+        $('apply').disabled = !!error;
+        if (inline && !error) value = [...draft];
+        trigger(error ? value : draft);
+        draft.forEach((s, i) => {
+          const input = $('d' + i);
+          input.parentElement.classList.toggle('active', active === i);
+          input.setAttribute('aria-invalid', !!((s && !valid(s)) || (i === 1 && reversed)));
+          input.nextElementSibling.style.visibility = s ? 'visible' : 'hidden';
+        });
+        let selected = presets.findIndex(([, x, y]) => a === x && b === y);
+        Array.from($('shortcuts').children).forEach((el, i) =>
+          el.setAttribute('aria-pressed', i === selected),
+        );
+        $('calendar').hidden = !expanded;
+        $('toggle').innerHTML = icon('calendar') + (expanded ? 'Hide calendar' : 'Show calendar');
+        if (!expanded) return;
+        $('month').textContent = fmt(month, { month: 'long', year: 'numeric' });
+        $('prev').disabled = month === '0001-01-01';
+        $('next').disabled = month === '9999-12-01';
+        const offset = (parse(month).getUTCDay() + 6) % 7;
+        let html = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
+          .map((day) => `<span class="dayname">${day}</span>`)
+          .join('');
+        const end = parse(month);
+        end.setUTCMonth(end.getUTCMonth() + 1, 0);
+        const count = end.getUTCDate();
+        const sixWeeks = offset + count > 35;
+        for (let i = 0; i < (sixWeeks ? 42 : 35); i++) {
+          const s = shift(month, i - offset);
+          if (!valid(s)) {
+            html += '<span></span>';
+            continue;
+          }
+          const edge = s === a || s === b;
+          const classes = [
+            'day',
+            s === today ? 'today' : '',
+            first(s) !== month ? 'outside' : '',
+            edge ? 'edge' : !error && a && a < s && s < b ? 'inside' : '',
+          ];
+          html += `<button class="${classes.join(' ')}" aria-label="${pretty(s)}" data-day="${s}" aria-pressed="${edge}">${Number(s.slice(-2))}</button>`;
+        }
+        $('grid').innerHTML = html;
+      }
+      function results(filters) {
+        applied = [...filters];
+        $('queue').innerHTML =
+          '<h2>Submissions</h2><div class="box">Waiting for review</div>' + rows(applied);
+        $('form').hidden = true;
+        $('queue').hidden = true;
+        $('result').hidden = false;
+        $('result').innerHTML =
+          `<h2>Submissions</h2><div class="row"><button id="edit" class="outline">${icon('filters')} Filters</button>${applied.some(Boolean) ? `<button id="chip" aria-label="Remove date filter">Submitted · ${describe(applied)} ${icon('x')}</button>` : ''}</div>${rows(applied)}`;
+        if ($('chip')) $('chip').onclick = () => results(['', '']);
+        $('edit').onclick = () => {
+          value = [...applied];
+          $('form').hidden = false;
+          $('queue').hidden = false;
+          $('result').hidden = true;
+          openPicker();
+        };
+      }
+      $('single').onclick = () => {
+        range = false;
+        start();
+      };
+      $('range').onclick = () => {
+        range = true;
+        start();
+      };
+      $('pop').onclick = () => {
+        inline = false;
+        start();
+      };
+      $('embedded').onclick = () => {
+        inline = true;
+        start();
+      };
+      $('open').onclick = () => {
+        if ($('picker').hidden) openPicker();
+        else if (!inline || !$('done').disabled) closePicker(false);
+      };
+      $('done').onclick = () => closePicker(true);
+      $('cancel').onclick = () => closePicker(false);
+      $('clear').onclick = () => {
+        draft = draft.map(() => '');
+        active = 0;
+        month = first(today);
+        sync();
+      };
+      $('toggle').onclick = () => {
+        expanded = !expanded;
+        paint();
+      };
+      $('prev').innerHTML = icon('left');
+      $('next').innerHTML = icon('right');
+      $('prev').onclick = () => {
+        month = monthBy(month, -1);
+        paint();
+      };
+      $('next').onclick = () => {
+        month = monthBy(month, 1);
+        paint();
+      };
+      $('shortcuts').onclick = (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        draft = presets[btn.dataset.preset].slice(1);
+        month = first(draft.at(-1));
+        active = 0;
+        sync();
+      };
+      $('dates').onclick = (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        active = Number(btn.dataset.clear);
+        draft[active] = '';
+        sync();
+        $('d' + active).focus();
+      };
+      $('grid').onclick = (e) => {
+        const day = e.target.dataset.day;
+        if (!day) return;
+        draft[active] = day;
+        if (range && active === 0 && day > draft[1]) draft[1] = '';
+        if (range) active = 1 - active;
+        month = first(day);
+        sync();
+      };
+      $('reset').onclick = () => {
+        value = ['', ''];
+        openPicker();
+      };
+      $('discard').onclick = () => results(applied);
+      $('apply').onclick = () => results($('picker').hidden ? value : draft);
+      document.addEventListener('keydown', (e) => {
+        if ($('form').hidden || $('picker').hidden) return;
+        if (e.key === 'Escape') closePicker(false);
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !$('done').disabled)
+          closePicker(true);
+      });
+      $('form').addEventListener('click', (e) => {
+        if (
+          !inline &&
+          !$('picker').hidden &&
+          !$('target').contains(e.target) &&
+          !e.target.closest('button')
+        )
+          closePicker(false);
+      });
+      start();
+    </script>
+  </body>
+</html>

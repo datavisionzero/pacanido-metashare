@@ -15,6 +15,7 @@ import {
 } from '../../api';
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
+  DateField,
   Badge,
   FilterBar,
   ListSelect,
@@ -337,21 +338,15 @@ function QueueView({
                 onChange={(event) => change({ ...draft, contributor: event.target.value })}
               />
             </div>
-            <div className="filter-pair">
-              <TextField
-                label="Submitted from"
-                type="date"
-                value={draft.submittedFrom}
-                onChange={(event) => change({ ...draft, submittedFrom: event.target.value })}
-              />
-              <TextField
-                label="Submitted until"
-                type="date"
-                min={draft.submittedFrom}
-                value={draft.submittedTo}
-                onChange={(event) => change({ ...draft, submittedTo: event.target.value })}
-              />
-            </div>
+            <DateField
+              range
+              utc
+              label="Submitted"
+              value={{ from: draft.submittedFrom, until: draft.submittedTo }}
+              onChange={({ from, until }) =>
+                change({ ...draft, submittedFrom: from, submittedTo: until })
+              }
+            />
             <div className="queue-flags">
               {FLAG_FILTERS.map(({ key, label }) => (
                 <div className="queue-flag" key={key} role="group" aria-label={label}>
