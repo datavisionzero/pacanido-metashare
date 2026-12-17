@@ -12,6 +12,8 @@ The [targeted change check](../../Vision.md#keeping-imported-metadata-current) c
 
 Use the PostgreSQL-backed ASP.NET Core Data Protection key ring with a dedicated purpose for [read proofs](../api/contribution-v1.md#read-proofs-and-studio-artwork). Bind each proof to share, member, API key, directly published ID, revision and snapshot token. Verify each input independently, even for repeated IDs. Keep no read history. Continue to authorize Contribute separately.
 
+Issue proofs only on batch requests with `Prefer: include-read-proof`. The client at `b358383` compares full batch rows when resolving a conflict. An unsolicited randomized proof would make an unchanged snapshot appear stale on every attempt. Older servers can ignore the preference without changing their strict request bodies.
+
 Advertise both additions through optional Contribution discovery fields. Keep source discovery and documents unchanged. Apply the same current-use authorization and private revalidation to studio logos as to portraits and gallery images.
 
 ## Consequences

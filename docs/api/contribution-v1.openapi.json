@@ -5947,7 +5947,7 @@
       "post": {
         "operationId": "batchRecords",
         "summary": "Read visible documents and live versions",
-        "description": "Read visible documents and live versions. Send 1 to 50 items, one result per input in order. Effective Read receives readProof for each directly published record. See the [editor guide](contribution-v1.md#bounded-record-reads).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
+        "description": "Read visible documents and live versions. Send 1 to 50 items, one result per input in order. With Prefer: include-read-proof, effective Read receives readProof for each directly published record. See the [editor guide](contribution-v1.md#bounded-record-reads).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
         "tags": [
           "Records"
         ],
@@ -6066,7 +6066,19 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Prefer",
+            "required": false,
+            "description": "When recordReadProof is true, request readProof with include-read-proof. Otherwise omit the preference to preserve the original response shape.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "include-read-proof",
+            "in": "header"
+          }
+        ]
       }
     },
     "/records/changes": {
@@ -11329,7 +11341,7 @@
           },
           "recordReadProof": {
             "type": "boolean",
-            "description": "Effective Read can obtain readProof on published batch items. If absent or false, omit readProof on changes and skip backfill."
+            "description": "Effective Read can request readProof with Prefer: include-read-proof on batch. If absent or false, omit readProof on changes and skip backfill."
           },
           "studioLogoArtwork": {
             "type": "boolean",

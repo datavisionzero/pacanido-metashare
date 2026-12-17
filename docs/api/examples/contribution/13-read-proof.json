@@ -8,7 +8,8 @@
         "method": "POST",
         "path": "/api/contributions/v1/records/batch",
         "headers": {
-          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Prefer": "include-read-proof"
         },
         "body": {
           "items": [

@@ -48,7 +48,7 @@ A Standard share supports read-only Metadata Source access from any library prof
 
 ## Refresh existing links with Read
 
-Check the optional Contribution discovery fields `recordReadProof` and `studioLogoArtwork` separately. [Backfill missing proofs once and omit them on downgrade](contribution-v1.md#read-proofs-and-studio-artwork). Compare the studio itself for changes to its [logo](metadata-source.md#studio-logos). Keep the source key at Read for both operations.
+Check the optional Contribution discovery fields `recordReadProof` and `studioLogoArtwork` separately. Send `Prefer: include-read-proof` on batch reads when `recordReadProof` is true. [Backfill missing proofs once and omit them on downgrade](contribution-v1.md#read-proofs-and-studio-artwork). Compare the studio itself for changes to its [logo](metadata-source.md#studio-logos). Keep the source key at Read for both operations.
 
 ## Daily allowance
 
