@@ -95,6 +95,32 @@ public sealed partial class ContributionContractTests
     }
 
     [Fact]
+    public void Profile_export_is_optional_in_discovery_and_has_only_the_pacanido_file_members()
+    {
+        var discovery = BuildSchema(Components["schemas"]!["Capabilities"]!);
+        var legacy = Components["examples"]!["Contributor"]!["value"]!.DeepClone();
+        Assert.True(legacy["profile"]!.AsObject().Remove("exportAvailable"));
+        AssertValid(discovery, legacy, "discovery without profile export");
+        legacy["profile"]!["exportAvailable"] = "true";
+        Assert.False(discovery.Evaluate(ToElement(legacy), Strict).IsValid);
+
+        var operation = Contract.Value["paths"]!["/profile/export"]!["get"]!;
+        Assert.False(operation["x-metashare-write"]!.GetValue<bool>());
+        Assert.Equal("read", Assert.Single(operation["x-metashare-permissions"]!["all"]!.AsArray())!.GetValue<string>());
+        var media = operation["responses"]!["200"]!["content"]!["application/json"]!;
+        var schema = BuildSchema(media["schema"]!);
+        var standard = media["examples"]!["standard"]!["value"]!.DeepClone();
+        standard["publisherRevision"] = 1;
+        Assert.False(schema.Evaluate(ToElement(standard), Strict).IsValid);
+        var custom = media["examples"]!["custom"]!["value"]!.DeepClone();
+        custom["requirements"] = new JsonObject();
+        Assert.False(schema.Evaluate(ToElement(custom), Strict).IsValid);
+        custom.AsObject().Remove("requirements");
+        custom.AsObject().Remove("publisherRevision");
+        Assert.False(schema.Evaluate(ToElement(custom), Strict).IsValid);
+    }
+
+    [Fact]
     public void Contract_is_valid_OpenAPI_3_1()
     {
         var schemaText = File.ReadAllText(Path.Combine(RepoRoot.Value, "tests", "Metashare.Server.Tests", "Contracts", "openapi-3.1-schema-2022-10-07.json"));

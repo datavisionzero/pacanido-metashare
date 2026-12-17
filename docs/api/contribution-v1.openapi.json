@@ -11085,7 +11085,7 @@
               },
               "exportAvailable": {
                 "type": "boolean",
-                "description": "True when this key has effective Read access to GET /profile/export. Treat absence as false. Each request still checks access and the shared daily allowance."
+                "description": "True when this key has effective Read access to GET /profile/export and requests remain today. Treat absence as false. Each request still checks access and the shared daily allowance."
               }
             },
             "required": [
@@ -12078,12 +12078,12 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 100
+            "description": "Up to 100 user-perceived characters."
           },
           "description": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1000
+            "description": "Up to 1000 user-perceived characters."
           },
           "publisherRevision": {
             "type": "integer",
@@ -12100,7 +12100,7 @@
                 "additionalProperties": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 100
+                  "description": "Up to 100 user-perceived characters."
                 }
               },
               "externalIds": {
@@ -12109,7 +12109,7 @@
                 "additionalProperties": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 100
+                  "description": "Up to 100 user-perceived characters."
                 }
               },
               "codes": {
@@ -12124,7 +12124,7 @@
                       "meaning": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 255
+                        "description": "Up to 255 user-perceived characters."
                       },
                       "deprecated": {
                         "type": "boolean",

@@ -12,6 +12,7 @@ using Metashare.Server.Features.Catalog;
 using Metashare.Server.Features.Contributions;
 using Metashare.Server.Features.HashModeration;
 using Metashare.Server.Features.Images;
+using Metashare.Server.Features.Profiles;
 using Metashare.Server.Features.Scheduling;
 using Metashare.Server.Hosting;
 
@@ -83,10 +84,17 @@ public sealed class ContributionApiModule : IFeatureModule
         const ApiKeyScope Manage = ApiKeyScope.ManageSubmissions;
         var any = ApiPermissions.Every;
 
-        // Discovery and published records.
-        api.MapGet("/capabilities", async (RequestActor current, CapabilitiesService service, CancellationToken ct) =>
+        // Read discovery and the published file from a consistent view of the share on each request.
+        var reads = api.MapGroup("").AddEndpointFilter<ReadSnapshotFilter>();
+        reads.MapGet("/capabilities", async (RequestActor current, CapabilitiesService service, CancellationToken ct) =>
             ApiJson.Result(await service.GetAsync(current.Require(), current.Member!, ct)))
             .WithMetadata(ContributionOperation.Any("getCapabilities", any));
+        reads.MapGet("/profile/export", async (RequestActor current, ProfileEditorService service, CancellationToken ct) =>
+        {
+            var (fileName, content) = await service.ExportAsync(current.Require(), ct);
+            return Results.File(content, "application/json", fileName);
+        }).WithMetadata(ContributionOperation.All("getProfileExport", ApiKeyScope.Read));
+
         api.MapGet("/records", (string? type, string? q, string? cursor, int? limit, RequestActor current, ContributionRecords records, CancellationToken ct) =>
             records.SearchAsync(current.Require(), type, q, cursor, limit, ct))
             .WithMetadata(ContributionOperation.Any("searchRecords", any));
@@ -110,8 +118,6 @@ public sealed class ContributionApiModule : IFeatureModule
             });
         }).WithMetadata(ContributionOperation.All("getArchivedRecord", Contribute));
 
-        // Only the new read operations use a read-only snapshot. Legacy previews retain the claim rule.
-        var reads = api.MapGroup("").AddEndpointFilter<ReadSnapshotFilter>();
         reads.MapPost("/records/resolve", async (HttpContext http, RequestActor current, RecordResolver resolver) =>
             await resolver.ResolveAsync(current.Require(), await EditorInputs.ReadAsync<ResolveInput>(http), http.RequestAborted))
             .WithMetadata(ContributionOperation.Any("resolveRecords", any), new ExemptFromWriteChecksAttribute());

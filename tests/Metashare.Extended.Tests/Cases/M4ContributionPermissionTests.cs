@@ -31,7 +31,7 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
 
         var newStudio = ApiItems.Proposal(ApiItems.Create("s", "studio", new { name = "Northwind Pictures" }));
 
-        // Read: discovery and published records, nothing else.
+        // Read: discovery, the published profile and published records.
         (await read.GetAsync("capabilities")).Expect(HttpStatusCode.OK);
         (await read.GetAsync("records?type=video&q=Harbor")).Expect(HttpStatusCode.OK);
         (await read.GetAsync($"records/{video}")).Expect(HttpStatusCode.OK);
@@ -111,6 +111,7 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         (await shortLived.GetAsync("capabilities")).Expect(HttpStatusCode.OK);
         share.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromSeconds(1));
         (await shortLived.GetAsync("capabilities")).Expect(HttpStatusCode.Unauthorized);
+        (await shortLived.GetAsync("profile/export")).Expect(HttpStatusCode.Unauthorized, "invalid_api_key");
 
         // Revocation: the next request after the web app revokes the key is refused.
         var revoked = await carla.CreateApiKeyAsync("Revoked", "read", "contribute", "manage_submissions");

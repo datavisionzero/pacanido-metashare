@@ -101,7 +101,8 @@ public sealed class CapabilitiesService(
         var draftCount = await db.Set<DraftEntity>().CountAsync(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now, cancellationToken);
         var imageUsage = await images.UsageAsync(actor.MemberId, cancellationToken);
         var maxOpen = snapshot.Get(ShareSettings.MaxOpenSubmissions);
-        var daily = await allowance.StatusAsync(actor.MemberId, actor.Role, cancellationToken);
+        // Use the same count as the response headers without opening another connection inside the snapshot.
+        var daily = allowance.CountedRequest ?? throw new InvalidOperationException("Discovery requires a counted API request.");
         var profile = rules.Profile;
 
         return new JsonObject
@@ -126,6 +127,7 @@ public sealed class CapabilitiesService(
                 ["revision"] = profile.PublisherRevision,
                 ["name"] = profile.Name,
                 ["standard"] = profile.IsStandard,
+                ["exportAvailable"] = effective.HasFlag(ApiKeyScope.Read) && daily.Remaining > 0,
             },
             ["proposalActions"] = Strings(["create", "edit", "reactivate", "archive", "reassign"]),
             ["recordTypes"] = new JsonArray([.. RecordTypes.All.Select(type => (JsonNode)RecordTypeOf(type, rules))]),

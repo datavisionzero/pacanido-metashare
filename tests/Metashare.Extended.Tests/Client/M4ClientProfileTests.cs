@@ -35,7 +35,11 @@ public sealed class M4ClientProfileTests(PostgresFixture postgres, ITestOutputHe
         definition = definition.DeepClone().AsObject();
         definition["externalIds"]!["studios.externalId1"] = "wikidata";
         await admin.PublishProfileAsync(definition);
-        exports.Add(await ExportAsync(admin));
+        var (_, key) = await client.ReaderKeyAsync();
+        using var server = new ContributionClient(client.Share, key);
+        var download = (await server.GetAsync("profile/export")).Expect(HttpStatusCode.OK).Json;
+        Assert.True(JsonNode.DeepEquals(await ExportAsync(admin), download));
+        exports.Add(download);
         Assert.Equal([1, 2, 3], exports.Select(e => e["publisherRevision"]!.GetValue<int>()));
         Assert.All(exports, e => Assert.Equal(profileId, e["id"]!.GetValue<string>()));
 
@@ -56,7 +60,6 @@ public sealed class M4ClientProfileTests(PostgresFixture postgres, ITestOutputHe
                 credits = new[] { new { personId = "ada", role = "Director" } },
             }),
             M2Scenario.Create("looms", "video", new { title = "Looms" }));
-        var (_, key) = await client.ReaderKeyAsync();
         using (var api = client.Share.NewApiClient(key))
         {
             var discovery = await ProfileScenario.CapabilitiesAsync(api);

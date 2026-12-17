@@ -52,6 +52,9 @@ public sealed class DailyApiAllowance(NpgsqlDataSource dataSource, ShareSettings
     public const string RemainingHeader = "X-RateLimit-Remaining";
     public const string ResetHeader = "X-RateLimit-Reset";
 
+    /// <summary>The allowance reported in the headers of this request after the atomic increment.</summary>
+    public ApiAllowanceStatus? CountedRequest { get; private set; }
+
     /// <summary>Runs after the key, owner, and account checks, before any operation-specific work.</summary>
     public int Order => 100;
 
@@ -85,7 +88,8 @@ public sealed class DailyApiAllowance(NpgsqlDataSource dataSource, ShareSettings
         var counted = await command.ExecuteScalarAsync(cancellationToken);
         if (counted is int used)
         {
-            AddHeaders(httpContext, new ApiAllowanceStatus(limit, used, Math.Max(0, limit - used), resetsAt));
+            CountedRequest = new ApiAllowanceStatus(limit, used, Math.Max(0, limit - used), resetsAt);
+            AddHeaders(httpContext, CountedRequest);
             return null;
         }
 

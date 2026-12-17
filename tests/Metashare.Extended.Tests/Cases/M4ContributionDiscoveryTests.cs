@@ -103,7 +103,7 @@ public sealed class M4ContributionDiscoveryTests(PostgresFixture postgres)
             Assert.Equal(Strings(list).Order(StringComparer.Ordinal), ApiPermissions.Names(declared.Required).Order(StringComparer.Ordinal));
             Assert.Equal(operation["x-metashare-write"]!.GetValue<bool>(), declared.Write);
         }
-        Assert.Equal(39, documented.Count);
+        Assert.Equal(40, documented.Count);
         Assert.Equal(ApiKeyScope.Read | ApiKeyScope.Confirm | ApiKeyScope.Contribute | ApiKeyScope.ManageSubmissions, ApiPermissions.Every);
     }
 

@@ -73,7 +73,7 @@ The editor provides forms for the profile name and description and groups settin
 
 Administrators can save and resume a draft, discard it, or review its impact before explicitly publishing it. Drafts have no effect on the catalog, member-facing forms, profile downloads, or API responses. A second Administrator cannot silently overwrite a newer draft or publish an outdated preview.
 
-**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains that a share on the built-in Standard profile works with every library profile. For a custom profile it explains how to install the downloaded file in pacanido. The export excludes share-specific submission requirements. A pacanido Server connection with Read can download the same published file through the [Contribution API](docs/api/contribution-v1.md#published-profile-export).
+**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains that a share on the built-in Standard profile works with every library profile for read-only Metadata Source access. Explicitly enabling Metashare library mode in pacanido requires confirmation of the profile choice even for Standard. For a custom profile it explains how to install the downloaded file in pacanido. The export excludes share-specific submission requirements. A pacanido Server connection with Read can download the same published file through the [Contribution API](docs/api/contribution-v1.md#published-profile-export).
 
 ### Catalog records and relationships
 

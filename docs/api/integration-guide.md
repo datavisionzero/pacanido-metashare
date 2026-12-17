@@ -44,6 +44,8 @@ Use a dedicated source key, separate from the editor key. Adding Confirm alone d
 
 Use the server's Read key for `GET contributions/v1/capabilities`. When `profile.exportAvailable` is true, fetch `GET contributions/v1/profile/export` from the same origin. Follow the [share and revision checks](contribution-v1.md#published-profile-export) before preview and again before applying the confirmed file. Keep manual import available for earlier shares.
 
+A Standard share supports read-only Metadata Source access from any library profile. Explicitly enabling Metashare library mode in pacanido requires a confirmed profile choice even for Standard (`org.pacanido.standard`).
+
 ## Daily allowance
 
 Each member has one request counter per UTC day, shared by all their keys and both APIs. The administrator sets the limit per role, 10,000 by default. Every request with a valid key counts once, whatever its result: discovery, lookups that miss, artwork, retries, and errors. A batch of up to 100 hashes counts once. For example, looking up 1,000 files in ten full batches and loading 200 images costs 210 requests. Requests without a valid key, and requests the allowance refuses, do not count. The web app never counts.
