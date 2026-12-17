@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
 import { signIn } from "../../support/share";
@@ -43,6 +44,24 @@ test("Phone width: a Reader signs in, searches, browses, and reads a record at 3
   await expect(results.getByRole("link", { name: PUBLISHED })).toBeVisible();
   await expect(results.getByRole("link", { name: PENDING })).toHaveCount(0);
   expect(await horizontalOverflow(reader)).toBeLessThanOrEqual(0);
+  // On the narrowest common phone the record type tabs and their match counts scroll in their own row, and More stays
+  // in view with its menu. The app uses the system font, which is far wider on Linux (DejaVu Sans) than on macOS, so
+  // the check uses a wide font everywhere.
+  await reader.addStyleTag({
+    content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
+  });
+  await reader.setViewportSize({ width: 320, height: 640 });
+  expect(await horizontalOverflow(reader)).toBeLessThanOrEqual(0);
+  await expect(reader.getByRole("button", { name: /^More record types/ })).toBeInViewport();
+  await reader.getByRole("button", { name: /^More record types/ }).click();
+  for (const item of await reader.getByRole("menuitem").all()) {
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+  await reader.screenshot({
+    path: path.join(process.env.E2E_RESULTS_DIR ?? "test-results", "screens", "phone-browse-tabs-320.png"),
+  });
+  await reader.keyboard.press("Escape");
+  await reader.setViewportSize(PHONE);
 
   await reader
     .getByRole("banner")

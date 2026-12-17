@@ -26,6 +26,9 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     public const string Image = "postgres:18-alpine";
 
+    /// <summary>The shared memory the deployment gives PostgreSQL (<c>shm_size</c> in deploy/compose.yaml, decision record 0036).</summary>
+    public const long SharedMemoryBytes = 256L * 1024 * 1024;
+
     /// <summary>
     /// Set to bind PostgreSQL to fixed host ports instead of random ones, for hosts that reserve port ranges. The first
     /// container uses this port and each further container of the run (an isolated fixture) the next one.
@@ -42,7 +45,8 @@ public sealed class PostgresFixture : IAsyncLifetime
         // being disposed on a busy machine still holds its connections for a moment. 300 was reached in a full run
         // next to other suites (53300 too many clients), so the container allows far more than the tests can open.
         var builder = new PostgreSqlBuilder(Image)
-            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=800");
+            .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=800")
+            .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = SharedMemoryBytes);
         if (int.TryParse(Environment.GetEnvironmentVariable(HostPortVariable), System.Globalization.CultureInfo.InvariantCulture, out var port))
         {
             builder = builder.WithPortBinding(port + Interlocked.Increment(ref _instances) - 1, PostgreSqlBuilder.PostgreSqlPort);

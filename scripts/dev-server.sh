@@ -26,7 +26,7 @@ fi
 if ! docker start "$CONTAINER" >/dev/null 2>&1; then
   docker run -d --name "$CONTAINER" \
     -e POSTGRES_USER=metashare -e POSTGRES_DB=metashare -e POSTGRES_PASSWORD="$DEV_DB_PASSWORD" \
-    -p "127.0.0.1:${PORT}:5432" -v "${VOLUME}:/var/lib/postgresql" postgres:18-alpine >/dev/null
+    --shm-size=256m -p "127.0.0.1:${PORT}:5432" -v "${VOLUME}:/var/lib/postgresql" postgres:18-alpine >/dev/null
 fi
 
 export METASHARE_DATABASE_HOST=127.0.0.1

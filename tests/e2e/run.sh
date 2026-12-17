@@ -122,7 +122,7 @@ db_password="$(openssl rand -hex 16)"
 echo "==> Starting PostgreSQL ($container on 127.0.0.1:$pg_port)"
 docker run -d --rm --name "$container" \
   -e POSTGRES_USER=metashare -e POSTGRES_DB=metashare -e POSTGRES_PASSWORD="$db_password" \
-  -p "127.0.0.1:${pg_port}:5432" postgres:18-alpine >/dev/null
+  --shm-size=256m -p "127.0.0.1:${pg_port}:5432" postgres:18-alpine >/dev/null
 for _ in $(seq 1 60); do
   if docker exec "$container" pg_isready -U metashare -d metashare >/dev/null 2>&1; then break; fi
   sleep 1

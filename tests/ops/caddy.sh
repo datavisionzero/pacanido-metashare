@@ -314,6 +314,10 @@ check_postgres_private() {
   networks=$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(dc ps -q postgres)")
   expect_eq "$networks" "${PROJECT}_backend " "PostgreSQL is attached only to the backend network"
   expect_eq "$(docker network inspect -f '{{.Internal}}' "${PROJECT}_backend")" "true" "the backend network is internal (no outside access)"
+  # Parallel queries need more than Docker's default 64 MB of /dev/shm (decision record 0036).
+  expect_eq "$(docker inspect -f '{{.HostConfig.ShmSize}}' "$(dc ps -q postgres)")" "268435456" "PostgreSQL has 256 MB of shared memory"
+  capture pg-shm dc exec -T postgres df -k /dev/shm
+  if [[ "$(out pg-shm)" == *262144* ]]; then pass "/dev/shm in the PostgreSQL container is 256 MB"; else fail "/dev/shm: $(out pg-shm | tail -1)"; fi
   local proxy_service=caddy
   [[ "$(dc config --services)" == *caddy* ]] || proxy_service=""
   if [[ -n "$proxy_service" ]]; then

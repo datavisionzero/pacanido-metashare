@@ -38,7 +38,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server, ve
 | Service | Image | Role |
 |---|---|---|
 | `app` | `ghcr.io/datavisionzero/pacanido-metashare:<version>` | The server, the web app, and the `metashare` command line. Runs as the non-root user 1654 with a read-only root file system |
-| `postgres` | `postgres:18-alpine` | The database, on the named volume `pgdata`. **PostgreSQL 18** is pinned. It is attached only to an internal network and publishes no port |
+| `postgres` | `postgres:18-alpine` | The database, on the named volume `pgdata`. **PostgreSQL 18** is pinned. It is attached only to an internal network and publishes no port. It may use up to 256 MB of memory for `/dev/shm`, which parallel queries need ([decision 0036](decisions/0036-findings-of-the-first-nightly-run.md)) |
 | `caddy` | `caddy:2.11-alpine` | Bundled proxy mode only. Terminates HTTPS with an automatic certificate, forwards to `app`, writes no access log |
 
 The files live in [deploy/](../deploy/):
@@ -633,7 +633,7 @@ Metashare never checks for updates or installs them on its own. You choose a rel
 
 **Before every update, back up.** Run [Create and verify](#create-and-verify) and keep `backup.json` and the file. The update itself makes **no** backup, and without one there is no way back: Metashare has no in-place downgrade.
 
-Select the release in `.env` (or replace the deployment files with those of the new release, keeping `.env`, `secrets/`, and `backups/`):
+Select the release in `.env` (or replace the deployment files with those of the new release, keeping `.env`, `secrets/`, and `backups/`). Changed settings in the deployment files, such as the shared memory for PostgreSQL that releases after 0.1.0-rc.1 set, arrive only when you replace the files:
 
 <!-- ops-test: env-update -->
 ```sh

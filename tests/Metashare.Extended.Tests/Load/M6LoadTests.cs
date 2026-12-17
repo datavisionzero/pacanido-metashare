@@ -56,17 +56,23 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         var before = await HostSnapshotAsync();
 
         // PostgreSQL as the bundled deployment runs it: the pinned image with its default settings (durable writes,
-        // max_connections 100), not the fast disposable settings of the integration suite.
+        // max_connections 100) and the deployment's 256 MB of shared memory, not the fast disposable settings of the
+        // integration suite. Docker hosts differ in their default /dev/shm (64 MB on GitHub's runners, several GB on
+        // some desktops), so the size is set explicitly.
         var databasePassword = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
         var builder = new PostgreSqlBuilder(PostgresFixture.Image)
             .WithDatabase("metashare").WithUsername("metashare").WithPassword(databasePassword)
-            .WithCommand("-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "full_page_writes=on");
+            .WithCommand("-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "full_page_writes=on")
+            .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = PostgresFixture.SharedMemoryBytes);
         if (Setting("METASHARE_TEST_LOAD_POSTGRES_PORT", 0) is > 0 and var port)
         {
             builder = builder.WithPortBinding(port, PostgreSqlBuilder.PostgreSqlPort);
         }
         await using var container = builder.Build();
         await container.StartAsync();
+        var sharedMemory = (await container.ExecAsync(["df", "-k", "/dev/shm"])).Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Last()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)[1];
+        Assert.Equal((PostgresFixture.SharedMemoryBytes / 1024).ToString(CultureInfo.InvariantCulture), sharedMemory);
         var connection = new NpgsqlConnectionStringBuilder(container.GetConnectionString());
         var database = new TestDatabase(connection.Host!, connection.Port, connection.Database!, connection.Username!, connection.Password!);
 
@@ -601,6 +607,7 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         report.AppendLine(CultureInfo.InvariantCulture, $"- Memory: {before.MemoryGiB:F1} GiB physical; Docker: {before.Docker}");
         report.AppendLine(CultureInfo.InvariantCulture, $"- OS: {RuntimeInformation.OSDescription} {RuntimeInformation.OSArchitecture}; {RuntimeInformation.FrameworkDescription}");
         report.AppendLine(CultureInfo.InvariantCulture, $"- PostgreSQL: {postgresVersion} ({postgresSettings})");
+        report.AppendLine(CultureInfo.InvariantCulture, $"- PostgreSQL shared memory (/dev/shm): {long.Parse(sharedMemory, CultureInfo.InvariantCulture) / 1024} MiB, as deploy/compose.yaml sets it");
         report.AppendLine(CultureInfo.InvariantCulture, $"- Server: in process (ASP.NET Core test host, {(Debugger.IsAttached ? "debugger" : "no debugger")}, {AssemblyConfiguration()} build), database connection pool {share.Services.GetRequiredService<Metashare.Server.Hosting.MetashareOptions>().DatabaseMaxConnections}");
         report.AppendLine(CultureInfo.InvariantCulture, $"- Host load average before / after: {before.Load} / {after.Load}");
         report.AppendLine();

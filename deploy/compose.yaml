@@ -52,6 +52,10 @@ services:
     # The PostgreSQL major version is pinned. A release that changes it says so in its release notes.
     image: postgres:18-alpine
     restart: unless-stopped
+    # Parallel queries exchange data through /dev/shm. Docker's default of 64 MB runs out under load, and PostgreSQL then
+    # fails queries with "could not resize shared memory segment" (SQLSTATE 53100). This is an upper limit, not
+    # reserved memory (decision record 0036).
+    shm_size: 256mb
     environment:
       POSTGRES_USER: metashare
       POSTGRES_DB: metashare

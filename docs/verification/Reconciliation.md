@@ -356,7 +356,7 @@ Each open point appears here once. The verification records point here instead o
 
 ### (a) Evidence still pending
 
-1. **Every Nightly cell is Pending.** `main` was pushed on 2026-12-17, but the nightly workflow has never run, also not the closure rounds' new tests. A maintainer starts it manually only on explicit request.
+1. **Every Nightly cell is Pending.** `main` was pushed on 2026-12-17. The first nightly run ([run 49986291846](https://github.com/datavisionzero/pacanido-metashare/actions/runs/49986291846), by hand on `f5173a4`) passed six suites and failed e2e and load; [decision 0036](../decisions/0036-findings-of-the-first-nightly-run.md) fixes both, and no run has passed since. A maintainer starts it manually only on explicit request.
 2. **Done: the final M6 gate** ran on `359d49d` with every suite passing; see the [M6 record](M6.md#final-m6-gate).
 3. **M6-03 and M6-08** passed locally on the security strand's branch (`71b9d8d`, the load run on `35dd1fc`), and the load suite again on `73dfb3f` after the capacity closure. The figures come from one development machine with requests in process and no TLS, proxy, or network; 10,000 members are not simulated.
 4. **M6-01, parts not runnable locally:** an installation from the published image (the image itself exists since `v0.1.0-rc.1`), `git clone --branch <tag>`, the Bunny Storage dashboard steps and a live zone, `CADDY_TLS=acme` with a public domain, a proxy on the host through the edge gateway address, `backup verify` on a second machine.
