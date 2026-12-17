@@ -2,7 +2,15 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AccessState, Account, Landing, Settings } from '../api';
-import { bootstrap, emptyHome, json, mockFetch, renderApp, session } from '../test/utils';
+import {
+  bootstrap,
+  emptyHome,
+  json,
+  mockFetch,
+  renderApp,
+  session,
+  testLocation,
+} from '../test/utils';
 
 const rules = { kind: 'community_rules' as const, title: 'Community rules', revision: 2 };
 
@@ -283,25 +291,64 @@ describe('share settings', () => {
       'PATCH /api/web/admin/settings': json(200, settings()),
     });
     const user = userEvent.setup();
-    renderApp('/admin/settings');
+    renderApp('/admin/settings#settings-email');
 
     const password = await screen.findByLabelText(/SMTP password/);
     expect(password).toHaveValue('');
     expect(password).toHaveAttribute('placeholder', 'Stored. Enter a new password to replace it.');
 
+    expect(testLocation().pathname).toBe('/admin/settings/email');
+    expect(screen.queryByRole('form', { name: 'General' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'General' }));
+    expect(screen.queryByLabelText(/SMTP password/)).not.toBeInTheDocument();
     const general = screen.getByRole('form', { name: 'General' });
     const save = within(general).getByRole('button', { name: 'Save general' });
     expect(save).toBeDisabled();
     const name = within(general).getByLabelText(/Share name/);
     await user.clear(name);
     await user.type(name, 'Renamed Share');
-    await user.click(save);
+    await user.click(screen.getByRole('link', { name: 'Registration' }));
+    expect(screen.queryByLabelText(/Share name/)).not.toBeInTheDocument();
+    const unsaved = screen.getByRole('link', { name: /General · Unsaved changes/ });
+    await user.click(unsaved);
+    expect(screen.getByLabelText(/Share name/)).toHaveValue('Renamed Share');
+    await user.click(screen.getByRole('button', { name: 'Save general' }));
 
     await waitFor(() =>
       expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
         values: { 'share.name': 'Renamed Share' },
       }),
     );
+  });
+
+  it('links a validation error to its own page and keeps the original edit', async () => {
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
+      'GET /api/web/admin/settings': json(200, settings()),
+      'PATCH /api/web/admin/settings': json(422, {
+        code: 'validation_failed',
+        message: 'Check the settings.',
+        fields: [
+          {
+            field: 'registration.email_policy',
+            code: 'invalid',
+            message: 'Check the email policy.',
+          },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    renderApp('/admin/settings');
+    await user.type(await screen.findByLabelText(/Share name/), ' draft');
+    await user.click(screen.getByRole('button', { name: 'Save general' }));
+    await user.click(await screen.findByRole('link', { name: /in Registration/ }));
+    expect(testLocation().pathname).toBe('/admin/settings/registration');
+    expect(screen.getByText('Check the email policy.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe('setting-registration-email-policy'),
+    );
+    await user.click(screen.getByRole('link', { name: /General/ }));
+    expect(screen.getByLabelText(/Share name/)).toHaveValue('Test Share draft');
   });
 
   it('says that new SMTP settings send a test message while email is required', async () => {
@@ -311,7 +358,7 @@ describe('share settings', () => {
       'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
       'GET /api/web/admin/settings': json(200, required),
     });
-    renderApp('/admin/settings');
+    renderApp('/admin/settings/email');
     const group = await screen.findByRole('form', { name: 'Email' });
     expect(
       within(group).getByText(/new SMTP settings are saved only after they deliver a test message/),
@@ -323,7 +370,7 @@ describe('share settings', () => {
       'GET /api/web/bootstrap': json(200, signedIn('administrator', {})),
       'GET /api/web/admin/settings': json(200, settings()),
     });
-    renderApp('/admin/settings');
+    renderApp('/admin/settings/email');
     const group = await screen.findByRole('form', { name: 'Email' });
     expect(within(group).queryByText(/Saving sends it/)).not.toBeInTheDocument();
   });
@@ -345,7 +392,7 @@ describe('share settings', () => {
       }),
     });
     const user = userEvent.setup();
-    renderApp('/admin/settings');
+    renderApp('/admin/settings/registration');
 
     const group = await screen.findByRole('form', { name: 'Registration' });
     await user.click(within(group).getByRole('radio', { name: /Required and verified/ }));

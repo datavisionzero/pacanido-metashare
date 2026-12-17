@@ -17,6 +17,7 @@ import { AccountMenu } from './AccountMenu';
 import { Navigation } from './Navigation';
 import { RestoreReviewBanner } from './RestoreReviewBanner';
 import { CatalogShortcut } from './CatalogShortcut';
+import { SetSectionMenu, type SectionMenu } from './sectionMenu';
 import { TitleTarget } from './titleContext';
 import { useUnreadCount } from './useUnreadCount';
 import './AppShell.css';
@@ -27,6 +28,7 @@ export function AppShell() {
   const member = useSignedInMember();
   const location = useLocation();
   const unread = useUnreadCount();
+  const [sectionMenu, setSectionMenu] = useState<SectionMenu | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const shareName = shareDisplayName(share);
   const profiles = share.communityProfiles === true;
@@ -90,14 +92,16 @@ export function AppShell() {
         </header>
 
         <nav className="shell-nav" aria-label="Main">
-          <Navigation key={location.pathname} role={member.role} />
+          <Navigation key={location.pathname} menu={sectionMenu} role={member.role} />
         </nav>
 
         <main id="main" className="shell-main" tabIndex={-1}>
           <RestoreReviewBanner />
           <AccessNotice />
           <TitleTarget value={titleTarget}>
-            <Outlet />
+            <SetSectionMenu value={setSectionMenu}>
+              <Outlet />
+            </SetSectionMenu>
           </TitleTarget>
           <CatalogShortcut />
         </main>
@@ -112,6 +116,7 @@ export function AppShell() {
           <nav aria-label="Main">
             <Navigation
               key={location.pathname}
+              menu={sectionMenu}
               role={member.role}
               onNavigate={() => setMenuOpen(false)}
             />

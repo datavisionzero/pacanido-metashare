@@ -83,7 +83,12 @@ function dashboard(range: 7 | 30 | 365): AdminDashboard {
         summary: 'Object storage is unreachable.',
         link: '/admin/storage',
       },
-      { key: 'email', state: 'off', summary: 'Email delivery is off.', link: '/admin/settings' },
+      {
+        key: 'email',
+        state: 'off',
+        summary: 'Email delivery is off.',
+        link: '/admin/settings/email',
+      },
       { key: 'background_tasks', state: 'ok', summary: 'On time.', link: '/admin#tasks' },
     ],
     tasks: { pending: 3, overdue: 0, retrying: 0, failures: [] },
@@ -121,7 +126,7 @@ describe('administration dashboard', () => {
     );
     expect(within(health).getByRole('link', { name: 'Set up' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings/email',
     );
     const lookups = screen.getByRole('region', { name: /Lookups in 30 days/ });
     expect(within(lookups).getByText('80%')).toBeInTheDocument();

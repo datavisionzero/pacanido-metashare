@@ -58,7 +58,7 @@ test("M2-01 open registration: the default role, the recommendation, and the lan
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/registration");
   const registration = admin.getByRole("form", { name: "Registration" });
   await registration.getByRole("radio", { name: /Open registration/ }).check();
   await registration.getByRole("button", { name: "Save registration" }).click();
@@ -72,6 +72,7 @@ test("M2-01 open registration: the default role, the recommendation, and the lan
   await expect(
     admin.locator(".notice", { hasText: "Recommendations" }),
   ).toContainText(/confirmation/i);
+  await admin.getByRole("main").getByRole("link", { name: "Catalog and moderation" }).click();
   await expect(admin.getByLabel("Minimum confirmations")).toHaveValue("0");
 
   const page = await visitor(browser);
@@ -143,7 +144,7 @@ test("M2-01 required verified email: verification step, resend, and the link fro
   browser,
 }) => {
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/registration");
   const registration = admin.getByRole("form", { name: "Registration" });
   await registration
     .getByRole("radio", { name: /Required and verified/ })

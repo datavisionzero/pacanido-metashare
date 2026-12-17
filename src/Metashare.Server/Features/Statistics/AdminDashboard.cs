@@ -213,11 +213,11 @@ public sealed class AdminDashboardService(
     {
         if (!ShareSettings.EmailDeliveryConfigured(snapshot))
         {
-            return new("email", "off", "Email delivery is off. Members get in-app notices only.", "/admin/settings#settings-email");
+            return new("email", "off", "Email delivery is off. Members get in-app notices only.", "/admin/settings/email");
         }
         return ShareSettings.EmailDeliveryTested(snapshot)
-            ? new("email", "ok", "Email delivery passed its test.", "/admin/settings#settings-email")
-            : new("email", "attention", "Email delivery has not passed a test with the current settings.", "/admin/settings#settings-email");
+            ? new("email", "ok", "Email delivery passed its test.", "/admin/settings/email")
+            : new("email", "attention", "Email delivery has not passed a test with the current settings.", "/admin/settings/email");
     }
 
     private static DashboardHealthItem TaskHealth(DashboardTasks tasks)

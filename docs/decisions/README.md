@@ -81,3 +81,4 @@ Add each record to this table.
 | [0040](0040-audit-log-infinite-scroll.md) | Accepted | Infinite scroll in server batches of 20 across web lists, with stable cursors for live review queues |
 | [0041](0041-date-entry.md) | Accepted | One anchored popover for single dates and ranges across forms and filters |
 | [0042](0042-infinite-scroll-throttling.md) | Accepted | Space automatic list requests at least 300 ms apart in the browser and keep manual controls immediate |
+| [0043](0043-share-settings-navigation.md) | Accepted | One vertical menu and a separate page for each settings destination |

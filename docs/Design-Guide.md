@@ -8,6 +8,14 @@ These rules apply across Metashare. The [product vision](../Vision.md#web-interf
 - Use the [shared components](../web/src/components/) and [design tokens](../web/src/styles/tokens.css). Reserve the warm accent for the main action in each area.
 - Put the page title in the header once. Use short English labels. Put optional guidance behind Help and keep errors and consequences visible.
 
+## Navigation and settings
+
+- **Use one vertical menu at a time.** When an area needs its own menu, replace the contents of the existing sidebar or navigation drawer. Keep Help available and put a labelled back action at the top. Switching menus leaves the current page and its edits in place. Never add a second navigation column beside the sidebar.
+- **Give each destination its own page.** Each menu item for a settings group or comparable area opens a stable URL and displays only that area's content. Highlight the current destination on direct visits and browser Back and Forward. Do not stack independently navigable forms on a long page or use menu items as scroll targets. Keep related fields and actions together on their own page.
+- **Keep edits local to each page.** Save and undo only the current group. Preserve unsaved edits while moving between settings pages and mark the affected menu items. Link cross-page recommendations and validation errors to the relevant destination.
+
+In [Share settings](decisions/0043-share-settings-navigation.md), **Registration** and **Email delivery** open separate pages. **Administration** restores the parent menu without closing the open settings page.
+
 ## Date entry
 
 Use the [shared date popover](../web/src/components/DateField.tsx) for every calendar date in filters and create and edit forms, including inside panels and on narrow screens. Anchor it to the field and keep it within the viewport. Keep the form layout in place. Show shortcuts, editable `YYYY-MM-DD` inputs and a calendar together. A shortcut selects concrete dates that the member can refine by typing or clicking.

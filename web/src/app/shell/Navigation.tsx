@@ -3,16 +3,37 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import type { Role } from '../../api';
 import { HELP_ITEM, navigationFor, type NavGroup, type NavItem } from '../navigation';
+import type { SectionMenu } from './sectionMenu';
 import './Navigation.css';
 
 interface NavigationProps {
   role: Role;
+  menu: SectionMenu | null;
   /** Called after a destination is chosen, used to close the menu on small screens. */
   onNavigate?: () => void;
 }
 
-function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+function NavEntry({
+  item,
+  onNavigate,
+  reopen,
+}: {
+  item: NavItem;
+  onNavigate?: () => void;
+  reopen?: () => void;
+}) {
   const Icon = item.icon;
+  if (reopen) {
+    return (
+      <li>
+        <button className="nav-link nav-link-current nav-reopen" onClick={reopen}>
+          <Icon aria-hidden="true" />
+          {item.label}
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </li>
+    );
+  }
   return (
     <li>
       <NavLink
@@ -29,10 +50,11 @@ function NavEntry({ item, onNavigate }: { item: NavItem; onNavigate?: () => void
 }
 
 /** The main navigation. Shows only destinations the member's role can open. */
-export function Navigation({ role, onNavigate }: NavigationProps) {
+export function Navigation({ role, menu, onNavigate }: NavigationProps) {
   const groups = navigationFor(role);
 
   const { pathname } = useLocation();
+  const [showParent, setShowParent] = useState(false);
   const [area, setArea] = useState<NavGroup['id']>(() => {
     if (/^\/admin(?:\/|$)/.test(pathname)) return 'administration';
     if (pathname.startsWith('/review/')) return 'review';
@@ -40,6 +62,44 @@ export function Navigation({ role, onNavigate }: NavigationProps) {
   });
   const current = groups.find((group) => group.id === area) ?? groups[0];
   if (!current) return null;
+  const parent = current.items.find((item) => item.to === menu?.parent);
+  if (menu && parent && !showParent) {
+    return (
+      <div className="nav nav-sections">
+        <button className="nav-link nav-back" onClick={() => setShowParent(true)}>
+          <ArrowLeft aria-hidden="true" />
+          {current.label}
+        </button>
+        {menu.sections.map(({ label, links }) => (
+          <div className="nav-group" key={label}>
+            <h2 className="nav-group-heading">{label}</h2>
+            <ul aria-label={label}>
+              {links.map((link) => (
+                <li key={link.to}>
+                  <NavLink
+                    to={link.to}
+                    aria-label={link.unsaved ? `${link.label} · Unsaved changes` : undefined}
+                    onClick={onNavigate}
+                    className={({ isActive }) =>
+                      isActive ? 'nav-link nav-link-current' : 'nav-link'
+                    }
+                  >
+                    {link.label}
+                    {link.unsaved && (
+                      <span className="nav-unsaved" aria-hidden="true" title="Unsaved changes" />
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <ul className="nav-help">
+          <NavEntry item={HELP_ITEM} onNavigate={onNavigate} />
+        </ul>
+      </div>
+    );
+  }
   const sections =
     current.id === 'administration' ? [undefined, 'Community', 'Catalog', 'System'] : [undefined];
   return (
@@ -59,7 +119,12 @@ export function Navigation({ role, onNavigate }: NavigationProps) {
               {current.items
                 .filter((item) => item.section === section)
                 .map((item) => (
-                  <NavEntry key={item.to} item={item} onNavigate={onNavigate} />
+                  <NavEntry
+                    key={item.to}
+                    item={item}
+                    onNavigate={onNavigate}
+                    reopen={item === parent ? () => setShowParent(false) : undefined}
+                  />
                 ))}
             </ul>
           </div>

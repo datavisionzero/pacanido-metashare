@@ -28,6 +28,8 @@ Keep the current state here so a new session can resume without chat history. Th
 
 **Infinite scroll throttling, 2026-12-17.** [0042](decisions/0042-infinite-scroll-throttling.md) sets a 300 ms interval for automatic requests per list. Category rows use the parent already in the response. Fast checks, browser type checking, 5 integration tests and 13 browser tests [passed locally](verification/M5.md#infinite-scroll-throttling-2026-12-17). Check the full suite in the next scheduled nightly run.
 
+**Share settings, 2026-12-17.** [Decision 0043](decisions/0043-share-settings-navigation.md) gives every settings group a page in the shared sidebar. Fast checks, production and Docker builds, browser type checking, 48 browser cases and five dashboard integration tests [passed locally](verification/M5.md#share-settings-2026-12-17). The local demo runs the new image. Check full coverage in the next scheduled nightly run.
+
 Use the sequence to prioritize dependencies. Start a milestone only after the previous milestone's acceptance cases pass locally, and commit each completed milestone with the updated table. The [milestone gate](../AGENTS.md#verification-and-handoff) describes what to do when a milestone cannot pass. Work can continue while nightly evidence is pending. Apply the server-side access rules, privacy constraints, and desktop design from M1 onward. As each feature lands, update operator and user documentation, examples, and the relevant acceptance coverage.
 
 ## M1 First community workflow

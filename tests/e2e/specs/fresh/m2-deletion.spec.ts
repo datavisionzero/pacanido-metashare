@@ -98,7 +98,7 @@ test("M2-07 with a grace period of zero the account is deleted at once", async (
 }) => {
   const contributor = share.member("contributor");
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/security");
   const security = admin.getByRole("form", { name: "Account security" });
   await security.getByLabel("Deletion grace period (days)").fill("0");
   await security.getByRole("button", { name: "Save account security" }).click();

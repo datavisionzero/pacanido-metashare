@@ -135,7 +135,7 @@ test("M2-02 a stricter policy sends an existing session to enrollment before any
   ).toBeVisible();
 
   const admin = await share.page(browser, "admin");
-  await admin.goto("/admin/settings");
+  await admin.goto("/admin/settings/security");
   const security = admin.getByRole("form", { name: "Account security" });
   await security.getByLabel("All accounts").check();
   await security.getByRole("button", { name: "Save account security" }).click();
