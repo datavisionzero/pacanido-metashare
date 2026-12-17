@@ -53,12 +53,16 @@ test("A queue draft applies once, clears separately from the sort and saves only
   const panel = page.getByRole("dialog", { name: "Filters" });
   await panel.getByLabel("Record type").selectOption("video");
   await panel.getByLabel("Returned to me").check();
-  await panel.getByLabel("Submitted from").fill("2026-01-01");
-  await panel.getByLabel("Submitted until").fill("2026-01-31");
+  await panel.getByLabel("Submitted").click();
+  const picker = page.getByRole("dialog", { name: "Submitted" });
+  await picker.getByLabel("From", { exact: true }).fill("2026-01-01");
+  await picker.getByLabel("Until", { exact: true }).fill("2026-01-31");
+  await picker.getByRole("button", { name: "Done" }).click();
   await panel.getByRole("group", { name: "Manual review" }).getByRole("button", { name: "Yes" }).click();
   await expect(page).toHaveURL(/sort=submitted_desc$/);
   await panel.getByRole("button", { name: "Apply filters" }).click();
   await expect(page).toHaveURL(/mine=1/);
+  await expect(page).toHaveURL(/from=2026-01-01&until=2026-01-31/);
   expect(new URL(page.url()).searchParams.has("page")).toBe(false);
   await expect(trigger).toHaveText("Filters4");
   await page.getByRole("button", { name: "+1 more" }).click();
@@ -68,6 +72,7 @@ test("A queue draft applies once, clears separately from the sort and saves only
   await expect(panel.getByLabel("Returned to me")).not.toBeChecked();
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(page).toHaveURL(/mine=1/);
+  await expect(page).toHaveURL(/from=2026-01-01&until=2026-01-31/);
   await page.getByRole("button", { name: /^Remove filter: Submitted/ }).click();
   expect(new URL(page.url()).searchParams.has("from")).toBe(false);
   expect(new URL(page.url()).searchParams.has("until")).toBe(false);

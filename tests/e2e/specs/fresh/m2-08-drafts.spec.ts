@@ -149,7 +149,11 @@ test('M2-08 two tabs combine independent changes, and a conflicting change pause
   // Independent changes in both tabs are combined.
   await tabA.getByRole('textbox', { name: /Description/ }).fill('Written in tab A.');
   await saveDraft(tabA);
-  await tabB.getByLabel('Recording date').fill('2024-03-02');
+  await tabB.getByLabel('Recording date').click();
+  const picker = tabB.getByRole('dialog', { name: 'Recording date' });
+  await picker.getByLabel('Exact date').fill('2024-03-01');
+  await picker.getByRole('button', { name: 'Mar 2, 2024' }).click();
+  await picker.getByRole('button', { name: 'Done' }).click();
   await saveDraft(tabB);
   await expect(tabB.getByRole('textbox', { name: /Description/ })).toHaveValue('Written in tab A.');
   let saved = await loadDraft(draftId);

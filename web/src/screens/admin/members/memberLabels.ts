@@ -60,14 +60,14 @@ export function roleChangeConsequences(
   return result;
 }
 
-/** A local date and time from a datetime-local input, as an ISO instant, or null when invalid. */
+/** A local date and time from the date and time controls, as an ISO instant, or null when invalid. */
 export function localInputToIso(value: string): string | null {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** The value of a datetime-local input for a date, in the browser's time zone. */
+/** Initial values for the date and time controls, in the browser's time zone. */
 export function isoToLocalInput(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;

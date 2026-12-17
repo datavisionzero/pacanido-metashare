@@ -110,7 +110,10 @@ test("M3-19 a suspended member's matches and confirmations are removed as a prev
   ).toHaveValue("e2e-contributor");
   await expect(page.getByText("Suspended", { exact: true })).toBeVisible();
   const today = new Date().toISOString().slice(0, 10);
-  await page.getByLabel("Since").fill(today);
+  await page.getByLabel("Since").click();
+  const picker = page.getByRole("dialog", { name: "Since" });
+  await picker.getByRole("button", { name: "Today" }).click();
+  await picker.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Show contributions" }).click();
   await expect(page).toHaveURL(new RegExp(`since=${today}`));
 

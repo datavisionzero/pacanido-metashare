@@ -51,9 +51,8 @@ const calendarFormat = new Intl.DateTimeFormat('en', {
 
 export function formatCalendarDate(value: string | null | undefined, fallback = '—'): string {
   if (!value) return fallback;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return value;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value + 'T00:00:00Z');
   return Number.isNaN(date.getTime()) ? value : calendarFormat.format(date);
 }
 

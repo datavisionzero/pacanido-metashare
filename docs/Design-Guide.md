@@ -8,6 +8,14 @@ These rules apply across Metashare. The [product vision](../Vision.md#web-interf
 - Use the [shared components](../web/src/components/) and [design tokens](../web/src/styles/tokens.css). Reserve the warm accent for the main action in each area.
 - Put the page title in the header once. Use short English labels. Put optional guidance behind Help and keep errors and consequences visible.
 
+## Date entry
+
+Use the [shared date popover](../web/src/components/DateField.tsx) for every calendar date in filters and create and edit forms, including inside panels and on narrow screens. Anchor it to the field and keep it within the viewport. Keep the form layout in place. Show shortcuts, editable `YYYY-MM-DD` inputs and a calendar together. A shortcut selects concrete dates that the member can refine by typing or clicking.
+
+- **Single date.** Offer relevant days such as **Today**, **Yesterday** and **7 days ago**. Respect limits in shortcuts, typed input and the calendar. Offer future dates for expiration. For a deadline, keep the time and its zone visible separately.
+- **Date range.** Use one field and one popover for **From** and **Until**. Count both days. **Last 7 days** includes today, **Month to date** starts on the first and **Last month** covers the previous calendar month. Support either bound alone where allowed. Keep the range together as one removable filter.
+- **Confirm or discard.** Allow optional dates to be cleared. Show errors inside the popover and block invalid dates and reversed ranges. **Done** updates only the surrounding draft. **Cancel**, Escape and a click outside discard the picker edits. Keep **Apply filters** or the form's submit action separate.
+
 ## Lists and actions
 
 - **Show the list first.** Offer a visible action such as **Create invitation** or **Add video** to members who can add entries. Never push results down with a form.
