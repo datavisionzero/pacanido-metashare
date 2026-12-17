@@ -1,6 +1,6 @@
 # 0015 Catalog rules, external ID claims, and the profile editor
 
-**Status** — Accepted, with proposed decisions at the end
+**Status** — Accepted, with proposed decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
 
 **Date** — 2026-12-15
 
