@@ -204,7 +204,7 @@ These priorities guide layout and testing. Screen size never changes a member's 
 | Identify a video | Choose a local file or paste an OSHash | All members |
 | My contributions | Changes requested, Drafts, Pending, History | Contributors and above |
 | Review | Submissions, Hash Reports, Content Reports, Blocked Hashes, Match Cleanup, Archived Records | Moderators and Administrators |
-| API access | Personal API keys, connection instructions, and daily request usage | All members |
+| API access | Personal API keys, connection instructions, daily request usage, and each key's recent hit rate | All members |
 | Help & community rules | Short task guides, available community documents, and a glossary | All members |
 | Administration | Administration dashboard, audit log, member management, member profile reports, metadata profile editor, and share settings | Administrators |
 
@@ -457,7 +457,7 @@ Metashare checks and increments the counter atomically against the member's curr
 
 Each role starts with **10,000 requests per member per day**, independently adjustable by the administrator. Setting a role's limit to **0** disables API access for that role (HTTP 403). A changed limit takes effect immediately against the existing counter. The web app remains usable when the API allowance is exhausted. First-party web sessions use the member's normal web permissions and do not consume the personal API allowance.
 
-The **API access** page shows today's usage, limit, remaining requests, and reset time. Both APIs include the limit, remaining requests, and UTC reset time in response headers on authenticated requests, including HTTP 429. Clients can pause background work until the reset without spending another request to check usage. For example, looking up 1,000 files in ten full batches and fetching 200 images costs 210 requests.
+The **API access** page shows today's usage, limit, remaining requests, and reset time. For each key it also shows the hash checks, matches, misses, and hit rate of the last 30 days, using the hit rate rule of the [administration dashboard](#dashboards). Per-key counts are kept for 400 days and never contain lookup hashes. Both APIs include the limit, remaining requests, and UTC reset time in response headers on authenticated requests, including HTTP 429. Clients can pause background work until the reset without spending another request to check usage. For example, looking up 1,000 files in ten full batches and fetching 200 images costs 210 requests.
 
 ### Community documents and acknowledgments
 
@@ -728,7 +728,7 @@ The retained record keeps its ID. Metashare resolves references to the retired I
 
 Skipping or dismissing the checklist never waives mandatory two-factor authentication or required document acknowledgments. Members can use the web app without creating an API key or connecting a library.
 
-**Administration dashboard.** Only Administrators can view historical charts for the last 7, 30, or 365 days. These show catalog growth, registrations, active members, daily API requests, OSHashes checked, and the aggregate hit rate. The dashboard also shows the current moderation backlog, database and image storage usage, system health, and background task status.
+**Administration dashboard.** Only Administrators can view historical charts for the last 7, 30, or 365 days. These show catalog growth, registrations, active members, daily API requests, OSHashes checked, and the aggregate hit rate. The dashboard also shows the current moderation backlog, database and image storage usage, system health, and background task status. It shows the time of the last successful `backup create` with its age, or that the share has never been backed up. After a restore it shows the creation time of the restored backup. It sets no warning threshold, because operators schedule backups outside Metashare.
 
 Count each batch as one API request and each item as a separate hash check. Calculate the hit rate from matches divided by matches plus misses, excluding failed checks. For example, a batch with 80 matches and 20 misses counts as one request, 100 checks, and an 80% hit rate. Store aggregate counts without recording lookup hashes or individual search histories.
 
@@ -878,7 +878,7 @@ The Contribution API uses `contributions/v1/` under the same API base URL. It ha
 
 Both APIs use HTTP 401 for missing or invalid credentials, 403 for insufficient access, 429 for an exhausted allowance, and 503 for temporary service unavailability. Keep the pacanido response formats intact. Contribution API errors include a stable code, a readable message, and affected record and field references where applicable. Distinguish invalid requests (400), conflicts such as locks or stale revisions (409), oversized uploads (413), and validation failures (422). Report all actionable validation failures together. Never expose another member's private submission or secret in an error.
 
-Publish English OpenAPI 3.1 contracts, examples, and a short integration guide with each release. Document the required key permissions for each action. Include examples for a read-only connection, a batch with mixed results, a video without a hash, a multi-record contribution, a correction, and recovery after a lost response. Keep examples usable with placeholder credentials and test data. API versions evolve independently of application releases. Keep compatible additions optional and introduce incompatible changes under a new major path. The [draft status](#contribution-api-for-external-applications) of the Contribution API is the only exception. Announce deprecations in the guide and release notes.
+Publish English OpenAPI 3.1 contracts, examples, and a short integration guide with each release. Document the required key permissions for each action. Include examples for a read-only connection, a batch with mixed results, a video without a hash, a multi-record contribution, a correction, and recovery after a lost response. Keep examples usable with placeholder credentials and test data. API versions evolve independently of application releases. Keep compatible additions optional and introduce incompatible changes under a new major path. The [draft status](#contribution-api-for-external-applications) of the Contribution API is the only exception. Announce deprecations in the guide and release notes, and name the replacement and the release that removes the deprecated part. Before Metashare 1.0.0, a deprecated part can be removed as soon as its replacement exists, even in the release that announces the deprecation. From 1.0.0 on, at least one full minor release lies between the announcement and the removal. For example, a part announced as deprecated in 1.3.0 still works in 1.4.0 and is removed in 1.5.0 at the earliest.
 
 Nightly tests cover permissions and revocation, daily quota exhaustion and reset, date filters across pages, archived artwork, reserved hashes, concurrent retries, stale drafts, and a submission started in an external client, corrected in the web app, and tracked through publication by the client.
 

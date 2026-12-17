@@ -1,0 +1,25 @@
+# 0034 Maintainer decisions for M7
+
+**Status** — Accepted
+
+**Date** — 2026-12-17
+
+## Context
+
+Milestone [M7](../Implementation-Plan.md#m7-follow-up-from-the-first-release-candidate) holds the follow-up work that [0033](0033-maintainer-decisions-for-the-first-release-candidate.md) left open. Most items carry one clear recommendation in their record, and M7 builds it. The rest offer a choice or change the vision: the per-key match counts (0027 #2), the backup age (0027 #5), where the reactivation form goes (0026 #12), the icons (0026 #9), and a minimum deprecation period (0024 #4). The maintainer went through these items on 2026-12-17, before M7 started.
+
+## Decision
+
+1. **Deprecation period ([0024](0024-api-documentation-and-api-access-page.md) #4).** Before Metashare 1.0.0 nothing is guaranteed. A deprecated part can be removed as soon as its replacement exists, even in the release that announces the deprecation. From Metashare 1.0.0 on, at least one full minor release lies between the announcement and the removal. Example: a part announced as deprecated in 1.3.0 still works in 1.4.0 and is removed in 1.5.0 at the earliest. The limit follows the Metashare release, not the version of an API contract. Every removal is still announced in the integration guide and the release notes, and the announcement names the replacement and the release that removes the part. The draft exception of the Contribution API stays as it is. Alternatives considered: one minor release plus at least 90 days, a fixed period of six months, the next minor release, and removal only with a new Metashare major release after 1.0.0.
+2. **Per-key match counts ([0027](0027-statistics-dashboards-and-audit-log.md) #2).** The counts stay, and the API access page shows them to the key's owner. For each key the page shows the hash checks, matches, misses, and hit rate of the last 30 days. The hit rate follows the dashboard's rule: matches divided by matches plus misses. `api_usage_daily` gets a retention of 400 days, like the share-wide statistics. Today it has no retention at all. Example: Rhea's key "Living room" shows 1,234 checks, 1,100 matches, 134 misses, and 89% for the last 30 days. Alternative considered: dropping both columns with a migration. Also considered: only today's counts per key, kept for 30 days, and one sum over all of a member's keys.
+3. **Backup age ([0027](0027-statistics-dashboards-and-audit-log.md) #5).** `backup create` records the time of each successful backup in the database. The administration dashboard shows that time with its age, for example "Last backup: 3 days ago", and a share that was never backed up says so. After a restore the dashboard shows the creation time of the restored backup. There is no warning threshold, because operators schedule backups outside Metashare. Alternative considered: a warning once the last backup is older than 7 days.
+4. **Reactivation by ID ([0026](0026-identification-navigation-and-home.md) #12).** The "Reactivate an archived record" form leaves the In this proposal panel. **Add** gets an entry "Reactivate an archived record" that starts a proposal with the reactivation. The other ways in stay: through the duplicate check and through a link to an archived record. Alternatives considered: a less prominent link in the panel, and "Request reactivation" on the archived record's page.
+5. **Icons ([0026](0026-identification-navigation-and-home.md) #9).** From lucide-react: Overview changes from `LayoutDashboard` to `Gauge`, and Browse keeps `LayoutGrid`. Metadata Profile changes from `FileSliders` to `SlidersHorizontal`, and Community documents from `FileText` to `BookOpen`. The dashboard's Lookups card changes from `Flag` to `ScanSearch`, which Identify a video also uses. Catalog requirements changes from `ListChecks` to `ClipboardList`, because Submissions uses `ListChecks` too. Behaviour does not change.
+6. **The other M7 items follow their records' recommendations,** as the plan states. One addition for notification titles ([0028](0028-community-communication-and-notification-delivery.md) #7): the title appears in the app only. When a notice covers several records, it adds the number of the others, for example "Mara Lind and 2 more". Emails keep their fixed texts, because a sent email cannot follow a later content restriction.
+
+## Consequences
+
+- The vision's sections on the [daily API request limit](../../Vision.md#daily-api-request-limit), the [dashboards](../../Vision.md#dashboards), and [API compatibility](../../Vision.md#api-errors-documentation-and-compatibility) now state decisions 1 to 3. Acceptance cases M7-05 to M7-09 name the chosen options.
+- M7-07 adds a retention job for `api_usage_daily`, and the API access page reads per-key aggregates. They contain no hash, as before.
+- M7-08 needs a field written after the backup file is complete. A backup carries the previous value, so a restore overwrites the field with the creation time of the restored backup.
+- The Metadata Source API keeps following pacanido's contract. Its deprecations come from that contract.
