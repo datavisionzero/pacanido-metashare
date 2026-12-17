@@ -160,7 +160,6 @@ public sealed class M4ClientProfileTests(PostgresFixture postgres, ITestOutputHe
         };
         await pacanido.ImportProfileAsync(own);
         var browse = await pacanido.AddLibraryAsync("browse", "org.example.home");
-        var library = await pacanido.AddLibraryAsync("films", "org.example.home");
 
         // Standalone live results in a library without any local or synchronized copy.
         var source = (await pacanido.AddSourceAsync(client, key, [browse]))["id"]!.GetValue<string>();
@@ -191,7 +190,9 @@ public sealed class M4ClientProfileTests(PostgresFixture postgres, ITestOutputHe
         Assert.Equal(ids["films"], childPage.Items.Single()["parentId"]!.GetValue<string>());
 
         // Remote Lookup into the library on the other profile imports the standard fields, owner and parent included.
+        // Populate the directory before the library's initial scan, as in the custom profile case.
         var hashes = await AddFilesAsync(pacanido, client, ids);
+        var library = await pacanido.AddLibraryAsync("films", "org.example.home");
         await pacanido.CallAsync(HttpMethod.Put, $"admin/plugins/{source}/libraries/{library}", new { enabled = true, matchMode = "remote" });
         await AssertImportedAsync(pacanido, client, library, source, hashes.Count, customProfile: false);
         var engines = await pacanido.VideoOfAsync(library, "engines.mp4");
