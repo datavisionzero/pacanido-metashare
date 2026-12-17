@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import './Tabs.css';
 
 export interface TabItem<T extends string> {
@@ -36,6 +36,20 @@ export function Tabs<T extends string>({
   idPrefix,
   aside,
 }: TabsProps<T>) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // Counts arrive after the tabs render and widen the row. Keep the selected tab fully visible when the selection or the
+  // row changes, so a tab chosen on a narrow screen does not slide out of view (decision record 0036).
+  const layout = tabs.map((tab) => `${tab.id}:${tab.count ?? ''}`).join('|');
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !selected) return;
+    const row = list.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    if (tab.left < row.left) list.scrollLeft -= Math.ceil(row.left - tab.left);
+    else if (tab.right > row.right) list.scrollLeft += Math.ceil(tab.right - row.right);
+  }, [value, layout]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = tabs.findIndex((tab) => tab.id === value);
     let next: number;
@@ -53,7 +67,13 @@ export function Tabs<T extends string>({
 
   return (
     <div className="tabs">
-      <div className="tabs-list" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      <div
+        ref={listRef}
+        className="tabs-list"
+        role="tablist"
+        aria-label={label}
+        onKeyDown={onKeyDown}
+      >
         {tabs.map((tab) => {
           const selected = tab.id === value;
           return (

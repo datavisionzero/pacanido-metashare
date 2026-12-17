@@ -70,6 +70,24 @@ test("tab rows only scroll horizontally when space is tight", async ({ browser }
   await expect(tabs.getByRole("tab").last()).toBeInViewport({ ratio: 0.99 });
   expect(await tabs.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   expect(await tabs.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+
+  // The counts arrive after the tabs render and widen the row. On a slow runner they arrived after End and pushed the
+  // last tab half out of view; the selected tab stays visible (decision record 0036).
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/contributions\/(drafts|submissions)(\?|$)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/contributions");
+  await expect(tabs.getByRole("tab", { name: "Drafts" })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.locator(".tab-count")).toHaveCount(0);
+  await tabs.getByRole("tab", { selected: true }).press("End");
+  await expect(tabs.getByRole("tab").last()).toBeInViewport({ ratio: 0.99 });
+  release();
+  await expect(tabs.locator(".tab-count")).toHaveCount(3);
+  await expect(tabs.getByRole("tab").last()).toBeInViewport({ ratio: 0.99 });
+  await page.unroute(/\/contributions\/(drafts|submissions)(\?|$)/);
 });
 
 test("the editor keeps its main actions in reach and shows the fields the share requires first", async ({

@@ -367,6 +367,9 @@ public static class CatalogGenerator
             .ToList();
         var columnList = string.Join(", ", columns.Select(c => $"\"{c.Name}\""));
         await using var importer = await connection.BeginBinaryImportAsync($"COPY \"{table}\" ({columnList}) FROM STDIN (FORMAT BINARY)", cancellationToken);
+        // Completing the copy waits for PostgreSQL to check constraints and fill the indexes of every row. On a shared CI
+        // runner that took longer than Npgsql's default 30 seconds for the 100,000-video catalog, like the ANALYZE below.
+        importer.Timeout = TimeSpan.FromMinutes(10);
         foreach (var row in rows)
         {
             await importer.StartRowAsync(cancellationToken);

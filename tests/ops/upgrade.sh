@@ -442,8 +442,12 @@ scenario_upgrade() {
   else
     fail "the log lacks the migration summary"
   fi
-  if grep -i 'backup' "$OUT_DIR/up-logs.out" | grep -v 'RequestLogging' | grep -q .; then
-    fail "the application log of the update mentions a backup: $(grep -i backup "$OUT_DIR/up-logs.out" | head -n 2)"
+  # The names of applied migrations may contain the word (202612170100_last_backup_time.sql records when the last backup
+  # was made); only a message of the application about a backup of its own counts.
+  local backup_lines
+  backup_lines=$(grep -i 'backup' "$OUT_DIR/up-logs.out" | grep -v -e 'RequestLogging' -e 'Applying database migration' || true)
+  if [[ -n "$backup_lines" ]]; then
+    fail "the application log of the update mentions a backup: $(head -n 2 <<<"$backup_lines")"
   else
     pass "the application log of the update mentions no backup"
   fi
