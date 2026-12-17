@@ -9,6 +9,7 @@ The Contribution API lets an external editor, such as pacanido or the pacanido E
 - [Getting started](#getting-started)
 - [Separation from the Metadata Source API](#separation-from-the-metadata-source-api)
 - [Authentication and key permissions](#authentication-and-key-permissions)
+- [Published profile export](#published-profile-export)
 - [Daily request limit](#daily-request-limit)
 - [Operation IDs and safe retries](#operation-ids-and-safe-retries)
 - [Automatic match observations](#automatic-match-observations)
@@ -65,7 +66,7 @@ Examples use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never
 | Base path | `/api/v1/` | `/api/contributions/v1/` |
 | Discovery | `GET /api/v1/capabilities` | `GET /api/contributions/v1/capabilities` |
 | Contract | pacanido's Metadata Source protocol | This guide and its OpenAPI document |
-| Purpose | Read-only lookup, browsing, search, artwork | The member's own contributions |
+| Purpose | Read-only lookup, browsing, search, artwork | Published profile export and the member's own contributions |
 
 Lookup, import and local edits never submit anything by themselves. Automatic match observations require separate, revocable opt-in and a dedicated write. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
 
@@ -77,7 +78,7 @@ On every request Metashare intersects the key's selected permissions with the ow
 
 | Key permission | Allows in this API | Lowest role |
 |---|---|---|
-| Read | Discovery and reading published records (`getCapabilities`, `searchRecords`, `getRecord`) | Reader |
+| Read | Published profile download, discovery and published records (`getProfileExport`, `getCapabilities`, `searchRecords`, `getRecord`) | Reader |
 | Confirm | Observe matches, confirm matches with optional consented details, report incorrect matches, read own reports | Reader |
 | Contribute | Preview and submit proposals, read archived duplicate matches, upload images, add file versions, request archival, reactivation, or reassignment | Contributor |
 | Manage submissions | Drafts, own submissions, status changes, feedback and replies, withdrawal, reuse of unsuccessful work | Contributor |
@@ -88,6 +89,7 @@ Each operation lists its permissions in the contract as `x-metashare-permissions
 | Operation | Method and path | Permissions |
 |---|---|---|
 | `getCapabilities` | `GET /capabilities` | any |
+| `getProfileExport` | `GET /profile/export` | Read |
 | `searchRecords` | `GET /records` | any |
 | `resolveRecords`, `batchRecords`, `checkRecords` | `POST /records/resolve`, `/records/batch`, `/records/changes` | any |
 | `validateProposal` | `POST /proposals/validate` | Contribute |
@@ -114,6 +116,23 @@ Each operation lists its permissions in the contract as `x-metashare-permissions
 | `listMatchReports`, `getMatchReport` | `GET /match-reports`, `GET /match-reports/{reportId}` | Confirm |
 
 The usual publication rules apply to the owner's work. No personal key, not even a Moderator's or Administrator's, reaches review decisions, moderation, merges, the archive browser, or share administration. Those stay in the web app.
+
+## Published profile export
+
+Use the pacanido Server connection's own bearer key with **Read**. A Reader can download the file. No editor key, additional role, browser session, request body or operation ID is needed. The endpoint accepts no profile selection.
+
+1. Fetch `GET /capabilities` at the configured HTTPS origin. Require the expected `shareId` and `profile.exportAvailable: true`. Bind the share ID to the connection on initial setup. Never silently replace it after a change of origin or share. A missing or false flag leaves the manual file import available. Older clients may ignore this optional field. The draft version alone does not signal support.
+2. Check the same connection's Metadata Source discovery at `GET /api/v1/capabilities` against Contribution discovery as below. Download `GET /profile/export` without following redirects. HTTP 200 returns the [pacanido JSON file](examples/contribution/12-profile-export.json) directly as `application/json`. Validate the file with the existing pacanido importer and compare its identity with both discoveries.
+3. Keep the existing preview and explicit confirmation. Immediately before applying, repeat both discovery checks with the same connection and key. Require unchanged `shareId`, availability, profile ID, Standard flag and publisher revision. Re-fetch and compare the file with the preview as a name or description can change without advancing the revision. On a mismatch discard the preview and start again. On a failed check leave the library unchanged.
+
+| Profile | Contribution discovery | Metadata Source discovery | File |
+|---|---|---|---|
+| Standard | `profile.standard` true, `profile.id` equal to `org.pacanido.standard`, null revision | `profiles: ["*"]` | Fixed ID `org.pacanido.standard`, omit `publisherRevision` |
+| Custom | `profile.standard` false, exact `profile.id` and positive `profile.revision` | `profiles` contains only that ID and `profileRevisions[id]` equals that revision | `id` and `publisherRevision` match exactly |
+
+Only Contribution discovery supplies `shareId`. Each download reads one published snapshot. Separate calls can observe different publications. The file contains `id`, `name`, optional `description`, the custom revision where applicable and `definition` with all published labels, external ID systems and code tables, including deprecated entries. Use these definitions unchanged. Never reconstruct a profile from form fields or map slots by label. Standard works with any library profile and requires no profile switch.
+
+No drafts, share-specific requirements or member data enter the file. The GET leaves the profile and catalog unchanged. Normal key usage and quota accounting apply on each request. Handle 401, 403 (including `insufficient_scope`), 429 and 503 under the [usual error rules](#errors).
 
 ## Daily request limit
 
@@ -481,5 +500,6 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.2 | Unreleased | Adds optional automatic match observations, safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |
+| 1.0.0-draft.2 | Unreleased | Adds the optional published profile export with Read. |
+| 1.0.0-draft.2 | 0.1.0-rc.2 | Adds optional automatic match observations, safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |
 | 1.0.0-draft.1 | Original draft | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. The remaining-gaps closure flags the same claim from a proposal: a preview's `hash_conflict` issue carries `claim` (`HashClaim`), and a refused submission's 409 carries `details.reportId`, `videoId`, `versionId`, `nextStep`, and `claims`, kept with the receipt. The review-flow closure added `getSubmissionRevision` with `revision_not_found`, the preview's `improvements`, the `moved` item kind that ordered credits already returned, the field and item rules of comment targets (`unknown_field`; the second closure round added `unknown_item` for an item the targeted field of the revision does not hold), and states that a flagged duplicate never publishes directly. |

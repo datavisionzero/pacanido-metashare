@@ -73,7 +73,7 @@ The editor provides forms for the profile name and description and groups settin
 
 Administrators can save and resume a draft, discard it, or review its impact before explicitly publishing it. Drafts have no effect on the catalog, member-facing forms, profile downloads, or API responses. A second Administrator cannot silently overwrite a newer draft or publish an outdated preview.
 
-**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains that a share on the built-in Standard profile works with every library profile. For a custom profile it explains how to install the downloaded file in pacanido. The export excludes share-specific submission requirements.
+**Export for pacanido.** Members can inspect the active profile and download a pacanido-compatible JSON file generated from its published definition. The connection page explains that a share on the built-in Standard profile works with every library profile. For a custom profile it explains how to install the downloaded file in pacanido. The export excludes share-specific submission requirements. A pacanido Server connection with Read can download the same published file through the [Contribution API](docs/api/contribution-v1.md#published-profile-export).
 
 ### Catalog records and relationships
 
@@ -454,7 +454,7 @@ Members choose permissions independently for each named API key and can set an e
 
 | Permission | What the key allows |
 |---|---|
-| Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. |
+| Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. Download the published profile through the Contribution API. |
 | Confirm | Send automatic match observations, confirm OSHash matches, optionally supply missing technical details with consent, and report incorrect matches. |
 | Contribute | Submit new catalog records and proposed edits, add OSHashes and file versions, request reassignment of reserved OSHashes, and request archival or reactivation of catalog records. |
 | Manage submissions | Manage the owner's drafts, follow their submissions, read and reply to feedback, and withdraw their submissions. Sending a revised proposal also requires **Contribute**. |

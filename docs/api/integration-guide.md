@@ -5,7 +5,7 @@ A Metashare share offers two bearer APIs under one base URL. This guide covers w
 | API | Path | Contract | Purpose |
 |---|---|---|---|
 | Metadata Source API | `v1/` | pacanido Metadata Source **1.0.0-draft.8**, [guide](metadata-source.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json) | Read-only lookups, browsing, search, and artwork for pacanido libraries |
-| Contribution API | `contributions/v1/` | **1.0.0-draft.2**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Submitting and following catalog work from an external editor |
+| Contribution API | `contributions/v1/` | **1.0.0-draft.2**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Downloading published profiles and submitting and following catalog work |
 
 Every share serves this documentation for its installed version at `https://<share>/api-docs/`, for example `https://<share>/api-docs/integration-guide.md`. The files are the same as `docs/api/` in the Metashare repository at the release tag.
 
@@ -22,7 +22,7 @@ Members choose the permissions of each key. Only **Read** is selected by default
 
 | Permission | Allows | Lowest role |
 |---|---|---|
-| Read | Every Metadata Source API operation: discovery, single and batch lookup, browsing, search, and approved artwork | Reader |
+| Read | Every Metadata Source API operation and the Contribution API profile export | Reader |
 | Confirm | Sending automatic file observations, confirming OSHash matches with optional consented technical details, reporting incorrect matches, reading one's own reports | Reader |
 | Contribute | Previewing and submitting new records and edits, adding OSHashes and file versions, uploading images, requesting reassignment, archival, or reactivation | Contributor |
 | Manage submissions | Drafts, following one's own submissions, feedback and replies, withdrawal | Contributor |
@@ -39,6 +39,10 @@ Revising a submission and submitting a draft need **Contribute and Manage submis
 On every request the share intersects the key's permissions with the owner's **current** role and account restrictions. A demotion applies to the next request. A promotion never adds permissions to an existing key. An expired or revoked key answers 401 at once. Reviewing other members' submissions, resolving reports, merging records, and administering the share stay in the web app: no personal key reaches them, not even an Administrator's.
 
 Use a dedicated source key, separate from the editor key. Adding Confirm alone does not enable feedback. Opt in separately for each library and source on a compatible pacanido server. Turn it off there to stop future reports or revoke the source key to disconnect. Without an allowed `observe_matches` action, continue using Read alone. [Example request and response](examples/contribution/11-match-observations.json).
+
+## Download a profile in pacanido Server
+
+Use the server's Read key for `GET contributions/v1/capabilities`. When `profile.exportAvailable` is true, fetch `GET contributions/v1/profile/export` from the same origin. Follow the [share and revision checks](contribution-v1.md#published-profile-export) before preview and again before applying the confirmed file. Keep manual import available for earlier shares.
 
 ## Daily allowance
 
@@ -82,6 +86,7 @@ Each example file holds one or more exchanges, each with the operation ID of its
 | Example | File |
 |---|---|
 | Read-only connection: discovery under the Standard and a custom profile, a match, a miss, missing permission, no key | [examples/source/01-read-only-connection.json](examples/source/01-read-only-connection.json) |
+| Standard and custom profile downloads | [examples/contribution/12-profile-export.json](examples/contribution/12-profile-export.json) |
 | Batch with mixed results: match, missing, retry, error, invalid batch | [examples/source/02-batch-mixed-results.json](examples/source/02-batch-mixed-results.json) |
 | Video without a hash: browsing, exact ID search, date filters | [examples/source/03-video-without-hash.json](examples/source/03-video-without-hash.json) |
 | Video without a hash: publishing and editing it | [examples/contribution/08-video-without-hash.json](examples/contribution/08-video-without-hash.json) |

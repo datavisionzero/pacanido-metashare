@@ -115,6 +115,109 @@
         }
       }
     },
+    "/profile/export": {
+      "get": {
+        "operationId": "getProfileExport",
+        "summary": "Download the published pacanido profile",
+        "description": "Returns the same JSON object as the member download for the active profile in one read-only snapshot. No redirect, draft, share requirements or private data. Check profile.exportAvailable in Contribution discovery and revalidate the share and profile before applying the file.\n\n**Key permissions:** Read. **Minimum role:** Reader.\n\n**Write:** no.\n\n**Vision:** [One catalog, one profile](../../Vision.md#one-catalog-one-profile), [API key permissions](../../Vision.md#api-key-permissions).",
+        "tags": [
+          "Discovery"
+        ],
+        "x-metashare-permissions": {
+          "all": [
+            "read"
+          ]
+        },
+        "x-metashare-minimum-role": "reader",
+        "x-metashare-write": false,
+        "responses": {
+          "200": {
+            "description": "The complete pacanido profile file.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileExport"
+                },
+                "examples": {
+                  "standard": {
+                    "value": {
+                      "id": "org.pacanido.standard",
+                      "name": "Standard",
+                      "description": "The standard fields of pacanido, without custom fields, external IDs or codes.",
+                      "definition": {
+                        "labels": {
+                          "videos.title": "Title",
+                          "videos.description": "Description",
+                          "videos.recordedOn": "Recorded",
+                          "videos.publishedOn": "Published",
+                          "videos.sourceUrl": "Source URL",
+                          "people.name": "Name",
+                          "people.birthDate": "Born",
+                          "studios.name": "Studio",
+                          "credits.Actor": "Cast",
+                          "credits.Director": "Director"
+                        }
+                      }
+                    }
+                  },
+                  "custom": {
+                    "value": {
+                      "id": "metashare.examplefilm",
+                      "name": "Film archive",
+                      "publisherRevision": 3,
+                      "definition": {
+                        "labels": {
+                          "credits.Actor": "Performers",
+                          "people.customString1": "Stage name",
+                          "videos.title": "Film title"
+                        },
+                        "externalIds": {
+                          "videos.externalId1": "example-catalog"
+                        },
+                        "codes": {
+                          "videos.customInteger1": {
+                            "1": {
+                              "meaning": "Original cut",
+                              "deprecated": true
+                            },
+                            "2": {
+                              "meaning": "Restored cut"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/records": {
       "get": {
         "operationId": "searchRecords",
@@ -10979,6 +11082,10 @@
               },
               "standard": {
                 "type": "boolean"
+              },
+              "exportAvailable": {
+                "type": "boolean",
+                "description": "True when this key has effective Read access to GET /profile/export. Treat absence as false. Each request still checks access and the shared daily allowance."
               }
             },
             "required": [
@@ -11959,6 +12066,113 @@
           "items"
         ],
         "additionalProperties": false
+      },
+      "ProfileExport": {
+        "type": "object",
+        "description": "The published pacanido file. Standard has a fixed ID and no publisher revision. Custom profiles carry the published definition revision.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "publisherRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "definition": {
+            "type": "object",
+            "description": "Published pacanido collection.field keys, including credit role labels. Empty sections are omitted.",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "externalIds": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "codes": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "meaning": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      "deprecated": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "Omitted for active codes."
+                      }
+                    },
+                    "required": [
+                      "meaning"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxProperties": 1000,
+                  "propertyNames": {
+                    "pattern": "^(0|-?[1-9][0-9]*)$"
+                  },
+                  "description": "Canonical signed 32-bit integer keys."
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "definition"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "id": {
+              "const": "org.pacanido.standard"
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "publisherRevision"
+            ]
+          }
+        },
+        "else": {
+          "required": [
+            "publisherRevision"
+          ]
+        }
       }
     },
     "examples": {
@@ -12252,7 +12466,8 @@
             "id": "metashare.examplecustomprof",
             "revision": 3,
             "name": "Example profile",
-            "standard": false
+            "standard": false,
+            "exportAvailable": true
           },
           "proposalActions": [
             "create",
@@ -13309,7 +13524,8 @@
             "id": "metashare.examplecustomprof",
             "revision": 3,
             "name": "Example profile",
-            "standard": false
+            "standard": false,
+            "exportAvailable": true
           },
           "proposalActions": [
             "create",

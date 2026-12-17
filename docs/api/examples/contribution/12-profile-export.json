@@ -1,0 +1,80 @@
+{
+  "title": "Download the published profile with a Reader key before and after a profile switch",
+  "exchanges": [
+    {
+      "name": "Download Standard",
+      "operationId": "getProfileExport",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/profile/export",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "org.pacanido.standard",
+          "name": "Standard",
+          "description": "The standard fields of pacanido, without custom fields, external IDs or codes.",
+          "definition": {
+            "labels": {
+              "videos.title": "Title",
+              "videos.description": "Description",
+              "videos.recordedOn": "Recorded",
+              "videos.publishedOn": "Published",
+              "videos.sourceUrl": "Source URL",
+              "people.name": "Name",
+              "people.birthDate": "Born",
+              "studios.name": "Studio",
+              "credits.Actor": "Cast",
+              "credits.Director": "Director"
+            }
+          }
+        }
+      },
+      "note": "The source advertises [\"*\"]. Contribution discovery identifies org.pacanido.standard with a null revision."
+    },
+    {
+      "name": "Download Film archive",
+      "operationId": "getProfileExport",
+      "request": {
+        "method": "GET",
+        "path": "/api/contributions/v1/profile/export",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "metashare.examplefilm",
+          "name": "Film archive",
+          "publisherRevision": 3,
+          "definition": {
+            "labels": {
+              "credits.Actor": "Performers",
+              "people.customString1": "Stage name",
+              "videos.title": "Film title"
+            },
+            "externalIds": {
+              "videos.externalId1": "example-catalog"
+            },
+            "codes": {
+              "videos.customInteger1": {
+                "1": {
+                  "meaning": "Original cut",
+                  "deprecated": true
+                },
+                "2": {
+                  "meaning": "Restored cut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "note": "Contribution discovery for the same share now identifies metashare.examplefilm at revision 3. Check both discoveries again before applying the preview."
+    }
+  ]
+}

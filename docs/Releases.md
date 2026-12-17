@@ -6,6 +6,10 @@ How Metashare versions are published, how an operator selects one, and how maint
 
 When [updating](Deployment.md#updates) from rc.1, create and verify a backup first. Replace the Compose files to pick up the new 256 MB shared memory limit for PostgreSQL. Keep your configuration, secrets and backups. PostgreSQL stays on major version 18. Startup applies the database migrations, including the change to how open match disputes affect confidence.
 
+## Unreleased
+
+Contribution API draft 2 adds an optional [published profile download](api/contribution-v1.md#published-profile-export) for Read keys. Check `profile.exportAvailable` before using it. The Metadata Source contract stays unchanged.
+
 ## Versions and tags
 
 Metashare follows Semantic Versioning with numbered release candidates: `0.1.0-rc.1` and `0.1.0-rc.2` precede the stable release `0.1.0`.
