@@ -9,24 +9,22 @@ import {
   Badge,
   EmptyState,
   LoadingState,
-  Pagination,
+  ScrollFooter,
+  ListCount,
   ServiceFailureState,
   Table,
   type Column,
 } from '../../components';
 import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
 import { hashReportPath } from './hashPaths';
-import { DEFAULT_PAGE_SIZE, QUEUE_PAGE_SIZES } from '../review/queueFilters';
 import './Hashes.css';
 
 /** Review → Hash reports: every reported match with open reports. Several reports on one match form one item. */
 export function MatchReportsPage() {
   useDocumentTitle('Hash reports');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   // The server pages every reported match, so none hides behind a fixed cap.
-  const queue = useReportedMatches({ page, pageSize, q: query });
+  const queue = useReportedMatches({ q: query });
   const items = queue.data?.items ?? [];
   const total = queue.data?.total ?? items.length;
 
@@ -85,24 +83,28 @@ export function MatchReportsPage() {
       <PageTitle help="Members reported these OSHash matches as wrong. The matches stay available until you decide. One decision resolves every report on a match.">
         Hash reports
       </PageTitle>
-      <DebouncedSearch
-        label="Search reported matches by video title"
-        query={query}
-        onChange={(text) => {
-          setPage(1);
-          setQuery(text);
-        }}
-      />
+      <div className="list-toolbar">
+        <DebouncedSearch
+          label="Search reported matches by video title"
+          query={query}
+          onChange={(text) => {
+            setQuery(text);
+          }}
+        />
+        <div className="list-actions">
+          {queue.data && <ListCount total={total} singular="match" plural="matches" />}
+        </div>
+      </div>
       {queue.isPending ? (
         <LoadingState label="Loading the reported matches" rows={3} />
-      ) : queue.isError ? (
+      ) : queue.isError && !queue.data ? (
         <ServiceFailureState
           compact
           error={queue.error}
           onRetry={() => void queue.refetch()}
           retrying={queue.isFetching}
         />
-      ) : items.length === 0 && page === 1 ? (
+      ) : items.length === 0 ? (
         <EmptyState icon={<Flag />} title={query ? 'No matching reports' : 'No reported matches'}>
           {!query && (
             <p>
@@ -112,26 +114,15 @@ export function MatchReportsPage() {
           )}
         </EmptyState>
       ) : (
-        <>
+        <div className="list-results">
           <Table
             caption="Reported matches waiting for a decision"
             columns={columns}
             rows={items}
             rowKey={(item) => String(item.associationId)}
           />
-          <Pagination
-            label="Reported matches"
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            pageSizes={QUEUE_PAGE_SIZES}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
-        </>
+          <ScrollFooter list={queue} count={items.length} />
+        </div>
       )}
     </div>
   );

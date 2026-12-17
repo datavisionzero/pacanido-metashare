@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { useState } from 'react';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
@@ -60,48 +61,40 @@ function reportHeading(report: OwnMatchReport): string {
 
 /** The member's reports of incorrect matches with their outcomes, newest first. */
 export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
-  const reports = useOwnMatchReports();
-  const items = reports.data?.items ?? [];
   const [query, setQuery] = useState('');
-  const matching = items.filter((report) =>
-    [
-      reportHeading(report),
-      report.explanation,
-      report.decisionReason,
-      REPORT_STATUS[report.status].label,
-    ].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
-  );
+  const reports = useOwnMatchReports(true, query);
+  const items = reports.data?.items ?? [];
   const Heading = `h${headingLevel}` as const;
 
-  if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
-  if (reports.isError) {
-    return (
-      <ServiceFailureState
-        compact
-        error={reports.error}
-        onRetry={() => void reports.refetch()}
-        retrying={reports.isFetching}
-      />
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <EmptyState compact icon={<Flag />} title="No match reports" headingLevel={headingLevel}>
-        <p>
-          When you report an incorrect match on a video page, it appears here with the reviewer’s
-          decision and reason.
-        </p>
-      </EmptyState>
-    );
-  }
   return (
     <div className="stack">
-      <DebouncedSearch label="Search your match reports" query={query} onChange={setQuery} />
-      {matching.length === 0 ? (
+      <div className="list-toolbar">
+        <DebouncedSearch label="Search your match reports" query={query} onChange={setQuery} />
+        <div className="list-actions">
+          <ListCount total={reports.data?.total} singular="report" />
+        </div>
+      </div>
+      {reports.isPending ? (
+        <LoadingState label="Loading your reports" rows={2} />
+      ) : reports.isError && !reports.data ? (
+        <ServiceFailureState
+          compact
+          error={reports.error}
+          onRetry={() => void reports.refetch()}
+          retrying={reports.isFetching}
+        />
+      ) : !query && items.length === 0 ? (
+        <EmptyState compact icon={<Flag />} title="No match reports" headingLevel={headingLevel}>
+          <p>
+            When you report an incorrect match on a video page, it appears here with the reviewer’s
+            decision and reason.
+          </p>
+        </EmptyState>
+      ) : items.length === 0 ? (
         <p role="status">No matching reports</p>
       ) : (
         <ul className="own-report-list" aria-label="Your match reports">
-          {matching.map((report) => {
+          {items.map((report) => {
             const status = REPORT_STATUS[report.status];
             return (
               <li key={report.id} className="own-report">
@@ -130,6 +123,7 @@ export function OwnMatchReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 
           })}
         </ul>
       )}
+      <ScrollFooter list={reports} count={items.length} />
     </div>
   );
 }

@@ -41,6 +41,10 @@ public sealed class Round2QueueTests(PostgresFixture postgres)
         // After a decision the position still holds: the submission has left the queue, the next one follows it.
         await maya.RejectAsync(people[1], 1);
         Assert.Equal(people[3], await Next(people[1]));
+        // The second item left the queue. Continuing from its key must still include the third.
+        var cursor = Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>());
+        var following = await maya.QueueAsync($"?{Filters}&pageSize=2&cursor={cursor}");
+        Assert.Equal(people[2..4], following["items"]!.AsArray().Select(i => i!["id"]!.GetValue<Guid>()));
         // Newest first walks the other way; past the end the order starts again from the top.
         Assert.Equal(people[0], await Next(people[3], "sort=submitted_desc&recordType=person"));
         Assert.Equal(people[0], await Next(people[4]));

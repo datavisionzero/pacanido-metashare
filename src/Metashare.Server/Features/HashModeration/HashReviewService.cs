@@ -33,7 +33,7 @@ public sealed record ReportedMatchItem(
     DateTimeOffset LastReportedAt);
 
 /// <summary>One page of reported associations, oldest report first. <c>total</c> counts every association with open reports or claims.</summary>
-public sealed record ReportedMatchList(IReadOnlyList<ReportedMatchItem> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize);
+public sealed record ReportedMatchList(IReadOnlyList<ReportedMatchItem> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize, string? NextCursor = null, bool HasMore = false);
 
 /// <summary>
 /// One open report, or a flagged conflicting claim (<c>kind: claim</c>): the member tried to add the OSHash to
@@ -97,7 +97,7 @@ public sealed record HashBlockView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRef? LiftedBy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LiftReason);
 
-public sealed record HashBlockList(IReadOnlyList<HashBlockView> Items);
+public sealed record HashBlockList(IReadOnlyList<HashBlockView> Items, int Total);
 
 public sealed record LiftBlockRequest(string? Reason);
 
@@ -137,7 +137,7 @@ public sealed class HashReviewService(
     public const string NoOpenReports = "no_open_reports";
     public const string ReportObsolete = "report_obsolete";
 
-    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null)
+    public async Task<ReportedMatchList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null, string? cursor = null)
     {
         RequireReviewer(actor);
         var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported matches");
@@ -161,9 +161,21 @@ public sealed class HashReviewService(
                 Last = g.Max(r => r.UpdatedAt),
             });
         var total = await groups.CountAsync(cancellationToken);
+        if (cursor is not null)
+        {
+            var (at, key) = WebList.Parse(cursor);
+            if (!long.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)) throw WebList.InvalidCursor();
+            groups = groups.Where(g => g.First > at || (g.First == at && g.AssociationId > id));
+        }
         var open = await groups.OrderBy(g => g.First).ThenBy(g => g.AssociationId)
-            .Skip((pageNumber - 1) * size).Take(size)
-            .ToListAsync(cancellationToken);
+            .Skip(cursor is null ? WebList.Offset(pageNumber, size) : 0).Take(size + 1).ToListAsync(cancellationToken);
+        string? next = null;
+        if (open.Count > size)
+        {
+            open.RemoveAt(size);
+            var last = open[^1];
+            next = WebList.Cursor(last.First, last.AssociationId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         var ids = open.Select(o => o.AssociationId).ToArray();
         var rows = await db.Set<HashAssociationEntity>().AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken);
         var versions = await VersionsAsync(rows.Values, cancellationToken);
@@ -174,7 +186,7 @@ public sealed class HashReviewService(
             var a = rows[o.AssociationId];
             return new ReportedMatchItem(a.Id, a.Hash, videos[a.VideoId], a.VersionId, versions.GetValueOrDefault((a.VideoId, a.VersionId))?.Label,
                 o.Count, o.Claims, counts.GetValueOrDefault(a.Id), o.First, o.Last);
-        })], total, pageNumber, size);
+        })], total, pageNumber, size, next, next is not null);
     }
 
     public async Task<ReportedMatchDetail> GetAsync(Actor actor, long associationId, CancellationToken cancellationToken)
@@ -357,17 +369,19 @@ public sealed class HashReviewService(
         return new DecideReportsResult(decision!, reports.Count, decision == ReportDecisions.Dismiss ? null : archived, newVersionId);
     }
 
-    public async Task<HashBlockList> ListBlocksAsync(Actor actor, bool includeLifted, CancellationToken cancellationToken)
+    public async Task<HashBlockList> ListBlocksAsync(Actor actor, bool includeLifted, CancellationToken cancellationToken, int page = 1, long? onlyId = null)
     {
         RequireReviewer(actor);
-        var rows = await db.Set<HashBlockEntity>().AsNoTracking()
-            .Where(b => includeLifted || b.LiftedAt == null)
+        var query = db.Set<HashBlockEntity>().AsNoTracking()
+            .Where(b => includeLifted || b.LiftedAt == null).Where(b => onlyId == null || b.Id == onlyId);
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
             .OrderByDescending(b => b.BlockedAt).ThenByDescending(b => b.Id)
-            .Take(500).ToListAsync(cancellationToken);
+            .Batch(page).ToListAsync(cancellationToken);
         var names = await members.LoadAsync(rows.SelectMany(b => new[] { b.BlockedBy, b.LiftedBy }), cancellationToken);
         MemberRef? Ref(Guid? id) => names.Find(id);
         return new HashBlockList([.. rows.Select(b => new HashBlockView(
-            b.Id, b.Hash, b.Reason, b.BlockedAt, Ref(b.BlockedBy), b.LiftedAt is null, b.LiftedAt, Ref(b.LiftedBy), b.LiftReason))]);
+            b.Id, b.Hash, b.Reason, b.BlockedAt, Ref(b.BlockedBy), b.LiftedAt is null, b.LiftedAt, Ref(b.LiftedBy), b.LiftReason))], total);
     }
 
     /// <summary>
@@ -393,7 +407,7 @@ public sealed class HashReviewService(
         block.LiftReason = reason;
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return (await ListBlocksAsync(actor, includeLifted: true, cancellationToken)).Items.Single(b => b.Id == blockId);
+        return (await ListBlocksAsync(actor, includeLifted: true, cancellationToken, onlyId: blockId)).Items.Single(b => b.Id == blockId);
     }
 
     public static void RequireReviewer(Actor actor)

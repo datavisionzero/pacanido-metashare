@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useSearchParams } from 'react-router';
 import { Archive } from 'lucide-react';
@@ -11,7 +12,6 @@ import { useDocumentTitle } from '../../app/useSession';
 import {
   DebouncedSearch,
   Badge,
-  Button,
   EmptyState,
   LoadingState,
   Select,
@@ -104,6 +104,7 @@ export function ArchivePage() {
         Archived records
       </PageTitle>
       <FilterBar<{ type: string; cause: string }>
+        actions={<ListCount total={archive.data?.pages[0]?.total} singular="record" />}
         value={values}
         empty={{ type: '', cause: '' }}
         onApply={update}
@@ -152,7 +153,7 @@ export function ArchivePage() {
       </FilterBar>
       {archive.isPending ? (
         <LoadingState label="Loading the archive" rows={4} />
-      ) : archive.isError ? (
+      ) : archive.isError && !archive.data ? (
         <ServiceFailureState
           compact
           error={archive.error}
@@ -168,25 +169,15 @@ export function ArchivePage() {
           </p>
         </EmptyState>
       ) : (
-        <>
+        <div className="list-results">
           <Table
             caption="Archived records"
             columns={columns}
             rows={items}
             rowKey={(item) => item.recordId}
           />
-          {archive.hasNextPage && (
-            <div className="row">
-              <Button
-                variant="secondary"
-                loading={archive.isFetchingNextPage}
-                onClick={() => void archive.fetchNextPage()}
-              >
-                Show more
-              </Button>
-            </div>
-          )}
-        </>
+          <ScrollFooter list={archive} count={items.length} />
+        </div>
       )}
     </div>
   );

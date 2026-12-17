@@ -39,6 +39,7 @@ export interface ArchiveListItem {
 }
 
 export interface ArchiveList {
+  total: number;
   items: ArchiveListItem[];
   nextCursor?: string | null;
 }
@@ -264,6 +265,8 @@ export interface HistoryMerge {
 }
 
 export interface HistoryView {
+  total: number;
+  mergeTotal: number;
   recordId: string;
   type: RecordType;
   state: string;
@@ -404,5 +407,6 @@ export interface MergeView {
 }
 
 export interface MergeList {
+  total: number;
   items: MergeView[];
 }

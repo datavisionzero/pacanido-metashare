@@ -44,6 +44,10 @@ public sealed class Round2ReportQueueTests(PostgresFixture postgres)
         var defaults = await world.Admin.GetAsync<JsonObject>("/api/web/review/match-reports");
         Assert.Equal((50, 521), (defaults["items"]!.AsArray().Count, defaults["total"]!.GetValue<int>()));
 
+        var cursor = Uri.EscapeDataString(defaults["nextCursor"]!.GetValue<string>());
+        var more = await world.Admin.GetAsync<JsonObject>($"/api/web/review/match-reports?cursor={cursor}&pageSize=20");
+        Assert.Equal(20, more["items"]!.AsArray().Count);
+        Assert.True(more["items"]![0]!["firstReportedAt"]!.GetValue<DateTimeOffset>() > defaults["items"]![49]!["firstReportedAt"]!.GetValue<DateTimeOffset>());
         // The permission comes before the paging: a contributor learns nothing, also from an invalid page size.
         await world.Carla.FailAsync(HttpMethod.Get, "/api/web/review/match-reports?pageSize=0", null, HttpStatusCode.Forbidden);
         Assert.Equal("pageSize", (await world.Admin.FailAsync(HttpMethod.Get, "/api/web/review/match-reports?pageSize=101", null,
@@ -75,6 +79,11 @@ public sealed class Round2ReportQueueTests(PostgresFixture postgres)
         await world.Carla.FailAsync(HttpMethod.Get, $"{ContentReportScenario.CatalogQueue}?pageSize=0", null, HttpStatusCode.Forbidden);
         Assert.Equal("pageSize", (await mona.FailAsync(HttpMethod.Get, $"{ContentReportScenario.CatalogQueue}?pageSize=101", null,
             HttpStatusCode.UnprocessableEntity)).Fields![0].Field);
+        var start = await mona.GetAsync<JsonObject>($"{ContentReportScenario.CatalogQueue}?pageSize=20");
+        var cursor = Uri.EscapeDataString(start["nextCursor"]!.GetValue<string>());
+        var more = await mona.GetAsync<JsonObject>($"{ContentReportScenario.CatalogQueue}?cursor={cursor}&pageSize=20");
+        Assert.Equal(20, more["items"]!.AsArray().Count);
+        Assert.True(more["items"]![0]!["firstReportedAt"]!.GetValue<DateTimeOffset>() > start["items"]![19]!["firstReportedAt"]!.GetValue<DateTimeOffset>());
         // The profile queue pages the same way.
         await world.Cleo.ReportProfileAsync("carla");
         var profiles = await world.Admin.GetAsync<JsonObject>($"{ContentReportScenario.ProfileQueue}?pageSize=1");

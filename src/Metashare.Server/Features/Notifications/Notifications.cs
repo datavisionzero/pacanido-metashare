@@ -184,7 +184,7 @@ public sealed record NotificationView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordTitle = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OtherRecords = null);
 
-public sealed record NotificationPage(IReadOnlyList<NotificationView> Items, int Unread, string? NextCursor);
+public sealed record NotificationPage(IReadOnlyList<NotificationView> Items, int Unread, string? NextCursor, int Total);
 
 public sealed record UnreadCount(int Unread);
 
@@ -224,7 +224,7 @@ public sealed class NotificationService(MetashareDbContext db, TimeProvider cloc
                 ? ViewOf(n) with { RecordTitle = title.Title, OtherRecords = title.OtherRecords }
                 : ViewOf(n))],
             unread,
-            next);
+            next, unreadOnly ? unread : await db.Set<NotificationEntity>().CountAsync(n => n.MemberId == actor.MemberId, cancellationToken));
     }
 
     public async Task<UnreadCount> CountUnreadAsync(Actor actor, CancellationToken cancellationToken)

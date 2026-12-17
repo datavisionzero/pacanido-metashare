@@ -1,5 +1,5 @@
+import { firstBatch, BATCH_SIZE, usePagedList } from './usePagedList';
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -102,6 +102,7 @@ export const archiveApi = {
         cause: query.cause,
         q: query.q?.trim(),
         cursor: query.cursor,
+        pageSize: BATCH_SIZE,
       }),
       { signal },
     ),
@@ -150,8 +151,8 @@ export const archiveApi = {
       body,
     }),
 
-  getHistory: (recordId: string, signal?: AbortSignal) =>
-    apiRequest<HistoryView>('GET', archivePaths.history(recordId), { signal }),
+  getHistory: (recordId: string, signal?: AbortSignal, page?: number) =>
+    apiRequest<HistoryView>('GET', withQuery(archivePaths.history(recordId), { page }), { signal }),
   getRevision: (recordId: string, revision: number, signal?: AbortSignal) =>
     apiRequest<RevisionView>('GET', archivePaths.revision(recordId, revision), { signal }),
   compareRevisions: (recordId: string, from: number, to: number | null, signal?: AbortSignal) =>
@@ -169,8 +170,8 @@ export const archiveApi = {
   previewMerge: (body: MergeRequest) =>
     apiRequest<MergePreview>('POST', archivePaths.mergePreview, { body }),
   merge: (body: MergeRequest) => apiRequest<MergeResult>('POST', archivePaths.merges, { body }),
-  listMerges: (recordId: string | null, signal?: AbortSignal) =>
-    apiRequest<MergeList>('GET', withQuery(archivePaths.merges, { recordId }), { signal }),
+  listMerges: (recordId: string | null, signal?: AbortSignal, page?: number) =>
+    apiRequest<MergeList>('GET', withQuery(archivePaths.merges, { recordId, page }), { signal }),
   getMerge: (mergeId: string, signal?: AbortSignal) =>
     apiRequest<MergeView>('GET', archivePaths.merge(mergeId), { signal }),
 };
@@ -208,8 +209,8 @@ export function useArchiveList(query: Omit<ArchiveQuery, 'cursor'>) {
       archiveApi.listArchive({ ...query, cursor: pageParam }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor ?? null,
-    staleTime: 0,
-    placeholderData: keepPreviousData,
+    gcTime: 0,
+    refetchOnReconnect: false,
   });
 }
 
@@ -350,11 +351,22 @@ export function useTransferReservedHash() {
 // ---- History ----
 
 export function useHistory(recordId: string) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: archiveKeys.history(recordId),
-    queryFn: ({ signal }) => archiveApi.getHistory(recordId, signal),
-    staleTime: 0,
+    initialPageParam: 1,
+    queryFn: ({ signal, pageParam }) => archiveApi.getHistory(recordId, signal, pageParam),
     retry: false,
+    gcTime: 0,
+    refetchOnReconnect: false,
+    getNextPageParam: (last, pages) =>
+      Math.max(last.total, last.mergeTotal) > pages.length * BATCH_SIZE
+        ? pages.length + 1
+        : undefined,
+    select: ({ pages }) => ({
+      ...firstBatch(pages),
+      entries: pages.flatMap((p) => p.entries),
+      merges: pages.flatMap((p) => p.merges),
+    }),
   });
 }
 
@@ -422,10 +434,9 @@ export function useMergeRecords() {
 
 /** Recent merges, optionally those involving one record. */
 export function useMerges(recordId: string | null, enabled = true) {
-  return useQuery({
-    queryKey: archiveKeys.mergeList(recordId),
-    queryFn: ({ signal }) => archiveApi.listMerges(recordId, signal),
-    staleTime: 0,
-    enabled,
-  });
+  return usePagedList(
+    archiveKeys.mergeList(recordId),
+    (page, signal) => archiveApi.listMerges(recordId, signal, page),
+    { enabled },
+  );
 }

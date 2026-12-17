@@ -500,7 +500,7 @@ test("Layout: the video grid and table with covers at 1360 px and 390 px", async
     await reader.goto("/browse/videos");
     // The member's grid or table choice is kept on the server (M5-03); the first pass leaves a table chosen.
     const grid = reader.getByRole("button", { name: "Grid view" });
-    await expect(reader.getByText(/^1–\d+ of \d+$/)).toBeVisible();
+    await expect(reader.locator(".scroll-footer")).toBeVisible();
     if ((await grid.getAttribute("aria-pressed")) !== "true") await grid.click();
     // The grid shows the cover's thumbnail in a fixed box, loaded lazily.
     const card = reader.getByRole("article").filter({ hasText: PUBLISHED_TITLE });

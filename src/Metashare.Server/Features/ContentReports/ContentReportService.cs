@@ -45,7 +45,7 @@ public sealed record OwnContentReportView(
     DateTimeOffset? ResolvedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DecisionReason);
 
-public sealed record OwnContentReportList(IReadOnlyList<OwnContentReportView> Items);
+public sealed record OwnContentReportList(IReadOnlyList<OwnContentReportView> Items, int Total);
 
 /// <summary>The reported item, identified precisely by the server.</summary>
 internal sealed record ReportSubject(string Kind, string Key, string? RecordId, int? RecordRevision, string? Field, string? ImageUseId, Guid? MemberId)
@@ -174,13 +174,35 @@ public sealed class ContentReportService(
     }
 
     /// <summary>The member's own reports, newest first, with outcome and reason once decided.</summary>
-    public async Task<OwnContentReportList> ListOwnAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<OwnContentReportList> ListOwnAsync(Actor actor, CancellationToken cancellationToken, int page = 1, Guid? onlyId = null, string? subject = null, string? profile = null, string? q = null)
     {
         actor.Require(Permission.ReportContent);
-        var rows = await db.Set<ContentReportEntity>().AsNoTracking()
-            .Where(r => r.ReporterId == actor.MemberId)
-            .OrderByDescending(r => r.UpdatedAt).ThenBy(r => r.Id)
-            .Take(500)
+        var query = db.Set<ContentReportEntity>().AsNoTracking()
+            .Where(r => r.ReporterId == actor.MemberId && (onlyId == null || r.Id == onlyId));
+        if (!string.IsNullOrEmpty(subject))
+        {
+            query = query.Where(r => r.Status == "open" && r.SubjectKey == subject);
+        }
+        if (!string.IsNullOrEmpty(profile))
+        {
+            var normalized = AccountRules.NormalizeUsername(profile);
+            query = query.Where(r => r.Status == "open" && db.Set<MemberEntity>().Any(m => m.Id == r.MemberId && m.UsernameNormalized == normalized));
+        }
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            var name = NameNormalizer.Normalize(term);
+            var withheld = (await content.SnapshotAsync(cancellationToken)).WithheldIds;
+            query = query.Where(r => r.Explanation.ToLower().Contains(term)
+                || (r.Field != null && r.Field.ToLower().Contains(term))
+                || (r.Status == ContentReportStatuses.Open ? "waiting for a decision" : r.Status).Contains(term)
+                || db.Set<ContentDecisionEntity>().Any(d => d.Id == r.DecisionId && d.Reason.ToLower().Contains(term))
+                || db.Set<MemberEntity>().Any(m => m.Id == r.MemberId && m.Status != MemberStatus.Deleted && m.UsernameNormalized.Contains(term))
+                || db.Set<RecordEntity>().Any(v => v.Id == r.RecordId && v.State == RecordStates.Published && !withheld.Contains(v.Id) && v.SortKey.Contains(name)));
+        }
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query.OrderByDescending(r => r.UpdatedAt).ThenBy(r => r.Id)
+            .Batch(page)
             .ToListAsync(cancellationToken);
         var decisionIds = rows.Where(r => r.DecisionId != null).Select(r => r.DecisionId!.Value).Distinct().ToArray();
         var reasons = await db.Set<ContentDecisionEntity>().AsNoTracking()
@@ -196,7 +218,7 @@ public sealed class ContentReportService(
             r.Field, r.ImageUseId,
             r.MemberId is { } member ? names.GetValueOrDefault(member) : null,
             r.Explanation, r.Status, r.CreatedAt, r.UpdatedAt, r.ResolvedAt,
-            r.DecisionId is { } decision ? reasons.GetValueOrDefault(decision) : null))]);
+            r.DecisionId is { } decision ? reasons.GetValueOrDefault(decision) : null))], total);
     }
 
     /// <summary>The type and label of each published, not withheld record, read from the filtered document. One query.</summary>
@@ -229,7 +251,7 @@ public sealed class ContentReportService(
     }
 
     public async Task<OwnContentReportView> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken) =>
-        (await ListOwnAsync(actor, cancellationToken)).Items.SingleOrDefault(r => r.Id == id)
+        (await ListOwnAsync(actor, cancellationToken, onlyId: id)).Items.SingleOrDefault(r => r.Id == id)
         ?? throw MetashareException.NotFound("report_not_found", "This report does not exist.");
 
     private async Task<ReportSubject> ResolveAsync(Actor actor, ContentReportRequest request, CancellationToken cancellationToken)

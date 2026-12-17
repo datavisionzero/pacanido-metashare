@@ -51,7 +51,7 @@ public sealed record OwnReportView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VersionLabel = null,
     bool NoLongerPublished = false);
 
-public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items);
+public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items, int Total);
 
 /// <summary>
 /// Confirm Match and Report Incorrect Match for any signed-in member with the Confirm permission, shared by the web app
@@ -164,17 +164,28 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
     }
 
     /// <summary>The member's own reports, newest first, with outcome and reason once decided.</summary>
-    public async Task<OwnReportList> ListOwnReportsAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<OwnReportList> ListOwnReportsAsync(Actor actor, CancellationToken cancellationToken, int page = 1, Guid? onlyId = null, int limit = WebList.Size, string? q = null)
     {
         actor.Require(Permission.ConfirmMatches);
-        var rows = await db.Set<HashReportEntity>().AsNoTracking()
-            .Where(r => r.ReporterId == actor.MemberId)
-            .Join(db.Set<HashAssociationEntity>(), r => r.AssociationId, a => a.Id, (r, a) => new { r, a })
-            .OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
-            .Take(500)
+        var query = db.Set<HashReportEntity>().AsNoTracking()
+            .Where(r => r.ReporterId == actor.MemberId && (onlyId == null || r.Id == onlyId))
+            .Join(db.Set<HashAssociationEntity>(), r => r.AssociationId, a => a.Id, (r, a) => new { r, a });
+        var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            var name = NameNormalizer.Normalize(term);
+            query = query.Where(x => (x.r.Explanation != null && x.r.Explanation.ToLower().Contains(term))
+                || (x.r.DecisionReason != null && x.r.DecisionReason.ToLower().Contains(term))
+                || (x.r.Status == HashReportStatuses.Open ? "waiting for a decision" : x.r.Status).Contains(term)
+                || db.Set<RecordEntity>().Any(v => v.Id == x.a.VideoId && v.State == RecordStates.Published && !withheld.Contains(v.Id)
+                    && (v.SortKey.Contains(name) || db.Set<VideoVersionEntity>().Any(l => l.VideoId == v.Id && l.Id == x.a.VersionId && l.Label != null && l.Label.ToLower().Contains(term)))));
+        }
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query.OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
+            .Skip(WebList.Offset(page)).Take(limit)
             .ToListAsync(cancellationToken);
         // A video withheld after a content report reads like one that left publication: no title, no label.
-        var withheld = (await restrictions.CurrentAsync(cancellationToken)).WithheldIds;
         var videoIds = rows.Select(x => x.a.VideoId).Distinct(StringComparer.Ordinal).Where(id => !withheld.Contains(id)).ToArray();
         var videos = await db.Set<RecordEntity>().AsNoTracking()
             .Where(r => videoIds.Contains(r.Id) && r.State == RecordStates.Published)
@@ -190,11 +201,11 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
                 published ? title : null,
                 published ? labels.GetValueOrDefault((x.a.VideoId, x.a.VersionId)) : null,
                 !published);
-        })]);
+        })], total);
     }
 
     public async Task<OwnReportView> GetOwnReportAsync(Actor actor, Guid id, CancellationToken cancellationToken) =>
-        (await ListOwnReportsAsync(actor, cancellationToken)).Items.SingleOrDefault(r => r.Id == id)
+        (await ListOwnReportsAsync(actor, cancellationToken, onlyId: id)).Items.SingleOrDefault(r => r.Id == id)
         ?? throw MetashareException.NotFound("report_not_found", "This report does not exist.");
 
     private async Task<HashAssociationEntity> LockLiveAsync(string videoId, string versionId, CancellationToken cancellationToken)

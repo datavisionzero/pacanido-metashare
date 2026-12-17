@@ -47,6 +47,8 @@ public sealed record HistoryView(
     int CurrentRevision,
     IReadOnlyList<HistoryEntry> Entries,
     IReadOnlyList<HistoryMerge> Merges,
+    int Total,
+    int MergeTotal,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MergedInto = null);
 
 /// <summary>A retained revision with its complete document.</summary>
@@ -67,18 +69,16 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock, Me
     public const string RevisionNotFound = "revision_not_found";
     public const string RevisionExpired = "revision_expired";
 
-    public async Task<HistoryView> ListAsync(Actor actor, string recordId, CancellationToken cancellationToken)
+    public async Task<HistoryView> ListAsync(Actor actor, string recordId, CancellationToken cancellationToken, int page = 1)
     {
         actor.Require(Permission.BrowseCatalog);
         var record = await LoadAsync(actor, recordId, cancellationToken);
         var now = clock.GetUtcNow();
-        var revisions = await db.Set<RecordRevisionEntity>().AsNoTracking()
-            .Where(r => r.RecordId == record.Id)
-            .OrderByDescending(r => r.Revision)
+        var history = db.Set<RecordRevisionEntity>().AsNoTracking().Where(r => r.RecordId == record.Id);
+        var revisions = await history.OrderByDescending(r => r.Revision).Batch(page)
             .ToListAsync(cancellationToken);
-        var merges = await db.Set<RecordMergeEntity>().AsNoTracking()
-            .Where(m => m.SurvivorId == record.Id)
-            .OrderByDescending(m => m.MergedAt)
+        var incoming = db.Set<RecordMergeEntity>().AsNoTracking().Where(m => m.SurvivorId == record.Id);
+        var merges = await incoming.OrderByDescending(m => m.MergedAt).ThenByDescending(m => m.Id).Batch(page)
             .ToListAsync(cancellationToken);
         var names = await members.LoadAsync(revisions.SelectMany(r => new[] { r.AuthorId, r.ReviewerId }).Concat(merges.Select(m => m.MergedBy)), cancellationToken);
         var moderator = actor.Can(Permission.ModerateCatalog);
@@ -92,6 +92,8 @@ public sealed class HistoryService(MetashareDbContext db, TimeProvider clock, Me
             record.Revision,
             [.. revisions.Select(r => EntryOf(r, record.Revision, now, names, moderator))],
             [.. merges.Select(m => new HistoryMerge(m.Id, m.RetiredId, m.MergedAt, Ref(m.MergedBy, names), moderator ? m.Reason : null))],
+            await history.CountAsync(cancellationToken),
+            await incoming.CountAsync(cancellationToken),
             mergedInto);
     }
 

@@ -24,7 +24,8 @@ import {
   EmptyState,
   LoadingState,
   Notice,
-  Pagination,
+  ScrollFooter,
+  ListCount,
   Select,
   ServiceFailureState,
   Table,
@@ -37,8 +38,6 @@ import { formatCount, formatDateTime } from '../../lib/format';
 import { COLLECTIONS, reviewPath, typeLabel } from '../../lib/records';
 import {
   DEFAULT_FILTERS,
-  DEFAULT_PAGE_SIZE,
-  QUEUE_PAGE_SIZES,
   filtersFromPreferences,
   preferencesFromFilters,
   queueQuery,
@@ -162,9 +161,7 @@ function QueueView({
   const [filters, setFilters] = useState<QueueFilters>(initial.filters);
 
   const [returnedToMe, setReturnedToMe] = useState(initial.returnedToMe);
-  const [page, setPage] = useState(initial.page ?? 1);
-  const [pageSize, setPageSize] = useState(initial.pageSize ?? DEFAULT_PAGE_SIZE);
-  const view: QueueViewState = { filters, returnedToMe, page, pageSize };
+  const view: QueueViewState = { filters, returnedToMe };
   const queue = useReviewQueue(queueQuery(view));
   const search = viewToSearch(view);
 
@@ -176,7 +173,6 @@ function QueueView({
   // A changed filter starts again on the first page.
   const update = (change: Partial<QueueFilters>) => {
     setFilters((current) => ({ ...current, ...change }));
-    setPage(1);
   };
   const isDefault = JSON.stringify(filters) === JSON.stringify(DEFAULT_FILTERS) && !returnedToMe;
   const matchesSaved =
@@ -187,7 +183,6 @@ function QueueView({
   const apply = ({ returnedToMe: mine, ...next }: QueueSelection) => {
     setFilters({ ...next, contributor: next.contributor.trim() });
     setReturnedToMe(mine);
-    setPage(1);
   };
   const save = () =>
     savePreferences.mutate(preferencesFromFilters(filters), {
@@ -285,6 +280,7 @@ function QueueView({
         }
         actions={
           <>
+            {queue.data && <ListCount total={total} singular="submission" />}
             <ListSelect
               sort
               label="Sort"
@@ -383,7 +379,6 @@ function QueueView({
           </>
         )}
       </FilterBar>
-      {queue.data && <p className="queue-count">{formatCount(total, 'submission')}</p>}
 
       {queue.data?.warnings?.map((warning) => (
         <Notice key={warning.code} tone="warning" title={formatCount(warning.count, 'submission')}>
@@ -393,7 +388,7 @@ function QueueView({
 
       {queue.isPending ? (
         <LoadingState label="Loading the queue" rows={4} />
-      ) : queue.isError ? (
+      ) : queue.isError && !queue.data ? (
         isApiError(queue.error) && queue.error.code === 'validation_failed' ? (
           <Notice tone="warning">{queue.error.fields[0]?.message ?? queue.error.message}</Notice>
         ) : (
@@ -404,7 +399,7 @@ function QueueView({
             retrying={queue.isFetching}
           />
         )
-      ) : items.length === 0 && page === 1 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={<ListChecks />}
           title={isDefault ? 'No submissions waiting' : 'Nothing matches these filters'}
@@ -416,26 +411,15 @@ function QueueView({
           </p>
         </EmptyState>
       ) : (
-        <>
+        <div className="list-results">
           <Table
             caption="Submissions waiting for review"
             columns={columns}
             rows={items}
             rowKey={(item) => item.id}
           />
-          <Pagination
-            label="Submissions"
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            pageSizes={QUEUE_PAGE_SIZES}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
-        </>
+          <ScrollFooter list={queue} count={items.length} />
+        </div>
       )}
     </div>
   );

@@ -22,8 +22,8 @@ public sealed class MergeModule : IFeatureModule
             var result = await service.MergeAsync(current.Require(), request, ct);
             return Results.Json(result, statusCode: StatusCodes.Status201Created);
         });
-        merges.MapGet("", (string? recordId, RequestActor current, MergeService service, CancellationToken ct) =>
-            service.ListAsync(current.Require(), recordId, ct));
+        merges.MapGet("", (string? recordId, int? page, RequestActor current, MergeService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), recordId, ct, page ?? 1));
         merges.MapGet("/{id:guid}", (Guid id, RequestActor current, MergeService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
     }

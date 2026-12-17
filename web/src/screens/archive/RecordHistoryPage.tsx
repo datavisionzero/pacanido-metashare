@@ -24,6 +24,7 @@ import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
   Badge,
   Button,
+  ScrollFooter,
   ButtonLink,
   Comparison,
   Dialog,
@@ -65,7 +66,7 @@ export function RecordHistoryPage({ collection }: { collection: string }) {
   const history = useHistory(id);
   const info = collectionInfo(collection);
   if (history.isPending) return <LoadingState label="Loading the history" />;
-  if (history.isError) {
+  if (history.isError && !history.data) {
     if (isApiError(history.error) && history.error.status === 404) {
       return (
         <EmptyState
@@ -91,10 +92,10 @@ export function RecordHistoryPage({ collection }: { collection: string }) {
       />
     );
   }
-  return <History data={history.data} />;
+  return <History data={history.data} list={history} />;
 }
 
-function History({ data }: { data: HistoryView }) {
+function History({ data, list }: { data: HistoryView; list: ReturnType<typeof useHistory> }) {
   const member = useSignedInMember();
   const reviewer = hasRole(member.role, 'moderator');
   const published = data.state === 'published';
@@ -145,7 +146,7 @@ function History({ data }: { data: HistoryView }) {
       )}
 
       <section className="stack" aria-labelledby="revisions-heading">
-        <h2 id="revisions-heading">Revisions ({data.entries.length})</h2>
+        <h2 id="revisions-heading">Revisions ({data.total})</h2>
         <ol className="history-list">
           {data.entries.map((entry) => (
             <RevisionRow
@@ -236,7 +237,7 @@ function History({ data }: { data: HistoryView }) {
 
       {data.merges.length > 0 && (
         <section className="stack" aria-labelledby="merges-heading">
-          <h2 id="merges-heading">Merged duplicates</h2>
+          <h2 id="merges-heading">Merged duplicates ({data.mergeTotal})</h2>
           <ul className="merge-list">
             {data.merges.map((merge) => (
               <li key={merge.id} className="merge-entry">
@@ -252,6 +253,13 @@ function History({ data }: { data: HistoryView }) {
           </ul>
         </section>
       )}
+
+      <ScrollFooter
+        list={list}
+        count={data.entries.length + data.merges.length}
+        singular="entry"
+        plural="entries"
+      />
 
       {restoring !== null && (
         <RestoreDialog

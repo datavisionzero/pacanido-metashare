@@ -63,7 +63,7 @@ describe('membershipApi', () => {
 
   it('puts only set audit filters into the query string', async () => {
     const calls = mockFetch({
-      'GET /api/web/admin/audit': json(200, { items: [], retentionDays: 365 }),
+      'GET /api/web/admin/audit': json(200, { items: [], total: 0, retentionDays: 365 }),
     });
 
     await membershipApi.listAudit({ action: 'setting.', outcome: 'success', cursor: 'c1' });

@@ -56,7 +56,7 @@ test("A queue draft applies once, clears separately from the sort and saves only
   await panel.getByLabel("Submitted from").fill("2026-01-01");
   await panel.getByLabel("Submitted until").fill("2026-01-31");
   await panel.getByRole("group", { name: "Manual review" }).getByRole("button", { name: "Yes" }).click();
-  await expect(page).toHaveURL(/sort=submitted_desc&page=2$/);
+  await expect(page).toHaveURL(/sort=submitted_desc$/);
   await panel.getByRole("button", { name: "Apply filters" }).click();
   await expect(page).toHaveURL(/mine=1/);
   expect(new URL(page.url()).searchParams.has("page")).toBe(false);

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { membershipApi } from './membership';
 import { queryKeys } from './queryKeys';
 import type {
@@ -199,10 +199,15 @@ export function useSendTestEmail() {
 
 // ---- Audit log ----
 
-export function useAuditLog(filter: AuditFilter) {
-  return useQuery({
+export function useAuditLog(filter: Omit<AuditFilter, 'cursor'>) {
+  return useInfiniteQuery({
     queryKey: queryKeys.audit(filter),
-    queryFn: ({ signal }) => membershipApi.listAudit(filter, signal),
-    placeholderData: keepPreviousData,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      membershipApi.listAudit({ ...filter, cursor: pageParam }, signal),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    // Returning to a filter starts a fresh log. Never replay the whole cursor chain.
+    gcTime: 0,
+    refetchOnReconnect: false,
   });
 }

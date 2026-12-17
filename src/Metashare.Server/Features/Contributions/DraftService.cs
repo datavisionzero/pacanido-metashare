@@ -46,7 +46,7 @@ public sealed record DraftSummary(
     IReadOnlyList<ProposalRecordSummary> Records,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAt = null);
 
-public sealed record DraftList(IReadOnlyList<DraftSummary> Items);
+public sealed record DraftList(IReadOnlyList<DraftSummary> Items, int Total);
 
 /// <summary>The result of merging local editor content with the latest saved draft. Save it with <c>version</c> once it has no conflicts.</summary>
 public sealed record DraftMergeView(int Version, IReadOnlyList<JsonObject> Items, IReadOnlyList<MergeConflict> Conflicts);
@@ -76,15 +76,17 @@ public sealed class DraftService(
     /// </summary>
     private static readonly Permission[] Permissions = [Permission.ManageOwnSubmissions];
 
-    public async Task<DraftList> ListAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<DraftList> ListAsync(Actor actor, CancellationToken cancellationToken, int? page = null, string? recordId = null)
     {
         RequireAuthor(actor);
         var now = clock.GetUtcNow();
-        var drafts = await db.Set<DraftEntity>().AsNoTracking()
+        var query = db.Set<DraftEntity>().AsNoTracking()
             .Where(d => d.AuthorId == actor.MemberId && d.ExpiresAt > now)
-            .OrderByDescending(d => d.UpdatedAt)
-            .ToListAsync(cancellationToken);
-        return new DraftList([.. drafts.Select(d => new DraftSummary(d.Id, d.Version, d.UpdatedAt, d.ExpiresAt, Summarize(Proposals.FromJson(d.Proposal)), d.CreatedAt))]);
+            .Where(d => recordId == null || db.Set<DraftRecordEntity>().Any(r => r.DraftId == d.Id && r.RecordId == recordId));
+        var ordered = query.OrderByDescending(d => d.UpdatedAt).ThenByDescending(d => d.Id);
+        var drafts = await (page is { } number ? ordered.Batch(number) : ordered).ToListAsync(cancellationToken);
+        var total = page is null ? drafts.Count : await query.CountAsync(cancellationToken);
+        return new DraftList([.. drafts.Select(d => new DraftSummary(d.Id, d.Version, d.UpdatedAt, d.ExpiresAt, Summarize(Proposals.FromJson(d.Proposal)), d.CreatedAt))], total);
     }
 
     /// <summary>The draft with a comparison against the latest published records. Resuming leaves the expiry unchanged.</summary>

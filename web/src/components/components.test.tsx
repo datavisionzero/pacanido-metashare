@@ -10,7 +10,8 @@ import { ConfirmDialog } from './Dialog';
 import { Menu } from './Menu';
 import { MemberName } from './MemberName';
 import { creditedName } from './creditedName';
-import { Pagination } from './Pagination';
+import { ScrollFooter } from './ScrollFooter';
+import { ListCount, ListResults } from './Pagination';
 import { StatusLabel } from './StatusLabel';
 import { MemoryRouter } from 'react-router';
 
@@ -57,43 +58,59 @@ describe('ConfirmDialog', () => {
   });
 });
 
-describe('Pagination', () => {
-  it('shows the range and total and offers 25, 50, and 100 per page', async () => {
-    const onPageChange = vi.fn();
-    const onPageSizeChange = vi.fn();
-    render(
-      <Pagination
-        total={230}
-        page={2}
-        pageSize={50}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-      />,
-    );
-    expect(screen.getByText('51–100 of 230')).toBeInTheDocument();
-    const select = screen.getByLabelText('Per page');
-    expect(Array.from((select as HTMLSelectElement).options).map((option) => option.value)).toEqual(
-      ['25', '50', '100'],
-    );
-    await userEvent.selectOptions(select, '100');
-    expect(onPageSizeChange).toHaveBeenCalledWith(100);
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(onPageChange).toHaveBeenCalledWith(3);
+describe('ListCount', () => {
+  it('names the filtered total, including zero and irregular plurals', () => {
+    const { rerender } = render(<ListCount total={0} singular="entry" plural="entries" />);
+    expect(screen.getByText('0 entries')).toBeVisible();
+    rerender(<ListCount total={1} singular="entry" plural="entries" />);
+    expect(screen.getByText('1 entry')).toBeVisible();
+    rerender(<ListCount total={1280} singular="document" />);
+    expect(screen.getByText('1,280 documents')).toBeVisible();
   });
+});
 
-  it('disables previous on the first page', () => {
+describe('ListResults', () => {
+  it('omits empty footers and only counts complete short lists', () => {
+    const { rerender } = render(<ListResults count={0}>No results</ListResults>);
+    expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+    rerender(<ListResults count={1}>Document</ListResults>);
+    expect(screen.getByText('1 result')).toBeVisible();
+    expect(screen.queryByLabelText('Per page')).not.toBeInTheDocument();
+  });
+});
+
+describe('ScrollFooter', () => {
+  const list = {
+    hasNextPage: true,
+    isFetchingNextPage: false,
+    isFetchNextPageError: false,
+    fetchNextPage: vi.fn(async () => {}),
+  };
+  it('waits for movement even when the first batch already fits the viewport', async () => {
+    render(<ScrollFooter list={list} count={20} />);
+    expect(list.fetchNextPage).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(list.fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+  it('keeps retry available after an interrupted request', async () => {
+    const retry = vi.fn(async () => {});
     render(
-      <Pagination
-        total={10}
-        page={1}
-        pageSize={25}
-        onPageChange={vi.fn()}
-        onPageSizeChange={vi.fn()}
+      <ScrollFooter
+        list={{ ...list, isFetchNextPageError: true, fetchNextPage: retry }}
+        count={40}
       />,
     );
-    expect(screen.getByText('1–10 of 10')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+  it('disables the continuation during a request', () => {
+    render(<ScrollFooter list={{ ...list, isFetchingNextPage: true }} count={20} />);
+    expect(screen.getByRole('button')).toBeDisabled();
+  });
+  it('indicates the end without offering further requests', () => {
+    render(<ScrollFooter list={{ ...list, hasNextPage: false }} count={47} />);
+    expect(screen.getByText('All 47 results loaded')).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
 

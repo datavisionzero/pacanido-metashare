@@ -1,14 +1,14 @@
 import { PageTitle } from '../../../app/shell/PageTitle';
-import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ScrollText } from 'lucide-react';
-import { useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
+import { BATCH_SIZE, useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
 import {
   Badge,
   FilterBar,
   type FilterChip,
-  Button,
+  ListCount,
+  ScrollFooter,
   EmptyState,
   LoadingState,
   Select,
@@ -31,8 +31,6 @@ import {
 } from './auditFormat';
 import './AuditLogPage.css';
 
-const PAGE_SIZE = 50;
-
 const noLink = () => null;
 
 const FILTER_KEYS = ['category', 'outcome', 'action', 'actor', 'account', 'from', 'to'] as const;
@@ -50,7 +48,7 @@ function startOfDay(value: string, addDays = 0): string | undefined {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + addDays).toISOString();
 }
 
-function toQuery(filters: Filters, cursor: string | undefined): AuditFilter {
+function toQuery(filters: Filters): AuditFilter {
   return {
     category: filters.category || undefined,
     outcome: filters.outcome || undefined,
@@ -59,8 +57,7 @@ function toQuery(filters: Filters, cursor: string | undefined): AuditFilter {
     account: filters.account.trim() || undefined,
     from: startOfDay(filters.from),
     to: startOfDay(filters.to, 1),
-    cursor,
-    limit: PAGE_SIZE,
+    limit: BATCH_SIZE,
   };
 }
 
@@ -70,15 +67,14 @@ export function AuditLogPage() {
   const [params, setParams] = useSearchParams();
   const filters = readFilters(params);
 
-  // Cursors of the pages before the current one, for going back. The first page has no cursor.
-  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
-  const cursor = cursors[cursors.length - 1];
-  const audit = useAuditLog(toQuery(filters, cursor));
+  const audit = useAuditLog(toQuery(filters));
+  const first = audit.data?.pages[0];
+  const entries = audit.data?.pages.flatMap((page) => page.items) ?? [];
 
   const apply = (form: Filters) => {
     const next = new URLSearchParams();
     for (const key of FILTER_KEYS) if (form[key].trim()) next.set(key, form[key].trim());
-    setCursors([undefined]);
+    window.scrollTo(0, 0);
     setParams(next, { replace: true });
   };
 
@@ -151,7 +147,11 @@ export function AuditLogPage() {
         ),
     },
     { key: 'subject', header: 'Affected', render: (entry) => subjectText(entry) },
-    { key: 'source', header: 'Source', render: (entry) => sourceLabel(entry.source) },
+    {
+      key: 'source',
+      header: 'Source',
+      render: (entry) => <span className="audit-source">{sourceLabel(entry.source)}</span>,
+    },
     { key: 'changes', header: 'Changes', render: (entry) => <EntryChanges entry={entry} /> },
     {
       key: 'address',
@@ -166,10 +166,7 @@ export function AuditLogPage() {
         help={
           <>
             Security events and administrative changes. Entries cannot be edited or deleted
-            {audit.data
-              ? ` and are kept for ${audit.data.retentionDays.toLocaleString('en')} days`
-              : ''}
-            .
+            {first ? ` and are kept for ${first.retentionDays.toLocaleString('en')} days` : ''}.
           </>
         }
       >
@@ -180,6 +177,7 @@ export function AuditLogPage() {
         value={filters}
         empty={readFilters(new URLSearchParams())}
         chips={chips}
+        actions={first && <ListCount total={first.total} singular="entry" plural="entries" />}
         onApply={apply}
       >
         {(form, setForm) => (
@@ -256,13 +254,13 @@ export function AuditLogPage() {
       </FilterBar>
       {audit.isPending ? (
         <LoadingState label="Loading the audit log" rows={8} />
-      ) : audit.isError ? (
+      ) : !first ? (
         <ServiceFailureState
           error={audit.error}
           onRetry={() => void audit.refetch()}
           retrying={audit.isFetching}
         />
-      ) : audit.data.items.length === 0 ? (
+      ) : entries.length === 0 ? (
         <EmptyState
           icon={<ScrollText />}
           title={filtered ? 'No entries match these filters' : 'No entries yet'}
@@ -275,39 +273,21 @@ export function AuditLogPage() {
           </p>
         </EmptyState>
       ) : (
-        <>
+        <div className="list-results">
           <Table
             caption="Audit log entries"
             columns={columns}
-            rows={audit.data.items}
+            rows={entries}
             rowKey={(entry) => String(entry.id)}
           />
-          <nav className="audit-paging" aria-label="Audit log pages">
-            <span className="text-meta">
-              Page {cursors.length}
-              {audit.isFetching ? ' · Loading…' : ''}
-            </span>
-            <div className="row">
-              <Button
-                size="small"
-                disabled={cursors.length <= 1}
-                onClick={() => setCursors((current) => current.slice(0, -1))}
-              >
-                Newer entries
-              </Button>
-              <Button
-                size="small"
-                disabled={!audit.data.nextCursor}
-                onClick={() => {
-                  const next = audit.data.nextCursor ?? undefined;
-                  if (next) setCursors((current) => [...current, next]);
-                }}
-              >
-                Older entries
-              </Button>
-            </div>
-          </nav>
-        </>
+          <ScrollFooter
+            list={audit}
+            count={entries.length}
+            singular="entry"
+            plural="entries"
+            label="Load older entries"
+          />
+        </div>
       )}
     </div>
   );

@@ -98,7 +98,7 @@ public sealed record SubmissionDetail(
 
 public sealed record RevisionSummary(int Revision, DateTimeOffset CreatedAt);
 
-public sealed record SubmissionList(IReadOnlyList<SubmissionItem> Items);
+public sealed record SubmissionList(IReadOnlyList<SubmissionItem> Items, int Total, int Changes, int Pending);
 
 public sealed record LimitUsage(string Limit, long Maximum, long Usage);
 
@@ -391,7 +391,7 @@ public sealed class ContributionService(
     /// </summary>
     public async Task<SubmissionList> ListOwnAsync(
         Actor actor, string? status, CancellationToken cancellationToken, (DateTimeOffset SubmittedAt, Guid Id)? after = null, int limit = 500,
-        IReadOnlyCollection<Guid>? ids = null)
+        IReadOnlyCollection<Guid>? ids = null, int? webPage = null, string? section = null)
     {
         DraftService.RequireAuthor(actor);
         if (!string.IsNullOrEmpty(status) && !SubmissionStatuses.IsKnown(status))
@@ -413,7 +413,31 @@ public sealed class ContributionService(
         {
             query = query.Where(s => s.SubmittedAt < position.SubmittedAt || (s.SubmittedAt == position.SubmittedAt && s.Id.CompareTo(position.Id) < 0));
         }
-        var submissions = await query.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).Take(Math.Clamp(limit, 1, 500)).ToListAsync(cancellationToken);
+        var changes = 0;
+        var pending = 0;
+        var total = 0;
+        if (webPage is { } page)
+        {
+            var open = query.Where(s => s.Status == SubmissionStatuses.Pending);
+            var corrections = open.Where(s => s.Phase == SubmissionPhases.AwaitingCorrections);
+            changes = await corrections.CountAsync(cancellationToken);
+            pending = await open.CountAsync(cancellationToken) - changes;
+            query = section switch
+            {
+                "changes" => corrections,
+                "pending" => open.Where(s => s.Phase != SubmissionPhases.AwaitingCorrections),
+                "history" => query.Where(s => s.Status != SubmissionStatuses.Pending),
+                _ => query,
+            };
+            total = await query.CountAsync(cancellationToken);
+            var ordered = section == "history" ? query.OrderByDescending(s => s.DecidedAt ?? s.SubmittedAt) : query.OrderByDescending(s => s.SubmittedAt);
+            query = ordered.ThenByDescending(s => s.Id).Batch(page);
+        }
+        else
+        {
+            query = query.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id).Take(Math.Clamp(limit, 1, 500));
+        }
+        var submissions = await query.ToListAsync(cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, submissions, cancellationToken);
         var redactor = await redaction.ForAsync([], [], cancellationToken);
         return new SubmissionList([.. submissions.Select(s => views.Item(s) with
@@ -422,7 +446,7 @@ public sealed class ContributionService(
         }).Select(i => i with
         {
             Records = [.. i.Records.Select(r => r with { Title = redactor.Title(r.RecordId ?? r.Ref, r.Title) })],
-        })]);
+        })], webPage is null ? submissions.Count : total, changes, pending);
     }
 
     public async Task<SubmissionDetail> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken)

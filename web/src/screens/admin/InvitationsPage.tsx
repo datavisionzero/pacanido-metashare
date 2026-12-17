@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Mail, Plus } from 'lucide-react';
@@ -144,13 +145,14 @@ export function InvitationsPage() {
   ];
 
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <PageTitle help="Each link works once and assigns the role you choose.">
         Invitations
       </PageTitle>
 
       <div className="list-toolbar">
         <div className="list-actions">
+          {invitations.data && <ListCount total={invitations.data.total} singular="invitation" />}
           <Button
             variant="primary"
             icon={<Plus />}
@@ -164,7 +166,7 @@ export function InvitationsPage() {
       {creating && <InvitationPanel onClose={() => setCreating(false)} />}
       {invitations.isPending ? (
         <LoadingState label="Loading invitations" rows={3} />
-      ) : invitations.isError ? (
+      ) : invitations.isError && !invitations.data ? (
         <ServiceFailureState
           compact
           error={invitations.error}
@@ -176,12 +178,15 @@ export function InvitationsPage() {
           <p>Invitations you create appear here with their status.</p>
         </EmptyState>
       ) : (
-        <Table
-          caption="Invitations"
-          columns={columns}
-          rows={invitations.data.items}
-          rowKey={(item) => item.id}
-        />
+        <div className="list-results">
+          <Table
+            caption="Invitations"
+            columns={columns}
+            rows={invitations.data.items}
+            rowKey={(item) => item.id}
+          />
+          <ScrollFooter list={invitations} count={invitations.data.items.length} />
+        </div>
       )}
 
       <ConfirmDialog

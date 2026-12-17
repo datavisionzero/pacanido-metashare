@@ -31,7 +31,7 @@ public sealed record ReportedSubjectSummary(
     DateTimeOffset LastReportedAt);
 
 /// <summary>One page of reported subjects, oldest first report first. <c>total</c> counts every subject with open reports.</summary>
-public sealed record ReportedSubjectList(IReadOnlyList<ReportedSubjectSummary> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize);
+public sealed record ReportedSubjectList(IReadOnlyList<ReportedSubjectSummary> Items, int Total = 0, int Page = 1, int PageSize = QueuePaging.DefaultPageSize, string? NextCursor = null, bool HasMore = false);
 
 /// <summary>One report as reviewers see it. A deleted reporter shows as <c>Deleted User</c>.</summary>
 public sealed record ReviewReportView(Guid Id, MemberRef Reporter, string Explanation, int? RecordRevision, string Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
@@ -64,7 +64,7 @@ public sealed record ContentDecisionView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MemberRef? ReversedBy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReversalReason);
 
-public sealed record ContentDecisionList(IReadOnlyList<ContentDecisionView> Items);
+public sealed record ContentDecisionList(IReadOnlyList<ContentDecisionView> Items, int Total);
 
 /// <summary>A retained revision's value of a reported field, so reviewers see exactly what was reported.</summary>
 public sealed record ReportedValue(int Revision, JsonNode? Value);
@@ -146,7 +146,7 @@ public sealed class ContentReviewService(
 
     private const int LockNamespace = 2101;
 
-    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null)
+    public async Task<ReportedSubjectList> ListAsync(Actor actor, bool profiles, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? q = null, string? cursor = null)
     {
         RequireArea(actor, profiles);
         var (pageNumber, size) = QueuePaging.Validate(page, pageSize, "reported items");
@@ -184,8 +184,20 @@ public sealed class ContentReviewService(
                 Last = g.Max(r => r.UpdatedAt),
             });
         var total = await subjects.CountAsync(cancellationToken);
+        if (cursor is not null)
+        {
+            var (at, key) = WebList.Parse(cursor);
+            subjects = subjects.Where(g => g.First > at || (g.First == at && g.SubjectKey.CompareTo(key) > 0));
+        }
         var groups = await subjects.OrderBy(g => g.First).ThenBy(g => g.SubjectKey)
-            .Skip((pageNumber - 1) * size).Take(size).ToListAsync(cancellationToken);
+            .Skip(cursor is null ? WebList.Offset(pageNumber, size) : 0).Take(size + 1).ToListAsync(cancellationToken);
+        string? next = null;
+        if (groups.Count > size)
+        {
+            groups.RemoveAt(size);
+            var last = groups[^1];
+            next = WebList.Cursor(last.First, last.SubjectKey);
+        }
         var recordIds = groups.Where(g => g.RecordId != null).Select(g => g.RecordId!).Distinct().ToArray();
         var records = await db.Set<RecordEntity>().AsNoTracking().Where(r => recordIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, StringComparer.Ordinal, cancellationToken);
@@ -197,7 +209,7 @@ public sealed class ContentReviewService(
             var member = MemberOfGroup(g.SubjectKind, g.SubjectKey);
             return new ReportedSubjectSummary(g.SubjectKey, g.SubjectKind, g.RecordId, record?.Type, record is null ? null : LabelOf(record),
                 g.Field, g.ImageId, member is { } m ? names.GetValueOrDefault(m, SubmissionViews.DeletedUser) : null, g.Count, g.First, g.Last);
-        })], total, pageNumber, size);
+        })], total, pageNumber, size, next, next is not null);
     }
 
     /// <summary>
@@ -385,7 +397,7 @@ public sealed class ContentReviewService(
 
     /// <summary>Decisions of one area, newest first, optionally of one record or member, optionally only active restrictions.</summary>
     public async Task<ContentDecisionList> ListDecisionsAsync(
-        Actor actor, bool profiles, string? recordId, string? username, bool activeOnly, CancellationToken cancellationToken)
+        Actor actor, bool profiles, string? recordId, string? username, bool activeOnly, CancellationToken cancellationToken, int page = 1, string? q = null)
     {
         RequireArea(actor, profiles);
         var query = db.Set<ContentDecisionEntity>().AsQueryable();
@@ -406,7 +418,15 @@ public sealed class ContentReviewService(
         {
             query = query.Where(d => d.Outcome == ContentDecisionOutcomes.Hidden && d.ReversedAt == null);
         }
-        return new ContentDecisionList(await DecisionsAsync(query.OrderByDescending(d => d.DecidedAt).ThenBy(d => d.Id).Take(200), cancellationToken));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(d => d.Reason.ToLower().Contains(term)
+                || (d.RecordId != null && d.RecordId.ToLower().Contains(term))
+                || db.Set<MemberEntity>().Any(m => m.Id == d.MemberId && m.Status != MemberStatus.Deleted && m.UsernameNormalized.Contains(term)));
+        }
+        var total = await query.CountAsync(cancellationToken);
+        return new ContentDecisionList(await DecisionsAsync(query.OrderByDescending(d => d.DecidedAt).ThenBy(d => d.Id).Batch(page), cancellationToken), total);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -73,13 +74,14 @@ export function MessagesPage() {
   const conversations = useConversations(false);
   const items = conversations.data?.items ?? [];
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <PageTitle help="Private messages between you and the Administrators. Nobody else can read them.">
         Messages
       </PageTitle>
+      {conversations.data && <ListCount total={conversations.data.total} singular="conversation" />}
       {conversations.isPending ? (
         <LoadingState label="Loading your messages" rows={2} />
-      ) : conversations.isError ? (
+      ) : conversations.isError && !conversations.data ? (
         <ServiceFailureState
           error={conversations.error}
           onRetry={() => void conversations.refetch()}
@@ -90,7 +92,10 @@ export function MessagesPage() {
           <p>When an Administrator writes to you, the conversation appears here.</p>
         </EmptyState>
       ) : (
-        <ConversationList admin={false} items={items} />
+        <div className="list-results">
+          <ConversationList admin={false} items={items} />
+          <ScrollFooter list={conversations} count={conversations.data.items.length} />
+        </div>
       )}
     </div>
   );
@@ -107,7 +112,7 @@ export function AdminMessagesPage() {
   const items = conversations.data?.items ?? [];
 
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <PageTitle help="Private conversations with single members. Every Administrator can read and answer them; Moderators and other members cannot.">
         Member messages
       </PageTitle>
@@ -120,6 +125,9 @@ export function AdminMessagesPage() {
           onChange={(event) => setFilter(event.target.value)}
         />
         <div className="list-actions">
+          {conversations.data && (
+            <ListCount total={conversations.data.total} singular="conversation" />
+          )}
           <Button
             variant="primary"
             icon={<Plus />}
@@ -141,7 +149,7 @@ export function AdminMessagesPage() {
       )}
       {conversations.isPending ? (
         <LoadingState label="Loading conversations" rows={2} />
-      ) : conversations.isError ? (
+      ) : conversations.isError && !conversations.data ? (
         <ServiceFailureState
           error={conversations.error}
           onRetry={() => void conversations.refetch()}
@@ -152,7 +160,10 @@ export function AdminMessagesPage() {
           <p>Start one from here or from a member’s page.</p>
         </EmptyState>
       ) : (
-        <ConversationList admin items={items} />
+        <div className="list-results">
+          <ConversationList admin items={items} />
+          <ScrollFooter list={conversations} count={conversations.data.items.length} />
+        </div>
       )}
     </div>
   );

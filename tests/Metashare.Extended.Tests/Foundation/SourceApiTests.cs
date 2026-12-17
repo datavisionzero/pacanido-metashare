@@ -136,7 +136,7 @@ public sealed class SourceApiTests(PostgresFixture postgres)
         Assert.Equal("Signal", web.Items[0]["title"]!.GetValue<string>());
         var byName = await world.Reader.GetAsync<CatalogPageDto>("/api/web/catalog/videos?pageSize=25&sort=name");
         Assert.Equal(["Café Noir", "Old signal", "Signal", "Signal study"], byName.Items.Select(i => i["title"]!.GetValue<string>()));
-        Assert.Equal("invalid_page_size", (await world.Reader.FailAsync(HttpMethod.Get, "/api/web/catalog/videos?pageSize=20", null, HttpStatusCode.BadRequest)).Code);
+        Assert.Equal("invalid_page_size", (await world.Reader.FailAsync(HttpMethod.Get, "/api/web/catalog/videos?pageSize=21", null, HttpStatusCode.BadRequest)).Code);
         Assert.Equal("invalid_sort", (await world.Reader.FailAsync(HttpMethod.Get, "/api/web/catalog/people?sort=releaseDate", null, HttpStatusCode.BadRequest)).Code);
         Assert.Equal("collection_not_found", (await world.Reader.FailAsync(HttpMethod.Get, "/api/web/catalog/films", null, HttpStatusCode.NotFound)).Code);
         Assert.Equal(2, (await world.Reader.GetAsync<HomeDto>("/api/web/home")).Totals.People);

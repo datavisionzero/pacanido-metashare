@@ -37,7 +37,7 @@ public sealed record QueueWarning(string Code, string Message, int Count);
 
 /// <summary>One page of the queue. <c>total</c> counts every pending submission that matches the filters.</summary>
 public sealed record QueueList(IReadOnlyList<QueueItem> Items, int Total, QueuePreferences? Applied = null, IReadOnlyList<QueueWarning>? Warnings = null,
-    int Page = 1, int PageSize = ReviewQueueService.DefaultPageSize);
+    int Page = 1, int PageSize = ReviewQueueService.DefaultPageSize, string? NextCursor = null, bool HasMore = false);
 
 /// <summary>
 /// A reviewer's sort order and filters. <c>sort</c> is <c>default</c> (manual review first, then timer-eligible, oldest
@@ -113,7 +113,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<QueueList> ListQueueAsync(Actor actor, QueuePreferences? query, CancellationToken cancellationToken, int? page = null, int? pageSize = null)
+    public async Task<QueueList> ListQueueAsync(Actor actor, QueuePreferences? query, CancellationToken cancellationToken, int? page = null, int? pageSize = null, string? cursor = null)
     {
         ReviewService.RequireReviewer(actor);
         var applied = query is null || query.IsEmpty ? await LoadPreferencesAsync(actor.MemberId, cancellationToken) : query;
@@ -125,13 +125,29 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         // submission is ever hidden behind a fixed cap.
         var filtered = Filter(db.Set<SubmissionEntity>().AsNoTracking().Where(s => s.Status == SubmissionStatuses.Pending), applied, actor.MemberId);
         var total = await filtered.CountAsync(cancellationToken);
+        if (cursor is not null)
+        {
+            var (at, key) = WebList.Parse(cursor);
+            if (key[0] is not ('0' or '1') || !Guid.TryParseExact(key[1..], "N", out var id))
+            {
+                throw WebList.InvalidCursor();
+            }
+            filtered = After(filtered, applied.Sort, at, id, key[0] == '1');
+        }
         var ordered = (applied.Sort ?? "default") switch
         {
             "submitted_asc" => filtered.OrderBy(s => s.SubmittedAt).ThenBy(s => s.Id),
             "submitted_desc" => filtered.OrderByDescending(s => s.SubmittedAt).ThenByDescending(s => s.Id),
             _ => filtered.OrderBy(s => s.AutoApproveAt == null ? 0 : 1).ThenBy(s => s.SubmittedAt).ThenBy(s => s.Id),
         };
-        var pending = await ordered.Skip((pageNumber - 1) * size).Take(size).ToListAsync(cancellationToken);
+        var pending = await ordered.Skip(cursor is null ? WebList.Offset(pageNumber, size) : 0).Take(size + 1).ToListAsync(cancellationToken);
+        string? next = null;
+        if (pending.Count > size)
+        {
+            pending.RemoveAt(size);
+            var last = pending[^1];
+            next = WebList.Cursor(last.SubmittedAt, (last.AutoApproveAt is null ? "0" : "1") + last.Id.ToString("N"));
+        }
         var present = await PresenceAsync(pending, now, cancellationToken);
         var views = await SubmissionViews.LoadAsync(db, members, pending, cancellationToken,
             extraMembers: pending.Select(s => s.PreferredReviewerId).Concat(present.Values.SelectMany(p => p).Select(id => (Guid?)id)));
@@ -173,7 +189,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
                     undecidable)];
             }
         }
-        return new QueueList(items, total, applied, warnings ?? [], pageNumber, size);
+        return new QueueList(items, total, applied, warnings ?? [], pageNumber, size, next, next is not null);
     }
 
     /// <summary>
@@ -209,13 +225,7 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
             var timer = current.Status == SubmissionStatuses.Pending
                 ? current.AutoApproveAt is not null
                 : current.ReviewReason == ReviewReasons.AutomaticApproval;
-            var after = sort switch
-            {
-                "submitted_desc" => candidates.Where(s => s.SubmittedAt < at || (s.SubmittedAt == at && s.Id.CompareTo(id) < 0)),
-                "submitted_asc" => candidates.Where(s => s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
-                _ when timer => candidates.Where(s => s.AutoApproveAt != null && (s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0))),
-                _ => candidates.Where(s => s.AutoApproveAt != null || s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
-            };
+            var after = After(candidates, sort, at, id, timer);
             var next = await Ordered(after).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken);
             if (next is not null)
             {
@@ -224,6 +234,15 @@ public sealed class ReviewQueueService(MetashareDbContext db, TimeProvider clock
         }
         return new NextInQueue(await Ordered(candidates).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken));
     }
+
+    private static IQueryable<SubmissionEntity> After(IQueryable<SubmissionEntity> candidates, string? sort, DateTimeOffset at, Guid id, bool timer) =>
+        sort switch
+        {
+            "submitted_desc" => candidates.Where(s => s.SubmittedAt < at || (s.SubmittedAt == at && s.Id.CompareTo(id) < 0)),
+            "submitted_asc" => candidates.Where(s => s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
+            _ when timer => candidates.Where(s => s.AutoApproveAt != null && (s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0))),
+            _ => candidates.Where(s => s.AutoApproveAt != null || s.SubmittedAt > at || (s.SubmittedAt == at && s.Id.CompareTo(id) > 0)),
+        };
 
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 100;

@@ -91,7 +91,15 @@ public sealed class M2LimitTests(PostgresFixture postgres)
             new { items = new[] { M2Scenario.Create("new-1", "tag", new { name = Name("Draft tag") }) } }, HttpStatusCode.Conflict);
         AssertLimit(refusal, "drafts", 50, 50);
         Assert.Contains("Discard", refusal.Message, StringComparison.Ordinal);
-        Assert.Equal(50, (await world.Carla.GetAsync<DraftListDto>("/api/web/contributions/drafts")).Items.Count);
+        const string path = "/api/web/contributions/drafts";
+        var first = await world.Carla.GetAsync<DraftListDto>(path);
+        var second = await world.Carla.GetAsync<DraftListDto>(path + "?page=2");
+        var last = await world.Carla.GetAsync<DraftListDto>(path + "?page=3");
+        Assert.Equal(50, first.Total);
+        Assert.Equal(20, first.Items.Count);
+        Assert.Equal(20, second.Items.Count);
+        Assert.Equal(10, last.Items.Count);
+        Assert.Equal(drafts.Select(d => d.Id).Order(), first.Items.Concat(second.Items).Concat(last.Items).Select(d => d.Id).Order());
         var limits = await world.Carla.JsonAsync("/api/web/contributions/limits");
         Assert.Equal(50, limits["drafts"]!["usage"]!.GetValue<int>());
         Assert.Equal((1073741824L, 0L), (limits["unpublishedImages"]!["maximum"]!.GetValue<long>(), limits["unpublishedImages"]!["usage"]!.GetValue<long>()));

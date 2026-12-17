@@ -7,8 +7,8 @@ import { signIn } from "../../support/share";
 import { horizontalOverflow, propose } from "../../support/catalog";
 import { decide, report } from "../../support/contentReports";
 
-// M5-03 in the browser: grid or table per member and record type with artwork-dependent defaults, page sizes of 25,
-// 50, and 100 that show one consistent order, and a shared record link that passes sign-in and is authorized again.
+// M5-03 in the browser: grid or table per member and record type with artwork-dependent defaults, batches of 20
+// that show one consistent order, and a shared record link that passes sign-in and is authorized again.
 // Changing the view keeps the first visible result in sight and shows the same order.
 // The share is connected to storage, so artwork starts enabled. Decision record 0025.
 
@@ -187,7 +187,7 @@ test("M5-03 grid or table is kept per member and record type, with defaults that
   await expect(reader.getByRole("table", { name: "Videos" })).toBeVisible();
 });
 
-test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
+test("M5-03 scrolling loads 20 at a time in one consistent order", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -196,7 +196,7 @@ test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
   await reader.goto("/browse/videos");
   // The previous test left this reader's videos as a table; choose it again only when needed.
   // Read the switch only once the member's preferences and the list have loaded.
-  await expect(reader.getByText(/^1–\d+ of 110$/)).toBeVisible();
+  await expect(reader.getByText(/^110 videos$/)).toBeVisible();
   if (
     (await viewButton(reader, "Table view").getAttribute("aria-pressed")) !==
     "true"
@@ -206,50 +206,19 @@ test("M5-03 page sizes of 25, 50, and 100 show one consistent order", async ({
     );
   }
   const table = reader.getByRole("table", { name: "Videos" });
-  const perPage = reader.getByLabel("Per page");
-  await expect(perPage.locator("option")).toHaveText(["25", "50", "100"]);
-
-  async function readAll(size: string): Promise<string[]> {
-    await reader.goto("/browse/videos");
-    // The page size is saved on the server; wait for it before loading pages anew.
-    await savePreference(reader, () =>
-      reader
-        .getByLabel("Per page")
-        .selectOption(size)
-        .then(() => undefined),
-    );
-    const titles: string[] = [];
-    for (let page = 1; titles.length < 110; page += 1) {
-      await reader.goto(
-        page === 1 ? "/browse/videos" : `/browse/videos?page=${page}`,
-      );
-      const links = table.getByRole("rowheader").getByRole("link");
-      await expect(links.first()).toBeVisible();
-      await expect(
-        reader.getByText(new RegExp(`^${(page - 1) * Number(size) + 1}–`)),
-      ).toBeVisible();
-      titles.push(...(await links.allTextContents()));
-      if (page > 10) break;
-    }
-    return titles;
+  const links = table.getByRole("rowheader").getByRole("link");
+  await expect(reader.getByLabel("Per page")).toHaveCount(0);
+  await expect(links).toHaveCount(20);
+  for (const expected of [40, 60, 80, 100, 110]) {
+    await reader.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(links).toHaveCount(expected);
   }
-
-  const by25 = await readAll("25");
-  const by50 = await readAll("50");
-  const by100 = await readAll("100");
-  expect(by25).toHaveLength(110);
-  expect(new Set(by25).size).toBe(110);
-  expect(by50).toEqual(by25);
-  expect(by100).toEqual(by25);
-  expect(by25.slice(0, 3)).toEqual([
-    "Amber Amber Reel",
-    "Amber Birch Reel",
-    "Amber Cinder Reel",
-  ]);
-
-  // The page size is the member's preference and survives a new visit.
+  const titles = await links.allTextContents();
+  expect(new Set(titles).size).toBe(110);
+  expect(titles.slice(0, 3)).toEqual(["Amber Amber Reel", "Amber Birch Reel", "Amber Cinder Reel"]);
+  await expect(reader.getByText("All 110 results loaded")).toBeVisible();
   await reader.reload();
-  await expect(reader.getByLabel("Per page")).toHaveValue("100");
+  await expect(links).toHaveCount(20);
 });
 
 /** The record IDs of the results in the order the page shows them. */
@@ -312,7 +281,7 @@ test("M5-03 changing the view keeps the first visible result in sight and the sa
   const admin = await share.page(browser, "admin");
   for (const sort of ["", "?sort=recent"]) {
     await admin.goto(`/browse/videos${sort}`);
-    await expect(admin.getByText(/^1–\d+ of 110$/)).toBeVisible();
+    await expect(admin.getByText(/^110 videos$/)).toBeVisible();
     if (
       (await viewButton(admin, "Grid view").getAttribute("aria-pressed")) !==
       "true"
@@ -321,20 +290,20 @@ test("M5-03 changing the view keeps the first visible result in sight and the sa
     }
     await expect(admin.locator(".record-card").first()).toBeVisible();
     const grid = await resultOrder(admin);
-    expect(grid.length).toBeGreaterThan(20);
+    expect(grid.length).toBe(20);
 
     // The table shows the same results in the same order, and the result that led the grid is still in sight.
     const leadingCard = await scrollToSwitch(admin);
     await savePreference(admin, () => viewButton(admin, "Table view").click());
     await expect(admin.getByRole("table", { name: "Videos" })).toBeVisible();
-    expect(await resultOrder(admin)).toEqual(grid);
+    expect((await resultOrder(admin)).slice(0, grid.length)).toEqual(grid);
     await expectInSight(admin, leadingCard);
 
     // And back: the grid keeps the result that led the table, in the same order.
     const leadingRow = await scrollToSwitch(admin);
     await savePreference(admin, () => viewButton(admin, "Grid view").click());
     await expect(admin.locator(".record-card").first()).toBeVisible();
-    expect(await resultOrder(admin)).toEqual(grid);
+    expect((await resultOrder(admin)).slice(0, grid.length)).toEqual(grid);
     await expectInSight(admin, leadingRow);
   }
 });

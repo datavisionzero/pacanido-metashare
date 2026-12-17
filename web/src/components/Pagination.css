@@ -1,3 +1,20 @@
+.list-count {
+  display: block;
+  text-align: right;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.list-actions:has(> .list-count:only-child) {
+  width: auto;
+}
+
+.list-results > .list-count {
+  margin-bottom: var(--space-2);
+}
+
 .pagination {
   display: flex;
   align-items: center;
@@ -9,26 +26,34 @@
   font-size: var(--font-size-meta);
 }
 
-.pagination-size {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
+.list-results {
+  min-width: 0;
 }
 
-.pagination-size select {
-  min-height: 32px;
-  padding: 2px 8px;
+/* The footer supplies the last divider, including when the table scrolls sideways. */
+.list-results .table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.scroll-footer {
+  padding-right: 56px;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-back-top.icon-button {
+  position: fixed;
+  bottom: var(--space-6);
+  right: var(--space-6);
+  z-index: 5;
   border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
-  background: var(--color-input);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
 }
 
-.pagination-buttons {
-  display: flex;
-  gap: 4px;
-}
-
-.pagination-buttons .icon-button {
-  border: 1px solid var(--color-border);
+.list-back-top .tooltip {
+  right: 0;
+  left: auto;
+  transform: none;
 }

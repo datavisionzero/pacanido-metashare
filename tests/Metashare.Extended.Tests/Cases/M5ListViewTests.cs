@@ -84,6 +84,7 @@ public sealed class M5ListViewTests(PostgresFixture postgres, ObjectStorageFixtu
             Assert.Equal(110, reference.Distinct().Count());
             Assert.Equal(reference, await PagesAsync(rhea, sort, 50));
             Assert.Equal(reference, await PagesAsync(rhea, sort, 25));
+            Assert.Equal(reference, await PagesAsync(rhea, sort, 20));
             if (sort == "recent")
             {
                 // All 110 were published at the same instant of the fixture clock, so the record ID breaks every tie.

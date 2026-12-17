@@ -78,7 +78,7 @@ export function ReportContentDialog({ target, onClose }: ReportContentDialogProp
 
 function OpenReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
   const report = useReportContent();
-  const own = useOwnContentReports();
+
   const toast = useToast();
   const choices = target.kind === 'record' ? (target.fields ?? []) : [];
   const allowWhole = target.kind === 'record' && (target.allowWhole ?? choices.length === 0);
@@ -91,6 +91,11 @@ function OpenReportDialog({ target, onClose }: { target: ReportTarget; onClose: 
   const [error, setError] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ title: string; text: string } | null>(null);
 
+  const own = useOwnContentReports(
+    true,
+    keyOf(target, field) ?? undefined,
+    target.kind === 'profile' ? target.username : undefined,
+  );
   const existing = own.data ? findOpen(own.data.items, target, field) : undefined;
   const handlers = target.kind === 'profile' ? 'Administrators' : 'Moderators and Administrators';
 

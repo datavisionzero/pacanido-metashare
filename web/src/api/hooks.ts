@@ -1,3 +1,4 @@
+import { usePagedList } from './usePagedList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { setCsrfToken } from './client';
 import { api } from './endpoints';
@@ -146,10 +147,7 @@ export function useRegister() {
 // ---- Administration: invitations ----
 
 export function useInvitations() {
-  return useQuery({
-    queryKey: queryKeys.invitations,
-    queryFn: ({ signal }) => api.listInvitations(signal),
-  });
+  return usePagedList(queryKeys.invitations, (page, signal) => api.listInvitations(signal, page));
 }
 
 export function useCreateInvitation() {
@@ -173,10 +171,7 @@ export function useRevokeInvitation() {
 // ---- Account: API keys ----
 
 export function useApiKeys() {
-  return useQuery({
-    queryKey: queryKeys.apiKeys,
-    queryFn: ({ signal }) => api.listApiKeys(signal),
-  });
+  return usePagedList(queryKeys.apiKeys, (page, signal) => api.listApiKeys(signal, page));
 }
 
 /**

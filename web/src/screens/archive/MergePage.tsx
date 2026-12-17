@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useCallback, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -340,26 +341,30 @@ function Merge({ first, duplicateId }: { first: RecordView; duplicateId: string 
 
       <section className="stack" aria-labelledby="past-merges-heading">
         <h2 id="past-merges-heading">Past merges of {firstTitle}</h2>
+        {merges.data && <ListCount total={merges.data.total} singular="merge" />}
         {merges.isPending ? (
           <LoadingState label="Loading past merges" rows={1} />
         ) : (merges.data?.items.length ?? 0) === 0 ? (
           <p className="text-secondary">No merges involve this record yet.</p>
         ) : (
-          <ul className="merge-list">
-            {merges.data?.items.map((entry) => (
-              <li key={entry.id} className="merge-entry">
-                <span className="merge-entry-main">
-                  <span>
-                    {entry.retiredId} merged into{' '}
-                    <Link to={recordPath(entry.type, entry.currentId)}>{entry.survivorId}</Link> on{' '}
-                    {formatDateTime(entry.mergedAt)}
-                    {entry.mergedBy && ` by ${creditedName(entry.mergedBy)}`}
+          <div className="list-results">
+            <ul className="merge-list">
+              {merges.data?.items.map((entry) => (
+                <li key={entry.id} className="merge-entry">
+                  <span className="merge-entry-main">
+                    <span>
+                      {entry.retiredId} merged into{' '}
+                      <Link to={recordPath(entry.type, entry.currentId)}>{entry.survivorId}</Link>{' '}
+                      on {formatDateTime(entry.mergedAt)}
+                      {entry.mergedBy && ` by ${creditedName(entry.mergedBy)}`}
+                    </span>
+                    <span className="text-meta archive-reason">{entry.reason}</span>
                   </span>
-                  <span className="text-meta archive-reason">{entry.reason}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+            <ScrollFooter list={merges} count={merges.data?.items.length ?? 0} />
+          </div>
         )}
       </section>
     </div>

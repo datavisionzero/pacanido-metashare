@@ -23,8 +23,8 @@ public sealed class HistoryModule : IFeatureModule
     public void MapEndpoints(MetashareRoutes routes)
     {
         var history = routes.Web.MapGroup("/records/{id}/history");
-        history.MapGet("", (string id, RequestActor current, HistoryService service, CancellationToken ct) =>
-            service.ListAsync(current.Require(), id, ct));
+        history.MapGet("", (string id, int? page, RequestActor current, HistoryService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), id, ct, page ?? 1));
         history.MapGet("/compare", (string id, int? from, int? to, RequestActor current, HistoryService service, CancellationToken ct) =>
             service.CompareAsync(current.Require(), id, from, to, ct));
         history.MapGet("/{revision:int}", (string id, int revision, RequestActor current, HistoryService service, CancellationToken ct) =>

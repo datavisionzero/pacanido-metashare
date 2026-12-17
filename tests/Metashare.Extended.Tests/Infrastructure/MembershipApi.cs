@@ -34,7 +34,7 @@ public sealed record AuditEntryDto(
     JsonObject? Details,
     string? ClientAddress);
 
-public sealed record AuditPageDto(List<AuditEntryDto> Items, string? NextCursor, int RetentionDays);
+public sealed record AuditPageDto(List<AuditEntryDto> Items, string? NextCursor, int RetentionDays, long Total);
 
 public sealed record AccountDto(
     Guid Id, string Username, string? DisplayName, string Role, string? Email, bool EmailVerified, string? PendingEmail, string EmailPolicy, bool EmailDeliveryAvailable);

@@ -84,7 +84,7 @@ public sealed record MergeView(
     int SurvivorRevision,
     JsonObject? Details);
 
-public sealed record MergeList(IReadOnlyList<MergeView> Items);
+public sealed record MergeList(IReadOnlyList<MergeView> Items, int Total);
 
 /// <summary>What a later feature needs to know about a completed merge, inside its transaction.</summary>
 public sealed record RecordMergeContext(Guid MergeId, RecordType Type, string SurvivorId, string RetiredId, Guid ActingMemberId, string Reason);
@@ -182,7 +182,7 @@ public sealed class MergeService(
         }, cancellationToken);
     }
 
-    public async Task<MergeList> ListAsync(Actor actor, string? recordId, CancellationToken cancellationToken)
+    public async Task<MergeList> ListAsync(Actor actor, string? recordId, CancellationToken cancellationToken, int page = 1)
     {
         actor.Require(Permission.ModerateCatalog);
         var query = db.Set<RecordMergeEntity>().AsNoTracking();
@@ -190,8 +190,9 @@ public sealed class MergeService(
         {
             query = query.Where(m => m.SurvivorId == recordId || m.RetiredId == recordId || m.CurrentId == recordId);
         }
-        var merges = await query.OrderByDescending(m => m.MergedAt).Take(200).ToListAsync(cancellationToken);
-        return new MergeList(await ViewsAsync(merges, cancellationToken));
+        var total = await query.CountAsync(cancellationToken);
+        var merges = await query.OrderByDescending(m => m.MergedAt).ThenByDescending(m => m.Id).Batch(page).ToListAsync(cancellationToken);
+        return new MergeList(await ViewsAsync(merges, cancellationToken), total);
     }
 
     public async Task<MergeView> GetAsync(Actor actor, Guid id, CancellationToken cancellationToken)

@@ -7,12 +7,12 @@ import {
   Button,
   EmptyState,
   LoadingState,
-  Pagination,
+  ScrollFooter,
+  ListCount,
   ListSelect,
   ServiceFailureState,
   ListSearchField,
 } from '../../components';
-import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import { HashDecisionTable } from './HashDecisionTable';
 import { HASH_DECISION_LABEL } from './hashLabels';
 import './Hashes.css';
@@ -26,12 +26,10 @@ const KINDS = Object.keys(HASH_DECISION_LABEL) as HashDecisionKind[];
  */
 export function HashHistoryPage() {
   useDocumentTitle('Hash history');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [kind, setKind] = useState<HashDecisionKind | ''>('');
   const [draft, setDraft] = useState('');
   const [filter, setFilter] = useState<HashHistoryFilter | null>(null);
-  const history = useHashHistory({ page, pageSize, kind }, filter);
+  const history = useHashHistory({ kind }, filter);
   const items = history.data?.items ?? [];
   const total = history.data?.total ?? 0;
   const narrowed = filter !== null || kind !== '';
@@ -40,7 +38,6 @@ export function HashHistoryPage() {
     event.preventDefault();
     const text = draft.trim();
     setFilter(text ? { text, serial: (filter?.serial ?? 0) + 1 } : null);
-    setPage(1);
   };
 
   return (
@@ -67,7 +64,6 @@ export function HashHistoryPage() {
             value={kind}
             onChange={(next) => {
               setKind(next);
-              setPage(1);
             }}
             options={[
               { value: '', label: 'All decisions' },
@@ -84,7 +80,6 @@ export function HashHistoryPage() {
                 onClick={() => {
                   setDraft('');
                   setFilter(null);
-                  setPage(1);
                 }}
               >
                 Clear filter
@@ -94,9 +89,10 @@ export function HashHistoryPage() {
         </form>
         <p className="list-search-hint">The filter never appears in the page address.</p>
       </div>
+      {history.data && <ListCount total={history.data.total} singular="decision" />}
       {history.isPending ? (
         <LoadingState label="Loading the hash history" rows={4} />
-      ) : history.isError ? (
+      ) : history.isError && !history.data ? (
         <ServiceFailureState
           compact
           error={history.error}
@@ -110,20 +106,10 @@ export function HashHistoryPage() {
       ) : total === 0 ? (
         <p className="text-secondary">No decision matches the filter.</p>
       ) : (
-        <>
+        <div className="list-results">
           <HashDecisionTable caption="Hash history" items={items} />
-          <Pagination
-            label="Decisions"
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
-        </>
+          <ScrollFooter list={history} count={items.length} />
+        </div>
       )}
     </div>
   );

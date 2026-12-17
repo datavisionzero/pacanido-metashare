@@ -336,7 +336,6 @@ describe('review queue view', () => {
         potentialDuplicates: 'no' as const,
       },
       returnedToMe: true,
-      page: 3,
     };
     const search = viewToSearch(view);
     expect(viewFromSearch(new URLSearchParams(search))).toEqual(view);
@@ -369,7 +368,7 @@ describe('review queue view', () => {
     expect(request?.query).toContain('resubmission=true');
   });
 
-  it('filters each flag both ways and asks the server for returned work and the page', async () => {
+  it('filters each flag both ways and starts returned work at the first batch', async () => {
     const calls = mockFetch({
       ...signedIn('moderator'),
       'GET /api/web/review/preferences': json(200, {}),
@@ -393,7 +392,7 @@ describe('review queue view', () => {
       'resubmission=false',
       'potentialDuplicates=false',
       'returnedToMe=true',
-      'page=2',
+      'pageSize=20',
     ]) {
       expect(query).toContain(part);
     }

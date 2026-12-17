@@ -21,7 +21,7 @@ import {
   useSearchParams,
 } from 'react-router';
 import { ChevronDown, LayoutGrid, ListFilter, Plus, Search, Table2, X } from 'lucide-react';
-import type { UseQueryResult } from '@tanstack/react-query';
+import type { UseInfiniteQueryResult } from '@tanstack/react-query';
 import {
   isApiError,
   useListPreferences,
@@ -31,7 +31,7 @@ import {
   useVideoList,
   type CatalogCollection,
   type CatalogPage,
-  type CatalogQuery,
+  type CatalogFilters,
   type CatalogSort,
   type ListView,
   type ViewCollection,
@@ -48,12 +48,11 @@ import {
   IconButton,
   LoadingState,
   Menu,
-  Pagination,
+  ScrollFooter,
   ServiceFailureState,
 } from '../../components';
 import { looksLikeOshash, normalizeOshash } from '../../lib/oshash';
 import { handOffHash } from '../identify/identifyHandoff';
-import { DEFAULT_PAGE_SIZE } from '../../lib/paging';
 import {
   MORE_COLLECTIONS,
   PRIMARY_COLLECTIONS,
@@ -97,11 +96,6 @@ export function BrowsePage() {
   return <BrowseCollection key={collection.id} collection={collection} />;
 }
 
-function readPage(value: string | null): number {
-  const page = Number(value);
-  return Number.isInteger(page) && page >= 1 ? page : 1;
-}
-
 /**
  * The sort in the address, or the server's default: best match while searching, otherwise name.
  * Unknown values fall back to the default instead of failing.
@@ -134,7 +128,6 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     setValue(q);
   }
 
-  const page = readPage(params.get('page'));
   const savedId = params.get('saved');
   const filters = readFilters(params);
   const isVideos = collection.id === 'videos';
@@ -143,7 +136,6 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
   const sortOptions = SORTS.filter(
     (option) => (!option.searchOnly || q) && (!option.videosOnly || isVideos),
   );
-  const pageSize = preferences.data?.pageSize ?? DEFAULT_PAGE_SIZE;
   const hasViewChoice = VIEW_COLLECTIONS.includes(collection.id) && share.artworkEnabled;
   const view: ListView = hasViewChoice
     ? (preferences.data?.views[collection.id as ViewCollection] ?? 'grid')
@@ -208,8 +200,6 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
     collection,
     query: {
       q,
-      page,
-      pageSize,
       ...(sort !== defaultSort ? { sort } : {}),
       ...(hasFilters(filters) ? { filters } : {}),
     },
@@ -226,13 +216,7 @@ function BrowseCollection({ collection }: { collection: CollectionInfo }) {
       setParams(newestParams.current);
     },
     onReset: () => {
-      savePreferences.mutate({ pageSize: DEFAULT_PAGE_SIZE });
       update({ sort: null, page: null });
-    },
-    onPageChange: (next) => update({ page: next > 1 ? String(next) : null }),
-    onPageSizeChange: (size) => {
-      savePreferences.mutate({ pageSize: size });
-      update({ page: null });
     },
   };
 
@@ -342,7 +326,7 @@ const FILTER_ERRORS = new Set(['invalid_filter', 'artwork_disabled']);
 
 interface ResultsProps {
   collection: CollectionInfo;
-  query: CatalogQuery;
+  query: CatalogFilters;
   from: string;
   view: ListView;
   /** Whether the member came back to this list, so the previous position is restored. */
@@ -355,10 +339,8 @@ interface ResultsProps {
   onClearFilters: () => void;
   /** Clears the search text and every filter. */
   onResetSearch: () => void;
-  /** Returns to the default sort, page, and page size after the server rejected the options. */
+  /** Returns to the default sort and first batch after the server rejected the options. */
   onReset: () => void;
-  onPageChange: (page: number) => void;
-  onPageSizeChange: (pageSize: number) => void;
 }
 
 function VideoResults(props: ResultsProps) {
@@ -395,7 +377,7 @@ function NamedResults(props: ResultsProps) {
 }
 
 interface ResultsStateProps<T> extends ResultsProps {
-  result: UseQueryResult<CatalogPage<T>>;
+  result: UseInfiniteQueryResult<CatalogPage<T>>;
   children: (page: CatalogPage<T>) => ReactNode;
 }
 
@@ -414,8 +396,6 @@ function ResultsState<T>({
   onClearFilters,
   onResetSearch,
   onReset,
-  onPageChange,
-  onPageSizeChange,
 }: ResultsStateProps<T>) {
   const total = result.data?.total;
   useEffect(() => {
@@ -433,7 +413,7 @@ function ResultsState<T>({
   if (result.isPending) {
     return <LoadingState label={`Loading ${collection.label.toLowerCase()}`} rows={6} />;
   }
-  if (result.isError) {
+  if (result.isError && !result.data) {
     if (isApiError(result.error) && FILTER_ERRORS.has(result.error.code)) {
       return (
         <EmptyState
@@ -515,19 +495,6 @@ function ResultsState<T>({
       <EmptyCollection collection={collection} canAdd={canAdd} />
     );
   }
-  if (page.items.length === 0) {
-    return (
-      <EmptyState
-        icon={<Search />}
-        title="This page has no results"
-        actions={
-          <Button variant="secondary" onClick={() => onPageChange(1)}>
-            Go to the first page
-          </Button>
-        }
-      />
-    );
-  }
   return (
     <>
       <div
@@ -537,14 +504,7 @@ function ResultsState<T>({
       >
         {children(page)}
       </div>
-      <Pagination
-        label={collection.label}
-        total={page.total}
-        page={query.page}
-        pageSize={query.pageSize}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-      />
+      <ScrollFooter list={result} count={page.items.length} />
     </>
   );
 }

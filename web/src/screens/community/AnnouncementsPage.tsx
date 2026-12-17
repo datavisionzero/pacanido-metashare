@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -58,7 +59,7 @@ export function AnnouncementsPage() {
   const items = announcements.data?.items ?? [];
 
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <PageTitle>Announcements</PageTitle>
       {isAdministrator && (
         <div className="list-toolbar">
@@ -80,9 +81,10 @@ export function AnnouncementsPage() {
           onDone={() => setEditing(null)}
         />
       )}
+      {announcements.data && <ListCount total={announcements.data.total} singular="announcement" />}
       {announcements.isPending ? (
         <LoadingState label="Loading announcements" rows={3} />
-      ) : announcements.isError ? (
+      ) : announcements.isError && !announcements.data ? (
         <ServiceFailureState
           error={announcements.error}
           onRetry={() => void announcements.refetch()}
@@ -93,24 +95,27 @@ export function AnnouncementsPage() {
           <p>When Administrators post news, it appears here and in your notifications.</p>
         </EmptyState>
       ) : (
-        <ul className="announcement-list" aria-label="Announcements">
-          {items.map((item) => (
-            <li key={item.id} className="announcement">
-              <div className="announcement-head">
-                <h2>
-                  <Link to={announcementPath(item.id)} className="record-link">
-                    {item.title}
-                  </Link>
-                </h2>
-                {isAdministrator && (
-                  <AdminActions announcement={item} onEdit={() => setEditing(item)} />
-                )}
-              </div>
-              <Byline announcement={item} />
-              <Markdown className="announcement-body">{item.body}</Markdown>
-            </li>
-          ))}
-        </ul>
+        <div className="list-results">
+          <ul className="announcement-list" aria-label="Announcements">
+            {items.map((item) => (
+              <li key={item.id} className="announcement">
+                <div className="announcement-head">
+                  <h2>
+                    <Link to={announcementPath(item.id)} className="record-link">
+                      {item.title}
+                    </Link>
+                  </h2>
+                  {isAdministrator && (
+                    <AdminActions announcement={item} onEdit={() => setEditing(item)} />
+                  )}
+                </div>
+                <Byline announcement={item} />
+                <Markdown className="announcement-body">{item.body}</Markdown>
+              </li>
+            ))}
+          </ul>
+          <ScrollFooter list={announcements} count={announcements.data.items.length} />
+        </div>
       )}
     </div>
   );

@@ -31,7 +31,7 @@ public sealed record SuppliedMatchView(
 
 public sealed record GivenConfirmationView(long ConfirmationId, long AssociationId, string Oshash, VideoRef Video, string VersionId, string? Label, DateTimeOffset ConfirmedAt);
 
-public sealed record MemberHashContributions(CleanupMember Member, DateTimeOffset? Since, IReadOnlyList<SuppliedMatchView> Matches, IReadOnlyList<GivenConfirmationView> Confirmations);
+public sealed record MemberHashContributions(CleanupMember Member, DateTimeOffset? Since, IReadOnlyList<SuppliedMatchView> Matches, IReadOnlyList<GivenConfirmationView> Confirmations, int MatchTotal, int ConfirmationTotal);
 
 public sealed record CleanupSelection(IReadOnlyList<long>? AssociationIds, IReadOnlyList<long>? ConfirmationIds);
 
@@ -65,22 +65,24 @@ public sealed class MisuseCleanupService(
 {
     public const string SelectionChanged = "selection_changed";
 
-    public async Task<MemberHashContributions> ListAsync(Actor actor, string username, DateTimeOffset? since, CancellationToken cancellationToken)
+    public async Task<MemberHashContributions> ListAsync(Actor actor, string username, DateTimeOffset? since, CancellationToken cancellationToken, int page = 1)
     {
         HashReviewService.RequireReviewer(actor);
         var member = await MemberAsync(username, cancellationToken);
         var from = since ?? DateTimeOffset.MinValue;
-        var matches = await db.Set<HashAssociationEntity>().AsNoTracking()
-            .Where(a => a.SuppliedBy == member.Id && a.State == AssociationStates.Live && a.CreatedAt >= from)
-            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).Take(1000).ToListAsync(cancellationToken);
-        var confirmations = await db.Set<HashConfirmationEntity>().AsNoTracking()
+        var supplied = db.Set<HashAssociationEntity>().AsNoTracking()
+            .Where(a => a.SuppliedBy == member.Id && a.State == AssociationStates.Live && a.CreatedAt >= from);
+        var matches = await supplied
+            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).Batch(page).ToListAsync(cancellationToken);
+        var given = db.Set<HashConfirmationEntity>().AsNoTracking()
             .Where(c => c.MemberId == member.Id && c.RemovedAt == null && c.ConfirmedAt >= from)
-            .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live), c => c.AssociationId, a => a.Id, (c, a) => new { c, a })
-            .OrderBy(x => x.c.ConfirmedAt).ThenBy(x => x.c.Id).Take(1000).ToListAsync(cancellationToken);
+            .Join(db.Set<HashAssociationEntity>().Where(a => a.State == AssociationStates.Live), c => c.AssociationId, a => a.Id, (c, a) => new { c, a });
+        var confirmations = await given
+            .OrderBy(x => x.c.ConfirmedAt).ThenBy(x => x.c.Id).Batch(page).ToListAsync(cancellationToken);
         var (matchViews, confirmationViews) = await ViewsAsync(matches, [.. confirmations.Select(x => (x.c, x.a))], cancellationToken);
         return new MemberHashContributions(
             new CleanupMember(member.Id, member.Username, member.Role.ToWire(), member.IsSuspendedAt(clock.GetUtcNow())),
-            since, matchViews, confirmationViews);
+            since, matchViews, confirmationViews, await supplied.CountAsync(cancellationToken), await given.CountAsync(cancellationToken));
     }
 
     public async Task<CleanupPreview> PreviewAsync(Actor actor, string username, CleanupSelection selection, CancellationToken cancellationToken)

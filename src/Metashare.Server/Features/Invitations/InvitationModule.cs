@@ -27,8 +27,8 @@ public sealed class InvitationModule : IFeatureModule
             .WithMetadata(new AllowWithoutForgeryTokenAttribute(), new AllowWhileRestrictedAttribute(), new ExemptFromWriteChecksAttribute());
 
         var admin = routes.Web.MapGroup("/admin/invitations");
-        admin.MapGet("", (RequestActor current, InvitationService invitations, CancellationToken ct) =>
-            invitations.ListAsync(current.Require(), ct));
+        admin.MapGet("", (int? page, RequestActor current, InvitationService invitations, CancellationToken ct) =>
+            invitations.ListAsync(current.Require(), ct, page ?? 1));
         admin.MapPost("", async (CreateInvitationRequest request, RequestActor current, InvitationService invitations, CancellationToken ct) =>
             Results.Json(await invitations.CreateAsync(current.Require(), request, ct), statusCode: StatusCodes.Status201Created));
         admin.MapPost("/{id:guid}/revoke", async (Guid id, RequestActor current, InvitationService invitations, CancellationToken ct) =>

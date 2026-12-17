@@ -50,7 +50,7 @@ public sealed record AuditEntryView(
     JsonNode? Details,
     string? ClientAddress);
 
-public sealed record AuditPage(IReadOnlyList<AuditEntryView> Items, string? NextCursor, int RetentionDays);
+public sealed record AuditPage(IReadOnlyList<AuditEntryView> Items, string? NextCursor, int RetentionDays, long Total);
 
 /// <summary>
 /// The Administrator-only read side of the audit log: newest first with keyset paging and filters. Entries older than
@@ -83,10 +83,6 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
         var retention = (await settings.GetAsync(cancellationToken)).Get(ShareSettings.AuditRetentionDays);
         var cutoff = clock.GetUtcNow().AddDays(-retention);
         var query = db.Set<AuditEntryEntity>().AsNoTracking().Where(e => e.OccurredAt >= cutoff);
-        if (before is { } b)
-        {
-            query = query.Where(e => e.Id < b);
-        }
         if (filter.Category is { Length: > 0 } category)
         {
             query = query.Where(e => e.Category == category);
@@ -135,7 +131,10 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
             query = query.Where(e => e.OccurredAt < to);
         }
 
-        var rows = await query.OrderByDescending(e => e.Id).Take(limit + 1).ToListAsync(cancellationToken);
+        // The cursor limits only the page. Count all matching entries still within retention.
+        var pageQuery = before is { } b ? query.Where(e => e.Id < b) : query;
+        var rows = await pageQuery.OrderByDescending(e => e.Id).Take(limit + 1).ToListAsync(cancellationToken);
+        var total = before is null && rows.Count <= limit ? rows.Count : await query.LongCountAsync(cancellationToken);
         var page = rows.Take(limit).ToList();
 
         var memberIds = page.SelectMany(e => new[] { e.ActorId, e.SubjectType == "member" && Guid.TryParse(e.SubjectId, out var g) ? g : null })
@@ -164,7 +163,7 @@ public sealed class AuditQueries(MetashareDbContext db, TimeProvider clock, Shar
             e.Details is null ? null : JsonNode.Parse(e.Details),
             e.ClientAddress?.ToString())).ToList();
         var next = rows.Count > limit ? page[^1].Id.ToString(CultureInfo.InvariantCulture) : null;
-        return new AuditPage(items, next, retention);
+        return new AuditPage(items, next, retention, total);
     }
 
     private static AuditSubjectView SubjectOf(AuditEntryEntity entry, Func<Guid, AuditMemberView?> member)

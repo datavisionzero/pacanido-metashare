@@ -16,7 +16,7 @@ public sealed class ApiKeyModule : IFeatureModule
     public void MapEndpoints(MetashareRoutes routes)
     {
         var keys = routes.Web.MapGroup("/account/api-keys");
-        keys.MapGet("", (RequestActor current, ApiKeyService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
+        keys.MapGet("", (int? page, RequestActor current, ApiKeyService service, CancellationToken ct) => service.ListAsync(current.Require(), ct, page ?? 1));
         keys.MapPost("", async (CreateApiKeyRequest request, RequestActor current, ApiKeyService service, CancellationToken ct) =>
             Results.Json(
                 await service.CreateAsync(current.Require(), request.Name, request.Permissions, request.ExpiresAt, ct),
