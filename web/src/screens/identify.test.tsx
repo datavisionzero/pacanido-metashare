@@ -176,7 +176,14 @@ describe('Identify a video', () => {
     render('reader', json(200, { outcome: 'no_match' }));
     await userEvent.click(await screen.findByText('Paste an OSHash'));
     await userEvent.click(screen.getByRole('button', { name: 'Help about What is an OSHash?' }));
-    expect(screen.getByRole('note')).toHaveTextContent('16-character fingerprint of a video file');
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent(
+      'Your browser calculates a fingerprint using the file size and the first and last 64 KiB',
+    );
+    expect(note).toHaveTextContent(
+      'Only the resulting 16-character fingerprint is sent to the server.',
+    );
+    expect(note).toHaveTextContent('Your video, filename and local path remain on your device.');
   });
 
   it('tells the member who supplied the match that another member must confirm it', async () => {

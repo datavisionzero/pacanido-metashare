@@ -368,9 +368,9 @@ function PasteForm({ onHash }: { onHash: (oshash: string) => void }) {
             spellCheck={false}
           />
           <HelpTip label="What is an OSHash?">
-            A 16-character fingerprint of a video file, calculated from its size and its first and
-            last 64 KiB. pacanido and other tools show it for each file. Two copies of the same file
-            have the same OSHash; a different encode has a different one.
+            Your browser calculates a fingerprint using the file size and the first and last 64 KiB
+            of your video. Only the resulting 16-character fingerprint is sent to the server. Your
+            video, filename and local path remain on your device.
           </HelpTip>
         </div>
         <div>
