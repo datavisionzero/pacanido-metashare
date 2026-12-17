@@ -1,3 +1,20 @@
+.list-count {
+  display: block;
+  text-align: right;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.list-actions:has(> .list-count:only-child) {
+  width: auto;
+}
+
+.list-results > .list-count {
+  margin-bottom: var(--space-2);
+}
+
 .pagination {
   display: flex;
   align-items: center;
@@ -31,4 +48,13 @@
 
 .pagination-buttons .icon-button {
   border: 1px solid var(--color-border);
+}
+
+.list-results {
+  min-width: 0;
+}
+
+/* The footer supplies the last divider, including when the table scrolls sideways. */
+.list-results .table tbody tr:last-child > * {
+  border-bottom: 0;
 }

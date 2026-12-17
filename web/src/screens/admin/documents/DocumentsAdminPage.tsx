@@ -2,7 +2,15 @@ import { PageTitle } from '../../../app/shell/PageTitle';
 import { Link } from 'react-router';
 import { useAdminDocuments, type AdminDocumentSummary } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
-import { Badge, LoadingState, ServiceFailureState, Table, type Column } from '../../../components';
+import {
+  Badge,
+  ListCount,
+  ListResults,
+  LoadingState,
+  ServiceFailureState,
+  Table,
+  type Column,
+} from '../../../components';
 import './DocumentsAdmin.css';
 
 /** Administration → Community documents: the five documents with their status. */
@@ -49,7 +57,7 @@ export function DocumentsAdminPage() {
   ];
 
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <PageTitle help="Write the documents in Markdown and publish numbered revisions. Members can read every published document under Help &amp; community rules.">
         Community documents
       </PageTitle>
@@ -62,12 +70,15 @@ export function DocumentsAdminPage() {
           retrying={documents.isFetching}
         />
       ) : (
-        <Table
-          caption="Community documents"
-          columns={columns}
-          rows={documents.data.items}
-          rowKey={(item) => item.kind}
-        />
+        <ListResults count={documents.data.items.length}>
+          <ListCount total={documents.data.items.length} singular="document" />
+          <Table
+            caption="Community documents"
+            columns={columns}
+            rows={documents.data.items}
+            rowKey={(item) => item.kind}
+          />
+        </ListResults>
       )}
     </div>
   );

@@ -18,7 +18,7 @@ import {
 } from "../../support/security";
 
 // M5-09 and M5-10 in the browser: the community totals on Home, the administration dashboard at 7, 30, and 365 days,
-// and the audit log screen with filters, paging, and readable event names. Layout checks at 1360 px and 390 px;
+// and the audit log screen with filters, scrolling, and readable event names. Layout checks at 1360 px and 390 px;
 // screenshots go to <results>/screens for a visual check.
 
 test.describe.configure({ mode: "serial" });
@@ -198,7 +198,7 @@ test("M5-09 the administration dashboard shows health, backlog, and charts for 7
   );
 });
 
-test("M5-10 the audit log screen filters, pages, and names every event in words", async ({
+test("M5-10 the audit log screen filters, loads older entries on scroll, and names every event in words", async ({
   browser,
   playwright,
 }) => {
@@ -219,6 +219,17 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   }
 
   const admin = await share.page(browser, "admin");
+  const requests: URLSearchParams[] = [];
+  let failNext = false;
+  await admin.route("**/api/web/admin/audit?*", async (route) => {
+    requests.push(new URL(route.request().url()).searchParams);
+    if (failNext) {
+      failNext = false;
+      await route.fulfill({ status: 400, json: { code: "invalid_cursor" } });
+    } else {
+      await route.continue();
+    }
+  });
   await admin.goto("/admin/audit-log");
   await expect(
     admin.getByRole("heading", { name: "Audit log", level: 1 }),
@@ -227,15 +238,54 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(admin.getByText(/kept for 90 days/)).toBeVisible();
   await admin.keyboard.press("Escape");
   const table = admin.getByRole("table", { name: "Audit log entries" });
-  await expect(table.getByRole("row")).toHaveCount(51);
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(20);
+  const firstBatch = await rows.allTextContents();
   // No edit or delete controls on entries.
   await expect(table.getByRole("button")).toHaveCount(0);
   await expect(table.getByRole("link")).toHaveCount(0);
   await snapshot(admin, "audit-log", 1360);
 
-  // Paging through older entries and back.
-  await admin.getByRole("button", { name: "Older entries" }).click();
-  await expect(admin.getByText("Page 2")).toBeVisible();
+  const pager = admin.getByRole("navigation", { name: "Audit log pages" });
+  const count = admin.locator(".list-count");
+  await expect(count).toHaveText(/^\d+ entries$/);
+  const total = Number((await count.innerText()).split(" ")[0]);
+  expect(total).toBeGreaterThan(50);
+  await expect(pager).toHaveCount(0);
+  await expect(admin.getByLabel("Per page")).toHaveCount(0);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].get("limit")).toBe("20");
+  expect(requests[0].has("cursor")).toBe(false);
+
+  // Approach the end without reaching it. A single cursor request appends 20 rows.
+  const footer = admin.locator(".audit-footer");
+  await footer.evaluate((element) =>
+    window.scrollBy(0, element.getBoundingClientRect().top - window.innerHeight - 200),
+  );
+  await expect(rows).toHaveCount(40);
+  expect((await rows.allTextContents()).slice(0, 20)).toEqual(firstBatch);
+  expect(requests).toHaveLength(2);
+  expect(requests[1].get("cursor")).toBeTruthy();
+  expect(requests[1].get("limit")).toBe("20");
+
+  // A failed continuation must leave the previous rows in place and retry the same cursor.
+  failNext = true;
+  const scrollToEnd = () => admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await scrollToEnd();
+  await expect(footer).toContainText("Could not load older entries");
+  await expect(rows).toHaveCount(40);
+  await footer.getByRole("button", { name: "Try again" }).click();
+  await expect(rows).toHaveCount(Math.min(60, total));
+  expect(requests[3].get("cursor")).toBe(requests[2].get("cursor"));
+  for (let loaded = 60; loaded < total; loaded += 20) {
+    await scrollToEnd();
+    await expect(rows).toHaveCount(Math.min(loaded + 20, total));
+  }
+  await expect(footer.getByRole("status")).toHaveText(`All ${total} entries loaded`);
+  await scrollToEnd();
+  await expect(footer).toBeInViewport();
+  expect(requests).toHaveLength(Math.ceil(total / 20) + 1);
+  await expect(count).toHaveText(`${total} entries`);
   await expect(
     table.getByRole("row").filter({ hasText: "Failed sign-in" }),
   ).toHaveCount(1);
@@ -246,8 +296,9 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(failedRow.locator("code").last()).toHaveText(
     /\d+\.\d+\.\d+\.\d+|:/,
   );
-  await admin.getByRole("button", { name: "Newer entries" }).click();
-  await expect(admin.getByText("Page 1")).toBeVisible();
+  await admin.getByRole("button", { name: "Back to top" }).click();
+  await expect(count).toBeInViewport();
+  await expect(rows).toHaveCount(total);
 
   // Filters: category, then the affected account.
   await admin.getByRole("button", { name: /^Filters/ }).click();
@@ -260,7 +311,14 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   await expect(
     table.getByRole("row").filter({ hasText: "Failed sign-in" }),
   ).toHaveCount(1);
+  await expect(pager).toHaveCount(0);
+  await expect(footer.getByRole("status")).toHaveText(/entries loaded|1 entry loaded/);
+  const matches = await table.locator("tbody tr").count();
+  await expect(count).toHaveText(matches === 1 ? "1 entry" : `${matches} entries`);
   await admin.getByRole("button", { name: "Clear filters" }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(count).toHaveText(`${total} entries`);
+  expect(requests.at(-1)?.has("cursor")).toBe(false);
   await admin.getByRole("button", { name: /^Filters/ }).click();
   await admin
     .getByLabel("Affected account")
@@ -283,11 +341,22 @@ test("M5-10 the audit log screen filters, pages, and names every event in words"
   expect(options.length).toBeGreaterThan(40);
   for (const option of options) expect(option).not.toMatch(/[._]/);
 
+  await admin.keyboard.press("Escape");
+  await admin.goto("/admin/audit-log?actor=no-such-member");
+  await expect(count).toHaveText("0 entries");
+  await expect(admin.getByText("No entries match these filters")).toBeVisible();
+  await expect(pager).toHaveCount(0);
+
   const phone = await share.page(browser, "admin", { viewport: PHONE });
   await phone.goto("/admin/audit-log");
+  await expect(phone.locator(".list-count")).toHaveText(`${total} entries`);
   await expect(
     phone.getByRole("heading", { name: "Audit log", level: 1 }),
   ).toBeVisible();
   await snapshot(phone, "audit-log", 390);
+  await phone.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(phone.locator("tbody tr")).toHaveCount(40);
+  await phone.getByRole("button", { name: "Back to top" }).click();
+  await expect(phone.locator(".list-count")).toBeInViewport();
   await anonymous.dispose();
 });

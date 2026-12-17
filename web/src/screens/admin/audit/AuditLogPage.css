@@ -4,8 +4,25 @@
 }
 
 .audit-time {
-  white-space: nowrap;
+  display: block;
+  width: 14ch;
+  text-wrap: balance;
   font-variant-numeric: tabular-nums;
+}
+
+.audit-page .member-name-inline {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 128px;
+  row-gap: 2px;
+}
+
+.audit-page .member-role {
+  grid-column: 2;
+}
+
+.audit-source {
+  white-space: nowrap;
 }
 
 .audit-action {
@@ -21,6 +38,7 @@
   display: grid;
   gap: 4px;
   min-width: 180px;
+  overflow-wrap: anywhere;
   font-size: var(--font-size-small);
 }
 
@@ -44,10 +62,25 @@
   overflow-wrap: anywhere;
 }
 
-.audit-paging {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+.audit-footer {
+  padding-right: 56px;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-back-top.icon-button {
+  position: fixed;
+  bottom: var(--space-6);
+  right: var(--space-6);
+  z-index: 5;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+
+.audit-back-top .tooltip {
+  right: 0;
+  left: auto;
+  transform: none;
 }

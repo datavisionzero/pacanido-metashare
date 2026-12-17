@@ -262,6 +262,7 @@ export interface AuditEntry {
 }
 
 export interface AuditPage {
+  total: number;
   items: AuditEntry[];
   nextCursor?: string | null;
   retentionDays: number;

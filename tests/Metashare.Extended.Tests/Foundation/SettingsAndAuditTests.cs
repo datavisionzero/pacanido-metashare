@@ -131,6 +131,10 @@ public sealed class SettingsAndAuditTests(PostgresFixture postgres)
         var invitation = await admin.PostAsync<CreatedInvitationWithEmailDto>("/api/web/admin/invitations", new { role = "reader", email = "guest@example.org" });
         await admin.ExpectStatusAsync(HttpMethod.Post, $"/api/web/admin/invitations/{invitation.Id}/revoke", new { }, HttpStatusCode.NoContent);
         var invitations = await admin.AuditAsync("invitation.");
+        Assert.Equal(2, invitations.Total);
+        var older = await admin.GetAsync<AuditPageDto>($"/api/web/admin/audit?action=invitation.&limit=1&cursor={invitations.Items[0].Id}");
+        Assert.Equal(2, older.Total);
+        Assert.Equal("invitation.issued", Assert.Single(older.Items).Action);
         Assert.Equal(["invitation.revoked", "invitation.issued"], invitations.Items.Select(e => e.Action));
         Assert.All(invitations.Items, e => Assert.Equal(invitation.Id.ToString(), e.Subject!.Id));
         Assert.Equal("reader", invitations.Items[1].Details!["role"]!.GetValue<string>());
@@ -155,6 +159,7 @@ public sealed class SettingsAndAuditTests(PostgresFixture postgres)
         do
         {
             var page = await admin.GetAsync<AuditPageDto>($"/api/web/admin/audit?limit=2{(cursor is null ? "" : $"&cursor={cursor}")}");
+            Assert.Equal(all.Items.Count, page.Total);
             Assert.True(page.Items.Count <= 2);
             seen.AddRange(page.Items.Select(e => e.Id));
             cursor = page.NextCursor;
@@ -206,6 +211,7 @@ public sealed class SettingsAndAuditTests(PostgresFixture postgres)
         share.Clock.Advance(TimeSpan.FromDays(91));
         await admin.SignInAsync(ShareScenario.AdministratorName);
         Assert.DoesNotContain((await admin.AuditAsync()).Items, e => e.Id == entry.Id);
+        Assert.Equal(0, (await admin.AuditAsync("setting.changed")).Total);
         Assert.True(await share.QueryAsync(db => db.Database.SqlQueryRaw<long>("SELECT id AS \"Value\" FROM audit_log WHERE id = {0}", entry.Id).AnyAsync()));
 
         await share.RunDueActionsAsync();

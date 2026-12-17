@@ -10,7 +10,7 @@ import { ConfirmDialog } from './Dialog';
 import { Menu } from './Menu';
 import { MemberName } from './MemberName';
 import { creditedName } from './creditedName';
-import { Pagination } from './Pagination';
+import { ListCount, ListResults, Pagination } from './Pagination';
 import { StatusLabel } from './StatusLabel';
 import { MemoryRouter } from 'react-router';
 
@@ -54,6 +54,72 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('ListCount', () => {
+  it('names the filtered total, including zero and irregular plurals', () => {
+    const { rerender } = render(<ListCount total={0} singular="entry" plural="entries" />);
+    expect(screen.getByText('0 entries')).toBeVisible();
+    rerender(<ListCount total={1} singular="entry" plural="entries" />);
+    expect(screen.getByText('1 entry')).toBeVisible();
+    rerender(<ListCount total={1280} singular="document" />);
+    expect(screen.getByText('1,280 documents')).toBeVisible();
+  });
+});
+
+describe('ListResults', () => {
+  const paging = {
+    page: 1,
+    pageSize: 50,
+    hasNext: false,
+    onPageChange: vi.fn(),
+    onPageSizeChange: vi.fn(),
+  };
+
+  it('omits empty footers and only counts complete short lists', () => {
+    const { rerender } = render(<ListResults count={0}>No results</ListResults>);
+    expect(screen.queryByText('0 results')).not.toBeInTheDocument();
+    rerender(<ListResults count={1}>Document</ListResults>);
+    expect(screen.getByText('1 result')).toBeVisible();
+    rerender(
+      <ListResults count={25} paging={paging}>
+        Entries
+      </ListResults>,
+    );
+    expect(screen.getByText('25 results')).toBeVisible();
+    expect(screen.queryByLabelText('Per page')).not.toBeInTheDocument();
+  });
+
+  it('keeps the size selector when a smaller page is possible', () => {
+    render(
+      <ListResults count={26} paging={paging}>
+        Entries
+      </ListResults>,
+    );
+    expect(screen.getByText('1–26 of 26')).toBeVisible();
+    expect(screen.getByLabelText('Per page')).toHaveValue('50');
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  });
+
+  it('shows the full filtered total alongside the current range', () => {
+    render(
+      <ListResults count={38} paging={{ ...paging, total: 238, page: 5 }}>
+        Entries
+      </ListResults>,
+    );
+    expect(screen.getByText('201–238 of 238')).toBeVisible();
+  });
+
+  it('keeps navigation on a short final cursor page without inventing a total', () => {
+    render(
+      <ListResults count={3} paging={{ ...paging, page: 2 }}>
+        Entries
+      </ListResults>,
+    );
+    expect(screen.getByText('51–53')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
   });
 });
 
