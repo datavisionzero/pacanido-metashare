@@ -2,7 +2,7 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
-**Status** — The release workflow has not run on GitHub yet. No release exists, so no image is published on GHCR. Until the first release, build the image locally as the [deployment guide](Deployment.md#building-the-image-locally-from-a-tag) describes.
+**Status** — The first release candidate, [0.1.0-rc.1](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.1), was published on 2026-12-17 by the release workflow ([run 49981979007](https://github.com/datavisionzero/pacanido-metashare/actions/runs/49981979007)). Its image `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.1` is public on GHCR for `linux/amd64`, and the moving tag `rc` names the same image. No stable release exists yet, so `latest` names no image. On another architecture, build the image locally as the [deployment guide](Deployment.md#building-the-image-locally-from-a-tag) describes. Not exercised yet: a stable release and the `latest` tag, a second release moving `rc`, and re-running a failed release. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) has the details.
 
 ## Versions and tags
 
