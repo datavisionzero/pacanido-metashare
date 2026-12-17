@@ -44,6 +44,7 @@ export interface OwnContentReport {
 }
 
 export interface OwnContentReportList {
+  total: number;
   items: OwnContentReport[];
 }
 
@@ -73,6 +74,7 @@ export interface ReportedSubjectList {
 
 /** A page of a moderation queue, one-based. */
 export interface QueuePage {
+  cursor?: string;
   q?: string;
   page?: number;
   pageSize?: number;
@@ -120,6 +122,7 @@ export interface ContentDecision {
 }
 
 export interface ContentDecisionList {
+  total: number;
   items: ContentDecision[];
 }
 

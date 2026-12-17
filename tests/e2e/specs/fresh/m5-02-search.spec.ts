@@ -383,6 +383,8 @@ test("M5-02 returning from a record restores the place in the results", async ({
   await arrange();
   const reader = await share.page(browser, "reader");
   await reader.goto("/browse/videos?q=archive%20reel");
+  await expect(resultTitles(reader)).toHaveCount(20);
+  await reader.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const target = reader.getByRole("link", { name: "Archive Reel 30" });
   await target.scrollIntoViewIfNeeded();
   await target.click();
@@ -412,21 +414,13 @@ test("M5-02 returning from a record restores the place in the results", async ({
   ).toBeInViewport();
 });
 
-test("M5-02 returning from a record restores the filters, the sort, and the page", async ({
+test("M5-02 returning from a record restores the filters, the sort, and the loaded rows", async ({
   browser,
 }) => {
   await arrange();
-  // The Contributor has its own list preferences, so the smaller page size stays out of the other tests.
   const member = await share.page(browser, "contributor");
   await member.goto("/browse/videos?q=archive%20reel");
-  await expect(member.getByText("1–40 of 40")).toBeVisible();
-  const saved = member.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/web/list-preferences") &&
-      response.request().method() === "PUT",
-  );
-  await member.getByLabel("Per page").selectOption("25");
-  expect((await saved).ok()).toBe(true);
+  await expect(resultTitles(member)).toHaveCount(20);
   await member.getByRole("button", { name: "Filters" }).click();
   await member.getByText("More filters").click();
   await addFacet(member, "tags", "Trail", "Trailer", true);
@@ -435,22 +429,23 @@ test("M5-02 returning from a record restores the filters, the sort, and the page
   await expect(active.getByText("Exclude this tag: Trailer")).toBeVisible();
   await member.getByLabel("Sort videos").selectOption("name");
   await expect(active.getByText("Exclude this tag: Trailer")).toBeVisible();
-  await member.getByRole("button", { name: "Next page" }).click();
-  await expect(member.getByText("26–40 of 40")).toBeVisible();
-  await expect(resultTitles(member).first()).toHaveText("Archive Reel 26");
+  await expect(resultTitles(member).first()).toHaveText("Archive Reel 01");
+  await member.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(resultTitles(member)).toHaveCount(40);
+  await expect(resultTitles(member).nth(25)).toHaveText("Archive Reel 26");
   const list = member.url();
   const params = new URL(list).searchParams;
-  expect(params.get("page")).toBe("2");
+  expect(params.has("page")).toBe(false);
   expect(params.get("sort")).toBe("name");
   expect(params.get("q")).toBe("archive reel");
 
   async function expectSamePlace(opened: string) {
     await expect(member).toHaveURL(list);
-    await expect(member.getByText("26–40 of 40")).toBeVisible();
+    await expect(resultTitles(member)).toHaveCount(40);
     await expect(member.getByLabel("Sort videos")).toHaveValue("name");
-    await expect(member.getByLabel("Per page")).toHaveValue("25");
+    await expect(member.getByLabel("Per page")).toHaveCount(0);
     await expect(active.getByText("Exclude this tag: Trailer")).toBeVisible();
-    await expect(resultTitles(member).first()).toHaveText("Archive Reel 26");
+    await expect(resultTitles(member).nth(25)).toHaveText("Archive Reel 26");
     await expect(
       member.getByRole("link", { name: opened, exact: true }),
     ).toBeFocused();

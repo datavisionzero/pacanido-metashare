@@ -66,13 +66,10 @@ export function preferencesFromFilters(filters: QueueFilters): QueuePreferences 
   };
 }
 
-/** The queue view a reviewer works through: the saved filters plus "returned to me" and the page. */
+/** The queue view a reviewer works through: the saved filters plus "returned to me". */
 export interface QueueView {
   filters: QueueFilters;
   returnedToMe: boolean;
-  /** One-based; absent means the first page. */
-  page?: number;
-  pageSize?: number;
 }
 
 /** The request for a view. The server filters, orders, counts, and pages every pending submission. */
@@ -80,8 +77,6 @@ export function queueQuery(view: QueueView): QueueQuery {
   return {
     ...preferencesFromFilters(view.filters),
     returnedToMe: view.returnedToMe ? true : null,
-    ...(view.page && view.page > 1 ? { page: view.page } : {}),
-    ...(view.pageSize ? { pageSize: view.pageSize } : {}),
   };
 }
 
@@ -89,15 +84,11 @@ const SORTS: readonly QueueSort[] = ['default', 'submitted_asc', 'submitted_desc
 const PHASES: readonly QueuePhase[] = ['awaiting_review', 'awaiting_corrections', 'all'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The server's default page size and the sizes the queue offers (the server accepts up to 100). */
-export const DEFAULT_PAGE_SIZE = 50;
-export const QUEUE_PAGE_SIZES: readonly number[] = [25, 50, 100];
-
 /**
  * The view as URL search parameters. The phase is always present, so a link with parameters states the whole view and
  * never falls back to saved preferences; the other values appear only when they differ from the defaults.
  */
-export function viewToSearch({ filters, returnedToMe, page, pageSize }: QueueView): string {
+export function viewToSearch({ filters, returnedToMe }: QueueView): string {
   const params = new URLSearchParams();
   params.set('phase', filters.phase);
   if (filters.sort !== 'default') params.set('sort', filters.sort);
@@ -112,8 +103,6 @@ export function viewToSearch({ filters, returnedToMe, page, pageSize }: QueueVie
   flag('duplicates', filters.potentialDuplicates);
   flag('resubmissions', filters.resubmission);
   if (returnedToMe) params.set('mine', '1');
-  if (page && page > 1) params.set('page', String(page));
-  if (pageSize && pageSize !== DEFAULT_PAGE_SIZE) params.set('size', String(pageSize));
   return params.toString();
 }
 
@@ -130,8 +119,6 @@ export function viewFromSearch(params: URLSearchParams): QueueView | null {
     const value = params.get(key);
     return value === '1' ? 'yes' : value === '0' ? 'no' : 'any';
   };
-  const page = Number.parseInt(params.get('page') ?? '', 10);
-  const size = Number.parseInt(params.get('size') ?? '', 10);
   return {
     filters: {
       phase,
@@ -145,8 +132,6 @@ export function viewFromSearch(params: URLSearchParams): QueueView | null {
       resubmission: flag('resubmissions'),
     },
     returnedToMe: params.get('mine') === '1',
-    ...(page > 1 ? { page } : {}),
-    ...(QUEUE_PAGE_SIZES.includes(size) ? { pageSize: size } : {}),
   };
 }
 

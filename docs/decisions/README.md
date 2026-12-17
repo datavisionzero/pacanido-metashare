@@ -78,4 +78,4 @@ Add each record to this table.
 | [0037](0037-list-filters.md) | Accepted | Compact list controls, a right-hand panel for multiple filters, removable conditions and a shared menu for personal views |
 | [0038](0038-creating-items-from-lists.md) | Accepted | A right-hand panel for short create forms and a dedicated page for multi-step work |
 | [0039](0039-administration-and-review-lists.md) | Accepted | A shared list width, toolbar and paging footer for Administration and Review, with tables for comparison and text rows for reading |
-| [0040](0040-audit-log-infinite-scroll.md) | Proposed | Trial of automatic loading in batches of 20 in Audit log before deciding on a common interaction for Administration and Review |
+| [0040](0040-audit-log-infinite-scroll.md) | Accepted | Infinite scroll in server batches of 20 across web lists, with stable cursors for live review queues |

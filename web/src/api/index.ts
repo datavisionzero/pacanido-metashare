@@ -30,3 +30,4 @@ export * from './community';
 export * from './search';
 export * from './statistics';
 export type * from './statisticsTypes';
+export { BATCH_SIZE } from './usePagedList';

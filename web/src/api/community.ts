@@ -1,4 +1,6 @@
+import { usePagedList } from './usePagedList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { withQuery } from './paths';
 import { apiRequest } from './client';
 import type { MemberRef, Role } from './types';
 
@@ -133,8 +135,12 @@ export const communityApi = {
     apiRequest<OwnProfile>('GET', communityPaths.ownProfile, { signal }),
   updateBio: (bio: string | null) =>
     apiRequest<OwnProfile>('PUT', communityPaths.ownProfile, { body: { bio } }),
-  announcements: (signal?: AbortSignal) =>
-    apiRequest<{ items: Announcement[] }>('GET', communityPaths.announcements, { signal }),
+  announcements: (signal?: AbortSignal, page?: number) =>
+    apiRequest<{ total: number; items: Announcement[] }>(
+      'GET',
+      withQuery(communityPaths.announcements, { page }),
+      { signal },
+    ),
   announcement: (id: string, signal?: AbortSignal) =>
     apiRequest<Announcement>('GET', communityPaths.announcement(id), { signal }),
   publishAnnouncement: (body: AnnouncementInput) =>
@@ -143,12 +149,10 @@ export const communityApi = {
     apiRequest<Announcement>('PUT', communityPaths.adminAnnouncement(id), { body }),
   deleteAnnouncement: (id: string) =>
     apiRequest<unknown>('DELETE', communityPaths.adminAnnouncement(id)),
-  conversations: (admin: boolean, username?: string, signal?: AbortSignal) =>
-    apiRequest<{ items: ConversationSummary[] }>(
+  conversations: (admin: boolean, username?: string, signal?: AbortSignal, page?: number) =>
+    apiRequest<{ total: number; items: ConversationSummary[] }>(
       'GET',
-      admin
-        ? `${communityPaths.adminMessages}${username ? `?username=${encodeURIComponent(username)}` : ''}`
-        : communityPaths.messages,
+      withQuery(admin ? communityPaths.adminMessages : communityPaths.messages, { username, page }),
       { signal },
     ),
   conversation: (admin: boolean, id: string, signal?: AbortSignal) =>
@@ -224,10 +228,9 @@ export function useUpdateBio() {
 }
 
 export function useAnnouncements() {
-  return useQuery({
-    queryKey: communityKeys.announcements,
-    queryFn: ({ signal }) => communityApi.announcements(signal),
-  });
+  return usePagedList(communityKeys.announcements, (page, signal) =>
+    communityApi.announcements(signal, page),
+  );
 }
 
 export function useAnnouncement(id: string) {
@@ -263,10 +266,9 @@ export function useDeleteAnnouncement() {
 }
 
 export function useConversations(admin: boolean, username = '') {
-  return useQuery({
-    queryKey: communityKeys.conversationList(admin, username),
-    queryFn: ({ signal }) => communityApi.conversations(admin, username || undefined, signal),
-  });
+  return usePagedList(communityKeys.conversationList(admin, username), (page, signal) =>
+    communityApi.conversations(admin, username || undefined, signal, page),
+  );
 }
 
 export function useConversation(admin: boolean, id: string) {

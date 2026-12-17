@@ -68,7 +68,7 @@ public sealed record ProposalRecordDto(string Ref, string Type, string Action, s
 
 public sealed record DraftSummaryDto(Guid Id, int Version, DateTimeOffset UpdatedAt, DateTimeOffset ExpiresAt, List<ProposalRecordDto> Records);
 
-public sealed record DraftListDto(List<DraftSummaryDto> Items);
+public sealed record DraftListDto(List<DraftSummaryDto> Items, int Total);
 
 public sealed record ChangeDto(string Field, string Kind, JsonNode? Before, JsonNode? After);
 

@@ -90,16 +90,16 @@ describe('browse', () => {
     expect(within(row).getByText(formatCalendarDate('2024-05-17'))).toBeInTheDocument();
     expect(within(row).getByLabelText('2 file versions')).toHaveTextContent('2');
     expect(screen.getByText('60 videos')).toBeInTheDocument();
-    expect(screen.getByText('1–50 of 60')).toBeInTheDocument();
+    expect(screen.getByText('1 result loaded')).toBeInTheDocument();
     expect(testLocation().pathname).toBe('/browse/videos');
 
     const request = calls.find((call) => call.path === '/api/web/catalog/videos');
-    expect(new URLSearchParams(request?.query).get('pageSize')).toBe('50');
+    expect(new URLSearchParams(request?.query).get('pageSize')).toBe('20');
     // Without a choice the server's default applies: name A–Z, or best match while searching.
     expect(new URLSearchParams(request?.query).get('sort')).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    await waitFor(() => expect(testLocation().search).toBe('?page=2'));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(testLocation().search).toBe(''));
     await waitFor(() =>
       expect(calls.some((call) => new URLSearchParams(call.query).get('page') === '2')).toBe(true),
     );
@@ -182,20 +182,20 @@ describe('browse', () => {
     await waitFor(() => expect(testLocation().search).toBe('?sort=recent'));
   });
 
-  it('keeps both changes when a second one follows before the first has rendered', async () => {
+  it('does not carry a previous continuation into a new sort', async () => {
     mockFetch({
       ...signedIn('reader'),
       'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 120)),
     });
     renderApp('/browse/videos');
     const sort = await screen.findByLabelText('Sort videos');
-    const next = await screen.findByRole('button', { name: 'Next page' });
+    const next = await screen.findByRole('button', { name: 'Load more' });
     // Both events are dispatched in one task, so the router has not rendered the sort when the page changes.
     act(() => {
       fireEvent.change(sort, { target: { value: 'releaseDate' } });
       fireEvent.click(next);
     });
-    await waitFor(() => expect(testLocation().search).toBe('?sort=releaseDate&page=2'));
+    await waitFor(() => expect(testLocation().search).toBe('?sort=releaseDate'));
   });
 
   it('offers a reset when the server rejects the list options', async () => {
@@ -242,46 +242,21 @@ describe('browse', () => {
     expect(container.querySelector('table')).toBeNull();
   });
 
-  it('remembers the page size for the member on the server', async () => {
-    let stored = {
-      pageSize: 50,
-      views: { videos: 'table', people: 'table', studios: 'table' },
-      defaultView: 'table',
-      artworkEnabled: false,
-      chosen: { pageSize: null, views: { videos: null, people: null, studios: null } },
-    };
+  it('ignores a saved legacy page size and leaves it untouched', async () => {
     const calls = mockFetch({
       ...signedIn('reader'),
       'GET /api/web/catalog/videos': json(200, videoPage([VIDEO], 60)),
-      'GET /api/web/list-preferences': () => json(200, stored),
-      'PUT /api/web/list-preferences': (call) => {
-        const change = call.body as { pageSize?: number };
-        stored = { ...stored, pageSize: change.pageSize ?? stored.pageSize };
-        return json(200, stored);
-      },
+      'GET /api/web/list-preferences': json(200, { pageSize: 100, views: { videos: 'table' } }),
     });
-    const { unmount } = renderApp('/browse/videos');
-    await userEvent.selectOptions(await screen.findByLabelText('Per page'), '100');
-    await waitFor(() =>
-      expect(calls.some((call) => new URLSearchParams(call.query).get('pageSize') === '100')).toBe(
-        true,
-      ),
-    );
-    expect(
-      calls.some(
-        (call) =>
-          call.method === 'PUT' &&
-          call.path === '/api/web/list-preferences' &&
-          (call.body as { pageSize?: number }).pageSize === 100,
-      ),
-    ).toBe(true);
-    unmount();
-
-    calls.length = 0;
     renderApp('/browse/videos');
-    await waitFor(async () => expect(await screen.findByLabelText('Per page')).toHaveValue('100'));
-    const catalogCalls = calls.filter((call) => call.path.includes('/catalog/'));
-    expect(new URLSearchParams(catalogCalls.at(-1)?.query).get('pageSize')).toBe('100');
+    await screen.findByRole('table', { name: 'Videos' });
+    expect(screen.queryByLabelText('Per page')).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
+    expect(
+      new URLSearchParams(calls.find((call) => call.path.endsWith('/catalog/videos'))?.query).get(
+        'pageSize',
+      ),
+    ).toBe('20');
   });
 
   it('distinguishes an empty share from a search without results', async () => {

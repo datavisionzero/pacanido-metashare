@@ -11,7 +11,8 @@ import {
   ListSearchField,
   EmptyState,
   LoadingState,
-  Pagination,
+  ScrollFooter,
+  ListCount,
   Select,
   ServiceFailureState,
   Table,
@@ -19,7 +20,6 @@ import {
   MemberAvatar,
 } from '../../../components';
 import { formatDate } from '../../../lib/format';
-import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../../../lib/paging';
 import { statusLabel, suspensionText } from './memberLabels';
 import './Members.css';
 
@@ -32,11 +32,6 @@ const ROLES: readonly Role[] = [
 ];
 const STATUSES: readonly MemberStatus[] = ['active', 'suspended', 'deletion_pending'];
 
-function numberParam(value: string | null, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 /** Administration → Members: search, filter by role and status, and open a member. */
 export function MembersPage() {
   useDocumentTitle('Members');
@@ -48,12 +43,7 @@ export function MembersPage() {
   const status = (STATUSES as readonly string[]).includes(params.get('status') ?? '')
     ? (params.get('status') as MemberStatus)
     : '';
-  const page = numberParam(params.get('page'), 1);
-  const sizeParam = numberParam(params.get('pageSize'), DEFAULT_PAGE_SIZE);
-  const pageSize = (PAGE_SIZES as readonly number[]).includes(sizeParam)
-    ? sizeParam
-    : DEFAULT_PAGE_SIZE;
-  const members = useMembers({ query, role, status, page, pageSize });
+  const members = useMembers({ query, role, status });
   const [typed, setTyped] = useState(query);
 
   const update = (changes: Record<string, string | number | null>) => {
@@ -133,6 +123,7 @@ export function MembersPage() {
       </PageTitle>
 
       <FilterBar<{ role: string; status: string }>
+        actions={members.data && <ListCount total={members.data.total} singular="member" />}
         value={{ role, status }}
         empty={{ role: '', status: '' }}
         onApply={(next) => update({ ...next, page: null })}
@@ -186,7 +177,7 @@ export function MembersPage() {
 
       {members.isPending ? (
         <LoadingState label="Loading members" rows={6} />
-      ) : members.isError ? (
+      ) : members.isError && !members.data ? (
         <ServiceFailureState
           error={members.error}
           onRetry={() => void members.refetch()}
@@ -197,24 +188,15 @@ export function MembersPage() {
           <p>{filtered ? 'Try another search or clear the filters.' : 'Nobody has joined yet.'}</p>
         </EmptyState>
       ) : (
-        <>
+        <div className="list-results">
           <Table
             caption="Members"
             columns={columns}
             rows={members.data.items}
             rowKey={(member) => member.id}
           />
-          <Pagination
-            label="Members"
-            total={members.data.total}
-            page={page}
-            pageSize={pageSize}
-            onPageChange={(next) => update({ page: next === 1 ? null : next })}
-            onPageSizeChange={(size) =>
-              update({ pageSize: size === DEFAULT_PAGE_SIZE ? null : size, page: null })
-            }
-          />
-        </>
+          <ScrollFooter list={members} count={members.data.items.length} />
+        </div>
       )}
     </div>
   );

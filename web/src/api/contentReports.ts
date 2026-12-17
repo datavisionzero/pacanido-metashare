@@ -1,3 +1,4 @@
+import { BATCH_SIZE, usePagedList } from './usePagedList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 import { withQuery } from './paths';
@@ -48,6 +49,7 @@ export function areaOfSubject(subjectKey: string): ContentReviewArea {
 }
 
 export interface DecisionFilter {
+  q?: string;
   recordId?: string;
   username?: string;
   activeOnly?: boolean;
@@ -56,8 +58,12 @@ export interface DecisionFilter {
 export const contentReportApi = {
   report: (body: ContentReportRequest) =>
     apiRequest<ContentReportResult>('POST', contentReportPaths.own, { body }),
-  listOwn: (signal?: AbortSignal) =>
-    apiRequest<OwnContentReportList>('GET', contentReportPaths.own, { signal }),
+  listOwn: (signal?: AbortSignal, page?: number, subject?: string, profile?: string, q?: string) =>
+    apiRequest<OwnContentReportList>(
+      'GET',
+      withQuery(contentReportPaths.own, { page, subject, profile, q }),
+      { signal },
+    ),
   getOwn: (id: string, signal?: AbortSignal) =>
     apiRequest<OwnContentReport>('GET', contentReportPaths.ownOne(id), { signal }),
   queue: (area: ContentReviewArea, paging: QueuePage = {}, signal?: AbortSignal) =>
@@ -66,6 +72,7 @@ export const contentReportApi = {
       withQuery(contentReportPaths.queue(area), {
         page: paging.page && paging.page > 1 ? paging.page : undefined,
         pageSize: paging.pageSize,
+        cursor: paging.cursor,
         q: paging.q || undefined,
       }),
       { signal },
@@ -76,11 +83,18 @@ export const contentReportApi = {
     }),
   decide: (area: ContentReviewArea, subjectKey: string, body: ContentDecisionRequest) =>
     apiRequest<ContentDecision>('POST', contentReportPaths.decide(area, subjectKey), { body }),
-  decisions: (area: ContentReviewArea, filter: DecisionFilter, signal?: AbortSignal) =>
+  decisions: (
+    area: ContentReviewArea,
+    filter: DecisionFilter,
+    signal?: AbortSignal,
+    page?: number,
+  ) =>
     apiRequest<ContentDecisionList>(
       'GET',
       withQuery(contentReportPaths.decisions(area), {
         recordId: filter.recordId,
+        q: filter.q,
+        page,
         username: filter.username,
         activeOnly: filter.activeOnly ? 'true' : undefined,
       }),
@@ -119,13 +133,17 @@ export function useReportContent() {
   });
 }
 
-export function useOwnContentReports(enabled = true) {
-  return useQuery({
-    queryKey: keys.own,
-    queryFn: ({ signal }) => contentReportApi.listOwn(signal),
-    staleTime: 0,
-    enabled,
-  });
+export function useOwnContentReports(
+  enabled = true,
+  subject?: string,
+  profile?: string,
+  q?: string,
+) {
+  return usePagedList(
+    [...keys.own, subject, profile, q],
+    (page, signal) => contentReportApi.listOwn(signal, page, subject, profile, q),
+    { enabled },
+  );
 }
 
 export function useOwnContentReport(id: string) {
@@ -138,15 +156,17 @@ export function useOwnContentReport(id: string) {
 }
 
 /** One page of the open subjects; the server pages every subject in PostgreSQL. */
-export function useReportedSubjects(area: ContentReviewArea, paging: QueuePage = {}) {
-  return useQuery({
-    queryKey: [...keys.queue(area), paging],
-    queryFn: ({ signal }) => contentReportApi.queue(area, paging, signal),
-    placeholderData: (previous) => previous,
-    // Other reviewers decide reports while the queue is open.
-    staleTime: 0,
-    refetchInterval: 60_000,
-  });
+export function useReportedSubjects(
+  area: ContentReviewArea,
+  paging: QueuePage = {},
+  enabled = true,
+) {
+  return usePagedList(
+    [...keys.queue(area), paging],
+    (page, signal, cursor) =>
+      contentReportApi.queue(area, { ...paging, page, cursor, pageSize: BATCH_SIZE }, signal),
+    { live: true, enabled },
+  );
 }
 
 export function useReportedSubject(area: ContentReviewArea, subjectKey: string) {
@@ -160,11 +180,9 @@ export function useReportedSubject(area: ContentReviewArea, subjectKey: string) 
 }
 
 export function useContentDecisions(area: ContentReviewArea, filter: DecisionFilter) {
-  return useQuery({
-    queryKey: keys.decisions(area, filter),
-    queryFn: ({ signal }) => contentReportApi.decisions(area, filter, signal),
-    staleTime: 0,
-  });
+  return usePagedList(keys.decisions(area, filter), (page, signal) =>
+    contentReportApi.decisions(area, filter, signal, page),
+  );
 }
 
 /** The unfiltered record for reviewers. Disabled for members without review rights. */

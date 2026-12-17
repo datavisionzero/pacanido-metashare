@@ -20,10 +20,7 @@ export function LinkedVideos({ record }: { record: RecordView }) {
   const share = useShare();
   const preferences = useListPreferences();
   const filters = facet ? { [facet.key]: record.id } : {};
-  const videos = useVideoList(
-    { page: 1, pageSize: 25, sort: 'releaseDate', filters },
-    facet !== undefined,
-  );
+  const videos = useVideoList({ sort: 'releaseDate', filters }, facet !== undefined);
   if (!facet) return null;
 
   const from = `${location.pathname}${location.search}`;

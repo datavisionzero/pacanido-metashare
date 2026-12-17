@@ -1,4 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BATCH_SIZE, usePagedList } from './usePagedList';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { startSession, useApplySession, useApplyStartedSession } from './hooks';
 import { queryKeys } from './queryKeys';
 import { securityApi } from './security';
@@ -199,11 +200,9 @@ export function useResetWithCode() {
 // ---- Administration: members ----
 
 export function useMembers(query: MemberQuery) {
-  return useQuery({
-    queryKey: queryKeys.memberList(query),
-    queryFn: ({ signal }) => securityApi.listMembers(query, signal),
-    placeholderData: keepPreviousData,
-  });
+  return usePagedList(queryKeys.memberList(query), (page, signal) =>
+    securityApi.listMembers({ ...query, page, pageSize: BATCH_SIZE }, signal),
+  );
 }
 
 export function useMember(id: string) {

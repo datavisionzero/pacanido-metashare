@@ -1,3 +1,4 @@
+import { usePagedList } from './usePagedList';
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { looksLikeOshash } from '../lib/oshash';
@@ -34,11 +35,10 @@ export function useContributionLimits(enabled = true) {
 
 // ---- Drafts ----
 
-export function useDrafts() {
-  return useQuery({
-    queryKey: queryKeys.drafts,
-    queryFn: ({ signal }) => api.listDrafts(signal),
-  });
+export function useDrafts(recordId?: string) {
+  return usePagedList([...queryKeys.drafts, 'list', recordId], (page, signal) =>
+    api.listDrafts(signal, page, recordId),
+  );
 }
 
 export function useDraft(id: string | null) {
@@ -72,7 +72,7 @@ export function useSaveDraft() {
         : api.saveDraft(draftId, version, items),
     onSuccess: (draft: Draft) => {
       queryClient.setQueryData(queryKeys.draft(draft.id), draft);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.drafts, 'list'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
     },
@@ -87,7 +87,7 @@ export function useDiscardDraft() {
       queryClient.removeQueries({ queryKey: queryKeys.draft(id) });
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.drafts, 'list'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
     },
@@ -109,7 +109,7 @@ export function useResolveDraft() {
     }) => api.resolveDraft(draftId, version, resolutions),
     onSuccess: (draft: Draft) => {
       queryClient.setQueryData(queryKeys.draft(draft.id), draft);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.drafts, 'list'] });
     },
   });
 }
@@ -186,7 +186,7 @@ export function useSubmitDraft() {
     }) => api.submitDraft(draftId, version, previewToken),
     onSuccess: (_result, { draftId }) => {
       queryClient.removeQueries({ queryKey: queryKeys.draft(draftId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.drafts, 'list'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.submissions });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
       void queryClient.invalidateQueries({ queryKey: queryKeys.catalog });
@@ -200,14 +200,12 @@ export function useSubmitDraft() {
 // ---- Submissions ----
 
 /** The member's own submissions. Pass `enabled = false` for roles that cannot submit. */
-export function useSubmissions(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.submissions,
-    queryFn: ({ signal }) => api.listSubmissions(undefined, signal),
-    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
-    staleTime: 0,
-    enabled,
-  });
+export function useSubmissions(enabled = true, section = 'changes') {
+  return usePagedList(
+    [...queryKeys.submissions, section],
+    (page, signal) => api.listSubmissions(undefined, signal, page, section),
+    { enabled },
+  );
 }
 
 export function useSubmission(id: string) {
@@ -265,7 +263,7 @@ export function useCopySubmission() {
     mutationFn: (submissionId: string) => api.copySubmissionToDraft(submissionId),
     onSuccess: (draft: Draft) => {
       queryClient.setQueryData(queryKeys.draft(draft.id), draft);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.drafts, exact: true });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.drafts, 'list'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.contributionLimits });
       void queryClient.invalidateQueries({ queryKey: queryKeys.home });
     },

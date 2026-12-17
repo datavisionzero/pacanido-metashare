@@ -18,6 +18,8 @@ import {
 import { useDocumentTitle } from '../../app/useSession';
 import {
   Badge,
+  ScrollFooter,
+  ListCount,
   Button,
   ButtonLink,
   ConfirmDialog,
@@ -59,24 +61,15 @@ export function ContributionsPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const drafts = useDrafts();
-  const submissions = useSubmissions();
-
-  const changes = submissions.data?.items.filter((item) => awaitingCorrections(item)) ?? [];
+  const section = requested === 'pending' || requested === 'history' ? requested : 'changes';
+  const submissions = useSubmissions(true, section);
+  const changes = submissions.data?.changes ?? 0;
   // Requests for corrections come first: without a chosen tab the page opens on them when any exist.
   const tab: TabId = TAB_IDS.includes(requested as TabId)
     ? (requested as TabId)
-    : changes.length > 0
+    : changes > 0
       ? 'changes'
       : 'drafts';
-  const pending =
-    submissions.data?.items.filter(
-      (item) => item.status === 'pending' && !awaitingCorrections(item),
-    ) ?? [];
-  const decided =
-    submissions.data?.items
-      .filter((item) => item.status !== 'pending')
-      .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a))) ?? [];
-
   return (
     <div className="page">
       <PageTitle>My contributions</PageTitle>
@@ -90,10 +83,14 @@ export function ContributionsPage() {
           {
             id: 'changes',
             label: 'Changes requested',
-            count: submissions.data ? changes.length : undefined,
+            count: submissions.data ? changes : undefined,
           },
-          { id: 'drafts', label: 'Drafts', count: drafts.data?.items.length },
-          { id: 'pending', label: 'Pending', count: submissions.data ? pending.length : undefined },
+          { id: 'drafts', label: 'Drafts', count: drafts.data?.total },
+          {
+            id: 'pending',
+            label: 'Pending',
+            count: submissions.data ? submissions.data.pending : undefined,
+          },
           { id: 'history', label: 'History' },
           { id: 'reports', label: 'Match reports' },
           { id: 'content-reports', label: 'Content reports' },
@@ -109,7 +106,7 @@ export function ContributionsPage() {
         ) : (
           <SubmissionsPanel
             query={submissions}
-            items={tab === 'changes' ? changes : tab === 'pending' ? pending : decided}
+            items={submissions.data?.items ?? []}
             empty={
               tab === 'changes' ? (
                 <EmptyState
@@ -207,7 +204,7 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
   const [discarding, setDiscarding] = useState<DraftSummary | null>(null);
 
   if (drafts.isPending) return <LoadingState label="Loading drafts" rows={3} />;
-  if (drafts.isError) {
+  if (drafts.isError && !drafts.data) {
     return (
       <ServiceFailureState
         compact
@@ -219,24 +216,28 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
   }
   if (drafts.data.items.length === 0) {
     return (
-      <EmptyState
-        compact
-        icon={<FilePen />}
-        title="No drafts"
-        headingLevel={2}
-        actions={
-          <ButtonLink to="/add/video" variant="secondary">
-            Add a video
-          </ButtonLink>
-        }
-      >
-        <p>Drafts are private. Only you see them until you submit them.</p>
-      </EmptyState>
+      <>
+        <ListCount total={drafts.data.total} singular="draft" />
+        <EmptyState
+          compact
+          icon={<FilePen />}
+          title="No drafts"
+          headingLevel={2}
+          actions={
+            <ButtonLink to="/add/video" variant="secondary">
+              Add a video
+            </ButtonLink>
+          }
+        >
+          <p>Drafts are private. Only you see them until you submit them.</p>
+        </EmptyState>
+      </>
     );
   }
 
   return (
     <>
+      <ListCount total={drafts.data.total} singular="draft" />
       <ul className="work-list" aria-label="Drafts">
         {drafts.data.items.map((draft) => (
           <li key={draft.id} className="work-item">
@@ -264,6 +265,7 @@ function DraftsPanel({ drafts }: { drafts: ReturnType<typeof useDrafts> }) {
           </li>
         ))}
       </ul>
+      <ScrollFooter list={drafts} count={drafts.data.items.length} />
       <ConfirmDialog
         open={discarding !== null}
         title="Discard this draft?"
@@ -347,7 +349,7 @@ function SubmissionsPanel({
   const [withdrawing, setWithdrawing] = useState<Submission | null>(null);
 
   if (query.isPending) return <LoadingState label="Loading submissions" rows={3} />;
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <ServiceFailureState
         compact
@@ -357,9 +359,16 @@ function SubmissionsPanel({
       />
     );
   }
-  if (items.length === 0) return empty;
+  if (items.length === 0)
+    return (
+      <>
+        <ListCount total={query.data.total} singular="submission" />
+        {empty}
+      </>
+    );
   return (
     <>
+      <ListCount total={query.data.total} singular="submission" />
       <ul className="work-list" aria-label="Submissions">
         {items.map((submission) => {
           const status = submissionBadge(submission);
@@ -448,6 +457,7 @@ function SubmissionsPanel({
           );
         })}
       </ul>
+      <ScrollFooter list={query} count={query.data.items.length} />
       <ConfirmDialog
         open={withdrawing !== null}
         title="Withdraw this submission?"

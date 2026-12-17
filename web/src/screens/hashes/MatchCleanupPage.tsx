@@ -19,6 +19,7 @@ import { useDocumentTitle } from '../../app/useSession';
 import {
   Badge,
   Button,
+  ScrollFooter,
   Dialog,
   EmptyState,
   LoadingState,
@@ -113,7 +114,7 @@ export function MatchCleanupPage() {
         </EmptyState>
       ) : contributions.isPending ? (
         <LoadingState label="Loading the member’s contributions" rows={4} />
-      ) : contributions.isError ? (
+      ) : contributions.isError && !contributions.data ? (
         isApiError(contributions.error) && contributions.error.status === 404 ? (
           <Notice tone="warning" title="No member with this username">
             Check the spelling. A deleted account no longer has a list.
@@ -130,6 +131,7 @@ export function MatchCleanupPage() {
         <CleanupBody
           key={`${member}|${since}`}
           data={contributions.data}
+          list={contributions}
           reload={async () => (await contributions.refetch()).data ?? null}
         />
       )}
@@ -138,11 +140,12 @@ export function MatchCleanupPage() {
 }
 
 interface CleanupBodyProps {
+  list: ReturnType<typeof useHashContributions>;
   data: MemberHashContributions;
   reload: () => Promise<MemberHashContributions | null>;
 }
 
-function CleanupBody({ data, reload }: CleanupBodyProps) {
+function CleanupBody({ list, data, reload }: CleanupBodyProps) {
   const username = data.member.username;
   const preview = usePreviewCleanup(username);
   const remove = useRemoveCleanup(username);
@@ -264,7 +267,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
         <input
           type="checkbox"
           className="choice-input"
-          aria-label="Select all matches"
+          aria-label={list.hasNextPage ? 'Select all loaded matches' : 'Select all matches'}
           checked={allSelected(selection, 'matches', matchIds)}
           onChange={(event) =>
             change(setAllEntries(selection, 'matches', matchIds, event.target.checked))
@@ -317,7 +320,9 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
         <input
           type="checkbox"
           className="choice-input"
-          aria-label="Select all confirmations"
+          aria-label={
+            list.hasNextPage ? 'Select all loaded confirmations' : 'Select all confirmations'
+          }
           checked={allSelected(selection, 'confirmations', confirmationIds)}
           onChange={(event) =>
             change(setAllEntries(selection, 'confirmations', confirmationIds, event.target.checked))
@@ -371,9 +376,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
       )}
 
       <section className="stack" aria-labelledby="cleanup-matches">
-        <h2 id="cleanup-matches">
-          Matches supplied ({data.matches.length.toLocaleString('en-US')})
-        </h2>
+        <h2 id="cleanup-matches">Matches supplied ({data.matchTotal.toLocaleString('en-US')})</h2>
         {data.matches.length === 0 ? (
           <p className="text-secondary">No live match supplied in this period.</p>
         ) : (
@@ -388,7 +391,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
 
       <section className="stack" aria-labelledby="cleanup-confirmations">
         <h2 id="cleanup-confirmations">
-          Confirmations given ({data.confirmations.length.toLocaleString('en-US')})
+          Confirmations given ({data.confirmationTotal.toLocaleString('en-US')})
         </h2>
         {data.confirmations.length === 0 ? (
           <p className="text-secondary">No counting confirmation given in this period.</p>
@@ -402,6 +405,7 @@ function CleanupBody({ data, reload }: CleanupBodyProps) {
         )}
       </section>
 
+      <ScrollFooter list={list} count={data.matches.length + data.confirmations.length} />
       <section className="cleanup-panel" aria-labelledby="cleanup-preview-heading">
         <div className="section-heading">
           <h2 id="cleanup-preview-heading">

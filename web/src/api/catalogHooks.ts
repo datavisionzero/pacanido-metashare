@@ -1,10 +1,5 @@
-import {
-  keepPreviousData,
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { BATCH_SIZE, usePagedList } from './usePagedList';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
 import type { AddVersionRequest, CatalogCollection, CatalogQuery, RecordView } from './types';
@@ -22,16 +17,15 @@ export function useHome() {
 
 // ---- Catalog lists and records ----
 
-/** One page of published videos. The previous page stays visible while the next one loads. */
-export function useVideoList(query: CatalogQuery, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.catalogList('videos', query),
-    queryFn: ({ signal }) => api.listVideos(query, signal),
-    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
-    staleTime: 0,
-    placeholderData: keepPreviousData,
-    enabled,
-  });
+export type CatalogFilters = Omit<CatalogQuery, 'page' | 'pageSize'>;
+
+/** Published videos in server batches, retaining loaded results for the return from a record. */
+export function useVideoList(query: CatalogFilters, enabled = true) {
+  return usePagedList(
+    queryKeys.catalogList('videos', query),
+    (page, signal) => api.listVideos({ ...query, page, pageSize: BATCH_SIZE }, signal),
+    { enabled, retain: true },
+  );
 }
 
 /** The full reach of a shared record with the part members cannot see. Reviewers only. */
@@ -44,18 +38,16 @@ export function useRecordReach(id: string, enabled = true) {
   });
 }
 
-/** One page of people, studios, or a classification type. */
+/** People, studios or a classification type, in the same batches as videos. */
 export function useNamedList(
   collection: Exclude<CatalogCollection, 'videos'>,
-  query: CatalogQuery,
+  query: CatalogFilters,
 ) {
-  return useQuery({
-    queryKey: queryKeys.catalogList(collection, query),
-    queryFn: ({ signal }) => api.listNamed(collection, query, signal),
-    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
-    staleTime: 0,
-    placeholderData: keepPreviousData,
-  });
+  return usePagedList(
+    queryKeys.catalogList(collection, query),
+    (page, signal) => api.listNamed(collection, { ...query, page, pageSize: BATCH_SIZE }, signal),
+    { retain: true },
+  );
 }
 
 export function useRecord(id: string) {

@@ -128,6 +128,7 @@ export interface Invitation {
 }
 
 export interface InvitationList {
+  total: number;
   items: Invitation[];
 }
 
@@ -175,6 +176,7 @@ export interface ApiKeyRecentUsage {
 }
 
 export interface ApiKeyList {
+  total: number;
   apiBaseUrl: string;
   items: ApiKey[];
 }
@@ -443,6 +445,7 @@ export interface DraftSummary {
 }
 
 export interface DraftList {
+  total: number;
   items: DraftSummary[];
 }
 
@@ -750,6 +753,9 @@ export interface ReviewIssues {
 }
 
 export interface SubmissionList {
+  total: number;
+  pending: number;
+  changes: number;
   items: Submission[];
 }
 
@@ -850,6 +856,7 @@ export interface QueuePreferences {
 
 /** A queue request: the filters plus the page, which is never saved. */
 export interface QueueQuery extends QueuePreferences {
+  cursor?: string;
   page?: number;
   pageSize?: number;
 }
@@ -1002,6 +1009,7 @@ export interface AppNotification {
 }
 
 export interface NotificationPage {
+  total: number;
   items: AppNotification[];
   unread: number;
   nextCursor?: string | null;

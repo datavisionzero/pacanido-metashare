@@ -1,3 +1,4 @@
+import { BATCH_SIZE, usePagedList } from './usePagedList';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from './endpoints';
 import { queryKeys } from './queryKeys';
@@ -15,15 +16,12 @@ import type {
  * reports them as `applied`.
  */
 export function useReviewQueue(query: QueueQuery = {}) {
-  return useQuery({
-    queryKey: queryKeys.reviewQueueList(query),
-    queryFn: ({ signal }) => api.getReviewQueue(query, signal),
-    // Other members change this data, so every visit checks for updates and shows the cached copy meanwhile.
-    staleTime: 0,
-    // Presence and deadlines change while the queue is open.
-    refetchInterval: 60_000,
-    placeholderData: (previous) => previous,
-  });
+  return usePagedList(
+    queryKeys.reviewQueueList(query),
+    (page, signal, cursor) =>
+      api.getReviewQueue({ ...query, page, cursor, pageSize: BATCH_SIZE }, signal),
+    { live: true },
+  );
 }
 
 /**

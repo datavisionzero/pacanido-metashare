@@ -13,7 +13,7 @@ These rules apply across Metashare. The [product vision](../Vision.md#web-interf
 - **Show the list first.** Offer a visible action such as **Create invitation** or **Add video** to members who can add entries. Never push results down with a form.
 - **Open the form on request.** Use a right-hand [panel](../web/src/components/FormPanel.tsx) for a single submission. Use a dedicated page for multiple steps, drafts or previews. Keep actions visible while fields scroll.
 - **Keep filters compact.** Keep search, phase and sorting visible. One extra filter stays inline. For two or more, **Filters** opens a right-hand panel. Apply changes together and show removable conditions above the results. **Clear filters** keeps search, phase and sorting.
-- **Preserve context.** On return, restore the query, filters, sort order, page, scroll position and focus.
+- **Preserve context.** On return, restore the query, filters, sort order, visible result and focus.
 
 ### Loading list data
 
@@ -37,17 +37,12 @@ Use tabs when the task changes, as with **Open reports** and **Decisions**. Sear
 
 Start the toolbar with search (up to 420 px) or phase, followed by the inline filter or **Filters**. Align sorting, **View options** and the primary action to the right, in that order. Keep a lone action such as **Create invitation** at the right edge, even on an empty list.
 
-### Paging
+### Infinite scroll
 
-Show the filtered total at the upper right of the list, on the toolbar when space permits or directly above the results otherwise. Use a short label such as **238 entries** or **5 documents**. Count all matching rows across pages. Show zero for an empty result and omit the count while the total is unknown.
+Use the [same interaction](decisions/0040-audit-log-infinite-scroll.md) for all growing lists, including catalog grids, Submissions and Hash reports. The [server paging rules](#loading-list-data) apply to every batch. Omit page numbers, arrows and page-size selectors.
 
-Place the [footer](../web/src/components/Pagination.tsx) immediately after the final row with a single divider, outside the table's horizontal scroll area.
-
-| Results | Left | Right |
-| --- | --- | --- |
-| Empty | Show the empty state and omit the footer | — |
-| Complete list of 1–25 | **1 result** or **18 results** | — |
-| More than 25 with a known total | **51–100 of 126** | **Per page** and previous / next arrows |
-| Total unknown | **51–100** | Same controls with descriptive tooltips such as **Newer entries** and **Older entries** |
-
-Offer 25, 50 and 100 rows per page. Start at 50 and remember the member's choice. Keep the controls if a smaller size would allow paging or if a previous or next page exists. Disable unavailable directions. Reset to the first page after changing search, filters, phase, sort or page size. Preserve these choices while paging. Never treat a server limit as a total.
+- **Show the total at the top right.** Use the toolbar when space permits, otherwise place it directly above the results. Count all matching rows on the server. Show **0 invitations** for an empty list. Omit an unknown total. Never substitute the number loaded for the total.
+- **Start with 20.** Request up to 20 items per list. On downward scrolling within 360 px of the end, request one more batch and append it without moving earlier results. Allow one continuation request at a time. A tall viewport, an appended batch, elapsed time or a reconnect must never trigger a sequence of downloads.
+- **Keep a manual way forward.** Place the [shared footer](../web/src/components/ScrollFooter.tsx) immediately after the final row with one divider, outside the table's horizontal scroll area. Show **20 results loaded** and **Load more** while a continuation exists. Use **Loading…** during the request. On failure keep the rows and offer **Try again** at the same position. Stop automatic loading until retry succeeds.
+- **Show the end.** Once complete, show **All 41 results loaded** without a button. A fixed set such as Community documents needs only a count. An empty result has an empty state and no footer. Offer **Back to top** after scrolling half a viewport.
+- **Keep the query consistent.** Changes to search, filters, phase or sort start a fresh first batch. Discard stale responses. Switching between grid and table keeps the same results and position. Use a stable cursor for live queues so resolving a case above the current position cannot skip another case. Preserve **Next in queue**. Multi-select actions must state when they apply only to loaded rows.

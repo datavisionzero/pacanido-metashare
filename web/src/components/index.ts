@@ -30,3 +30,4 @@ export * from './ListThumbnail';
 export * from './FilterBar';
 export * from './DebouncedSearch';
 export * from './FormPanel';
+export * from './ScrollFooter';

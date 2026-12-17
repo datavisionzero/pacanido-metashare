@@ -122,3 +122,36 @@ test("Community documents and Audit log share a desktop width and one footer div
     expect(footer!.y).toBeCloseTo(bounds!.y + bounds!.height, 0);
   }
 });
+
+test("Invitations loads one server batch on entry and one per advance", async ({ browser }) => {
+  const api = await share.api("admin");
+  const initial = await api.get("/api/web/admin/invitations");
+  expect(initial.ok()).toBe(true);
+  const { total } = (await initial.json()) as { total: number };
+  for (let i = total; i < 41; i++) {
+    const created = await api.post("/api/web/admin/invitations", { data: { role: "reader" } });
+    expect(created.ok()).toBe(true);
+  }
+  await api.dispose();
+
+  const admin = await share.page(browser, "admin");
+  const pages: number[] = [];
+  admin.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/web/admin/invitations" && request.method() === "GET") {
+      pages.push(Number(url.searchParams.get("page") ?? 1));
+    }
+  });
+  await admin.goto("/admin/invitations");
+  const rows = admin.locator("tbody tr");
+  await expect(rows).toHaveCount(20);
+  await expect(admin.locator(".list-count")).toHaveText("41 invitations");
+  expect(pages).toEqual([1]);
+  await admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(rows).toHaveCount(40);
+  expect(pages).toEqual([1, 2]);
+  await admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(rows).toHaveCount(41);
+  await expect(admin.locator(".scroll-footer").getByRole("status")).toHaveText("All 41 results loaded");
+  expect(pages).toEqual([1, 2, 3]);
+});

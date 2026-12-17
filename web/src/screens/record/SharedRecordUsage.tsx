@@ -30,7 +30,7 @@ export function SharedRecordUsage({
 }: SharedRecordUsageProps) {
   const filters = reachFilters(type, id);
   const shared = Object.keys(filters).length > 0;
-  const videos = useVideoList({ page: 1, pageSize: 25, sort: 'releaseDate', filters }, shared);
+  const videos = useVideoList({ sort: 'releaseDate', filters }, shared);
   const reach = useRecordReach(id, shared && reviewer);
   if (!shared) return null;
   const singular = typeLabel(type).toLowerCase();

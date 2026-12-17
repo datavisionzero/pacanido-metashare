@@ -66,7 +66,7 @@ public sealed record ApiKeyItem(
 /// </summary>
 public sealed record ApiKeyRecentUsage(int Days, long HashChecks, long Matches, long Misses);
 
-public sealed record ApiKeyList(string ApiBaseUrl, IReadOnlyList<ApiKeyItem> Items);
+public sealed record ApiKeyList(string ApiBaseUrl, IReadOnlyList<ApiKeyItem> Items, int Total);
 
 /// <summary>A new key. The secret is shown once and never stored.</summary>
 public sealed record CreatedApiKey(ApiKeyItem Key, string Secret);
@@ -80,36 +80,36 @@ public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, Met
     public const int NameMaxLength = 100;
     public const int MaxActiveKeys = 100;
 
-    public async Task<ApiKeyList> ListAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<ApiKeyList> ListAsync(Actor actor, CancellationToken cancellationToken, int page = 1)
     {
         actor.RequireWeb();
         actor.Require(Permission.ManageOwnApiKeys);
         var now = clock.GetUtcNow();
-        var keys = await db.Set<ApiKeyEntity>().AsNoTracking()
-            .Where(k => k.MemberId == actor.MemberId)
-            .OrderByDescending(k => k.CreatedAt)
+        var query = db.Set<ApiKeyEntity>().AsNoTracking().Where(k => k.MemberId == actor.MemberId);
+        var total = await query.CountAsync(cancellationToken);
+        var keys = await query.OrderByDescending(k => k.CreatedAt).ThenByDescending(k => k.Id).Batch(page)
             .ToListAsync(cancellationToken);
-        var usage = await RecentUsageAsync(actor.MemberId, now, cancellationToken);
+        var usage = await RecentUsageAsync(actor.MemberId, now, [.. keys.Select(k => k.Id)], cancellationToken);
         return new ApiKeyList(options.ApiBaseUrl.ToString(), [.. keys.Select(k => ItemFor(k, now) with
         {
             RecentUsage = usage.GetValueOrDefault(k.Id) ?? new ApiKeyRecentUsage(RecentUsageDays, 0, 0, 0),
-        })]);
+        })], total);
     }
 
     /// <summary>The days the API access page sums per key, today included.</summary>
     public const int RecentUsageDays = 30;
 
-    private async Task<Dictionary<string, ApiKeyRecentUsage>> RecentUsageAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, ApiKeyRecentUsage>> RecentUsageAsync(Guid memberId, DateTimeOffset now, string[] ids, CancellationToken cancellationToken)
     {
         var first = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-(RecentUsageDays - 1));
         var rows = await db.QueryAsync("""
             SELECT api_key_id, sum(hash_checks)::bigint, sum(matches)::bigint, sum(misses)::bigint
             FROM api_usage_daily
-            WHERE member_id = @member AND day >= @first
+            WHERE member_id = @member AND day >= @first AND api_key_id = ANY(@ids)
             GROUP BY api_key_id
             """,
             r => (Key: r.GetString(0), Usage: new ApiKeyRecentUsage(RecentUsageDays, r.GetInt64(1), r.GetInt64(2), r.GetInt64(3))),
-            cancellationToken, RawSql.Param("member", memberId), RawSql.Param("first", first));
+            cancellationToken, RawSql.Param("member", memberId), RawSql.Param("first", first), RawSql.Param("ids", ids));
         return rows.ToDictionary(r => r.Key, r => r.Usage, StringComparer.Ordinal);
     }
 

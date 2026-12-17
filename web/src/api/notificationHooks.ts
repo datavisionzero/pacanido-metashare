@@ -1,3 +1,4 @@
+import { BATCH_SIZE } from './usePagedList';
 import {
   useInfiniteQuery,
   useMutation,
@@ -12,7 +13,7 @@ import type { NotificationPage, UnreadCount } from './types';
 /** How often the header checks for new notifications. Notices are in-app only, so a modest poll is enough. */
 export const NOTIFICATION_POLL_MS = 60_000;
 
-export const NOTIFICATION_PAGE_SIZE = 20;
+export const NOTIFICATION_PAGE_SIZE = BATCH_SIZE;
 
 /** The unread count for the header bell. Polls while the app is open. */
 export function useUnreadNotifications(enabled = true) {
@@ -41,8 +42,10 @@ export function useNotificationList(unreadOnly: boolean) {
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last: NotificationPage) => last.nextCursor ?? null,
-    staleTime: 0,
-    refetchInterval: NOTIFICATION_POLL_MS,
+    gcTime: 0,
+    refetchOnReconnect: false,
+    refetchInterval: (query) =>
+      query.state.data?.pages.length === 1 ? NOTIFICATION_POLL_MS : false,
   });
 }
 

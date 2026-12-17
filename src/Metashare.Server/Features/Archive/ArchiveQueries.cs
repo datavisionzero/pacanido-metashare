@@ -34,7 +34,7 @@ public sealed record ArchiveListItem(
     bool ReactivationOpen,
     int OpenReassignmentRequests);
 
-public sealed record ArchiveList(IReadOnlyList<ArchiveListItem> Items, string? NextCursor);
+public sealed record ArchiveList(IReadOnlyList<ArchiveListItem> Items, string? NextCursor, int Total);
 
 /// <summary>One archival in a record's archive history, with how and why it ended.</summary>
 public sealed record ArchiveHistoryEntry(
@@ -107,6 +107,7 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
             var key = NameNormalizer.Normalize(q);
             query = query.Where(x => x.r.SortKey.Contains(key));
         }
+        var total = await query.CountAsync(cancellationToken);
         if (ParseCursor(cursor) is { } after)
         {
             query = query.Where(x => x.a.ArchivedAt < after.At || (x.a.ArchivedAt == after.At && x.a.Id < after.Id));
@@ -115,7 +116,7 @@ public sealed class ArchiveQueries(MetashareDbContext db, TimeProvider clock, Ca
         var page = rows.Take(size).ToList();
         var items = await ItemsAsync(page.Select(x => (x.a, x.r)).ToList(), cancellationToken);
         var next = rows.Count > size ? $"{page[^1].a.ArchivedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}.{page[^1].a.Id.ToString(CultureInfo.InvariantCulture)}" : null;
-        return new ArchiveList(items, next);
+        return new ArchiveList(items, next, total);
     }
 
     public async Task<ArchiveDetail> GetAsync(Actor actor, string recordId, CancellationToken cancellationToken)

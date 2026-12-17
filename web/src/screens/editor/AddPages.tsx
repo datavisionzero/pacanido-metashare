@@ -23,7 +23,15 @@ import {
   type RecordType,
 } from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
-import { Button, EmptyState, LoadingState, ListSearchField, Notice } from '../../components';
+import {
+  Button,
+  EmptyState,
+  LoadingState,
+  ListSearchField,
+  ListCount,
+  ScrollFooter,
+  Notice,
+} from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
 import { looksLikeOshash } from '../../lib/oshash';
 import { recordPath, typeLabel } from '../../lib/records';
@@ -183,9 +191,6 @@ function AddRecord({ type }: { type: RecordType }) {
   );
 }
 
-// The smallest page size the catalog list accepts.
-const SEARCH_PAGE_SIZE = 25;
-
 function ExistingSearch({
   type,
   onCreate,
@@ -213,10 +218,7 @@ function ExistingSearch({
   }, [text]);
 
   const searching = query !== '';
-  const videos = useVideoList(
-    { q: query, page: 1, pageSize: SEARCH_PAGE_SIZE },
-    searching && isVideo,
-  );
+  const videos = useVideoList({ q: query }, searching && isVideo);
   const named = useRecordSearch(type, isVideo ? '' : query);
   const results = isVideo ? videos : named;
 
@@ -278,7 +280,7 @@ function ExistingSearch({
           <h2 id="existing-heading">Existing {isVideo ? 'videos' : `${singular} records`}</h2>
           {results.isPending ? (
             <LoadingState label="Searching" rows={3} />
-          ) : results.isError ? (
+          ) : results.isError && !results.data ? (
             <Notice tone="warning">
               The catalog could not be searched. You can still create the {singular}, but check for
               duplicates first if you can.
@@ -292,6 +294,7 @@ function ExistingSearch({
             />
           ) : (
             <>
+              {isVideo && <ListCount total={total} singular="video" />}
               <ul className="existing-list">
                 {items.map((entry) => (
                   <li key={entry.id}>
@@ -302,12 +305,7 @@ function ExistingSearch({
                   </li>
                 ))}
               </ul>
-              {total > items.length && (
-                <p className="text-meta">
-                  Showing {items.length} of {total}. Refine the {label.toLowerCase()} to narrow the
-                  list.
-                </p>
-              )}
+              {isVideo && <ScrollFooter list={videos} count={items.length} singular="video" />}
               <p className="text-secondary">
                 Open an existing {singular} to suggest an edit there
                 {isVideo ? ' or to add a file version' : ''}.

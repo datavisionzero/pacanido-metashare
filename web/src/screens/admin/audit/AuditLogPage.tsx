@@ -1,16 +1,14 @@
 import { PageTitle } from '../../../app/shell/PageTitle';
-import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ArrowUp, ScrollText } from 'lucide-react';
-import { useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
+import { ScrollText } from 'lucide-react';
+import { BATCH_SIZE, useAuditLog, type AuditEntry, type AuditFilter } from '../../../api';
 import { useDocumentTitle } from '../../../app/useSession';
 import {
   Badge,
   FilterBar,
   type FilterChip,
   ListCount,
-  Button,
-  IconButton,
+  ScrollFooter,
   EmptyState,
   LoadingState,
   Select,
@@ -21,7 +19,7 @@ import {
   MemberLinkContext,
   MemberName,
 } from '../../../components';
-import { formatCount, formatDateTime } from '../../../lib/format';
+import { formatDateTime } from '../../../lib/format';
 import {
   KNOWN_ACTIONS,
   actionLabel,
@@ -59,7 +57,7 @@ function toQuery(filters: Filters): AuditFilter {
     account: filters.account.trim() || undefined,
     from: startOfDay(filters.from),
     to: startOfDay(filters.to, 1),
-    limit: 20,
+    limit: BATCH_SIZE,
   };
 }
 
@@ -282,81 +280,14 @@ export function AuditLogPage() {
             rows={entries}
             rowKey={(entry) => String(entry.id)}
           />
-          <AuditFooter
+          <ScrollFooter
+            list={audit}
             count={entries.length}
-            hasMore={audit.hasNextPage}
-            loading={audit.isFetchingNextPage}
-            failed={audit.isFetchNextPageError}
-            loadMore={audit.fetchNextPage}
+            singular="entry"
+            plural="entries"
+            label="Load older entries"
           />
         </div>
-      )}
-    </div>
-  );
-}
-
-function AuditFooter({
-  count,
-  hasMore,
-  loading,
-  failed,
-  loadMore,
-}: {
-  count: number;
-  hasMore: boolean;
-  loading: boolean;
-  failed: boolean;
-  loadMore: ReturnType<typeof useAuditLog>['fetchNextPage'];
-}) {
-  const footer = useRef<HTMLDivElement>(null);
-  const [showTop, setShowTop] = useState(false);
-
-  useEffect(() => {
-    // Only advance on downward movement. A tall viewport or an appended batch
-    // must never start a chain of requests while the reader is idle.
-    let previous = window.scrollY;
-    function onScroll() {
-      const down = window.scrollY > previous;
-      previous = window.scrollY;
-      setShowTop(window.scrollY > window.innerHeight / 2);
-      if (!down || !hasMore || loading || failed || !footer.current) return;
-      // About five typical audit rows before the end.
-      if (footer.current.getBoundingClientRect().top <= window.innerHeight + 360) {
-        void loadMore({ cancelRefetch: false });
-      }
-    }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [hasMore, loading, failed, loadMore]);
-
-  return (
-    <div className="pagination audit-footer" ref={footer}>
-      <span role="status">
-        {failed
-          ? 'Could not load older entries.'
-          : hasMore
-            ? `${formatCount(count, 'entry', 'entries')} loaded`
-            : count === 1
-              ? '1 entry loaded'
-              : `All ${formatCount(count, 'entry', 'entries')} loaded`}
-      </span>
-      {hasMore && (
-        <Button
-          size="small"
-          loading={loading}
-          onClick={() => void loadMore({ cancelRefetch: false })}
-        >
-          {failed ? 'Try again' : loading ? 'Loading older entries…' : 'Load older entries'}
-        </Button>
-      )}
-      {showTop && (
-        <IconButton
-          className="audit-back-top"
-          label="Back to top"
-          tooltip="top"
-          icon={<ArrowUp />}
-          onClick={() => window.scrollTo(0, 0)}
-        />
       )}
     </div>
   );

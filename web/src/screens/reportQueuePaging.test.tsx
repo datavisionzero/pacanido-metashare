@@ -43,21 +43,28 @@ describe('report queues', () => {
       ...signedIn('moderator'),
       'GET /api/web/review/match-reports': (call) => {
         const page = Number(new URLSearchParams(call.query).get('page') ?? '1');
-        const first = (page - 1) * 50;
+        const first = (page - 1) * 20;
         return json(200, {
-          items: Array.from({ length: page === 11 ? 21 : 50 }, (_, i) => match(first + i + 1)),
+          items: Array.from({ length: page === 27 ? 1 : 20 }, (_, i) => match(first + i + 1)),
           total: 521,
+          hasMore: page < 27,
+          nextCursor: 'next-match',
           page,
-          pageSize: 50,
+          pageSize: 20,
         });
       },
     });
     renderApp('/review/hash-reports');
-    expect(await screen.findByText('1–50 of 521')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /next page/i }));
-    expect(await screen.findByRole('link', { name: 'Video 51' })).toBeInTheDocument();
+    expect(await screen.findByText('521 matches')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /load more/i }));
+    expect(await screen.findByRole('link', { name: 'Video 21' })).toBeInTheDocument();
     expect(
-      calls.some((call) => call.path.endsWith('/match-reports') && call.query.includes('page=2')),
+      calls.some(
+        (call) =>
+          call.path.endsWith('/match-reports') &&
+          call.query.includes('cursor=next-match') &&
+          call.query.includes('pageSize=20'),
+      ),
     ).toBe(true);
   });
 
@@ -67,22 +74,29 @@ describe('report queues', () => {
       'GET /api/web/review/content-reports': (call) => {
         const page = Number(new URLSearchParams(call.query).get('page') ?? '1');
         return json(200, {
-          items: Array.from({ length: 50 }, (_, i) => subject((page - 1) * 50 + i + 1)),
+          items: Array.from({ length: 20 }, (_, i) => subject((page - 1) * 20 + i + 1)),
           total: 600,
+          hasMore: page < 30,
+          nextCursor: 'next-subject',
           page,
-          pageSize: 50,
+          pageSize: 20,
         });
       },
     });
     renderApp('/review/content-reports');
-    expect(await screen.findByText('1–50 of 600')).toBeInTheDocument();
+    expect(await screen.findByText('600 reports')).toBeInTheDocument();
     expect(
       within(screen.getByRole('tab', { name: /Open reports/ })).getByText('600'),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /next page/i }));
-    expect(await screen.findByText('51–100 of 600')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /load more/i }));
+    expect(await screen.findByText('40 results loaded')).toBeInTheDocument();
     expect(
-      calls.some((call) => call.path.endsWith('/content-reports') && call.query.includes('page=2')),
+      calls.some(
+        (call) =>
+          call.path.endsWith('/content-reports') &&
+          call.query.includes('cursor=next-subject') &&
+          call.query.includes('pageSize=20'),
+      ),
     ).toBe(true);
   });
 });

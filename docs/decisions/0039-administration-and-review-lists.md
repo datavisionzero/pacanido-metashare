@@ -1,5 +1,7 @@
 # 0039 Lists in Administration and Review
 
+[Decision 0040](0040-audit-log-infinite-scroll.md) supersedes the page controls and page-size rules below.
+
 **Status** — Accepted
 
 **Date** — 2026-12-17

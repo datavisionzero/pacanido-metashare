@@ -55,7 +55,7 @@ internal sealed class InvitationEntityConfiguration : IEntityTypeConfiguration<I
 public sealed record InvitationListItem(
     Guid Id, string Role, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string Status, string? RedeemedBy, bool EmailRestricted);
 
-public sealed record InvitationList(IReadOnlyList<InvitationListItem> Items);
+public sealed record InvitationList(IReadOnlyList<InvitationListItem> Items, int Total);
 
 /// <summary>
 /// A new invitation. The link is returned only once, at creation; the database keeps only the token hash.
@@ -160,19 +160,20 @@ public sealed class InvitationService(
         return new CreatedInvitation(invitation.Id, parsedRole.ToWire(), invitation.ExpiresAt, link, address is not null, delivery);
     }
 
-    public async Task<InvitationList> ListAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<InvitationList> ListAsync(Actor actor, CancellationToken cancellationToken, int page = 1)
     {
         actor.RequireWeb();
         actor.Require(Permission.ManageInvitations);
         var now = clock.GetUtcNow();
-        var rows = await db.Set<InvitationEntity>().AsNoTracking()
-            .OrderByDescending(i => i.CreatedAt)
+        var query = db.Set<InvitationEntity>().AsNoTracking();
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id).Batch(page)
             .Select(i => new
             {
                 Invitation = i,
                 RedeemedBy = db.Set<MemberEntity>().Where(m => m.Id == i.RedeemedBy).Select(m => m.Username).FirstOrDefault(),
             })
-            .Take(1000)
             .ToListAsync(cancellationToken);
         return new InvitationList([.. rows.Select(r => new InvitationListItem(
             r.Invitation.Id,
@@ -181,7 +182,7 @@ public sealed class InvitationService(
             r.Invitation.ExpiresAt,
             InvitationRules.StatusAt(r.Invitation.ExpiresAt, r.Invitation.RedeemedAt, r.Invitation.RevokedAt, now).ToWire(),
             r.RedeemedBy,
-            r.Invitation.EmailNormalized is not null))]);
+            r.Invitation.EmailNormalized is not null))], total);
     }
 
     public async Task RevokeAsync(Actor actor, Guid id, CancellationToken cancellationToken)

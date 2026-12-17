@@ -258,7 +258,7 @@ test("M5-10 the audit log screen filters, loads older entries on scroll, and nam
   expect(requests[0].has("cursor")).toBe(false);
 
   // Approach the end without reaching it. A single cursor request appends 20 rows.
-  const footer = admin.locator(".audit-footer");
+  const footer = admin.locator(".scroll-footer");
   await footer.evaluate((element) =>
     window.scrollBy(0, element.getBoundingClientRect().top - window.innerHeight - 200),
   );
@@ -272,7 +272,7 @@ test("M5-10 the audit log screen filters, loads older entries on scroll, and nam
   failNext = true;
   const scrollToEnd = () => admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await scrollToEnd();
-  await expect(footer).toContainText("Could not load older entries");
+  await expect(footer).toContainText("Could not load more entries");
   await expect(rows).toHaveCount(40);
   await footer.getByRole("button", { name: "Try again" }).click();
   await expect(rows).toHaveCount(Math.min(60, total));

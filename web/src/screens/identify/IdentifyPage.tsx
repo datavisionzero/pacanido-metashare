@@ -46,6 +46,8 @@ import {
   Notice,
   TextField,
   ListSearchField,
+  ListCount,
+  ScrollFooter,
 } from '../../components';
 import { formatCalendarDate, formatCount, formatDuration, formatFileSize } from '../../lib/format';
 import {
@@ -599,7 +601,7 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
     null,
   );
   const searching = query !== '';
-  const results = useVideoList({ q: query, page: 1, pageSize: 25 }, searching);
+  const results = useVideoList({ q: query }, searching);
 
   const version = (): ProposedVersionInput => {
     const details = includeDetails ? checked.details : null;
@@ -686,7 +688,7 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
       {searching &&
         (results.isPending ? (
           <LoadingState label="Searching" rows={2} />
-        ) : results.isError ? (
+        ) : results.isError && !results.data ? (
           <Notice tone="danger" title="The catalog could not be searched">
             <p>Try again in a moment.</p>
           </Notice>
@@ -698,17 +700,21 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
             headingLevel={3}
           />
         ) : (
-          <ul className="identify-candidates" aria-label="Videos">
-            {results.data.items.map((video) => (
-              <Candidate
-                key={video.id}
-                video={video}
-                contributor={contributor}
-                version={version}
-                onAdded={(outcome) => setAdded({ video, outcome })}
-              />
-            ))}
-          </ul>
+          <div className="list-results">
+            <ListCount total={results.data.total} singular="video" />
+            <ul className="identify-candidates" aria-label="Videos">
+              {results.data.items.map((video) => (
+                <Candidate
+                  key={video.id}
+                  video={video}
+                  contributor={contributor}
+                  version={version}
+                  onAdded={(outcome) => setAdded({ video, outcome })}
+                />
+              ))}
+            </ul>
+            <ScrollFooter list={results} count={results.data.items.length} singular="video" />
+          </div>
         ))}
       <div className="identify-actions">
         {contributor && (

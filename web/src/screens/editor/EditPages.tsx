@@ -46,7 +46,7 @@ interface FocusState {
 export function EditRecordPage() {
   const { id = '' } = useParams();
   const record = useRecord(id);
-  const drafts = useDrafts();
+  const drafts = useDrafts(id);
   const navigate = useNavigate();
   const discard = useDiscardDraft();
   const [confirmDiscard, setConfirmDiscard] = useState<DraftSummary | null>(null);

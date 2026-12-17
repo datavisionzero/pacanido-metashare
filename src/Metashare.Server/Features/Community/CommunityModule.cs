@@ -65,8 +65,8 @@ public sealed class CommunityModule : IFeatureModule
             service.UpdateBioAsync(current.Require(), request, ct));
 
         var announcements = web.MapGroup("/announcements");
-        announcements.MapGet("", (int? limit, RequestActor current, AnnouncementService service, CancellationToken ct) =>
-            service.ListAsync(current.Require(), limit, ct));
+        announcements.MapGet("", (int? limit, int? page, RequestActor current, AnnouncementService service, CancellationToken ct) =>
+            service.ListAsync(current.Require(), limit, ct, page ?? 1));
         announcements.MapGet("/{id:guid}", (Guid id, RequestActor current, AnnouncementService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
         var adminAnnouncements = web.MapGroup("/admin/announcements");
@@ -81,14 +81,14 @@ public sealed class CommunityModule : IFeatureModule
         });
 
         var messages = web.MapGroup("/messages");
-        messages.MapGet("", (RequestActor current, AdminMessageService service, CancellationToken ct) => service.ListOwnAsync(current.Require(), ct));
+        messages.MapGet("", (int? page, RequestActor current, AdminMessageService service, CancellationToken ct) => service.ListOwnAsync(current.Require(), ct, page ?? 1));
         messages.MapGet("/{id:guid}", (Guid id, RequestActor current, AdminMessageService service, CancellationToken ct) =>
             service.GetOwnAsync(current.Require(), id, ct));
         messages.MapPost("/{id:guid}/messages", (Guid id, AdminMessageRequest request, RequestActor current, AdminMessageService service, CancellationToken ct) =>
             service.ReplyOwnAsync(current.Require(), id, request, ct));
         var adminMessages = web.MapGroup("/admin/messages");
-        adminMessages.MapGet("", (string? username, RequestActor current, AdminMessageService service, CancellationToken ct) =>
-            service.AdminListAsync(current.Require(), username, ct));
+        adminMessages.MapGet("", (string? username, int? page, RequestActor current, AdminMessageService service, CancellationToken ct) =>
+            service.AdminListAsync(current.Require(), username, ct, page ?? 1));
         adminMessages.MapPost("", async (StartConversationRequest request, RequestActor current, AdminMessageService service, CancellationToken ct) =>
             Results.Json(await service.StartAsync(current.Require(), request, ct), statusCode: StatusCodes.Status201Created));
         adminMessages.MapGet("/{id:guid}", (Guid id, RequestActor current, AdminMessageService service, CancellationToken ct) =>

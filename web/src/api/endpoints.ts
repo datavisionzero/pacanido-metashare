@@ -80,15 +80,16 @@ export const api = {
   register: (body: RegistrationRequest) =>
     apiRequest<Session>('POST', paths.registration, { body, anonymous: true }),
 
-  listInvitations: (signal?: AbortSignal) =>
-    apiRequest<InvitationList>('GET', paths.adminInvitations, { signal }),
+  listInvitations: (signal?: AbortSignal, page?: number) =>
+    apiRequest<InvitationList>('GET', withQuery(paths.adminInvitations, { page }), { signal }),
 
   createInvitation: (body: CreateInvitationRequest) =>
     apiRequest<CreatedInvitation>('POST', paths.adminInvitations, { body }),
 
   revokeInvitation: (id: string) => apiRequest<undefined>('POST', paths.adminInvitationRevoke(id)),
 
-  listApiKeys: (signal?: AbortSignal) => apiRequest<ApiKeyList>('GET', paths.apiKeys, { signal }),
+  listApiKeys: (signal?: AbortSignal, page?: number) =>
+    apiRequest<ApiKeyList>('GET', withQuery(paths.apiKeys, { page }), { signal }),
 
   createApiKey: (body: CreateApiKeyRequest) =>
     apiRequest<CreatedApiKey>('POST', paths.apiKeys, { body }),
@@ -114,7 +115,8 @@ export const api = {
   identify: (oshash: string, signal?: AbortSignal) =>
     apiRequest<IdentifyResult>('POST', paths.identify, { body: { oshash }, signal }),
 
-  listDrafts: (signal?: AbortSignal) => apiRequest<DraftList>('GET', paths.drafts, { signal }),
+  listDrafts: (signal?: AbortSignal, page?: number, recordId?: string) =>
+    apiRequest<DraftList>('GET', withQuery(paths.drafts, { page, recordId }), { signal }),
   searchRecords: (type: RecordType, q: string, limit = 10, signal?: AbortSignal) =>
     apiRequest<LinkCandidateList>('GET', withQuery(paths.recordSearch, { type, q, limit }), {
       signal,
@@ -150,8 +152,15 @@ export const api = {
   submitDraft: (id: string, version: number, previewToken: string) =>
     apiRequest<SubmitResult>('POST', paths.draftSubmit(id), { body: { version, previewToken } }),
 
-  listSubmissions: (status?: SubmissionStatus, signal?: AbortSignal) =>
-    apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status }), { signal }),
+  listSubmissions: (
+    status?: SubmissionStatus,
+    signal?: AbortSignal,
+    page?: number,
+    section?: string,
+  ) =>
+    apiRequest<SubmissionList>('GET', withQuery(paths.submissions, { status, page, section }), {
+      signal,
+    }),
   getSubmission: (id: string, signal?: AbortSignal) =>
     apiRequest<SubmissionDetail>('GET', paths.submission(id), { signal }),
   previewRevision: (id: string, revision: number, items: ProposalItem[], signal?: AbortSignal) =>
@@ -257,6 +266,7 @@ export function queuePath(query: QueueQuery, base: string = paths.reviewSubmissi
     manualReview: flag(query.manualReview),
     phase: query.phase,
     returnedToMe: flag(query.returnedToMe),
+    cursor: query.cursor,
     page: query.page,
     pageSize: query.pageSize,
   });

@@ -69,6 +69,7 @@ export interface OwnMatchReport {
 }
 
 export interface OwnMatchReportList {
+  total: number;
   items: OwnMatchReport[];
 }
 
@@ -171,6 +172,7 @@ export interface HashBlock {
 }
 
 export interface HashBlockList {
+  total: number;
   items: HashBlock[];
 }
 
@@ -248,6 +250,8 @@ export interface GivenConfirmation {
 }
 
 export interface MemberHashContributions {
+  matchTotal: number;
+  confirmationTotal: number;
   member: CleanupMember;
   since?: string | null;
   matches: SuppliedMatch[];

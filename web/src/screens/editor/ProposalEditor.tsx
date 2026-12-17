@@ -6,7 +6,6 @@ import {
   isApiError,
   useActiveProfile,
   useDocuments,
-  useDrafts,
   type ProposalItem,
   type RecordType,
 } from '../../api';
@@ -80,7 +79,7 @@ export function ProposalEditor({
   notices,
 }: ProposalEditorProps) {
   const { nameOf, remember } = useProposalNames(items);
-  const drafts = useDrafts();
+
   const profile = useActiveProfile().data;
   const share = useShare();
   const main = items.find((item) => item.ref === mainRef) ?? items[0];
@@ -158,20 +157,20 @@ export function ProposalEditor({
       setOpen({ item: existing, added: true });
       return;
     }
-    const other = drafts.data?.items.find(
-      (draft) => draft.id !== draftId && draft.records.some((record) => record.ref === id),
-    );
-    if (other) {
-      setLinkProblem(
-        <>
-          Another of your drafts already edits this {typeLabel(type).toLowerCase()}.{' '}
-          <Link to={draftPath(other.id)}>Open that draft</Link> to change it there. Linking it here
-          stays possible.
-        </>,
-      );
-      return;
-    }
     try {
+      const other = (await api.listDrafts(undefined, 1, id)).items.find(
+        (draft) => draft.id !== draftId && draft.records.some((record) => record.ref === id),
+      );
+      if (other) {
+        setLinkProblem(
+          <>
+            Another of your drafts already edits this {typeLabel(type).toLowerCase()}.{' '}
+            <Link to={draftPath(other.id)}>Open that draft</Link> to change it there. Linking it
+            here stays possible.
+          </>,
+        );
+        return;
+      }
       const record = await api.getRecord(id);
       if (record.lock) {
         setLinkProblem(

@@ -20,6 +20,8 @@ import {
   LoadingState,
   ServiceFailureState,
   Table,
+  ScrollFooter,
+  ListCount,
   useToast,
   type BadgeTone,
   type Column,
@@ -182,9 +184,10 @@ export function ApiAccessPage() {
             Create key
           </Button>
         </div>
+        {keys.data && <ListCount total={keys.data.total} singular="key" />}
         {keys.isPending ? (
           <LoadingState label="Loading API keys" rows={3} />
-        ) : keys.isError ? (
+        ) : keys.isError && !keys.data ? (
           <ServiceFailureState
             compact
             error={keys.error}
@@ -196,12 +199,15 @@ export function ApiAccessPage() {
             <p>Create a key for each application that connects to this share.</p>
           </EmptyState>
         ) : (
-          <Table
-            caption="Personal API keys"
-            columns={columns}
-            rows={keys.data.items}
-            rowKey={(key) => key.id}
-          />
+          <div className="list-results">
+            <Table
+              caption="Personal API keys"
+              columns={columns}
+              rows={keys.data.items}
+              rowKey={(key) => key.id}
+            />
+            <ScrollFooter list={keys} count={keys.data.items.length} />
+          </div>
         )}
         <p className="text-meta">
           Create a separate key for each application, so you can revoke one without interrupting the

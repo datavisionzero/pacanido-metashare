@@ -148,6 +148,8 @@ describe('confirmation consent', () => {
 
 describe('cleanup selection', () => {
   const data: MemberHashContributions = {
+    matchTotal: 2,
+    confirmationTotal: 1,
     member: { id: 'm-2', username: 'carla', role: 'contributor', suspended: true },
     since: null,
     matches: [
@@ -500,11 +502,11 @@ describe('the history of hash decisions', () => {
     expect(rows[1]).toHaveTextContent('mona');
     expect(rows[2]).toHaveTextContent('A former member');
     expect(rows[2]).toHaveTextContent('No reason recorded');
-    expect(screen.getByText('1–50 of 120')).toBeVisible();
+    expect(screen.getByText('120 decisions')).toBeVisible();
 
-    await user.click(screen.getByRole('button', { name: /next/i }));
+    await user.click(screen.getByRole('button', { name: /load more/i }));
     await waitFor(() =>
-      expect(calls.some((call) => call.query === 'page=2&pageSize=50')).toBe(true),
+      expect(calls.some((call) => call.query === 'page=2&pageSize=20')).toBe(true),
     );
 
     await user.type(screen.getByRole('searchbox', { name: 'Filter' }), HASH_B);
@@ -513,7 +515,7 @@ describe('the history of hash decisions', () => {
       expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2),
     );
     const search = calls.find((call) => call.method === 'POST');
-    expect(search?.body).toEqual({ text: HASH_B, page: 1, pageSize: 50 });
+    expect(search?.body).toEqual({ text: HASH_B, page: 1, pageSize: 20 });
     for (const call of calls) {
       expect(`${call.path}?${call.query}`).not.toContain(HASH_B);
     }
@@ -567,6 +569,8 @@ describe('Review routes for hash moderation', () => {
   it('removes a cleanup selection with the archivals the preview showed', async () => {
     const user = userEvent.setup();
     const contributions: MemberHashContributions = {
+      matchTotal: 1,
+      confirmationTotal: 0,
       member: { id: 'm-2', username: 'carla', role: 'contributor', suspended: true },
       since: null,
       matches: [

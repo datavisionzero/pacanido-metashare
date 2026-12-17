@@ -13,7 +13,7 @@ namespace Metashare.Server.Features.Community;
 
 public sealed record AnnouncementView(Guid Id, string Title, string Body, MemberRef Author, DateTimeOffset PublishedAt, DateTimeOffset? UpdatedAt);
 
-public sealed record AnnouncementList(IReadOnlyList<AnnouncementView> Items);
+public sealed record AnnouncementList(IReadOnlyList<AnnouncementView> Items, int Total);
 
 public sealed record AnnouncementRequest(string? Title, string? Body);
 
@@ -28,14 +28,17 @@ public sealed class AnnouncementService(MetashareDbContext db, TimeProvider cloc
     public const int BodyMaxLength = 5000;
     public const int ListLimit = 50;
 
-    public async Task<AnnouncementList> ListAsync(Actor actor, int? limit, CancellationToken cancellationToken)
+    public async Task<AnnouncementList> ListAsync(Actor actor, int? limit, CancellationToken cancellationToken, int page = 1)
     {
         actor.RequireWeb();
-        var rows = await db.Set<AnnouncementEntity>().AsNoTracking()
+        var query = db.Set<AnnouncementEntity>().AsNoTracking();
+        var total = await query.CountAsync(cancellationToken);
+        var size = Math.Clamp(limit ?? WebList.Size, 1, ListLimit);
+        var rows = await query
             .OrderByDescending(a => a.PublishedAt).ThenByDescending(a => a.Id)
-            .Take(Math.Clamp(limit ?? ListLimit, 1, ListLimit)).ToListAsync(cancellationToken);
+            .Skip(WebList.Offset(page, size)).Take(size).ToListAsync(cancellationToken);
         var names = await members.LoadAsync(rows.Select(r => r.AuthorId), cancellationToken);
-        return new AnnouncementList([.. rows.Select(r => ViewOf(r, names))]);
+        return new AnnouncementList([.. rows.Select(r => ViewOf(r, names))], total);
     }
 
     public async Task<AnnouncementView> GetAsync(Actor actor, Guid id, CancellationToken cancellationToken)

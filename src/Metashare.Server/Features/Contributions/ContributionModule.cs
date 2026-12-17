@@ -92,7 +92,7 @@ public sealed class ContributionModule : IFeatureModule
         contributions.MapGet("/limits", (RequestActor current, ContributionService service, CancellationToken ct) => service.GetLimitsAsync(current.Require(), ct));
 
         var drafts = routes.Web.MapGroup("/contributions/drafts");
-        drafts.MapGet("", (RequestActor current, DraftService service, CancellationToken ct) => service.ListAsync(current.Require(), ct));
+        drafts.MapGet("", (int? page, string? recordId, RequestActor current, DraftService service, CancellationToken ct) => service.ListAsync(current.Require(), ct, page ?? 1, recordId));
         drafts.MapPost("", async (CreateDraftRequest request, RequestActor current, DraftService service, CancellationToken ct) =>
             Results.Json(await service.CreateAsync(current.Require(), request.Items, request.ReplaceDraftId, ct), statusCode: StatusCodes.Status201Created));
         drafts.MapGet("/{id:guid}", (Guid id, RequestActor current, DraftService service, CancellationToken ct) =>
@@ -117,8 +117,8 @@ public sealed class ContributionModule : IFeatureModule
                 statusCode: StatusCodes.Status201Created));
 
         var submissions = routes.Web.MapGroup("/contributions/submissions");
-        submissions.MapGet("", (string? status, RequestActor current, ContributionService service, CancellationToken ct) =>
-            service.ListOwnAsync(current.Require(), status, ct));
+        submissions.MapGet("", (string? status, int? page, string? section, RequestActor current, ContributionService service, CancellationToken ct) =>
+            service.ListOwnAsync(current.Require(), status, ct, webPage: page ?? 1, section: section));
         submissions.MapGet("/{id:guid}", (Guid id, RequestActor current, ContributionService service, CancellationToken ct) =>
             service.GetOwnAsync(current.Require(), id, ct));
         submissions.MapPost("/{id:guid}/preview", (Guid id, PreviewRevisionRequest request, RequestActor current, ContributionService service, CancellationToken ct) =>
@@ -144,11 +144,11 @@ public sealed class ContributionModule : IFeatureModule
         var review = routes.Web.MapGroup("/review/submissions");
         review.MapGet("", (
             string? sort, string? contributor, string? recordType, DateTimeOffset? submittedFrom, DateTimeOffset? submittedTo,
-            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase, bool? returnedToMe, int? page, int? pageSize,
+            bool? potentialDuplicates, bool? resubmission, bool? manualReview, string? phase, bool? returnedToMe, int? page, int? pageSize, string? cursor,
             RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.ListQueueAsync(current.Require(),
                 new QueuePreferences(sort, contributor, recordType, submittedFrom, submittedTo, potentialDuplicates, resubmission, manualReview, phase, returnedToMe), ct,
-                page, pageSize));
+                page, pageSize, cursor));
         review.MapGet("/{id:guid}", (Guid id, RequestActor current, ReviewQueueService service, CancellationToken ct) =>
             service.GetAsync(current.Require(), id, ct));
         review.MapGet("/{id:guid}/next", (

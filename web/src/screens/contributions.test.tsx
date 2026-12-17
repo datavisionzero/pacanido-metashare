@@ -619,35 +619,43 @@ describe('my contributions', () => {
     mockFetch({
       ...signedIn('contributor'),
       'GET /api/web/contributions/drafts': json(200, { items: [] }),
-      'GET /api/web/contributions/submissions': json(200, {
-        items: [
-          {
-            id: 'sub-1',
-            status: 'pending',
-            phase: 'review',
-            revision: 2,
-            submittedAt: '2026-12-03T10:00:00Z',
-            decidedAt: null,
-            records: [
-              { ref: 'v-1', type: 'video', action: 'edit', title: 'Harbor Lights' },
-              { ref: 'new-1', type: 'person', action: 'create', title: 'Ana Rios' },
-            ],
-            decision: null,
-          },
-          {
-            id: 'sub-2',
-            status: 'pending',
-            phase: 'awaiting_corrections',
-            revision: 1,
-            submittedAt: '2026-12-02T10:00:00Z',
-            decidedAt: null,
-            correctionCloseAt: '2099-01-10T10:00:00Z',
-            changesRequestedReason: 'Add the release date.',
-            records: [{ ref: 'new-2', type: 'video', action: 'create', title: 'Salt Marsh' }],
-            decision: null,
-          },
-        ],
-      }),
+      'GET /api/web/contributions/submissions': (call) =>
+        json(200, {
+          changes: 1,
+          pending: 1,
+          total: 1,
+          items: [
+            {
+              id: 'sub-1',
+              status: 'pending',
+              phase: 'review',
+              revision: 2,
+              submittedAt: '2026-12-03T10:00:00Z',
+              decidedAt: null,
+              records: [
+                { ref: 'v-1', type: 'video', action: 'edit', title: 'Harbor Lights' },
+                { ref: 'new-1', type: 'person', action: 'create', title: 'Ana Rios' },
+              ],
+              decision: null,
+            },
+            {
+              id: 'sub-2',
+              status: 'pending',
+              phase: 'awaiting_corrections',
+              revision: 1,
+              submittedAt: '2026-12-02T10:00:00Z',
+              decidedAt: null,
+              correctionCloseAt: '2099-01-10T10:00:00Z',
+              changesRequestedReason: 'Add the release date.',
+              records: [{ ref: 'new-2', type: 'video', action: 'create', title: 'Salt Marsh' }],
+              decision: null,
+            },
+          ].filter((item) =>
+            call.query.includes('section=pending')
+              ? item.phase === 'review'
+              : item.phase === 'awaiting_corrections',
+          ),
+        }),
     });
     renderApp('/contributions?tab=pending');
     const list = await screen.findByRole('list', { name: 'Submissions' });

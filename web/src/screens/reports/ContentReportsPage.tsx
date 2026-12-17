@@ -15,7 +15,8 @@ import {
   Checkbox,
   EmptyState,
   LoadingState,
-  Pagination,
+  ScrollFooter,
+  ListCount,
   ServiceFailureState,
   TabPanel,
   Table,
@@ -25,7 +26,6 @@ import {
 import { formatCount, formatDateTime, formatRelative } from '../../lib/format';
 import { DecisionHistory } from './DecisionHistory';
 import { KIND_LABELS, subjectPath, subjectText } from './reportLabels';
-import { DEFAULT_PAGE_SIZE, QUEUE_PAGE_SIZES } from '../review/queueFilters';
 import './ContentReports.css';
 import '../hashes/Hashes.css';
 
@@ -58,10 +58,8 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
   const [params, setParams] = useSearchParams();
   const tab: TabId = params.get('tab') === 'decisions' ? 'decisions' : 'open';
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   // The server pages every reported subject, so none hides behind a fixed cap.
-  const queue = useReportedSubjects(area, { page, pageSize, q: query });
+  const queue = useReportedSubjects(area, { q: query }, tab === 'open');
   const items = queue.data?.items ?? [];
   const total = queue.data?.total ?? items.length;
 
@@ -79,31 +77,35 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
         ]}
       />
       {tab === 'open' && (
-        <DebouncedSearch
-          label={
-            area === 'catalog'
-              ? 'Search reported records by title or name'
-              : 'Search reported profiles by username'
-          }
-          query={query}
-          onChange={(text) => {
-            setPage(1);
-            setQuery(text);
-          }}
-        />
+        <div className="list-toolbar">
+          <DebouncedSearch
+            label={
+              area === 'catalog'
+                ? 'Search reported records by title or name'
+                : 'Search reported profiles by username'
+            }
+            query={query}
+            onChange={(text) => {
+              setQuery(text);
+            }}
+          />
+          <div className="list-actions">
+            {queue.data && <ListCount total={total} singular="report" />}
+          </div>
+        </div>
       )}
       <TabPanel idPrefix="content-reports" id={tab}>
         {tab === 'open' ? (
           queue.isPending ? (
             <LoadingState label="Loading the reports" rows={3} />
-          ) : queue.isError ? (
+          ) : queue.isError && !queue.data ? (
             <ServiceFailureState
               compact
               error={queue.error}
               onRetry={() => void queue.refetch()}
               retrying={queue.isFetching}
             />
-          ) : items.length === 0 && page === 1 ? (
+          ) : items.length === 0 ? (
             <EmptyState
               compact
               icon={area === 'catalog' ? <Flag /> : <IdCard />}
@@ -113,21 +115,10 @@ export function ContentReportsPage({ area }: { area: ContentReviewArea }) {
               {!query && <p>{text.empty}</p>}
             </EmptyState>
           ) : (
-            <>
+            <div className="list-results">
               <SubjectTable area={area} items={items} caption={text.caption} />
-              <Pagination
-                label={text.title}
-                total={total}
-                page={page}
-                pageSize={pageSize}
-                pageSizes={QUEUE_PAGE_SIZES}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }}
-              />
-            </>
+              <ScrollFooter list={queue} count={items.length} />
+            </div>
           )
         ) : (
           <DecisionsPanel area={area} />
@@ -193,7 +184,7 @@ function DecisionsPanel({ area }: { area: ContentReviewArea }) {
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const activeOnly = params.get('active') === 'true';
-  const decisions = useContentDecisions(area, { activeOnly });
+  const decisions = useContentDecisions(area, { activeOnly, q: query });
   return (
     <div className="stack">
       <div className="list-toolbar">
@@ -212,10 +203,13 @@ function DecisionsPanel({ area }: { area: ContentReviewArea }) {
             setParams(next, { replace: true });
           }}
         />
+        <div className="list-actions">
+          {decisions.data && <ListCount total={decisions.data.total} singular="decision" />}
+        </div>
       </div>
       {decisions.isPending ? (
         <LoadingState label="Loading the decisions" rows={3} />
-      ) : decisions.isError ? (
+      ) : decisions.isError && !decisions.data ? (
         <ServiceFailureState
           compact
           error={decisions.error}
@@ -223,16 +217,15 @@ function DecisionsPanel({ area }: { area: ContentReviewArea }) {
           retrying={decisions.isFetching}
         />
       ) : (
-        <DecisionHistory
-          area={area}
-          decisions={decisions.data.items.filter((item) =>
-            [item.username, item.reason, item.recordId].some((field) =>
-              field?.toLowerCase().includes(query.toLowerCase()),
-            ),
-          )}
-          highlight={params.get('decision')}
-          headingLevel={2}
-        />
+        <div className="list-results">
+          <DecisionHistory
+            area={area}
+            decisions={decisions.data.items}
+            highlight={params.get('decision')}
+            headingLevel={2}
+          />
+          <ScrollFooter list={decisions} count={decisions.data.items.length} />
+        </div>
       )}
     </div>
   );

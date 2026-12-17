@@ -356,7 +356,7 @@ public sealed class ContributionApiModule : IFeatureModule
             }, (_, receipt, _) => Task.FromResult<object?>(receipt));
         }).WithMetadata(ContributionOperation.All("reportMatch", Confirm, write: true));
         api.MapGet("/match-reports", async (RequestActor current, MatchService matches, CancellationToken ct) =>
-            ApiJson.Result(await matches.ListOwnReportsAsync(current.Require(), ct)))
+            ApiJson.Result(new { (await matches.ListOwnReportsAsync(current.Require(), ct, limit: 500)).Items }))
             .WithMetadata(ContributionOperation.All("listMatchReports", Confirm));
         api.MapGet("/match-reports/{reportId:guid}", async (Guid reportId, RequestActor current, MatchService matches, CancellationToken ct) =>
             ApiJson.Result(await matches.GetOwnReportAsync(current.Require(), reportId, ct)))

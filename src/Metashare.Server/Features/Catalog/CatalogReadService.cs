@@ -109,9 +109,9 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             throw MetashareException.NotFound("collection_not_found", "This catalog collection does not exist.");
         }
         var size = pageSize ?? DefaultPageSize;
-        if (!PageSizes.Contains(size))
+        if (size != WebList.Size && !PageSizes.Contains(size))
         {
-            throw new MetashareException(ErrorKind.BadRequest, "invalid_page_size", "Choose a page size of 25, 50, or 100.");
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_page_size", "Choose a page size of 20, 25, 50, or 100.");
         }
         var number = page ?? 1;
         if (number < 1)

@@ -1,4 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { firstBatch, BATCH_SIZE, usePagedList } from './usePagedList';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 import { paths, withQuery } from './paths';
 import { queryKeys } from './queryKeys';
@@ -34,8 +35,10 @@ export const hashApi = {
     apiRequest<ConfirmMatchResult>('POST', paths.versionConfirm(videoId, versionId), { body }),
   reportMatch: (videoId: string, versionId: string, body: ReportMatchRequest) =>
     apiRequest<ReportMatchResult>('POST', paths.versionReports(videoId, versionId), { body }),
-  listOwnReports: (signal?: AbortSignal) =>
-    apiRequest<OwnMatchReportList>('GET', paths.ownMatchReports, { signal }),
+  listOwnReports: (signal?: AbortSignal, page?: number, q?: string) =>
+    apiRequest<OwnMatchReportList>('GET', withQuery(paths.ownMatchReports, { page, q }), {
+      signal,
+    }),
   getOwnReport: (id: string, signal?: AbortSignal) =>
     apiRequest<OwnMatchReport>('GET', paths.ownMatchReport(id), { signal }),
 
@@ -45,6 +48,7 @@ export const hashApi = {
       withQuery(paths.reviewMatchReports, {
         page: paging.page && paging.page > 1 ? paging.page : undefined,
         pageSize: paging.pageSize,
+        cursor: paging.cursor,
         q: paging.q || undefined,
       }),
       { signal },
@@ -56,10 +60,13 @@ export const hashApi = {
       body,
     }),
 
-  listHashBlocks: (includeLifted: boolean, signal?: AbortSignal) =>
+  listHashBlocks: (includeLifted: boolean, signal?: AbortSignal, page?: number) =>
     apiRequest<HashBlockList>(
       'GET',
-      withQuery(paths.reviewHashBlocks, { includeLifted: includeLifted ? 'true' : undefined }),
+      withQuery(paths.reviewHashBlocks, {
+        page,
+        includeLifted: includeLifted ? 'true' : undefined,
+      }),
       { signal },
     ),
   liftHashBlock: (id: number, reason: string) =>
@@ -84,10 +91,15 @@ export const hashApi = {
   getMatchHistory: (associationId: number, signal?: AbortSignal) =>
     apiRequest<HashDecisionList>('GET', paths.reviewMatchReportHistory(associationId), { signal }),
 
-  listHashContributions: (username: string, since: string | null, signal?: AbortSignal) =>
+  listHashContributions: (
+    username: string,
+    since: string | null,
+    signal?: AbortSignal,
+    page?: number,
+  ) =>
     apiRequest<MemberHashContributions>(
       'GET',
-      withQuery(paths.reviewHashContributions(username), { since }),
+      withQuery(paths.reviewHashContributions(username), { since, page }),
       { signal },
     ),
   previewCleanup: (username: string, selection: CleanupSelection) =>
@@ -133,13 +145,12 @@ export function useReportMatch(videoId: string) {
 }
 
 /** The member's own reports, newest first. */
-export function useOwnMatchReports(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.ownMatchReports,
-    queryFn: ({ signal }) => hashApi.listOwnReports(signal),
-    staleTime: 0,
-    enabled,
-  });
+export function useOwnMatchReports(enabled = true, q?: string) {
+  return usePagedList(
+    [...queryKeys.ownMatchReports, q],
+    (page, signal) => hashApi.listOwnReports(signal, page, q),
+    { enabled },
+  );
 }
 
 export function useOwnMatchReport(id: string) {
@@ -155,14 +166,12 @@ export function useOwnMatchReport(id: string) {
 
 /** One page of the reported matches; the server pages every match in PostgreSQL. */
 export function useReportedMatches(paging: QueuePage = {}) {
-  return useQuery({
-    queryKey: [...queryKeys.reviewMatchReports, 'list', paging],
-    queryFn: ({ signal }) => hashApi.listReportedMatches(paging, signal),
-    placeholderData: keepPreviousData,
-    // Other reviewers decide reports while the queue is open.
-    staleTime: 0,
-    refetchInterval: 60_000,
-  });
+  return usePagedList(
+    [...queryKeys.reviewMatchReports, 'list', paging],
+    (page, signal, cursor) =>
+      hashApi.listReportedMatches({ ...paging, page, cursor, pageSize: BATCH_SIZE }, signal),
+    { live: true },
+  );
 }
 
 export function useReportedMatch(associationId: number) {
@@ -203,23 +212,13 @@ export interface HashHistoryFilter {
 
 /** One page of the decisions on OSHash matches, newest first, optionally filtered. */
 export function useHashHistory(query: HashHistoryPageQuery, filter: HashHistoryFilter | null) {
-  return useQuery({
-    // The text may be an OSHash: only its serial number is part of the key, and a filtered page is not kept.
-    queryKey: [
-      ...queryKeys.hashHistory,
-      query.page ?? 1,
-      query.pageSize ?? 0,
-      query.kind ?? '',
-      filter?.serial ?? 0,
-    ],
-    queryFn: ({ signal }) =>
+  return usePagedList(
+    [...queryKeys.hashHistory, query.kind ?? '', filter?.serial ?? 0],
+    (page, signal) =>
       filter
-        ? hashApi.searchHashHistory(filter.text, query, signal)
-        : hashApi.listHashHistory(query, signal),
-    staleTime: 0,
-    gcTime: filter ? 0 : undefined,
-    placeholderData: keepPreviousData,
-  });
+        ? hashApi.searchHashHistory(filter.text, { ...query, page, pageSize: BATCH_SIZE }, signal)
+        : hashApi.listHashHistory({ ...query, page, pageSize: BATCH_SIZE }, signal),
+  );
 }
 
 /** The decisions on the OSHash of one association, for its decision screen. */
@@ -235,12 +234,9 @@ export function useMatchHistory(associationId: number) {
 // ---- Hash blocks ----
 
 export function useHashBlocks(includeLifted: boolean) {
-  return useQuery({
-    queryKey: queryKeys.hashBlockList(includeLifted),
-    queryFn: ({ signal }) => hashApi.listHashBlocks(includeLifted, signal),
-    staleTime: 0,
-    placeholderData: keepPreviousData,
-  });
+  return usePagedList(queryKeys.hashBlockList(includeLifted), (page, signal) =>
+    hashApi.listHashBlocks(includeLifted, signal, page),
+  );
 }
 
 export function useLiftHashBlock() {
@@ -259,12 +255,24 @@ export function useLiftHashBlock() {
 
 /** The live matches a member supplied and the confirmations they gave since the date. Disabled without a member. */
 export function useHashContributions(username: string | null, since: string | null) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.hashContributionList(username ?? '', since),
-    queryFn: ({ signal }) => hashApi.listHashContributions(username ?? '', since, signal),
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      hashApi.listHashContributions(username ?? '', since, signal, pageParam),
     enabled: Boolean(username),
-    staleTime: 0,
     retry: false,
+    gcTime: 0,
+    refetchOnReconnect: false,
+    getNextPageParam: (last, pages) =>
+      Math.max(last.matchTotal, last.confirmationTotal) > pages.length * BATCH_SIZE
+        ? pages.length + 1
+        : undefined,
+    select: ({ pages }) => ({
+      ...firstBatch(pages),
+      matches: pages.flatMap((p) => p.matches),
+      confirmations: pages.flatMap((p) => p.confirmations),
+    }),
   });
 }
 

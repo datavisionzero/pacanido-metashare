@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { useState } from 'react';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { Link, useParams } from 'react-router';
@@ -51,50 +52,40 @@ function SubjectName({ report }: { report: OwnContentReport }) {
 
 /** The member's content reports, newest first. */
 export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
-  const reports = useOwnContentReports();
-  const items = reports.data?.items ?? [];
   const [query, setQuery] = useState('');
-  const matching = items.filter((report) =>
-    [
-      report.recordTitle,
-      report.username,
-      report.field,
-      report.explanation,
-      report.decisionReason,
-      REPORT_STATUS[report.status].label,
-    ].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
-  );
+  const reports = useOwnContentReports(true, undefined, undefined, query);
+  const items = reports.data?.items ?? [];
   const Heading = `h${headingLevel + 1}` as 'h3' | 'h4';
 
-  if (reports.isPending) return <LoadingState label="Loading your reports" rows={2} />;
-  if (reports.isError) {
-    return (
-      <ServiceFailureState
-        compact
-        error={reports.error}
-        onRetry={() => void reports.refetch()}
-        retrying={reports.isFetching}
-      />
-    );
-  }
-  if (items.length === 0) {
-    return (
-      <EmptyState compact icon={<Flag />} title="No content reports" headingLevel={headingLevel}>
-        <p>
-          When you report a record, a field, an image, or a profile, it appears here with the
-          reviewer’s decision and reason.
-        </p>
-      </EmptyState>
-    );
-  }
   return (
     <div className="stack">
-      <DebouncedSearch label="Search your content reports" query={query} onChange={setQuery} />
-      {matching.length === 0 ? (
+      <div className="list-toolbar">
+        <DebouncedSearch label="Search your content reports" query={query} onChange={setQuery} />
+        <div className="list-actions">
+          <ListCount total={reports.data?.total} singular="report" />
+        </div>
+      </div>
+      {reports.isPending ? (
+        <LoadingState label="Loading your reports" rows={2} />
+      ) : reports.isError && !reports.data ? (
+        <ServiceFailureState
+          compact
+          error={reports.error}
+          onRetry={() => void reports.refetch()}
+          retrying={reports.isFetching}
+        />
+      ) : !query && items.length === 0 ? (
+        <EmptyState compact icon={<Flag />} title="No content reports" headingLevel={headingLevel}>
+          <p>
+            When you report a record, a field, an image, or a profile, it appears here with the
+            reviewer’s decision and reason.
+          </p>
+        </EmptyState>
+      ) : items.length === 0 ? (
         <p role="status">No matching reports</p>
       ) : (
         <ul className="own-content-report-list" aria-label="Your content reports">
-          {matching.map((report) => {
+          {items.map((report) => {
             const status = REPORT_STATUS[report.status];
             return (
               <li key={report.id} className="own-content-report">
@@ -123,6 +114,7 @@ export function OwnContentReportList({ headingLevel = 2 }: { headingLevel?: 2 | 
           })}
         </ul>
       )}
+      <ScrollFooter list={reports} count={items.length} />
     </div>
   );
 }

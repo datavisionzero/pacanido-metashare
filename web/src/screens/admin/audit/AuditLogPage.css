@@ -61,26 +61,3 @@
   color: var(--color-success);
   overflow-wrap: anywhere;
 }
-
-.audit-footer {
-  padding-right: 56px;
-  font-variant-numeric: tabular-nums;
-}
-
-.audit-back-top.icon-button {
-  position: fixed;
-  bottom: var(--space-6);
-  right: var(--space-6);
-  z-index: 5;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 50%;
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-popover);
-}
-
-.audit-back-top .tooltip {
-  right: 0;
-  left: auto;
-  transform: none;
-}

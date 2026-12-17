@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Bell, CheckCheck, Settings2 } from 'lucide-react';
@@ -69,9 +70,12 @@ export function NotificationsPage() {
         </div>
       </div>
       <TabPanel idPrefix="notifications" id={filter}>
+        {list.data?.pages[0] && (
+          <ListCount total={list.data.pages[0].total} singular="notification" />
+        )}
         {list.isPending ? (
           <LoadingState label="Loading notifications" rows={4} />
-        ) : list.isError ? (
+        ) : list.isError && !list.data ? (
           <ServiceFailureState
             compact
             error={list.error}
@@ -97,15 +101,7 @@ export function NotificationsPage() {
                 <NotificationRow key={notification.id} notification={notification} />
               ))}
             </ul>
-            {list.hasNextPage && (
-              <Button
-                variant="secondary"
-                loading={list.isFetchingNextPage}
-                onClick={() => void list.fetchNextPage()}
-              >
-                Show older notifications
-              </Button>
-            )}
+            <ScrollFooter list={list} count={items.length} label="Show older notifications" />
           </>
         )}
       </TabPanel>

@@ -1,3 +1,4 @@
+import { ScrollFooter, ListCount } from '../../components';
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
 import { Ban, Unlock } from 'lucide-react';
@@ -91,10 +92,13 @@ export function HashBlocksPage() {
           checked={includeLifted}
           onChange={(event) => setIncludeLifted(event.target.checked)}
         />
+        <div className="list-actions">
+          {blocks.data && <ListCount total={blocks.data.total} singular="block" />}
+        </div>
       </div>
       {blocks.isPending ? (
         <LoadingState label="Loading the blocked hashes" rows={3} />
-      ) : blocks.isError ? (
+      ) : blocks.isError && !blocks.data ? (
         <ServiceFailureState
           compact
           error={blocks.error}
@@ -106,12 +110,15 @@ export function HashBlocksPage() {
           <p>When a reviewer decides Block hash on a report, the OSHash appears here.</p>
         </EmptyState>
       ) : (
-        <Table
-          caption="Blocked hashes"
-          columns={columns}
-          rows={items}
-          rowKey={(block) => String(block.id)}
-        />
+        <div className="list-results">
+          <Table
+            caption="Blocked hashes"
+            columns={columns}
+            rows={items}
+            rowKey={(block) => String(block.id)}
+          />
+          <ScrollFooter list={blocks} count={blocks.data.items.length} />
+        </div>
       )}
       <LiftDialog block={lifting} onClose={() => setLifting(null)} />
     </div>

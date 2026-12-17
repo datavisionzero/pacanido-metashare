@@ -23,7 +23,7 @@ public sealed record AdminConversationSummary(
     int Messages,
     bool LastFromMember);
 
-public sealed record AdminConversationList(IReadOnlyList<AdminConversationSummary> Items);
+public sealed record AdminConversationList(IReadOnlyList<AdminConversationSummary> Items, int Total);
 
 public sealed record AdminConversationView(
     Guid Id,
@@ -47,11 +47,10 @@ public sealed class AdminMessageService(MetashareDbContext db, TimeProvider cloc
 {
     public const int SubjectMaxLength = 150;
     public const int BodyMaxLength = 5000;
-    public const int ListLimit = 200;
 
     // The Administrators' side.
 
-    public async Task<AdminConversationList> AdminListAsync(Actor actor, string? username, CancellationToken cancellationToken)
+    public async Task<AdminConversationList> AdminListAsync(Actor actor, string? username, CancellationToken cancellationToken, int page = 1)
     {
         RequireAdministrator(actor);
         var query = db.Set<AdminConversationEntity>().AsNoTracking();
@@ -61,7 +60,7 @@ public sealed class AdminMessageService(MetashareDbContext db, TimeProvider cloc
             var memberId = await db.Set<MemberEntity>().Where(m => m.UsernameNormalized == normalized).Select(m => (Guid?)m.Id).SingleOrDefaultAsync(cancellationToken);
             query = query.Where(c => c.MemberId == memberId);
         }
-        return new AdminConversationList(await SummariesAsync(query, cancellationToken));
+        return await SummariesAsync(query, page, cancellationToken);
     }
 
     public async Task<AdminConversationView> AdminGetAsync(Actor actor, Guid id, CancellationToken cancellationToken)
@@ -131,11 +130,11 @@ public sealed class AdminMessageService(MetashareDbContext db, TimeProvider cloc
 
     // The member's side.
 
-    public async Task<AdminConversationList> ListOwnAsync(Actor actor, CancellationToken cancellationToken)
+    public async Task<AdminConversationList> ListOwnAsync(Actor actor, CancellationToken cancellationToken, int page = 1)
     {
         actor.RequireWeb();
-        return new AdminConversationList(await SummariesAsync(
-            db.Set<AdminConversationEntity>().AsNoTracking().Where(c => c.MemberId == actor.MemberId), cancellationToken));
+        return await SummariesAsync(
+            db.Set<AdminConversationEntity>().AsNoTracking().Where(c => c.MemberId == actor.MemberId), page, cancellationToken);
     }
 
     public async Task<AdminConversationView> GetOwnAsync(Actor actor, Guid id, CancellationToken cancellationToken)
@@ -189,9 +188,10 @@ public sealed class AdminMessageService(MetashareDbContext db, TimeProvider cloc
         return Task.CompletedTask;
     }
 
-    private async Task<IReadOnlyList<AdminConversationSummary>> SummariesAsync(IQueryable<AdminConversationEntity> query, CancellationToken cancellationToken)
+    private async Task<AdminConversationList> SummariesAsync(IQueryable<AdminConversationEntity> query, int page, CancellationToken cancellationToken)
     {
-        var rows = await query.OrderByDescending(c => c.LastMessageAt).ThenByDescending(c => c.Id).Take(ListLimit)
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query.OrderByDescending(c => c.LastMessageAt).ThenByDescending(c => c.Id).Batch(page)
             .Select(c => new
             {
                 Conversation = c,
@@ -201,8 +201,8 @@ public sealed class AdminMessageService(MetashareDbContext db, TimeProvider cloc
             })
             .ToListAsync(cancellationToken);
         var names = await members.LoadAsync(rows.Select(r => r.Conversation.MemberId), cancellationToken);
-        return [.. rows.Select(r => new AdminConversationSummary(r.Conversation.Id, names.Of(r.Conversation.MemberId), r.Conversation.Subject,
-            r.Conversation.CreatedAt, r.Conversation.LastMessageAt, r.Count, r.LastFromMember))];
+        return new AdminConversationList([.. rows.Select(r => new AdminConversationSummary(r.Conversation.Id, names.Of(r.Conversation.MemberId), r.Conversation.Subject,
+            r.Conversation.CreatedAt, r.Conversation.LastMessageAt, r.Count, r.LastFromMember))], total);
     }
 
     private async Task<AdminConversationView> ViewOfAsync(AdminConversationEntity conversation, CancellationToken cancellationToken)
