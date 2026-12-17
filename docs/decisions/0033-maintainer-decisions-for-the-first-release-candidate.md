@@ -21,5 +21,5 @@ The M6-09 [reconciliation](../verification/Reconciliation.md) ended with questio
 
 - The vision and the implementation agree on the three tier 1 items, and the records 0015 to 0032 carry no question that blocks the first release candidate.
 - The contract of the Contribution API stays `1.0.0-draft.1`. Accepting the decisions of [0022](0022-contribution-api-contract.md) for the release candidate does not end the draft; a real client completing M4-08 does.
-- The follow-up work named in decision 4 has no milestone yet. It belongs in the plan before the first final release is considered.
+- The follow-up work named in decision 4 had no milestone when this record was written. It belongs in the plan before the first final release is considered. Since 2026-12-17 it is milestone [M7](../Implementation-Plan.md#m7-follow-up-from-the-first-release-candidate) of the plan.
 - A database from an unreleased build that held shared image uses with a content report should be reset instead of migrated.

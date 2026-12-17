@@ -133,3 +133,19 @@ Check [deployment](../Vision.md#deployment-by-an-ai-agent), [release policy](../
 | M6-08 | Run the initial load scenario with 100,000 videos, 100 active sessions, and parallel batch lookups. Report actual concurrency, search latency, error rate, storage, and hardware. Check that races leave no duplicate match, partial publication, or stranded lock. | Nightly |
 | M6-09 | Review the README, deployment and recovery guide, contribution and source contracts, examples, UI text, and release instructions against the shipped behavior. The connection guide recommends the weekly recheck and explains why a first version reaches a library with a delay. Document observed client limitations and the evidence still pending. | Review |
 | M6-10 | Optional. With credentials for the Bunny Storage test zone present, upload, read, list, replace, and delete an object through the same storage code the application uses. Without credentials, report the check as pending. The output contains no credentials. | Nightly |
+
+## M7 Follow-up from the first release candidate
+
+Check the follow-up work of [decision 0033](decisions/0033-maintainer-decisions-for-the-first-release-candidate.md). Each case names the record that holds its example.
+
+| ID | Exercise and expected outcome | Method |
+|---|---|---|
+| M7-01 | A Contributor with pending submissions and an open task opens Home. The submissions appear as "Waiting for review" after the tasks the Contributor can act on, and the task count leaves them out (0026 #6). | Nightly |
+| M7-02 | On Identify a video, the page says that adding a file publishes the version right away before a Contributor adds a file to an existing video. Right after a first confirmation it says "You confirmed this match", and on a later visit "You already confirmed this match". A record page labels a version's confidence "Confidence: exact", and Identify results keep "Exact match" (0026 #7, #8, #13). | Nightly |
+| M7-03 | A notification names the first affected record. The stored notice still holds only kinds and IDs. After a content restriction hides the record from the member, the notice no longer shows its title. The notice for requested changes offers "Continue editing" (0028 #7, #8). | Nightly |
+| M7-04 | A Moderator who has a submission open reads "You are reviewing this" in the queue. A second reviewer reads the Moderator's name there (0028 #9). | Nightly |
+| M7-05 | "Propose a new person" shows the name, with the other fields under a collapsed **More details**, and **Add to proposal** is visible without scrolling at a window height of 900 px. An ordinary edit no longer shows "Reactivate an archived record" in the In this proposal panel, and a Contributor can still reactivate an archived record (0026 #11, #12). | Nightly |
+| M7-06 | Inspect the icons at 16 px. Browse and Overview differ, Catalog and Community documents differ, and the Lookups card does not use the report flag (0026 #9). | Review |
+| M7-07 | The per-key daily match and miss counts are either dropped by a migration that upgrades a populated share, or shown to the key's owner on the API access page. Nothing stores them unread (0027 #2). | Nightly |
+| M7-08 | After `backup create` runs, the administration dashboard shows the time of the last backup. A share that has never been backed up says so. The command still writes no secret to its output (0027 #5). | Nightly |
+| M7-09 | The vision and the API guide name the same minimum period between the announcement of a deprecation and the removal (0024 #4). | Review |
