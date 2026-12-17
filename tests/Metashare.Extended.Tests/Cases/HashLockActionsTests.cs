@@ -64,6 +64,10 @@ public sealed class HashLockActionsTests(PostgresFixture postgres)
         var addedId = added["version"]!["id"]!.GetValue<string>();
         Assert.True(await HashScenario.ResolvesAsync(lookups, addedHash));
 
+        var observation = new { videoId, versionId = addedId, oshash = addedHash };
+        Assert.Equal("counted", (await rheaKey.PostAsync("match-observations", new { items = new[] { observation } }))
+            .Expect(HttpStatusCode.OK).Json["items"]![0]!.Str("status"));
+
         // The pending submission, its locks, and the video's revision are untouched; the match stays available.
         Assert.Equal(submissionBefore, await SubmissionRowAsync(share, pending));
         Assert.Equal(locksBefore, await LockRowsAsync(share));
@@ -72,19 +76,20 @@ public sealed class HashLockActionsTests(PostgresFixture postgres)
         Assert.Equal("Signal study", during.Document["title"]!.GetValue<string>());
         Assert.Equal(new[] { versionId, addedId }.Order(StringComparer.Ordinal), during.Versions!.Select(v => v.Id).Order(StringComparer.Ordinal));
         var version = Assert.Single(during.Versions!, v => v.Id == versionId);
-        Assert.Equal((734_003_200L, 1920, 1080, 5_400d, 2), (version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
+        Assert.Equal((734_003_200L, 1920, 1080, 5_400d, 0), (version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
         Assert.True(await HashScenario.ResolvesAsync(lookups, hash));
         Assert.Equal(3L, await DatabaseSnapshot.ScalarAsync<long>(share.Database,
             $"SELECT count(*) FROM hash_reports WHERE association_id = {association} AND status = 'open'"));
 
-        // The approval publishes the edit on top of the details, the confirmations, and the open reports.
+        // The approval publishes the edit on top of the details and reports without restoring withdrawn evidence.
         await world.Admin.ApproveAsync(pending, 1);
         Assert.Empty(await M2Scenario.LockedRecordsAsync(share));
         var after = await world.Reader.GetAsync<RecordDetailDto>($"/api/web/records/{videoId}");
         Assert.Equal("Signal study (1962)", after.Document["title"]!.GetValue<string>());
         Assert.Equal(2, after.Versions!.Count);
+        Assert.Equal(1, Assert.Single(after.Versions, v => v.Id == addedId).Confirmations);
         version = Assert.Single(after.Versions!, v => v.Id == versionId);
-        Assert.Equal((versionId, 734_003_200L, 1920, 1080, 5_400d, 2), (version.Id, version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
+        Assert.Equal((versionId, 734_003_200L, 1920, 1080, 5_400d, 0), (version.Id, version.FileSize, version.Width, version.Height, version.DurationSeconds, version.Confirmations));
         Assert.Equal("open", await HashScenario.ReportStatusAsync(share, webReport));
         Assert.Equal(3, (await world.Admin.ReportedMatchAsync(association))["openReports"]!.GetValue<int>());
     }

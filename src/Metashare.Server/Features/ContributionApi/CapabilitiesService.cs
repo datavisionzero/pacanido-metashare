@@ -48,6 +48,7 @@ public sealed class CapabilitiesService(
         ("upload_images", ApiKeyScope.Contribute, Role.Contributor, true),
         ("add_versions", ApiKeyScope.Contribute, Role.Contributor, true),
         ("confirm_matches", ApiKeyScope.Confirm, Role.Reader, true),
+        ("observe_matches", ApiKeyScope.Confirm, Role.Reader, true),
         ("report_matches", ApiKeyScope.Confirm, Role.Reader, true),
         ("request_archival", ApiKeyScope.Contribute, Role.Contributor, true),
         ("request_reactivation", ApiKeyScope.Contribute, Role.Contributor, true),

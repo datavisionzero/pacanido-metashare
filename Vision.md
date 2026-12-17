@@ -242,7 +242,7 @@ On phones prioritize search, browsing, and notifications. Keep secondary destina
 
 | Result | Next step |
 |---|---|
-| Match found | Show the video, matching version, confidence, and confirmation count. Let the member compare details before explicitly confirming or reporting the match. Explain when they already confirmed it or supplied it themselves. |
+| Match found | Show the video, matching version, confidence, and confirmation count. Let the member compare details before explicitly confirming or reporting the match. Distinguish their own automatic observation, manual check, open report and supplied match. |
 | No published match | Offer a title search to everyone. Contributors can select an existing video or propose a new one and explicitly include the calculated OSHash. Keep the value only in memory until they choose to contribute or leave the flow. |
 | Lookup failed | Explain what went wrong and offer a retry. Preserve the current input in the open page. |
 
@@ -307,23 +307,25 @@ Metashare validates all supplied file versions at submission and publication, in
 
 If a member tries to add a file whose OSHash is already known for that video, Metashare shows the existing version and offers **Confirm match** without creating a duplicate. If the member explicitly claims the hash for a different video or version, Metashare flags the conflict for reviewers and preserves the published match. Corrections and deletions of existing versions follow the catalog review policy, including mandatory manual review when the last valid association is removed, blocked, or reassigned.
 
+**Optional automatic observations.** A member may enable automatic feedback once per library and source and turn it off at any time. The pacanido server can then report a file it actually finds, even with no Mac editor running. Both `probable` and `exact` matches qualify. It sends a separate [Contribution API request](docs/api/contribution-v1.md#automatic-match-observations) with only the published video ID, version ID and matching OSHash. It obtains a missing version ID from the same video's published versions. The server never uses the editor key or automates a personal check. Lookups and imports stay read-only. Without the capability, the library continues reading normally.
+
 **Members can confirm a published match.** Any signed-in member who has independently checked a file can use **Confirm match** in the web app or the Contribution API to confirm that its OSHash belongs to the displayed version of that video. Lookups, imports, and duplicate submissions never count as confirmations.
 
 **Members can fill in missing technical details when confirming a match.** The web app and Contribution API clients must obtain the member's explicit consent before transmitting file size, resolution, or duration with a confirmation. Members can confirm the match without sharing any of these values.
 
 Metashare validates the supplied values and immediately publishes each one whose field is still empty, without a review step. It checks each field at write time so concurrent confirmations cannot overwrite an existing value. For example, if the duration is already known, a confirmation can still add a missing resolution. Corrections to existing values follow the normal catalog review policy.
 
-The version page shows how many other members have confirmed the match. The member who supplied the match cannot confirm it. Each other account counts at most once across all clients and API keys. For example, if one member submits a match and two others confirm it, the count is two. Confirmations apply only to that specific association between the OSHash, version, and video. They do not carry over after reassignment or resolve a conflict automatically.
+The version page shows the number of independent members and distinguishes automatic file observations from manual checks. File presence contributes to the same threshold without implying anyone watched the video. The supplier never counts. Each other member counts once for this association across scans, copies, libraries, clients and keys. Existing manual confirmations count. A subsequent personal check can replace an automatic observation without incrementing the total. Disabling feedback stops future observations and leaves prior evidence in place. For example, if one member submits a match and two others confirm it, the count is two. Confirmations apply only to that specific association between the OSHash, version, and video. They do not carry over after reassignment or resolve a conflict automatically.
 
-**Minimum confirmations for exact matches** is a share-wide setting that administrators can set to any nonnegative integer. The default is **0**, so every published OSHash match starts as `exact`. At each lookup, Metashare returns `confidence: "exact"` when the number of independent confirmations meets or exceeds the current threshold. Below it, the match remains available as `probable`. For example, with a threshold of 2, the first confirmation leaves a match from a regular Contributor at `probable`. The second makes it `exact` on the next lookup.
+**Minimum confirmations for exact matches** is a share-wide setting that administrators can set to any nonnegative integer. The default is **0**, so every published OSHash match starts as `exact`. At each lookup, Metashare returns `confidence: "exact"` when the number of independent members who observed or confirmed the match meets or exceeds the current threshold. Below it, the match remains available as `probable`. For example, with a threshold of 2, the first confirmation leaves a match from a regular Contributor at `probable`. The second makes it `exact` on the next lookup.
 
-A share with open registration or a default role of Contributor admits contributors nobody has vetted. Guided setup and the settings page then recommend a threshold of at least 1 so connected libraries do not import unreviewed matches automatically. Unattended setup reports the same recommendation as a warning. The setting itself stays unchanged.
+A share with open registration or a default role of Contributor admits contributors nobody has vetted. Guided setup and the settings page then recommend a threshold of at least 1 so connected libraries require independent evidence before automatic import. Unattended setup reports the same recommendation as a warning. The setting itself stays unchanged.
 
 Matches submitted by a Trusted Contributor, Moderator, or Administrator are `exact` as soon as they are published, regardless of the threshold. Metashare uses the submitter's role at submission time. A moderator approving another member's submission does not become its submitter. Confidence affects how pacanido can import a match and leaves Metashare's publication and review rules unchanged.
 
 **Reported matches stay available until a moderator decides.** Any signed-in member can use **Report incorrect match** in the web app or the Contribution API to explain why an OSHash appears to identify the wrong video or version and optionally suggest the correct one. Reviewers see reports for the same match together with the original contributor, the published association, confirmation and report counts, and each member's explanation.
 
-Pending reports have no effect on availability or confidence, regardless of their number. Only a Moderator or Administrator can resolve the reports. The automatic approval timer never decides them.
+A report or conflicting claim withdraws only the reporter's own confirmation or observation. The total and confidence reflect that withdrawal immediately. There is no other penalty for reports. Other members can still find the match and contribute independent evidence. Further scans by the reporter cannot restore withdrawn evidence, even after dismissal. A new manual check is possible after dismissal. Automatic scans also respect removal by a reviewer. Only a Moderator or Administrator can resolve the reports. The automatic approval timer never decides them.
 
 **One review per disputed match.** Each member can update one open report per OSHash, version, and video association. Repeated reports from the same account update its explanation and suggested correction without increasing the count. One decision resolves all open reports for that association. The reviewer supplies a short reason. Reporters receive the outcome and reason without other reporters' identities or comments.
 
@@ -331,7 +333,7 @@ Before deciding, Metashare checks that the reported association is still current
 
 | Review action | Outcome |
 |---|---|
-| Dismiss Report | Close the reports and keep the match and its confirmations unchanged. |
+| Dismiss Report | Close the reports and keep the match without reinstating withdrawn evidence. |
 | Remove Match | Remove the incorrect association. A lookup returns no match until someone supplies a valid new association. |
 | Reassign Match | Move the OSHash to the correct video and file version in one transaction. The new association starts with zero confirmations. |
 | Block Hash | Mark the OSHash as a known collision across the share. Lookups immediately return no match for that hash, and Metashare rejects new assignments while the block is active. |
@@ -453,7 +455,7 @@ Members choose permissions independently for each named API key and can set an e
 | Permission | What the key allows |
 |---|---|
 | Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. |
-| Confirm | Confirm OSHash matches, optionally supply missing technical details with consent, and report incorrect matches. |
+| Confirm | Send automatic match observations, confirm OSHash matches, optionally supply missing technical details with consent, and report incorrect matches. |
 | Contribute | Submit new catalog records and proposed edits, add OSHashes and file versions, request reassignment of reserved OSHashes, and request archival or reactivation of catalog records. |
 | Manage submissions | Manage the owner's drafts, follow their submissions, read and reply to feedback, and withdraw their submissions. Sending a revised proposal also requires **Contribute**. |
 
@@ -492,7 +494,7 @@ If several acknowledgments are pending, the strictest remaining restriction appl
 
 The administrator controls **Enable community profiles** for the entire share. Only signed-in members can see other members' profile information and pictures, even when registration is open.
 
-- **Enabled by default.** Each member has a profile page showing their username, role, and date joined, along with an optional display name, profile picture, and short bio. The page shows separate counts of published contributions, OSHashes submitted, and matches confirmed by that member.
+- **Enabled by default.** Each member has a profile page showing their username, role, and date joined, along with an optional display name, profile picture, and short bio. The page shows separate counts of published contributions, OSHashes submitted, and matches confirmed or observed by that member.
 - **Disabled.** Other members see only the username, optional profile picture, and role wherever the member is credited. Profile pages and contribution statistics are unavailable.
 
 Community profiles never disclose email addresses, personal library details, API usage, rejected submissions, or lists of individual hashes a member has submitted or confirmed.
@@ -785,7 +787,7 @@ The digest groups selected updates into one email per day. Metashare skips empty
 
 The **API access** page gives members a copyable HTTPS base URL, the active profile, a list of supported endpoints with examples, and instructions for **Metadata sources → Add source → Connect an API source** in pacanido. Members can create a named key for each connection, see when each key was created and last used, and revoke one immediately without interrupting the others. A new secret is shown once. Members can rotate keys by verifying a replacement before revoking the old key.
 
-**Recommended permissions.** The page recommends a separate key for each application and shows the permissions it needs. Connecting a pacanido library requires only **Read**. An editor that also submits and manages proposals needs **Contribute** and **Manage submissions** in addition to **Read**. Confirming or reporting matches requires **Confirm**. Members choose those permissions explicitly. Clients can check access and profile compatibility without sending library data or creating a draft.
+**Recommended permissions.** The page recommends a separate key for each application and shows the permissions it needs. Lookup requires only **Read**. For optional automatic observations, give the library’s own source key **Read** and **Confirm**. An editor that also submits and manages proposals needs **Contribute** and **Manage submissions** in addition to **Read**. Confirming or reporting matches requires **Confirm**. Members choose those permissions explicitly. Clients can check access and profile compatibility without sending library data or creating a draft.
 
 Metashare implements the [pacanido Metadata Source API v1](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.md) and its [shared metadata schema](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json). The compatibility baseline is **1.0.0-draft.8** from pacanido **0.1.0-rc.29**. The following paths are relative to the share's API base URL, for example `https://metashare.example.com/api/`. Clients append these paths directly. API requests never require redirects or a browser session.
 
@@ -862,7 +864,7 @@ Pacanido supports `publisherRevision` in profile files from 0.1.0-rc.27. Metasha
 
 ## Contribution API for external applications
 
-The Contribution API uses `contributions/v1/` under the same API base URL. It has its own discovery operation and versioned contract. A pacanido Metadata Source connection continues to work independently. External editors must implement the contribution workflow explicitly. Enabling a source, matching a file, importing metadata, and saving local edits never submit a contribution.
+The Contribution API uses `contributions/v1/` under the same API base URL. It has its own discovery operation and versioned contract. A pacanido Metadata Source connection continues to work independently. External editors must implement the contribution workflow explicitly. Connecting a source, looking up files, importing metadata and saving local edits never submit a contribution by themselves.
 
 **Draft status.** The contract starts as **1.0.0-draft.1**, following the convention of pacanido's source protocol. The path stays `contributions/v1/`, and discovery reports the draft version. Incompatible changes are allowed between drafts and are announced in the integration guide and release notes. The contract becomes 1.0.0 once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result. From then on, incompatible changes need a new major path.
 
@@ -876,6 +878,7 @@ The Contribution API uses `contributions/v1/` under the same API base URL. It ha
 | Preview or submit | An optional preview shows changes, validation failures, and expected review requirements. Submission validates again and returns either the published record IDs or a submission ID and current status. |
 | Follow a submission | List the member's own submissions, filter by status or changes since the last check, and retrieve feedback, correction deadlines, and final record IDs. Members can continue the same work in the web app. |
 | Correct or withdraw | Address the current submission revision, reply to feedback, resubmit the whole proposal, or withdraw it. Existing review and lock rules apply. |
+| Observe a match | After opt-in and discovery of `observe_matches`, send 1–50 associations to `POST /match-observations`. Apply Confirm permissions and the normal write and retry rules. |
 | Contribute a match | Explicitly add a version, confirm a match, report a conflict, or request reassignment according to the member's permissions. A repeated addition never counts as a confirmation. |
 
 **Limited disclosure.** Clients submit only the records, fields, artwork, and optional hashes the member chose to share. Exclude local paths, file names, video bytes, library identifiers, playback data, and private ratings. Use stable share IDs for existing records. In an edit, omitted fields and relationships remain unchanged. Removals must be explicit. A client that cannot represent a profile field must preserve it.

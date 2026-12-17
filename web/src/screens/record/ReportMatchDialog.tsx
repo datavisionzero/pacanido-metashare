@@ -105,7 +105,8 @@ export function ReportMatchDialog({
         <p>
           Tell the reviewers why this OSHash does not belong to this version of{' '}
           <strong>{title}</strong>. The match stays available until a Moderator decides. Other
-          reporters never see your explanation.
+          reporters never see your explanation. Reporting withdraws your confirmation or automatic
+          observation. Further scans cannot add it back.
         </p>
       }
       dismissible={!report.isPending}

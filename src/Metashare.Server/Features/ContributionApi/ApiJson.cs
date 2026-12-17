@@ -55,7 +55,7 @@ public static class ApiJson
     }
 
     /// <summary>The parsed request envelope and the digest of its canonical form. An empty body reads as <paramref name="empty"/>.</summary>
-    public static async Task<(T Body, string Digest)> ReadAsync<T>(HttpContext http, T? empty = null)
+    public static async Task<(T Body, string Digest)> ReadAsync<T>(HttpContext http, T? empty = null, bool includeErrorPath = true)
         where T : class
     {
         var bytes = await ReadBytesAsync(http.Request, MaxRequestBytes, "request_too_large",
@@ -67,7 +67,7 @@ public static class ApiJson
         JsonNode? node;
         try
         {
-            node = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = 64 });
+            node = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
         }
         catch (JsonException)
         {
@@ -84,7 +84,7 @@ public static class ApiJson
         }
         catch (JsonException ex)
         {
-            throw Invalid(ex.Path is { Length: > 1 } path
+            throw Invalid(includeErrorPath && ex.Path is { Length: > 1 } path
                 ? $"The request member {path.TrimStart('$', '.')} is unknown or has the wrong type."
                 : "The request body has an unknown member or a member of the wrong type.");
         }

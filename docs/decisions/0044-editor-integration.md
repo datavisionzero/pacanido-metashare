@@ -4,6 +4,8 @@
 
 **Date** — 2026-12-17
 
+**[0045 follow-up](0045-match-observations.md).** Batch snapshots include the automatic share of the confirmation total.
+
 ## Context
 
 An editor preparing many selected contributions must be able to check eligibility without claiming another video's hash. A name can refer to multiple people and confirming a version can change a visible video without a metadata edit.

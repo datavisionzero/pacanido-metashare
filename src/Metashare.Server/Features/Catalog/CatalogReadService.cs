@@ -55,7 +55,10 @@ public sealed record VersionView(
     string Confidence,
     DateTimeOffset AddedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SuppliedByYou = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ConfirmedByYou = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ConfirmedByYou = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AutomaticObservations = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ObservedByYou = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DisputedByYou = false);
 
 /// <summary>
 /// The open submission that locks a record. <c>yours</c> says whether the viewer wrote it, and only then
@@ -234,13 +237,18 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
             threshold = minimum;
             var live = (await queries.LoadVersionsAsync([record.Id], cancellationToken))[record.Id].ToList();
             var associationIds = live.Select(v => v.Association.Id).ToArray();
-            var confirmedByViewer = (await db.Set<HashModeration.HashConfirmationEntity>().AsNoTracking()
+            var confirmedByViewer = await db.Set<HashModeration.HashConfirmationEntity>().AsNoTracking()
                 .Where(c => associationIds.Contains(c.AssociationId) && c.MemberId == actor.MemberId && c.RemovedAt == null)
-                .Select(c => c.AssociationId).ToListAsync(cancellationToken)).ToHashSet();
+                .ToDictionaryAsync(c => c.AssociationId, c => c.Automatic, cancellationToken);
+            var disputed = (await db.Set<HashModeration.HashReportEntity>().AsNoTracking()
+                .Where(r => associationIds.Contains(r.AssociationId) && r.ReporterId == actor.MemberId && r.Status == HashModeration.HashReportStatuses.Open)
+                .Select(r => r.AssociationId).ToListAsync(cancellationToken)).ToHashSet();
             versions = [.. live.Select(v => VersionViewOf(v, minimum) with
             {
                 SuppliedByYou = v.Association.SuppliedBy == actor.MemberId,
-                ConfirmedByYou = confirmedByViewer.Contains(v.Association.Id),
+                ConfirmedByYou = confirmedByViewer.TryGetValue(v.Association.Id, out var automatic) && !automatic,
+                ObservedByYou = automatic,
+                DisputedByYou = disputed.Contains(v.Association.Id),
             })];
         }
         var holder = await db.Set<RecordLockEntity>().AsNoTracking()
@@ -295,7 +303,7 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         live.Version.DurationSeconds,
         live.Confirmations,
         CatalogQueries.ConfidenceOf(live, minimumConfirmations).ToWire(),
-        live.Version.CreatedAt);
+        live.Version.CreatedAt, AutomaticObservations: live.AutomaticObservations);
 
     public static MetashareException RecordNotFound() => MetashareException.NotFound("record_not_found", "This record does not exist or is not published.");
 }

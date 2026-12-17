@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../../support/test";
 import { useFreshShare } from "../../support/freshShare";
 import {
+  addVersion,
   confirmMatch,
   publishVideo,
   syntheticOshash,
@@ -131,4 +132,48 @@ test("M3-06 a confirmation that raced with the page is refused as a repeat and c
   await expect(row).toContainText("Confirmed by you");
   expect((await versionsOf(admin, raceVideo))[0]?.confirmations).toBe(1);
   for (const context of [admin, contributorApi, readerApi]) await context.dispose();
+});
+
+test("M3-06 an automatic observation is distinct from a manual check and a report stops rescans", async ({
+  browser,
+}) => {
+  const contributor = await share.api("contributor");
+  const reader = await share.api("reader");
+  const oshash = syntheticOshash();
+  const { versionId } = await addVersion(contributor, videoId, oshash, { label: "Library copy" });
+  const created = await reader.post("/api/web/account/api-keys", {
+    data: { name: "Library source", permissions: ["read", "confirm"] },
+  });
+  expect(created.status()).toBe(201);
+  const { secret } = await created.json();
+  await contributor.dispose();
+  await reader.dispose();
+  async function observe() {
+    const response = await fetch(share.url + "/api/contributions/v1/match-observations", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Idempotency-Key": crypto.randomUUID(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ items: [{ videoId, versionId, oshash }] }),
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+  expect(await observe()).toEqual({ items: [{ status: "counted" }] });
+  const page = await share.page(browser, "reader");
+  await page.goto(`/videos/${videoId}`);
+  const row = versionRow(page, "Library copy");
+  await expect(row).toContainText("Found by your library");
+  await expect(row).toContainText("1 automatic, 0 manually checked");
+  await expect(row).not.toContainText("Confirmed by you");
+  await row.getByRole("button", { name: "More actions for Library copy" }).click();
+  await page.getByRole("menuitem", { name: "Report incorrect match" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report an incorrect match" });
+  await dialog.getByRole("textbox", { name: "Why is this match wrong?" }).fill("This is a trailer.");
+  await dialog.getByRole("button", { name: "Send report" }).click();
+  await expect(row).toContainText("Reported by you");
+  await expect(row).toContainText("0 of 2 confirmations");
+  expect(await observe()).toEqual({ items: [{ status: "disputed" }] });
 });

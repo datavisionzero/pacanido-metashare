@@ -16,6 +16,8 @@ public sealed class HashConfirmationEntity
 
     public Guid? MemberId { get; set; }
 
+    public bool Automatic { get; set; }
+
     public DateTimeOffset ConfirmedAt { get; set; }
 
     public DateTimeOffset? RemovedAt { get; set; }

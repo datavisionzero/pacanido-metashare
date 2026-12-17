@@ -231,6 +231,7 @@ const KNOWN: Record<string, FieldSpec> = {
   },
   'matches.minimum_confirmations': {
     label: 'Minimum confirmations',
+    help: 'Automatic file observations and manual checks count once per member. The supplier never counts.',
     control: { kind: 'number', min: 0 },
   },
   'artwork.enabled': {

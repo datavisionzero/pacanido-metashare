@@ -152,6 +152,18 @@
                 "blockedBy": "acknowledgment_required"
               },
               {
+                "action": "observe_matches",
+                "allowed": false,
+                "requiredPermissions": [
+                  "confirm"
+                ],
+                "missingPermissions": [
+                  "confirm"
+                ],
+                "minimumRole": "reader",
+                "blockedBy": "acknowledgment_required"
+              },
+              {
                 "action": "report_matches",
                 "allowed": false,
                 "requiredPermissions": [

@@ -61,7 +61,7 @@ public sealed record OwnReportList(IReadOnlyList<OwnReportView> Items, int Total
 /// decides any race. Consented technical details are validated and each one is published only while its field is
 /// still empty, checked by a conditional update at write time, so concurrent confirmations never overwrite a value.
 /// Lookups never confirm. A report is one open report per member and association; repeating it updates the
-/// explanation and suggestion. Pending reports change neither availability nor confidence.
+/// explanation and suggestion. Reports withdraw only the reporter's own evidence.
 /// </summary>
 public sealed class MatchService(MetashareDbContext db, TimeProvider clock, MemberWriteGuard guard, CatalogQueries queries, Contributions.OpenSubmissionRecheck recheck,
     ContentReports.ContentRestrictions restrictions, ConflictClaims claims)
@@ -84,9 +84,16 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             throw new MetashareException(ErrorKind.Forbidden, OwnMatch,
                 "You supplied this match, so you cannot confirm it. Other members who checked the file can confirm it.");
         }
+        if (await db.Set<HashReportEntity>().AnyAsync(r => r.AssociationId == association.Id && r.ReporterId == actor.MemberId
+            && r.Status == HashReportStatuses.Open, cancellationToken))
+        {
+            throw new MetashareException(ErrorKind.Conflict, "match_disputed",
+                "You have an open report on this match. Wait for a decision before confirming it.");
+        }
         var inserted = await db.Database.ExecuteSqlAsync($"""
             INSERT INTO hash_confirmations (association_id, member_id, confirmed_at) VALUES ({association.Id}, {actor.MemberId}, {now})
-            ON CONFLICT (association_id, member_id) WHERE removed_at IS NULL AND member_id IS NOT NULL DO NOTHING
+            ON CONFLICT (association_id, member_id) WHERE removed_at IS NULL AND member_id IS NOT NULL
+            DO UPDATE SET automatic = false, confirmed_at = excluded.confirmed_at WHERE hash_confirmations.automatic
             """, cancellationToken);
 
         var filled = new List<string>();
@@ -155,6 +162,7 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
             """, r => (Id: r.GetGuid(0), Inserted: r.GetBoolean(1)), cancellationToken,
             RawSql.Param("id", id), RawSql.Param("association", association.Id), RawSql.Param("reporter", actor.MemberId),
             RawSql.Param("explanation", explanation), RawSql.Param("suggestion", NpgsqlTypes.NpgsqlDbType.Text, suggestion), RawSql.Param("now", now));
+        await claims.WithdrawEvidenceAsync(association.Id, actor.MemberId, now, cancellationToken);
         if (firstForMatch)
         {
             await claims.NotifyReviewersAsync(association.Id, actor.MemberId, now, cancellationToken);

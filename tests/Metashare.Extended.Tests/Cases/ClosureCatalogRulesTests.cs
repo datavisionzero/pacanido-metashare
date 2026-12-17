@@ -154,10 +154,9 @@ public sealed class ClosureCatalogRulesTests(PostgresFixture postgres)
     [Fact]
     [Trait("Case", "M3-06")]
     [Trait("Closure", "untested-behaviours")]
-    public async Task Pending_reports_never_change_confidence_and_confirmations_never_resolve_a_report()
+    public async Task Reports_withdraw_only_the_reporters_evidence_and_confirmations_never_resolve_a_report()
     {
-        // Vision: "Pending reports have no effect on availability or confidence, regardless of their number. Only a
-        // Moderator or Administrator can resolve the reports." and confirmations "do not ... resolve a conflict automatically."
+        // A report withdraws the reporter's evidence. Only a Moderator or Administrator can resolve it.
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
         var maya = await share.AddModeratorAsync(world.Admin, "maya");
@@ -192,10 +191,10 @@ public sealed class ClosureCatalogRulesTests(PostgresFixture postgres)
         var entry = Assert.Single((await maya.GetAsync<JsonObject>("/api/web/review/match-reports"))["items"]!.AsArray())!;
         Assert.Equal((association, 3), (entry["associationId"]!.GetValue<long>(), entry["openReports"]!.GetValue<int>()));
 
-        // A further report after the match became exact does not lower it either.
+        // Erin withdraws her own confirmation. Dana still meets the threshold.
         await erin.ReportAsync(videoId, versionId, "On second thought, the audio track differs.");
         Assert.Equal("exact", await HashScenario.LookupConfidenceAsync(api, hash));
-        Assert.Equal(2L, await HashScenario.CountedConfirmationsAsync(share, association));
+        Assert.Equal(1L, await HashScenario.CountedConfirmationsAsync(share, association));
         Assert.Empty(await world.Cleo.NoticesAsync("hash_report_decided"));
     }
 

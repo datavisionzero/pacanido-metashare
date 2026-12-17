@@ -11,6 +11,7 @@ The Contribution API lets an external editor, such as pacanido or the pacanido E
 - [Authentication and key permissions](#authentication-and-key-permissions)
 - [Daily request limit](#daily-request-limit)
 - [Operation IDs and safe retries](#operation-ids-and-safe-retries)
+- [Automatic match observations](#automatic-match-observations)
 - [Editor batches and validation](#editor-batches)
 - [Proposals](#proposals)
 - [Partial updates: absent, null, and empty](#partial-updates-absent-null-and-empty)
@@ -66,7 +67,7 @@ Examples use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never
 | Contract | pacanido's Metadata Source protocol | This guide and its OpenAPI document |
 | Purpose | Read-only lookup, browsing, search, artwork | The member's own contributions |
 
-Enabling a source, matching a file, importing metadata, and saving local edits in a client never submit anything. A client submits only what the member explicitly chose to share. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
+Lookup, import and local edits never submit anything by themselves. Automatic match observations require separate, revocable opt-in and a dedicated write. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
 
 ## Authentication and key permissions
 
@@ -77,7 +78,7 @@ On every request Metashare intersects the key's selected permissions with the ow
 | Key permission | Allows in this API | Lowest role |
 |---|---|---|
 | Read | Discovery and reading published records (`getCapabilities`, `searchRecords`, `getRecord`) | Reader |
-| Confirm | Confirm matches with optional consented details, report incorrect matches, read own reports | Reader |
+| Confirm | Observe matches, confirm matches with optional consented details, report incorrect matches, read own reports | Reader |
 | Contribute | Preview and submit proposals, read archived duplicate matches, upload images, add file versions, request archival, reactivation, or reassignment | Contributor |
 | Manage submissions | Drafts, own submissions, status changes, feedback and replies, withdrawal, reuse of unsuccessful work | Contributor |
 | Contribute **and** Manage submissions | Revising a submission, previewing or submitting a draft | Contributor |
@@ -108,6 +109,7 @@ Each operation lists its permissions in the contract as `x-metashare-permissions
 | `uploadImage`, `deleteImage` | `POST /images`, `DELETE /images/{imageId}` | Contribute |
 | `getImage`, `getImageThumbnail` | `GET /images/{imageId}`, `/thumbnail` | Contribute or Manage submissions |
 | `addVersion` | `POST /videos/{videoId}/versions` | Contribute |
+| `observeMatches` | `POST /match-observations` | Confirm |
 | `confirmMatch`, `reportMatch` | `POST /videos/{videoId}/versions/{versionId}/confirmations`, `/reports` | Confirm |
 | `listMatchReports`, `getMatchReport` | `GET /match-reports`, `GET /match-reports/{reportId}` | Confirm |
 
@@ -147,6 +149,33 @@ For **24 hours** after the first successful attempt, Metashare recognizes the co
 
 The payload digest is the SHA-256 of the canonical JSON body (members sorted, insignificant whitespace removed), or of the raw bytes for image uploads. The receipt keeps only the member, operation ID, operation, digest, status, resource IDs, and time. It never keeps request bodies, images, or hashes.
 
+## Automatic match observations
+
+After one revocable opt-in per library and source, the pacanido server can report files present on disk, even without the Mac editor. Use the source's own Bearer key with Read for lookup and Confirm for reporting. Never borrow the editor key. Check `GET /api/contributions/v1/capabilities` for the expected `shareId`, `memberId` and an entry in `rights.actions` with `action: "observe_matches"` and `allowed: true`. If missing or denied, keep reading normally and skip observations. Stop sending when disabled. Lookup and import alone never write. Never automate `/confirmations`.
+
+For either `probable` or `exact`, check the local file and its OSHash. Lookup has no version ID. Use `POST /api/contributions/v1/records/batch` with `{"items":["exvideo000000001"]}` and take the version's `id` only from an exact `oshash` match in that same published video. Skip stale mappings. Send only these three fields, never paths, filenames, local IDs, media or technical details.
+
+```http
+POST /api/contributions/v1/match-observations
+Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
+Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000b1
+Content-Type: application/json
+
+{"items":[{"videoId":"exvideo000000001","versionId":"exver00001","oshash":"0123456789abcdef"}]}
+```
+
+HTTP 200 returns `{"items":[{"status":"counted"}]}`. [Worked example](examples/contribution/11-match-observations.json). Send 1–50 items. Each attempt costs one request. Malformed batches (including extra fields) fail together with 400 `invalid_request`. Normal write errors and retry rules apply. Results contain only a status per input, in order, including repeats.
+
+| Status | Meaning |
+|---|---|
+| `counted` | First independent observation for this account and association. |
+| `already_counted` | A manual confirmation or observation already counts across keys, clients, copies and libraries. |
+| `own_match` | The caller supplied the match. |
+| `disputed` | This member reported or claimed a conflict on this association, even if dismissed, or moderation removed their evidence. Do not retry on subsequent scans. |
+| `unavailable` | Unknown, withheld, archived, blocked, stale or mismatched association. |
+
+The existing `confirmations` total counts independent members with either kind of evidence. On batch reads, `automaticObservations` is the subset from file presence alone (absent at zero). Single record reads can flag `observedByYou` or an open `disputedByYou`. A later manual check replaces automatic evidence without a second count. A file observation says nothing about a human check. It affects confidence and the snapshot token just like a confirmation. Reassignment starts over. A deliberate report with explanation and optional correct video (or a conflicting claim) withdraws only that member's evidence immediately. The match stays published pending review. Dismissal does not restore evidence. A fresh manual check may count again after dismissal. Replays return the original status without applying it again.
+
 ## Editor batches
 
 Draft 2 adds two top-level UUIDs to discovery. Scope local mappings and pending work by `(shareId, memberId)`. These opaque values survive renames, address changes, key rotation and database moves. A migration assigns them once to existing installations and members. A database restore preserves the identities present in that backup. A new account gets a new identity. Only the authenticated account's identifier is returned. Verify the destination and credentials separately before sending private work.
@@ -163,7 +192,7 @@ Each operation takes a JSON object with `items` of length 1–50, up to 1 MiB pe
 
 - `POST /records/resolve` accepts a `type` and one or more of `id`, `externalId: {system, value}` (exact, case and whitespace significant), `names` (1–5 primary or alternative names or titles, 1–255 characters each). Optional video hints are `studioId` and `publishedOn`, person hint `birthDate`. Dates use YYYY-MM-DD. A published ID including a merge redirect or a visible exact system/value match yields `matched` only when all supplied identifiers resolve to that one record. Other matches are `candidates` for member review, even a unique name plus date. Names use exact catalog normalization against primary and alternative spellings. Reasons identify the matching evidence. Up to ten visible results, identity matches first, then supporting evidence and stable ID. A `truncated` list is incomplete. No visible hit gives `missing`. Pending, archived and withheld records never appear.
 - `POST /records/batch` takes an array of permanent IDs. A `published` or `merged` result includes the requested `id`, current `currentId`, type, revision, filtered document with direct links, live `versions` for videos (possibly empty) and opaque `changeToken`. Use the single-record read for editing context such as locks. Unavailable records give only `id` and `status: missing`.
-- `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, confirmations and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
+- `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, automatic observations, manual checks, withdrawals and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
 - Only a known, directly addressed archive ID and effective Contribute permission can yield `archived` on changes, with no metadata or hashes. Use the existing duplicate/reactivation workflow for details. All other inaccessible, deleted, withheld or unknown targets return `missing`, including a redirect without a visible published target. Treat missing as unavailable, never as proof of deletion. No scan, catalog cursor or offline copy is offered.
 
 ## Proposals
@@ -283,7 +312,7 @@ Errors: 413 `image_too_large`, 422 `unsupported_image_type` or `image_processing
 
 - **Add a version.** `POST /videos/{id}/versions` with an `oshash` (16 lowercase hexadecimal digits; Metashare never converts case) and optional label, `fileSize`, `width` with `height`, and `durationSeconds`. A new hash goes live at once without review, even while the video is locked. A hash already on this video returns 200 `exists` with `nextStep: confirm_match`; a repeated addition is never a confirmation. A hash on another video is `hash_conflict`: the published match stays, and Metashare flags the member's claim for reviewers as the member's open report on that match with `kind: claim` (one per member and match, so repeating the claim updates it). `details.videoId` and `details.versionId` name the match that holds the hash, `details.reportId` the flagged claim, and `details.nextStep` is `report_match`. When the other video is hidden from members, `details` carries only `reportId`. A retry with the same operation ID replays the conflict without a second claim. A blocked hash `hash_blocked`, a hash reserved for an archived video `hash_reserved` with `nextStep: request_reassignment`, and a full video `version_limit_reached` (100 versions).
 - **Confirm a match.** `POST …/versions/{versionId}/confirmations` only after the member checked the file. `consent` holds one flag per technical detail (`fileSize`, `resolution`, `durationSeconds`). The client must ask the member and may send a value only when its flag is true (`consent_required` otherwise). Each value is published at once only while the field is still empty; `filledFields` says which. The supplier cannot confirm their own match (403 `own_match`). Each member counts once across all clients and keys.
-- **Report an incorrect match.** `POST …/versions/{versionId}/reports` with an explanation and optionally a suggested published video. Repeating it updates the member's open report, and a report replaces the member's open claim on the same match (`kind` becomes `report`). Reports and claims never change availability or confidence; a Moderator or Administrator decides in the web app, and `GET /match-reports` shows the outcome and reason.
+- **Report an incorrect match.** `POST …/versions/{versionId}/reports` with an explanation and optionally a suggested published video. Repeating it updates the member's open report, and a report replaces the member's open claim on the same match (`kind` becomes `report`). Reports and claims withdraw the caller’s evidence and leave the match available. A Moderator or Administrator decides in the web app, and `GET /match-reports` shows the outcome and reason.
 - **Versions in proposals.** A new video, an edit, or a reactivation can carry `versions`; they publish together with the proposal. Deleting the last valid version of a video always needs a manual decision and archives the video; the preview marks it with `consequence: archive_last_version_lost`. A version whose OSHash belongs to another published video is the same explicit claim as in **Add a version**: the preview and the submission flag it for reviewers as the member's open claim on that match (one per member and match, so previewing again updates it), and the published match stays. The preview's `hash_conflict` error carries `claim` with `reportId` and, unless the other video is hidden from members, `videoId`, `versionId`, and `nextStep: report_match`. A refused submission is 409 `hash_conflict` with the same fields in `details`, `refs`, and one entry per conflicting version in `details.claims`; the claim is kept with the operation's receipt, so a retry replays the conflict without a second claim. Nothing else of the refused submission is kept.
 
 ## Archival, reactivation, and reassignment
@@ -392,6 +421,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `image_not_found` | 404 | No such image the caller may see. |
 | `version_not_found` | 404 | The version is not a published version of this video. |
 | `report_not_found` | 404 | No such report of the caller. |
+| `match_disputed` | 409 | Manual confirmation must wait for a decision on your open report or claim. |
 | `idempotency_key_reused` | 409 | The operation ID was used for a different request in the last 24 hours. Use a new one. |
 | `merge_conflicts` | 409 | A record changed since `baseRevision` and changes conflict. Resolve with `resolutions`. |
 | `stale_revision` | 409 | The submission has a newer revision that conflicts with this change, or `withdraw` was guarded by an old revision. |
@@ -432,7 +462,7 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 ## Privacy
 
 - **Limited disclosure.** Send only the records, fields, artwork, and optional hashes the member chose to share. Never send local paths, file names, video bytes, library identifiers, playback data, or private ratings. Use share record IDs for existing records.
-- **Hashes.** This API never looks up a hash. An OSHash sent with a version, confirmation, or reassignment request becomes part of the member's contribution. A refused hash is not stored, logged, or kept in an operation receipt.
+- **Hashes.** This API never looks up a hash. Automatic observations compare the submitted OSHash with the published association in memory. Only the association ID and member evidence are recorded, with ordered statuses and a canonical request digest for retries. A refused hash is not stored, logged, or kept in an operation receipt.
 - **Other members' work.** Responses never disclose another member's drafts, pending proposals, comments, or artwork. A conflict with another member's pending work names only its kind and the next step (`pending_submission`, `retry_after_review`, `holder.kind: pending_proposal`, `records_locked` without a holder). Reports never name other reporters.
 - **Restricted content.** Content a moderator hid is never returned, also not in conflicts, duplicates, or errors. A withheld record behaves as if it did not exist (`record_not_found`, `unknown_reference`).
 - **Secrets.** Keys never appear in URLs, responses, or errors. Send them only in the `Authorization` header.
@@ -451,5 +481,5 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.2 | Unreleased | Adds safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |
+| 1.0.0-draft.2 | Unreleased | Adds optional automatic match observations, safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |
 | 1.0.0-draft.1 | Original draft | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. The remaining-gaps closure flags the same claim from a proposal: a preview's `hash_conflict` issue carries `claim` (`HashClaim`), and a refused submission's 409 carries `details.reportId`, `videoId`, `versionId`, `nextStep`, and `claims`, kept with the receipt. The review-flow closure added `getSubmissionRevision` with `revision_not_found`, the preview's `improvements`, the `moved` item kind that ordered credits already returned, the field and item rules of comment targets (`unknown_field`; the second closure round added `unknown_item` for an item the targeted field of the revision does not hold), and states that a flagged duplicate never publishes directly. |

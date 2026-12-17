@@ -103,7 +103,7 @@ scenario_caddy() {
 
   step "Published API documentation over HTTPS without sign-in (decision record 0024)"
   local doc type
-  for doc in integration-guide.md metadata-source.md contribution-v1.md contribution-v1.openapi.json examples/contribution/01-m4-08-workflow.json; do
+  for doc in integration-guide.md metadata-source.md contribution-v1.md contribution-v1.openapi.json examples/contribution/01-m4-08-workflow.json examples/contribution/11-match-observations.json; do
     [[ -f "$REPO_ROOT/docs/api/$doc" ]] || fail "docs/api/$doc is missing from the checkout"
     case "$doc" in
       *.md) type="text/plain; charset=utf-8" ;;

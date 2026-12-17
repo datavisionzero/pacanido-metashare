@@ -54,7 +54,8 @@ export const DECISIONS: Record<ReportDecisionKind, DecisionSpec> = {
     label: 'Dismiss reports',
     verb: 'Dismiss reports',
     variant: 'primary',
-    effect: () => 'The reports close. The match and its confirmations stay unchanged.',
+    effect: () =>
+      'The reports close. The match stays available. Withdrawn confirmations stay withdrawn.',
   },
   remove: {
     label: 'Remove match',

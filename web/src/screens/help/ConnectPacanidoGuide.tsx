@@ -19,7 +19,7 @@ export function ConnectPacanidoGuide() {
       <Link to="/help" className="quiet-link help-back">
         <ArrowLeft aria-hidden="true" /> Help &amp; community rules
       </Link>
-      <PageTitle help="Use this share as a metadata source for a pacanido library. pacanido sends only the OSHash of each file. File names, paths, and videos stay on your computer.">
+      <PageTitle help="Use this share as a metadata source for a pacanido library. Lookups use the OSHash of each file. File names, paths, and videos stay on your computer.">
         Connect pacanido
       </PageTitle>
 
@@ -27,7 +27,8 @@ export function ConnectPacanidoGuide() {
         <h2 id="guide-key-heading">1. Create a key with Read</h2>
         <p>
           On <Link to={API_ACCESS_PATH}>API access</Link>, create a key named after the library and
-          select only <strong>Read</strong>. Copy its secret: it is shown once.
+          select <strong>Read</strong> for lookups. Add <strong>Confirm</strong> only for optional
+          match observations. Copy the secret now. Never reuse your editor key.
         </p>
       </section>
 
@@ -64,6 +65,21 @@ export function ConnectPacanidoGuide() {
           pacanido’s recheck asks again about files that have no match yet. A video often appears
           here before anyone adds its file version. With a weekly recheck your library finds such a
           match within a week.
+        </p>
+      </section>
+
+      <section className="section" aria-labelledby="guide-observations-heading">
+        <h2 id="guide-observations-heading">Optional automatic match observations</h2>
+        <p>
+          On supported servers, enable this separately for each library and source in pacanido. You
+          can turn it off at any time. Even with the editor closed, the server can send the OSHash
+          and the share’s video and version IDs for a file it finds, including probable matches. No
+          file details are included.
+        </p>
+        <p>
+          Each member counts once toward confidence. An observation means the file exists. You can
+          still check it yourself. If it is wrong, choose <strong>Report incorrect match</strong>
+          and explain why. Future scans will respect your report.
         </p>
       </section>
 

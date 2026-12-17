@@ -143,8 +143,8 @@ public sealed class VersionService(
         }
         var version = await db.Set<VideoVersionEntity>().AsNoTracking()
             .SingleAsync(v => v.VideoId == association.VideoId && v.Id == association.VersionId, cancellationToken);
-        var confirmations = (await queries.ConfirmationCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
-        return new AddVersionResult("exists", CatalogReadService.VersionViewOf(new LiveVersion(version, association, confirmations), minimum));
+        var confirmations = (await queries.MatchCountsAsync([association.Id], cancellationToken)).GetValueOrDefault(association.Id);
+        return new AddVersionResult("exists", CatalogReadService.VersionViewOf(new LiveVersion(version, association, confirmations.Total, confirmations.Automatic), minimum));
     }
 
     private static AddVersionRequest Validate(AddVersionRequest request)

@@ -516,6 +516,14 @@ function MatchResult({
         <Notice tone="info" title="You supplied this match">
           <p>Another member who checks this file can confirm it. Your own match does not count.</p>
         </Notice>
+      ) : version.disputedByYou ? (
+        <Notice tone="info" title="You reported this match">
+          <p>Your file no longer counts toward confidence. You can update your report.</p>
+        </Notice>
+      ) : version.observedByYou ? (
+        <Notice tone="info" title="Your library already found this file">
+          <p>The automatic observation counts once. A manual check will replace it.</p>
+        </Notice>
       ) : version.confirmedByYou ? (
         <Notice
           tone="success"
@@ -525,7 +533,7 @@ function MatchResult({
         </Notice>
       ) : null}
       <div className="identify-actions">
-        {!version.suppliedByYou && !version.confirmedByYou && (
+        {!version.suppliedByYou && !version.confirmedByYou && !version.disputedByYou && (
           <Button variant="primary" icon={<CheckCheck />} onClick={() => setConfirming(true)}>
             Confirm match
           </Button>

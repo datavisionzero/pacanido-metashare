@@ -292,7 +292,7 @@ export function CatalogStep({ options, onChange, errors }: StepProps) {
         type="number"
         inputMode="numeric"
         min={0}
-        hint="How many other members must confirm a match before lookups report it as exact. Matches supplied by Trusted Contributors and above are exact at once. Default: 0."
+        hint="How many other members must find or check a file before lookups report it as exact. Automatic observations count. Matches supplied by Trusted Contributors and above are exact at once. Default: 0."
         value={options.minimumConfirmations}
         onChange={(event) => set({ minimumConfirmations: event.target.value })}
         error={errors['settings.minimumConfirmations']}

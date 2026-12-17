@@ -89,7 +89,8 @@ describe('browse', () => {
     ).toEqual(['Title', 'Released', 'Studio', 'Versions']);
     expect(within(row).getByText(formatCalendarDate('2024-05-17'))).toBeInTheDocument();
     expect(within(row).getByLabelText('2 file versions')).toHaveTextContent('2');
-    expect(screen.getByText('60 videos')).toBeInTheDocument();
+    // The list reports the count to its parent in an effect after rendering the rows.
+    expect(await screen.findByText('60 videos')).toBeInTheDocument();
     expect(screen.getByText('1 result loaded')).toBeInTheDocument();
     expect(testLocation().pathname).toBe('/browse/videos');
 

@@ -167,7 +167,10 @@ function ReportBody({ data, reload }: { data: ReportedMatchDetail; reload: () =>
           </div>
           <div>
             <dt>Confirmations</dt>
-            <dd>{data.confirmations.toLocaleString('en-US')}</dd>
+            <dd>
+              {data.confirmations.toLocaleString('en-US')}
+              {!!data.automaticObservations && ` (${data.automaticObservations} automatic)`}
+            </dd>
           </div>
           <div>
             <dt>If removed</dt>

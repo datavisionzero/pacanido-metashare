@@ -102,3 +102,5 @@ No workflow other than `nightly.yml` invokes an extended suite; `WorkflowSchedul
 ## Unreleased Contribution API changes
 
 [Draft 2](api/contribution-v1.md#editor-batches) adds stable share and caller IDs, three validation routes without claims and bounded resolution, batch reads and change checks. The path stays at v1. Clients that pin the discovery version must recognize 1.0.0-draft.2. Existing previews still flag conflicting hashes. The editor should use `/validate`. M4-08 with a real client remains necessary before a stable contract.
+
+Draft 2 also adds optional [match observations](api/contribution-v1.md#automatic-match-observations). Source lookup remains read-only. Check the new action before sending. The existing confirmation total includes automatic observations. A report or claim now withdraws the reporter's own evidence. The migration applies this rule to open disputes and preserves previous manual confirmations elsewhere. Manual confirmation during one's own open dispute returns 409 `match_disputed`.

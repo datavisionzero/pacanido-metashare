@@ -91,6 +91,7 @@ export interface ReportedMatchItem {
   /** Members who tried to add this OSHash to another video. */
   openClaims: number;
   confirmations: number;
+  automaticObservations?: number;
   firstReportedAt: string;
   lastReportedAt: string;
 }
@@ -135,6 +136,7 @@ export interface ReportedMatchDetail {
   supplierRole: Role;
   suppliedAt: string;
   confirmations: number;
+  automaticObservations?: number;
   openReports: number;
   openClaims: number;
   archivesVideo: boolean;
@@ -247,6 +249,7 @@ export interface GivenConfirmation {
   versionId: string;
   label?: string | null;
   confirmedAt: string;
+  automatic?: boolean;
 }
 
 export interface MemberHashContributions {

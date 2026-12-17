@@ -4607,7 +4607,7 @@
             }
           },
           "409": {
-            "description": "The operation ID was already used with a different request.",
+            "description": "Operation ID reused or the caller has an open dispute.",
             "headers": {
               "X-RateLimit-Limit": {
                 "$ref": "#/components/headers/X-RateLimit-Limit"
@@ -4620,7 +4620,8 @@
               }
             },
             "x-metashare-error-codes": [
-              "idempotency_key_reused"
+              "idempotency_key_reused",
+              "match_disputed"
             ],
             "content": {
               "application/json": {
@@ -4632,6 +4633,13 @@
                     "value": {
                       "code": "idempotency_key_reused",
                       "message": "This Idempotency-Key was already used for a different request within the last 24 hours. Generate a new operation ID.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+                    }
+                  },
+                  "match_disputed": {
+                    "value": {
+                      "code": "match_disputed",
+                      "message": "You have an open report on this match. Wait for a decision before confirming it.",
                       "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
                     }
                   }
@@ -4695,7 +4703,7 @@
       "post": {
         "operationId": "reportMatch",
         "summary": "Report an incorrect match",
-        "description": "Explains why the OSHash appears to identify the wrong video or version, optionally suggesting the correct published video. Repeating the report updates the member's open report without increasing the count. Pending reports change neither availability nor confidence; a Moderator or Administrator decides in the web app.\n\n**Key permissions:** Confirm. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** yes. Send an `Idempotency-Key`; read-only account restrictions refuse it.\n\n**Vision:** [Videos and file versions](../../Vision.md#videos-and-file-versions).",
+        "description": "Explains why the OSHash appears to identify the wrong video or version, optionally suggesting the correct published video. Repeating the report updates the member's open report without increasing the count. Reports withdraw only the caller's evidence. The match stays available pending a decision in the web app.\n\n**Key permissions:** Confirm. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** yes. Send an `Idempotency-Key`; read-only account restrictions refuse it.\n\n**Vision:** [Videos and file versions](../../Vision.md#videos-and-file-versions).",
         "tags": [
           "Matches"
         ],
@@ -6082,6 +6090,131 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/match-observations": {
+      "post": {
+        "operationId": "observeMatches",
+        "summary": "Report files present after source opt-in",
+        "description": "Report files present on disk for either confidence level. The OSHash, version and published video must all match. One status per item in order. Never send local IDs, paths, media or technical details. See [automatic match observations](contribution-v1.md#automatic-match-observations).\n\n**Key permissions:** Confirm. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** yes. Send an `Idempotency-Key`; read-only account restrictions refuse it.\n\n**Vision:** [Videos and file versions](../../Vision.md#videos-and-file-versions).",
+        "tags": [
+          "Matches"
+        ],
+        "x-metashare-permissions": {
+          "all": [
+            "confirm"
+          ]
+        },
+        "x-metashare-minimum-role": "reader",
+        "x-metashare-write": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchObservations"
+              },
+              "example": {
+                "items": [
+                  {
+                    "videoId": "exvideo000000001",
+                    "versionId": "exver00001",
+                    "oshash": "0123456789abcdef"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One status per input in order.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Idempotency-Replayed": {
+                "$ref": "#/components/headers/Idempotency-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchObservationResults"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "status": "counted"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The operation ID was already used with a different request.",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "x-metashare-error-codes": [
+              "idempotency_key_reused"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "idempotency_key_reused": {
+                    "value": {
+                      "code": "idempotency_key_reused",
+                      "message": "This Idempotency-Key was already used for a different request within the last 24 hours. Generate a new operation ID.",
+                      "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -9913,7 +10046,8 @@
             ]
           },
           "confirmations": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Independent members, including automatic observations."
           },
           "confidence": {
             "type": "string",
@@ -9930,6 +10064,17 @@
             "type": "boolean"
           },
           "confirmedByYou": {
+            "type": "boolean"
+          },
+          "automaticObservations": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of the total, members counted through file presence alone. Absent when zero on a batch read."
+          },
+          "observedByYou": {
+            "type": "boolean"
+          },
+          "disputedByYou": {
             "type": "boolean"
           }
         },
@@ -10535,6 +10680,7 @@
               "upload_images",
               "add_versions",
               "confirm_matches",
+              "observe_matches",
               "report_matches",
               "request_archival",
               "request_reactivation",
@@ -11746,6 +11892,73 @@
           }
         ],
         "description": "A comparison without a claim or notification. A visible hash conflict can include match."
+      },
+      "MatchObservations": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "videoId": {
+                  "$ref": "#/components/schemas/RecordId"
+                },
+                "versionId": {
+                  "$ref": "#/components/schemas/VersionId"
+                },
+                "oshash": {
+                  "$ref": "#/components/schemas/Oshash"
+                }
+              },
+              "required": [
+                "videoId",
+                "versionId",
+                "oshash"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "MatchObservationResults": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "counted",
+                    "already_counted",
+                    "own_match",
+                    "disputed",
+                    "unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
       }
     },
     "examples": {
@@ -11968,6 +12181,18 @@
               },
               {
                 "action": "confirm_matches",
+                "allowed": false,
+                "requiredPermissions": [
+                  "confirm"
+                ],
+                "missingPermissions": [
+                  "confirm"
+                ],
+                "minimumRole": "reader",
+                "blockedBy": null
+              },
+              {
+                "action": "observe_matches",
                 "allowed": false,
                 "requiredPermissions": [
                   "confirm"
@@ -13005,6 +13230,18 @@
               },
               {
                 "action": "confirm_matches",
+                "allowed": false,
+                "requiredPermissions": [
+                  "confirm"
+                ],
+                "missingPermissions": [
+                  "confirm"
+                ],
+                "minimumRole": "reader",
+                "blockedBy": null
+              },
+              {
+                "action": "observe_matches",
                 "allowed": false,
                 "requiredPermissions": [
                   "confirm"

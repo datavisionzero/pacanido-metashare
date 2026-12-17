@@ -84,10 +84,10 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         {
             var actions = (await moderatorKey.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json["rights"]!["actions"]!.AsArray()
                 .Select(a => a!.Str("action")).ToList();
-            // The same fifteen contribution actions as for any member; no decision, moderation, or administration action.
+            // The same sixteen contribution actions as for any member; no decision, moderation, or administration action.
             Assert.Equal(
                 ["read_records", "preview_proposal", "submit_proposal", "manage_drafts", "follow_submissions", "reply_to_feedback", "revise_submission",
-                    "withdraw_submission", "upload_images", "add_versions", "confirm_matches", "report_matches", "request_archival", "request_reactivation",
+                    "withdraw_submission", "upload_images", "add_versions", "confirm_matches", "observe_matches", "report_matches", "request_archival", "request_reactivation",
                     "request_reassignment"],
                 actions);
             // Another member's submission stays private to its author, also for a Moderator's key.

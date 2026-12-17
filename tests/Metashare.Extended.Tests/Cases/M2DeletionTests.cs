@@ -529,6 +529,9 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
     /// <summary>uuid columns that never hold a member ID.</summary>
     private static readonly string[] NotMemberReferences =
     [
+        // Public discovery UUIDs are generated independently and never store a members.id reference.
+        "members.contribution_id",
+        "setup_state.share_id",
         "drafts.id",
         "drafts.source_submission_id",
         "draft_records.draft_id",

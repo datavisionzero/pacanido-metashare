@@ -109,7 +109,7 @@ export function MemberProfilePage() {
           <dd>{data.counts.osHashesSubmitted}</dd>
         </div>
         <div>
-          <dt>Matches confirmed</dt>
+          <dt>Matches confirmed or observed</dt>
           <dd>{data.counts.matchesConfirmed}</dd>
         </div>
       </dl>

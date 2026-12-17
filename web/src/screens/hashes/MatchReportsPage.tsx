@@ -63,7 +63,10 @@ export function MatchReportsPage() {
       header: 'Confirmations',
       align: 'end',
       hideOnPhone: true,
-      render: (item) => item.confirmations.toLocaleString('en-US'),
+      render: (item) =>
+        item.automaticObservations
+          ? `${item.confirmations} (${item.automaticObservations} automatic)`
+          : item.confirmations.toLocaleString('en-US'),
     },
     {
       key: 'reported',

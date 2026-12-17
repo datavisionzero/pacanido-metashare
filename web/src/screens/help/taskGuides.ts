@@ -44,7 +44,7 @@ export const GLOSSARY: readonly { term: string; definition: string }[] = [
   {
     term: 'Confirmation',
     definition:
-      'A member’s statement that their own file matches a version. Each member counts once, and nobody can confirm a match they supplied.',
+      'A manual check that a file matches a version. Automatic observations count toward the same total and show file presence only. Each member counts once, excluding the supplier.',
   },
   {
     term: 'Correction deadline',

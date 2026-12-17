@@ -23,7 +23,7 @@ Members choose the permissions of each key. Only **Read** is selected by default
 | Permission | Allows | Lowest role |
 |---|---|---|
 | Read | Every Metadata Source API operation: discovery, single and batch lookup, browsing, search, and approved artwork | Reader |
-| Confirm | Confirming OSHash matches with optional consented technical details, reporting incorrect matches, reading one's own reports | Reader |
+| Confirm | Sending automatic file observations, confirming OSHash matches with optional consented technical details, reporting incorrect matches, reading one's own reports | Reader |
 | Contribute | Previewing and submitting new records and edits, adding OSHashes and file versions, uploading images, requesting reassignment, archival, or reactivation | Contributor |
 | Manage submissions | Drafts, following one's own submissions, feedback and replies, withdrawal | Contributor |
 
@@ -32,10 +32,13 @@ Revising a submission and submitting a draft need **Contribute and Manage submis
 | Application | Recommended permissions |
 |---|---|
 | pacanido library (Metadata Source connection) | Read |
+| Library with [automatic observations](contribution-v1.md#automatic-match-observations) enabled | Read, Confirm |
 | Confirming or reporting matches | Read, Confirm |
 | Editor that submits and follows proposals | Read, Contribute, Manage submissions |
 
 On every request the share intersects the key's permissions with the owner's **current** role and account restrictions. A demotion applies to the next request. A promotion never adds permissions to an existing key. An expired or revoked key answers 401 at once. Reviewing other members' submissions, resolving reports, merging records, and administering the share stay in the web app: no personal key reaches them, not even an Administrator's.
+
+Use a dedicated source key, separate from the editor key. Adding Confirm alone does not enable feedback. Opt in separately for each library and source on a compatible pacanido server. Turn it off there to stop future reports or revoke the source key to disconnect. Without an allowed `observe_matches` action, continue using Read alone. [Example request and response](examples/contribution/11-match-observations.json).
 
 ## Daily allowance
 
