@@ -45,6 +45,33 @@ test("the page, the navigation rail, and the text use the theme colors and the 1
   expect(styles.numbers).toBe("tabular-nums");
 });
 
+test("tab rows only scroll horizontally when space is tight", async ({ browser }) => {
+  const page = await share.page(browser, "admin");
+  const catalog = page.getByRole("navigation", { name: "Catalog administration" });
+  const tabs = page.getByRole("tablist");
+  for (const [path, row] of [
+    ["/admin/metadata-profile", catalog],
+    ["/admin/catalog/requirements", catalog],
+    ["/review/content-reports", tabs],
+    ["/admin/profile-reports", tabs],
+    ["/contributions", tabs],
+  ] as const) {
+    await page.goto(path);
+    await expect(row).toBeVisible();
+    expect.soft(
+      await row.evaluate((el) => el.scrollHeight - el.clientHeight),
+      path,
+    ).toBe(0);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tabs.getByRole("tab", { selected: true }).press("End");
+  // The scroll position rounds to whole pixels, but the label width can be fractional.
+  await expect(tabs.getByRole("tab").last()).toBeInViewport({ ratio: 0.99 });
+  expect(await tabs.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await tabs.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
 test("the editor keeps its main actions in reach and shows the fields the share requires first", async ({
   browser,
 }) => {
