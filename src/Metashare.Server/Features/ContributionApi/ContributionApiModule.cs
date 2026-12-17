@@ -61,6 +61,8 @@ public sealed class ContributionApiModule : IFeatureModule
     {
         services.AddScoped<ApiProposals>();
         services.AddScoped<ContributionRecords>();
+        services.AddScoped<EditorRecords>();
+        services.AddScoped<RecordResolver>();
         services.AddScoped<ContributionApiViews>();
         services.AddScoped<SubmissionFeed>();
         services.AddScoped<OperationReceipts>();
@@ -106,15 +108,50 @@ public sealed class ContributionApiModule : IFeatureModule
             });
         }).WithMetadata(ContributionOperation.All("getArchivedRecord", Contribute));
 
-        // Proposals without a draft.
-        api.MapPost("/proposals/preview", async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
+        // Only the new read operations use a read-only snapshot. Legacy previews retain the claim rule.
+        var reads = api.MapGroup("").AddEndpointFilter<ReadSnapshotFilter>();
+        reads.MapPost("/records/resolve", async (HttpContext http, RequestActor current, RecordResolver resolver) =>
+            await resolver.ResolveAsync(current.Require(), await EditorInputs.ReadAsync<ResolveInput>(http), http.RequestAborted))
+            .WithMetadata(ContributionOperation.Any("resolveRecords", any), new ExemptFromWriteChecksAttribute());
+        reads.MapPost("/records/batch", async (HttpContext http, RequestActor current, EditorRecords records) =>
+            await records.BatchAsync(current.Require(), await EditorInputs.ReadAsync<string>(http), http.RequestAborted))
+            .WithMetadata(ContributionOperation.Any("batchRecords", any), new ExemptFromWriteChecksAttribute());
+        reads.MapPost("/records/changes", async (HttpContext http, RequestActor current, EditorRecords records) =>
+            await records.ChangesAsync(current.Require(), await EditorInputs.ReadAsync<KnownRecord>(http), http.RequestAborted))
+            .WithMetadata(ContributionOperation.Any("checkRecords", any), new ExemptFromWriteChecksAttribute());
+
+        foreach (var (group, action, flagClaims) in new[] { (api, "preview", true), (reads, "validate", false) })
         {
-            var (body, _) = await ApiJson.ReadAsync<PreviewBody>(http);
-            var request = ApiRequestContext.Of(http);
-            var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), request, http.RequestAborted);
-            var view = await service.PreviewAsync(current.Require(), inputs, http.RequestAborted, Resolutions(body.Resolutions));
-            return ApiJson.Result(await views.PreviewAsync(view, Proposals.Parse(inputs), http.RequestAborted));
-        }).WithMetadata(ContributionOperation.All("previewProposal", Contribute));
+            group.MapPost("/proposals/" + action, async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
+            {
+                var (body, _) = await ApiJson.ReadAsync<PreviewBody>(http);
+                var request = ApiRequestContext.Of(http);
+                var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), request, http.RequestAborted);
+                var view = await service.PreviewAsync(current.Require(), inputs, http.RequestAborted, Resolutions(body.Resolutions), flagClaims);
+                return ApiJson.Result(await views.PreviewAsync(view, Proposals.Parse(inputs), http.RequestAborted));
+            }).WithMetadata(ContributionOperation.All(action + "Proposal", Contribute));
+            group.MapPost("/drafts/{draftId:guid}/" + action, async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views) =>
+            {
+                var (body, _) = await ApiJson.ReadAsync<DraftPreviewBody>(http);
+                var actor = current.Require();
+                var version = Required(body.Version, "version");
+                await RequireDraftVersionAsync(drafts, actor, draftId, version, http.RequestAborted);
+                var view = await service.PreviewDraftAsync(actor, draftId, version, http.RequestAborted, Resolutions(body.Resolutions), flagClaims);
+                var stored = await drafts.LoadOwnAsync(actor, draftId, http.RequestAborted);
+                return ApiJson.Result(await views.PreviewAsync(view, Proposals.FromJson(stored.Proposal), http.RequestAborted));
+            }).WithMetadata(ContributionOperation.All(action + "Draft", Contribute | Manage));
+            group.MapPost("/submissions/{submissionId:guid}/" + action, async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
+            {
+                var (body, _) = await ApiJson.ReadAsync<RevisionPreviewBody>(http);
+                var actor = current.Require();
+                var resolutions = Resolutions(body.Resolutions);
+                var (items, revision) = await RevisedItemsAsync(actor, submissionId, Required(body.Revision, "revision"), body.Items, body.RemoveItems, resolutions, http, service, proposals, views);
+                var view = await service.PreviewRevisionAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], http.RequestAborted, resolutions, flagClaims);
+                return ApiJson.Result(await views.PreviewAsync(view, items, http.RequestAborted));
+            }).WithMetadata(ContributionOperation.All(action + "Revision", Contribute | Manage));
+        }
+
+        // Proposals without a draft.
         api.MapPost("/proposals", async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views, OperationReceipts receipts) =>
         {
             var (body, digest) = await ApiJson.ReadAsync<ProposalBody>(http);
@@ -171,16 +208,6 @@ public sealed class ContributionApiModule : IFeatureModule
                 return new ApiWrite(StatusCodes.Status204NoContent, [], null);
             }, (_, _, _) => Task.FromResult<object?>(null));
         }).WithMetadata(ContributionOperation.All("deleteDraft", Manage, write: true));
-        api.MapPost("/drafts/{draftId:guid}/preview", async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views) =>
-        {
-            var (body, _) = await ApiJson.ReadAsync<DraftPreviewBody>(http);
-            var actor = current.Require();
-            var version = Required(body.Version, "version");
-            await RequireDraftVersionAsync(drafts, actor, draftId, version, http.RequestAborted);
-            var view = await service.PreviewDraftAsync(actor, draftId, version, http.RequestAborted, Resolutions(body.Resolutions));
-            var stored = await drafts.LoadOwnAsync(actor, draftId, http.RequestAborted);
-            return ApiJson.Result(await views.PreviewAsync(view, Proposals.FromJson(stored.Proposal), http.RequestAborted));
-        }).WithMetadata(ContributionOperation.All("previewDraft", Contribute | Manage));
         api.MapPost("/drafts/{draftId:guid}/submit", async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views, OperationReceipts receipts) =>
         {
             var (body, digest) = await ApiJson.ReadAsync<SubmitDraftBody>(http);
@@ -206,15 +233,6 @@ public sealed class ContributionApiModule : IFeatureModule
         api.MapGet("/submission-changes", async (string? checkpoint, string? cursor, int? limit, RequestActor current, SubmissionFeed feed, CancellationToken ct) =>
             ApiJson.Result(await feed.ChangesAsync(current.Require(), checkpoint, cursor, limit, ct)))
             .WithMetadata(ContributionOperation.All("listSubmissionChanges", Manage));
-        api.MapPost("/submissions/{submissionId:guid}/preview", async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
-        {
-            var (body, _) = await ApiJson.ReadAsync<RevisionPreviewBody>(http);
-            var actor = current.Require();
-            var resolutions = Resolutions(body.Resolutions);
-            var (items, revision) = await RevisedItemsAsync(actor, submissionId, Required(body.Revision, "revision"), body.Items, body.RemoveItems, resolutions, http, service, proposals, views);
-            var view = await service.PreviewRevisionAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], http.RequestAborted, resolutions);
-            return ApiJson.Result(await views.PreviewAsync(view, items, http.RequestAborted));
-        }).WithMetadata(ContributionOperation.All("previewRevision", Contribute | Manage));
         api.MapPost("/submissions/{submissionId:guid}/revisions", async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views, OperationReceipts receipts) =>
         {
             var (body, digest) = await ApiJson.ReadAsync<RevisionBody>(http);

@@ -38,6 +38,29 @@ public sealed class ConflictClaims(
         return Conflict(claim.ReportId, claim.VideoId, claim.VersionId);
     }
 
+    /// <summary>Describe visible holders without touching claims, even when the caller already reported a match.</summary>
+    public async Task<EvaluatedProposal> DescribeAsync(EvaluatedProposal evaluation, CancellationToken cancellationToken)
+    {
+        var ids = evaluation.Errors.Select(e => e.ConflictAssociation).OfType<long>().Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return evaluation;
+        }
+        var snapshot = await restrictions.CurrentAsync(cancellationToken);
+        var matches = await db.Set<HashAssociationEntity>().AsNoTracking()
+            .Where(a => ids.Contains(a.Id) && a.State == AssociationStates.Live)
+            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published), a => a.VideoId, r => r.Id,
+                (a, _) => new { a.Id, a.VideoId, a.VersionId })
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
+        return evaluation with
+        {
+            Errors = [.. evaluation.Errors.Select(e =>
+                e.ConflictAssociation is long id && matches.TryGetValue(id, out var match) && !snapshot.IsWithheld(match.VideoId)
+                    ? e with { Match = new ConflictingMatch(match.VideoId, match.VersionId, ReportMatchStep) }
+                    : e)],
+        };
+    }
+
     /// <summary>
     /// Flags the claims of a proposal: each <c>hash_conflict</c> issue of the editor path (a new video, an edit, or a
     /// revision that carries another published video's OSHash) is the same explicit claim as adding the version on its

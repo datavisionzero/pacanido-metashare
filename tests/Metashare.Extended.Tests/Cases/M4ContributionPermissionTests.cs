@@ -60,6 +60,8 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         (await manage.GetAsync($"submissions/{id}/comments")).Expect(HttpStatusCode.OK);
         var draft = (await manage.PostAsync("drafts", newStudio)).Expect(HttpStatusCode.Created).Json;
         var revision = new { revision = 1, items = new[] { ApiItems.Patch("s", new { name = "Northwind Films" }) } };
+        AssertMissing(await manage.PostAsync($"submissions/{id}/validate", revision, null), "contribute");
+        AssertMissing(await contribute.PostAsync($"drafts/{draft.Str("id")}/validate", new { version = 1 }, null), "manage_submissions");
         AssertMissing(await manage.PostAsync($"submissions/{id}/revisions", revision), "contribute");
         AssertMissing(await manage.PostAsync($"drafts/{draft.Str("id")}/submit", new { version = 1 }), "contribute");
         AssertMissing(await manage.PostAsync("proposals", newStudio), "contribute");

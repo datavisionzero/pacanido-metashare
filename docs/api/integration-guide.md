@@ -5,7 +5,7 @@ A Metashare share offers two bearer APIs under one base URL. This guide covers w
 | API | Path | Contract | Purpose |
 |---|---|---|---|
 | Metadata Source API | `v1/` | pacanido Metadata Source **1.0.0-draft.8**, [guide](metadata-source.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json) | Read-only lookups, browsing, search, and artwork for pacanido libraries |
-| Contribution API | `contributions/v1/` | **1.0.0-draft.1**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Submitting and following catalog work from an external editor |
+| Contribution API | `contributions/v1/` | **1.0.0-draft.2**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Submitting and following catalog work from an external editor |
 
 Every share serves this documentation for its installed version at `https://<share>/api-docs/`, for example `https://<share>/api-docs/integration-guide.md`. The files are the same as `docs/api/` in the Metashare repository at the release tag.
 
@@ -112,3 +112,14 @@ These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tra
 - **Rechecks.** pacanido's recheck asks again only about files without a match. Choose a weekly recheck, so a file version added later is found within a week. Imported videos are refreshed only when looked up again; lock a video you edited locally before you do that.
 - **Large batches.** When matched documents are large, a batch can mark items `retry`. pacanido makes three attempts per item and then reports a failure. Run Recheck for those files; they are never marked unknown.
 - **Used-up allowance.** After a 429, pacanido waits until the `Retry-After` time and then continues. If the limit is raised sooner, refresh the source in pacanido.
+
+## Editor workflow in draft 2
+
+Read [the batch and validation contract](contribution-v1.md#editor-batches) and [example exchanges](examples/contribution/09-editor-batches.json). Discover the contract before enabling these operations. Never substitute the earlier preview for validation because it can notify moderators. Use Metadata Source for selected hash lookups. Resolve selected records and batch-read their candidates. Ask the member about ambiguous names. Track revisions together with snapshot tokens for later checks. If discovery returns a different share or member identity, isolate the local queue and mappings.
+
+### Propose a studio once
+
+1. With Contribute and Manage submissions, validate and then explicitly submit `{"items":[{"ref":"studio-a","type":"studio","action":"create","document":{"name":"Northwind"}}]}`. Give the write a fresh operation ID. Store it locally for retries. Keep dependent videos local. A temporary ref works only inside its proposal.
+2. For `submitted`, persist the returned submission ID and ref. Page through `GET /submissions`, then poll `GET /submission-changes?checkpoint=…`. Finish every page before advancing the checkpoint. Relist on 410. Reconcile unresolved IDs with `GET /submissions/{id}` after a lost event. While pending, including `awaiting_corrections`, pause the videos. Correct the same submission using its latest revision and preserve the ref. On rejection, withdrawal, closure, missing submission or removed ref, keep the videos blocked for member review.
+3. For an approved submission find exactly one `submission.records[]` entry with ref `studio-a`, type `studio` and action `create`. Use its non-null `recordId`. For an authorized immediate `published` outcome use `recordIds["studio-a"]`. Recheck the published studio and any changed identity with the member. Never infer the mapping from a title, an array index or a pending ID.
+4. For example, if the final ID is `exstudio00000001`, validate `{"items":[{"ref":"clip","type":"video","action":"create","document":{"title":"First Light","studioIds":["exstudio00000001"]}}]}`. Reuse that studio ID for later videos. Submit only selected work, each write with its own operation ID. Respect review, remaining capacity and daily limits. No server job submits the waiting videos.

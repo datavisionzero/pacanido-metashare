@@ -165,5 +165,5 @@ public sealed class ContributionRecords(
     /// Record reads accept any one key permission (decision record 0022): a key that may confirm, contribute, or manage
     /// submissions must see the records it works on. The member's role still decides whether the catalog is readable.
     /// </summary>
-    private static Actor ReadingActor(Actor actor) => actor with { EffectiveScopes = actor.EffectiveScopes | Core.ApiKeys.ApiKeyScope.Read };
+    internal static Actor ReadingActor(Actor actor) => actor with { EffectiveScopes = actor.EffectiveScopes | Core.ApiKeys.ApiKeyScope.Read };
 }

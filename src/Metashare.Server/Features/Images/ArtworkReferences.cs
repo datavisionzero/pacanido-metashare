@@ -156,13 +156,19 @@ public sealed class PublishedArtwork(MetashareDbContext db, ShareSettingsStore s
         {
             return document;
         }
+        return (await FilterManyAsync([(type, document)], cancellationToken))[0];
+    }
+
+    public async Task<JsonObject[]> FilterManyAsync(
+        IReadOnlyList<(RecordType Type, JsonObject Document)> records, CancellationToken cancellationToken)
+    {
         if (!(await settings.GetAsync(cancellationToken)).Get(ShareSettings.ArtworkEnabled))
         {
-            return ImageIds.WithoutArtwork(type, document);
+            return [.. records.Select(r => ImageIds.WithoutArtwork(r.Type, r.Document))];
         }
-        var ids = ImageIds.Of(type, document).Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToList();
+        var ids = records.SelectMany(r => ImageIds.Of(r.Type, r.Document)).Select(i => i.ImageId).Distinct(StringComparer.Ordinal).ToList();
         var hidden = await ImageModerationService.HiddenAmongAsync(db, ids, cancellationToken);
-        return hidden.Count == 0 ? document : ImageIds.Without(type, document, hidden);
+        return [.. records.Select(r => hidden.Count == 0 ? r.Document : ImageIds.Without(r.Type, r.Document, hidden))];
     }
 
     /// <summary>

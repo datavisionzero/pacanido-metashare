@@ -146,7 +146,7 @@ public sealed class ContributionService(
     private IDataProtector TokenProtector => dataProtection.CreateProtector("Metashare.PreviewToken.v1");
 
     public async Task<PreviewView> PreviewDraftAsync(
-        Actor actor, Guid draftId, int? version, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
+        Actor actor, Guid draftId, int? version, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null, bool flagClaims = true)
     {
         DraftService.RequireContributor(actor);
         var draft = await drafts.LoadOwnAsync(actor, draftId, cancellationToken);
@@ -161,7 +161,9 @@ public sealed class ContributionService(
         var reuses = draft.SourceSubmissionId is not null;
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reuses));
         var evaluation = await evaluator.EvaluateAsync(Proposals.FromJson(draft.Proposal), OutcomeOf(route), new EvaluationOptions(Bases: DraftService.BasesOf(draft), Resolutions: resolutions, ProfileContext: draft.ProfileId, AuthorId: actor.MemberId), cancellationToken);
-        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
+        evaluation = flagClaims
+            ? await WithClaimsAsync(actor, evaluation, cancellationToken)
+            : await conflictClaims.DescribeAsync(evaluation, cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reuses);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(TokenPayload(draft.Id, draft.Version, actor.MemberId, evaluation.ComparisonDigest()))
@@ -174,13 +176,15 @@ public sealed class ContributionService(
     /// it, the token binds the member and the comparison, so a submission that sends it fails once either changed.
     /// </summary>
     public async Task<PreviewView> PreviewAsync(
-        Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null)
+        Actor actor, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken, IReadOnlyList<MergeResolution>? resolutions = null, bool flagClaims = true)
     {
         actor.Require(Permission.ContributeChanges);
         var snapshot = await settings.GetAsync(cancellationToken);
         var route = ReviewPolicy.Decide(ReviewPolicyService.NewProposalInput(actor.Role, snapshot, reusesWork: false));
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), OutcomeOf(route), new EvaluationOptions(Resolutions: resolutions, AuthorId: actor.MemberId), cancellationToken);
-        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
+        evaluation = flagClaims
+            ? await WithClaimsAsync(actor, evaluation, cancellationToken)
+            : await conflictClaims.DescribeAsync(evaluation, cancellationToken);
         (route, evaluation) = FinalRoute(evaluation, actor.Role, snapshot, reusesWork: false);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(ProposalPayload(actor.MemberId, evaluation.ComparisonDigest()))
@@ -224,12 +228,14 @@ public sealed class ContributionService(
     /// <summary>Previews a revision of the author's open submission and returns a token bound to its current revision.</summary>
     public async Task<PreviewView> PreviewRevisionAsync(
         Actor actor, Guid submissionId, int? revision, IReadOnlyList<ProposalItemInput?>? items, CancellationToken cancellationToken,
-        IReadOnlyList<MergeResolution>? resolutions = null)
+        IReadOnlyList<MergeResolution>? resolutions = null, bool flagClaims = true)
     {
         DraftService.RequireContributor(actor);
         var submission = await LoadOwnOpenAsync(actor, submissionId, revision, cancellationToken);
         var evaluation = await evaluator.EvaluateAsync(Proposals.Parse(items), ProposalOutcomes.SubmitForReview, new EvaluationOptions(Submission: submission.Id, Resolutions: resolutions), cancellationToken);
-        evaluation = await WithClaimsAsync(actor, evaluation, cancellationToken);
+        evaluation = flagClaims
+            ? await WithClaimsAsync(actor, evaluation, cancellationToken)
+            : await conflictClaims.DescribeAsync(evaluation, cancellationToken);
         var token = evaluation.Errors.Count == 0
             ? TokenProtector.Protect(RevisionPayload(submission.Id, submission.CurrentRevision, actor.MemberId, evaluation.ComparisonDigest()))
             : null;

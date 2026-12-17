@@ -74,6 +74,8 @@ public sealed class M4ContributionFailureTests(PostgresFixture postgres)
         var restriction = Assert.Single(restricted["restrictions"]!.AsArray())!;
         Assert.Equal(("acknowledgment_required", "read_only", "/help/acknowledgments"), (restriction.Str("code"), restriction.Str("effect"), restriction.Str("webPath")));
         Assert.Equal("acknowledgment_required", restricted["rights"]!["actions"]!.AsArray().Single(a => a!.Str("action") == "submit_proposal")!.Str("blockedBy"));
+        (await client.PostAsync("records/batch", new { items = new[] { "exvideo000000001" } }, null)).Expect(HttpStatusCode.OK);
+        (await client.PostAsync("proposals/validate", studio, null)).Expect(HttpStatusCode.Forbidden, "acknowledgment_required");
         var blocked = (await client.PostAsync("proposals", studio)).Expect(HttpStatusCode.Forbidden, "acknowledgment_required");
         Assert.Equal("read_only", blocked.Json["details"]!["restriction"]!.Str("effect"));
         Assert.False(string.IsNullOrWhiteSpace(blocked.Json["details"]!["restriction"]!.Str("resolution")));

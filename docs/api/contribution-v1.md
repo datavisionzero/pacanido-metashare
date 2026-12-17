@@ -2,7 +2,7 @@
 
 The Contribution API lets an external editor, such as pacanido or the pacanido Editor, submit catalog work for a member of a Metashare share and follow it through review. The member can continue the same work in the web app at any time. The [OpenAPI 3.1 contract](contribution-v1.openapi.json) defines every operation, schema, and example. This guide explains what a schema cannot: authentication, limits, retries, revisions, partial updates, errors, restrictions, privacy, and status paging. The [worked examples](examples/contribution/) show complete request and response pairs.
 
-**Status.** This is contract **1.0.0-draft.1**. Discovery reports it in `contractVersion`. Incompatible changes are allowed between drafts. Each one is announced under [release notes](#release-notes) and in the Metashare release notes. The contract becomes **1.0.0** once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result ([acceptance case M4-08](../Acceptance-Criteria.md#m4-external-applications)). From then on, an incompatible change needs a new major path such as `contributions/v2/`.
+**Status.** This is contract **1.0.0-draft.2**. Discovery reports it in `contractVersion`. Incompatible changes are allowed between drafts. Each one is announced under [release notes](#release-notes) and in the Metashare release notes. The contract becomes **1.0.0** once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result ([acceptance case M4-08](../Acceptance-Criteria.md#m4-external-applications)). From then on, an incompatible change needs a new major path such as `contributions/v2/`.
 
 ## Contents
 
@@ -11,6 +11,7 @@ The Contribution API lets an external editor, such as pacanido or the pacanido E
 - [Authentication and key permissions](#authentication-and-key-permissions)
 - [Daily request limit](#daily-request-limit)
 - [Operation IDs and safe retries](#operation-ids-and-safe-retries)
+- [Editor batches and validation](#editor-batches)
 - [Proposals](#proposals)
 - [Partial updates: absent, null, and empty](#partial-updates-absent-null-and-empty)
 - [Revisions and concurrent changes](#revisions-and-concurrent-changes)
@@ -33,7 +34,7 @@ Every path in this guide is relative to `https://<share>/api/contributions/v1`. 
 
 1. **Discover.** `GET /capabilities` returns the contract version, the member's effective rights, the active profile, the fields each record type needs on this share, the review policy, upload limits, and how much unpublished work the member may still hold.
 2. **Prepare.** `GET /records?type=studio&q=Northwind` finds records to link. `GET /records/{id}` returns the current editable record and the `revision` to edit from.
-3. **Preview** (optional). `POST /proposals/preview` shows the comparison, every validation problem, warnings, optional improvements (`improvements`, such as adding a first OSHash or a cover, kept apart from the share's requirements), potential duplicates, and whether the work will publish directly or enter review.
+3. **Validate without reporting** (optional). `POST /proposals/validate` shows the comparison, every validation problem, warnings, optional improvements (`improvements`, such as adding a first OSHash or a cover, kept apart from the share's requirements), potential duplicates, and whether the work will publish directly or enter review.
 4. **Submit.** `POST /proposals` with an `Idempotency-Key` header. The answer is either `published` with permanent record IDs or `submitted` with a submission ID.
 5. **Follow.** `GET /submissions` once, then `GET /submission-changes?checkpoint=…` from time to time for comments, requests for changes, deadlines, and decisions.
 6. **Correct.** `POST /submissions/{id}/revisions` sends only what changes. Corrections the member made in the web app survive.
@@ -81,12 +82,15 @@ On every request Metashare intersects the key's selected permissions with the ow
 | Manage submissions | Drafts, own submissions, status changes, feedback and replies, withdrawal, reuse of unsuccessful work | Contributor |
 | Contribute **and** Manage submissions | Revising a submission, previewing or submitting a draft | Contributor |
 
-Each operation lists its permissions in the contract as `x-metashare-permissions` (`all` of the listed permissions, or `any` one of them), its lowest role as `x-metashare-minimum-role`, and whether it writes as `x-metashare-write`. Discovery and record reads accept any one permission, so every key can learn its own rights.
+Each operation lists its permissions in the contract as `x-metashare-permissions` (`all` of the listed permissions, or `any` one of them), its lowest role as `x-metashare-minimum-role`, and whether it requires a write operation ID as `x-metashare-write`. Preview and validation operations also declare `x-metashare-flags-claims`. Discovery and record reads accept any one permission, so every key can learn its own rights.
 
 | Operation | Method and path | Permissions |
 |---|---|---|
 | `getCapabilities` | `GET /capabilities` | any |
 | `searchRecords` | `GET /records` | any |
+| `resolveRecords`, `batchRecords`, `checkRecords` | `POST /records/resolve`, `/records/batch`, `/records/changes` | any |
+| `validateProposal` | `POST /proposals/validate` | Contribute |
+| `validateDraft`, `validateRevision` | `POST /drafts/{draftId}/validate`, `/submissions/{submissionId}/validate` | Contribute and Manage submissions |
 | `getRecord` | `GET /records/{recordId}` | any |
 | `getArchivedRecord` | `GET /archived-records/{recordId}` | Contribute |
 | `previewProposal` | `POST /proposals/preview` | Contribute |
@@ -137,11 +141,30 @@ For **24 hours** after the first successful attempt, Metashare recognizes the co
 - **Same member, same operation ID, same payload.** Metashare rechecks the caller's current permissions and restrictions, then returns the original status and outcome with the original resource IDs, marked `Idempotency-Replayed: true`. No second effect happens. This also holds after key rotation, because receipts belong to the member, not the key. A key without the needed permission gets the usual 403 instead of the replay.
 - **Simultaneous retries.** One attempt acts; the others wait for it and replay its outcome. If it failed, the next one acts.
 - **Same operation ID, different payload or operation.** **409** `idempotency_key_reused`. Nothing happens.
-- **Failures leave no receipt.** A 4xx or 5xx attempt changed nothing, so a retry with the same operation ID runs again. A retry after `merge_conflicts` with resolutions added is a different payload and needs a new operation ID.
+- **Failures other than flagged claims leave no receipt.** A 4xx or 5xx attempt changed nothing, so a retry with the same operation ID runs again. A retry after `merge_conflicts` with resolutions added is a different payload and needs a new operation ID.
 - **After 24 hours** the receipt is gone. Check the current state (`GET /submissions`, `GET /records/{id}`) before trying again.
 - **Each attempt counts** toward the daily limit.
 
 The payload digest is the SHA-256 of the canonical JSON body (members sorted, insignificant whitespace removed), or of the raw bytes for image uploads. The receipt keeps only the member, operation ID, operation, digest, status, resource IDs, and time. It never keeps request bodies, images, or hashes.
+
+## Editor batches
+
+Draft 2 adds two top-level UUIDs to discovery. Scope local mappings and pending work by `(shareId, memberId)`. These opaque values survive renames, address changes, key rotation and database moves. A migration assigns them once to existing installations and members. A database restore preserves the identities present in that backup. A new account gets a new identity. Only the authenticated account's identifier is returned. Verify the destination and credentials separately before sending private work.
+
+### Validation without reporting
+
+See the [conflict example](examples/contribution/10-validation.json). Use `POST /proposals/validate`, `POST /drafts/{draftId}/validate` or `POST /submissions/{submissionId}/validate`. Each takes the body, permissions and account checks of its corresponding preview (including refusal during a read-only restriction) and returns the same comparison and optional token. Repetition never creates or refreshes a claim, report, notification, operation receipt, draft, lock or submission. Every attempt consumes the usual request allowance. On `hash_conflict` the issue has no `claim`. A visible holder has `match.videoId`, `match.versionId` and `match.nextStep: report_match`. With explicit member consent, use the existing Confirm-scoped report endpoint with an explanation and an operation ID. A withheld holder has no match details.
+
+**Compatibility.** Never fall back to `/preview` on older servers. The web preview and draft 1 preview routes still treat a conflicting version as an explicit claim under [0032](../decisions/0032-conflicting-hash-claims-and-decision-history.md). Use them only when the member intends to make that claim. Submitting, revising and adding versions also retain the claim rule. The legacy preview requires no operation key despite this exception. A refused write with a flagged claim keeps its receipt.
+
+### Bounded record reads
+
+Each operation takes a JSON object with `items` of length 1–50, up to 1 MiB per body. Each accepts any effective key permission like `getRecord`, including during read-only access. One POST costs one request and needs no operation key. One result per input position, including repeats, preserves order without sending local identifiers. Invalid inputs reject the whole request with 400 `invalid_request`, oversized bodies with 413. Send only selected data. Use Metadata Source for OSHash lookups. [Mixed examples](examples/contribution/09-editor-batches.json).
+
+- `POST /records/resolve` accepts a `type` and one or more of `id`, `externalId: {system, value}` (exact, case and whitespace significant), `names` (1–5 primary or alternative names or titles, 1–255 characters each). Optional video hints are `studioId` and `publishedOn`, person hint `birthDate`. Dates use YYYY-MM-DD. A published ID including a merge redirect or a visible exact system/value match yields `matched` only when all supplied identifiers resolve to that one record. Other matches are `candidates` for member review, even a unique name plus date. Names use exact catalog normalization against primary and alternative spellings. Reasons identify the matching evidence. Up to ten visible results, identity matches first, then supporting evidence and stable ID. A `truncated` list is incomplete. No visible hit gives `missing`. Pending, archived and withheld records never appear.
+- `POST /records/batch` takes an array of permanent IDs. A `published` or `merged` result includes the requested `id`, current `currentId`, type, revision, filtered document with direct links, live `versions` for videos (possibly empty) and opaque `changeToken`. Use the single-record read for editing context such as locks. Unavailable records give only `id` and `status: missing`.
+- `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, confirmations and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
+- Only a known, directly addressed archive ID and effective Contribute permission can yield `archived` on changes, with no metadata or hashes. Use the existing duplicate/reactivation workflow for details. All other inaccessible, deleted, withheld or unknown targets return `missing`, including a redirect without a visible published target. Treat missing as unavailable, never as proof of deletion. No scan, catalog cursor or offline copy is offered.
 
 ## Proposals
 
@@ -428,4 +451,5 @@ Some conflicts found by a preview appear as issues in the 200 preview body (for 
 
 | Contract | Metashare | Changes |
 |---|---|---|
-| 1.0.0-draft.1 | Unreleased | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. The remaining-gaps closure flags the same claim from a proposal: a preview's `hash_conflict` issue carries `claim` (`HashClaim`), and a refused submission's 409 carries `details.reportId`, `videoId`, `versionId`, `nextStep`, and `claims`, kept with the receipt. The review-flow closure added `getSubmissionRevision` with `revision_not_found`, the preview's `improvements`, the `moved` item kind that ordered credits already returned, the field and item rules of comment targets (`unknown_field`; the second closure round added `unknown_item` for an item the targeted field of the revision does not hold), and states that a flagged duplicate never publishes directly. |
+| 1.0.0-draft.2 | Unreleased | Adds safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |
+| 1.0.0-draft.1 | Original draft | First draft. Revised with the first implementation, still as draft 1: the shared `X-RateLimit-*` allowance headers with the reset in Unix seconds and the counting rule of decision record 0023; 503 `temporarily_unavailable` and `storage_unavailable`; restriction `webPath` values of existing web pages; `changes` on new records in patches; no `details` on 429. The acceptance audit added the version status `reassign`, which previews and submissions already returned for a reassignment request. The hashes and shared records closure flags a conflicting claim: `hash_conflict` from `addVersion` carries `details.videoId`, `versionId`, `reportId`, and `nextStep: report_match`, and a match report has `kind` (`report` or `claim`); a claim has no `explanation`. The remaining-gaps closure flags the same claim from a proposal: a preview's `hash_conflict` issue carries `claim` (`HashClaim`), and a refused submission's 409 carries `details.reportId`, `videoId`, `versionId`, `nextStep`, and `claims`, kept with the receipt. The review-flow closure added `getSubmissionRevision` with `revision_not_found`, the preview's `improvements`, the `moved` item kind that ordered credits already returned, the field and item rules of comment targets (`unknown_field`; the second closure round added `unknown_item` for an item the targeted field of the revision does not hold), and states that a flagged duplicate never publishes directly. |

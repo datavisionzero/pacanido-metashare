@@ -112,9 +112,9 @@ public sealed class ApiKeyFilter : IEndpointFilter
             }
         }
 
-        // The Metadata Source API is read-only. Every unsafe Contribution API request is a write.
+        // The Metadata Source API is read-only. Only explicitly marked catalog reads bypass the write gate on POST.
         var unsafeMethod = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method) || HttpMethods.IsOptions(http.Request.Method));
-        if (unsafeMethod && contribution)
+        if (unsafeMethod && contribution && http.GetEndpoint()?.Metadata.GetMetadata<ExemptFromWriteChecksAttribute>() is null)
         {
             try
             {

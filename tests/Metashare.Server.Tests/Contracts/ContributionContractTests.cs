@@ -7,14 +7,14 @@ namespace Metashare.Server.Tests.Contracts;
 
 /// <summary>
 /// M4-01: the Contribution API contract (<c>docs/api/contribution-v1.openapi.json</c>) is valid OpenAPI 3.1 at version
-/// 1.0.0-draft.1, every operation documents its key permissions, examples, and failure responses, and every inline
+/// 1.0.0-draft.2, every operation documents its key permissions, examples, and failure responses, and every inline
 /// example and every worked example in <c>docs/api/examples/contribution/</c> validates against its schema. The
 /// OpenAPI 3.1 document schema is the official one (https://spec.openapis.org/oas/3.1/schema/2022-10-07), vendored
 /// next to this file so the check needs no network.
 /// </summary>
 public sealed partial class ContributionContractTests
 {
-    private const string ContractVersion = "1.0.0-draft.1";
+    private const string ContractVersion = "1.0.0-draft.2";
     private const string BasePath = "/api/contributions/v1";
     private static readonly string[] Permissions = ["read", "confirm", "contribute", "manage_submissions"];
     private static readonly string[] Roles = ["reader", "contributor", "trusted_contributor", "moderator", "administrator"];
@@ -39,7 +39,7 @@ public sealed partial class ContributionContractTests
     private static JsonObject Components => Contract.Value["components"]!.AsObject();
 
     [Fact]
-    public void Contract_is_the_first_draft_under_the_contribution_base_path()
+    public void Contract_is_the_current_draft_under_the_contribution_base_path()
     {
         var contract = Contract.Value;
         Assert.StartsWith("3.1.", contract["openapi"]!.GetValue<string>(), StringComparison.Ordinal);
@@ -47,6 +47,25 @@ public sealed partial class ContributionContractTests
         Assert.Equal(BasePath, contract["servers"]!.AsArray().Single()!["url"]!.GetValue<string>());
         var discovery = Components["schemas"]!["Capabilities"]!["properties"]!;
         Assert.Equal(ContractVersion, discovery["contractVersion"]!["const"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Only_the_legacy_previews_flag_claims_and_validation_cannot_return_one()
+    {
+        var paths = Contract.Value["paths"]!;
+        foreach (var prefix in new[] { "/proposals", "/drafts/{draftId}", "/submissions/{submissionId}" })
+        {
+            var preview = paths[prefix + "/preview"]!["post"]!;
+            var check = paths[prefix + "/validate"]!["post"]!;
+            Assert.True(preview["x-metashare-flags-claims"]!.GetValue<bool>());
+            Assert.False(check["x-metashare-flags-claims"]!.GetValue<bool>());
+            Assert.True(JsonNode.DeepEquals(preview["x-metashare-permissions"], check["x-metashare-permissions"]));
+            Assert.True(JsonNode.DeepEquals(preview["requestBody"], check["requestBody"]));
+            var schema = BuildSchema(check["responses"]!["200"]!["content"]!["application/json"]!["schema"]!);
+            var invalid = Components["examples"]!["Invalid"]!["value"]!.DeepClone();
+            invalid["errors"]![0]!["claim"] = new JsonObject { ["reportId"] = "21a12a8f-2964-46e6-97dc-04743cda10af" };
+            Assert.False(schema.Evaluate(ToElement(invalid), Strict).IsValid);
+        }
     }
 
     [Fact]
