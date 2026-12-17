@@ -70,3 +70,14 @@ export function joinNames(members: readonly MemberRef[]): string {
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
+
+/**
+ * Who has the submission open. The viewer reads their own presence as "You are reviewing this"
+ * rather than their own username (decision record 0028 #9).
+ */
+export function presenceText(reviewers: readonly MemberRef[], viewer: string): string {
+  const others = reviewers.filter((reviewer) => reviewer.username !== viewer);
+  if (others.length === reviewers.length) return `Being reviewed by ${joinNames(reviewers)}`;
+  if (others.length === 0) return 'You are reviewing this';
+  return `You are reviewing this, together with ${joinNames(others)}`;
+}

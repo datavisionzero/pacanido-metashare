@@ -4,14 +4,19 @@ import {
   CheckCircle2,
   CircleOff,
   Database,
-  Flag,
   ListChecks,
+  ScanSearch,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { useAdminDashboard, type AdminDashboard, type DashboardHealthItem } from '../../../api';
 import { LoadingState, ServiceFailureState, Table, type Column } from '../../../components';
-import { formatCalendarDate, formatDateTime, formatFileSize } from '../../../lib/format';
+import {
+  formatCalendarDate,
+  formatDateTime,
+  formatFileSize,
+  formatRelative,
+} from '../../../lib/format';
 import { TrendChart } from './TrendChart';
 import {
   RANGES,
@@ -93,7 +98,7 @@ export function AdminDashboardPanel() {
 function DashboardContent({ dashboard }: { dashboard: AdminDashboard }) {
   const days = dashboard.days.map((d) => d.day);
   const note = rangeNote(dashboard);
-  const { api, backlog, storage, catalog } = dashboard;
+  const { api, backlog, storage, catalog, backup } = dashboard;
   const latestActive = dashboard.days[dashboard.days.length - 1]?.activeMembers ?? 0;
 
   return (
@@ -146,7 +151,7 @@ function DashboardContent({ dashboard }: { dashboard: AdminDashboard }) {
         </section>
         <section className="dashboard-tile" aria-labelledby="lookups-heading">
           <h3 id="lookups-heading">
-            <Flag aria-hidden="true" /> Lookups {note}
+            <ScanSearch aria-hidden="true" /> Lookups {note}
           </h3>
           <p className="tile-hero">{formatRate(api.hitRate)}</p>
           <p className="text-meta">
@@ -177,6 +182,12 @@ function DashboardContent({ dashboard }: { dashboard: AdminDashboard }) {
                   {' '}
                   · {storage.imageFiles.toLocaleString('en')} files
                 </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Last backup</dt>
+              <dd>
+                <LastBackup backup={backup} />
               </dd>
             </div>
           </dl>
@@ -336,4 +347,24 @@ function DailyTable({ dashboard }: { dashboard: AdminDashboard }) {
     { key: 'rate', header: 'Hit rate', align: 'end', render: (d) => formatRate(dayHitRate(d)) },
   ];
   return <Table caption="Daily statistics" columns={columns} rows={rows} rowKey={(d) => d.day} />;
+}
+
+/**
+ * The age of the last backup that `backup create` recorded (decision record 0034 #3). Metashare
+ * schedules no backups, so there is no warning threshold.
+ */
+function LastBackup({ backup }: { backup: AdminDashboard['backup'] }) {
+  if (!backup.lastBackupAt) return <>Never backed up</>;
+  return (
+    <>
+      <time dateTime={backup.lastBackupAt} title={formatDateTime(backup.lastBackupAt)}>
+        {formatRelative(backup.lastBackupAt)}
+      </time>
+      <span className="text-meta">
+        {' '}
+        · {formatDateTime(backup.lastBackupAt)}
+        {backup.restored && ' · the restored backup'}
+      </span>
+    </>
+  );
 }

@@ -48,7 +48,7 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
     contributor.getByText("The version was added and is published."),
   ).toBeVisible();
   const row = versionRow(contributor, "1080p");
-  await expect(row).toContainText("Probable match");
+  await expect(row).toContainText("Confidence: probable");
   await expect(row).toContainText("0 of 2 confirmations");
 
   // The supplier sees their match marked and no Confirm match button.
@@ -77,7 +77,7 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
   ).toBeVisible();
   await expect(readerRow).toContainText("1920×1080");
   await expect(readerRow).toContainText("1 of 2 confirmations");
-  await expect(readerRow).toContainText("Probable match");
+  await expect(readerRow).toContainText("Confidence: probable");
   // A member's confirmation counts once: the button gives way to the marker.
   await expect(readerRow).toContainText("Confirmed by you");
   await expect(
@@ -93,7 +93,7 @@ test("M3-06 a match becomes exact after two confirmations by different members; 
     admin.getByText("Match confirmed. It now has 2 confirmations."),
   ).toBeVisible();
   const adminRow = versionRow(admin, "1080p");
-  await expect(adminRow).toContainText("Exact match");
+  await expect(adminRow).toContainText("Confidence: exact");
   await expect(adminRow).toContainText("2 of 2 confirmations");
   await expect(adminRow).toContainText("Confirmed by you");
 });

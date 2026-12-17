@@ -95,7 +95,10 @@ export function ArchivedReferenceIssue({
   );
 }
 
-/** Finds an archived record by the ID a duplicate check named and adds it to the proposal for reactivation. */
+/**
+ * Finds an archived record by the ID a duplicate check named and offers it for reactivation. It lives on its own page
+ * under Add, not in the editor's In this proposal panel (decision record 0026 #12).
+ */
 export function ReactivateByIdForm({
   onInclude,
 }: {
@@ -132,9 +135,8 @@ export function ReactivateByIdForm({
   };
 
   return (
-    <details className="reactivate-by-id">
-      <summary>Reactivate an archived record</summary>
-      <form className="stack" noValidate onSubmit={find}>
+    <div className="reactivate-by-id">
+      <form className="stack" noValidate onSubmit={find} aria-label="Find an archived record">
         <TextField
           label="Record ID"
           hint="The duplicate check names archived records with their ID."
@@ -175,11 +177,11 @@ export function ReactivateByIdForm({
                 setId('');
               }}
             >
-              Include for reactivation
+              Start a reactivation proposal
             </Button>
           )}
         </div>
       )}
-    </details>
+    </div>
   );
 }

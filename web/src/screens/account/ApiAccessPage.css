@@ -141,3 +141,8 @@
     align-items: flex-end;
   }
 }
+
+.api-key-lookups {
+  display: grid;
+  gap: 2px;
+}

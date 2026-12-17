@@ -81,12 +81,11 @@ test("Phone width: a Contributor checks the status of a submission at 390 px", a
   const contributor = await share.page(browser, "contributor", {
     viewport: PHONE,
   });
-  await expect(
-    contributor.getByRole("link", { name: "1 submission awaiting review" }),
-  ).toBeVisible();
-  await contributor
-    .getByRole("link", { name: "1 submission awaiting review" })
-    .click();
+  const waiting = contributor
+    .getByRole("region", { name: "Waiting for review" })
+    .getByRole("link", { name: "1 submission" });
+  await expect(waiting).toBeVisible();
+  await waiting.click();
   await expect(
     contributor.getByRole("heading", { name: "My contributions", level: 1 }),
   ).toBeVisible();

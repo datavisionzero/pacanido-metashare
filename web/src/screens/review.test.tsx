@@ -526,14 +526,55 @@ describe('notifications', () => {
   it('names each kind and falls back to the code for unknown ones', () => {
     expect(notificationText(NOTIFICATIONS[0]!).title).toBe('A reviewer requested changes');
     expect(notificationText(NOTIFICATIONS[0]!).detail).toMatch(
-      /^Revise and resubmit by Dec 17, 2026/,
+      /^Continue editing and resubmit by Dec 17, 2026/,
     );
+    // Requested changes lead back into the editor, as on Home (0028 #8).
+    expect(notificationText(NOTIFICATIONS[0]!).action).toEqual({
+      label: 'Continue editing',
+      to: '/contributions/submissions/sub-2/revise',
+    });
+    expect(notificationText(NOTIFICATIONS[1]!).action).toBeUndefined();
     expect(notificationText(NOTIFICATIONS[1]!).title).toBe(
       'Your submission was approved automatically',
     );
     expect(notificationText({ ...NOTIFICATIONS[1]!, kind: 'something_new' }).title).toBe(
       'Something new',
     );
+  });
+
+  it('names the first affected record and the number of the others (0028 #7)', () => {
+    expect(notificationText({ ...NOTIFICATIONS[1]!, recordTitle: 'Mara Lind' }).title).toBe(
+      'Your submission was approved automatically: Mara Lind',
+    );
+    expect(
+      notificationText({ ...NOTIFICATIONS[0]!, recordTitle: 'Harbor Lights', otherRecords: 2 })
+        .title,
+    ).toBe('A reviewer requested changes: Harbor Lights and 2 more');
+    // Without a title from the server, for example while a restriction hides the record, the plain text stays.
+    expect(notificationText({ ...NOTIFICATIONS[0]!, recordTitle: null }).title).toBe(
+      'A reviewer requested changes',
+    );
+  });
+
+  it('offers Continue editing beside a request for changes', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/notifications/unread-count': json(200, { unread: 1 }),
+      'GET /api/web/notifications': json(200, {
+        items: [{ ...NOTIFICATIONS[0]!, recordTitle: 'Harbor Lights', otherRecords: 0 }],
+        unread: 1,
+        nextCursor: null,
+      }),
+    });
+    renderApp('/notifications');
+    expect(
+      await screen.findByRole('link', { name: 'A reviewer requested changes: Harbor Lights' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Continue editing' })).toHaveAttribute(
+      'href',
+      '/contributions/submissions/sub-2/revise',
+    );
+    expect(screen.queryByText(/Revise and resubmit/)).not.toBeInTheDocument();
   });
 
   it('shows the unread count in the bell, read states, and marks one and all as read', async () => {

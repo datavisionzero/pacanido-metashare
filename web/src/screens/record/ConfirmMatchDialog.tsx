@@ -35,6 +35,8 @@ interface ConfirmMatchDialogProps {
    * unless the member also ticks the consent box.
    */
   prefill?: LocalFileDetails | null;
+  /** Called once the share stored this member's new confirmation. */
+  onConfirmed?: () => void;
 }
 
 function prefillValues(details: LocalFileDetails | null | undefined): Values {
@@ -59,6 +61,7 @@ export function ConfirmMatchDialog({
   version,
   onClose,
   prefill,
+  onConfirmed,
 }: ConfirmMatchDialogProps) {
   const confirm = useConfirmMatch(videoId);
   const toast = useToast();
@@ -126,6 +129,7 @@ export function ConfirmMatchDialog({
             });
             return;
           }
+          onConfirmed?.();
           const filled = result.filledFields.map((field) => FILLED_LABELS[field]);
           toast.show({
             message: `Match confirmed. It now has ${formatCount(result.version.confirmations, 'confirmation')}.${

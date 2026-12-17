@@ -89,4 +89,9 @@ export interface AdminDashboard {
     failures: DashboardTaskFailure[];
     lastCompletedAt?: string | null;
   };
+  /**
+   * The creation time of the last backup `backup create` completed, null when the share was never
+   * backed up. After a restore it is the restored backup's time and `restored` is true.
+   */
+  backup: { lastBackupAt?: string | null; restored: boolean };
 }

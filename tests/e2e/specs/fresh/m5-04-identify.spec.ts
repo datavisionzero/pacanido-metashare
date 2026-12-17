@@ -173,7 +173,7 @@ test("M5-04 a Reader identifies a local file and confirms the match without the 
   ).not.toBeChecked();
   await dialog.getByRole("button", { name: "Confirm match" }).click();
   await expect(
-    reader.getByText("You already confirmed this match"),
+    reader.getByText("You confirmed this match", { exact: true }),
   ).toBeVisible();
 
   // The file's name, folder, and content never left the page; the OSHash went only into request bodies.

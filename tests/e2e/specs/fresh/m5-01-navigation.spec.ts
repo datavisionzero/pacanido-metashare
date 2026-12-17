@@ -400,7 +400,9 @@ test("M5-01 on a populated share personal tasks and requested corrections preced
   await expect(corrections).toContainText("Harbor Lights");
   await expect(corrections).toContainText("Please add the release date.");
   await expect(corrections).toContainText(/Due in .* · .*UTC/);
-  const tasks = contributor.getByRole("region", { name: "Your tasks" });
+  // The Contributor's only open task is outside Home's task list: a submission that waits for a
+  // reviewer (decision record 0026 #6).
+  const tasks = contributor.getByRole("region", { name: "Waiting for review" });
   const onboarding = contributor.getByRole("region", { name: "Get started" });
   const announcement = contributor.getByRole("region", {
     name: "Latest announcement",

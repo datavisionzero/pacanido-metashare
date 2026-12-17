@@ -115,7 +115,7 @@ export function NotificationsPage() {
 function NotificationRow({ notification }: { notification: AppNotification }) {
   const markRead = useMarkNotificationRead();
   const navigate = useNavigate();
-  const { title, detail } = notificationText(notification);
+  const { title, detail, action } = notificationText(notification);
   const unread = !notification.readAt;
   const link = notificationLink(notification);
 
@@ -147,6 +147,20 @@ function NotificationRow({ notification }: { notification: AppNotification }) {
           <span className="notification-title">{title}</span>
         )}
         {detail && <p className="notification-detail">{detail}</p>}
+        {action && (
+          <div className="notification-actions">
+            <ButtonLink
+              to={action.to}
+              variant="secondary"
+              size="small"
+              onClick={() => {
+                if (unread) markRead.mutate(notification.id);
+              }}
+            >
+              {action.label}
+            </ButtonLink>
+          </div>
+        )}
         <p className="text-meta">
           {unread && <span className="visually-hidden">Unread. </span>}
           <time dateTime={notification.createdAt} title={formatDateTime(notification.createdAt)}>

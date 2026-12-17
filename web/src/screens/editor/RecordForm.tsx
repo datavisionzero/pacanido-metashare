@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, PenLine, Plus, Trash2, X } from 'lucide-react';
 import {
   useActiveProfile,
@@ -35,6 +35,7 @@ import {
   fieldsOf,
   groupLabel,
   listValue,
+  primaryField,
   roleLabel,
   textValue,
   type CreditRole,
@@ -72,6 +73,12 @@ export interface RecordFormProps {
   /** Limit the form to these groups, for the short form of a linked record. */
   groups?: readonly FieldGroup[];
   headingLevel?: 2 | 3;
+  /**
+   * Show only the name, with every other field under a collapsed More details, for proposing a new
+   * linked record in a dialog (decision record 0026 #11). It opens by itself while a hidden field is
+   * required, holds a value, or has an error.
+   */
+  moreDetails?: boolean;
 }
 
 /** The fields of one record of any type, grouped by purpose. */
@@ -87,8 +94,10 @@ export function RecordForm({
   sections = false,
   groups,
   headingLevel = 2,
+  moreDetails = false,
 }: RecordFormProps) {
   const Heading = `h${headingLevel}` as const;
+  const [moreOpen, setMoreOpen] = useState(false);
   const notes = useFieldNotes();
   const share = useShare();
   const profile = useActiveProfile().data;
@@ -139,8 +148,14 @@ export function RecordForm({
     />
   );
 
+  const primary = primaryField(item.type);
+  const primarySpec = moreDetails
+    ? fieldsOf(item.type).find((field) => field.name === primary)
+    : undefined;
   const body = shown.map((group) => {
-    const fields = fieldsOf(item.type).filter((field) => field.group === group);
+    const fields = fieldsOf(item.type).filter(
+      (field) => field.group === group && field !== primarySpec,
+    );
     const content =
       group === 'profile'
         ? profileFields.map((field) => (
@@ -203,9 +218,8 @@ export function RecordForm({
     ...(basics && item.type === 'video' ? VERSION_FIELDS : []),
   ];
 
-  return (
-    <div className="record-form">
-      {notes && <RecordNotes recordRef={item.ref} shownFields={shownFields} />}
+  const details = (
+    <>
       {body}
       {item.type === 'video' && (!groups || groups.includes('basics')) && (
         <VersionsSection
@@ -225,8 +239,48 @@ export function RecordForm({
           Heading={Heading}
         />
       )}
+    </>
+  );
+
+  if (primarySpec) {
+    const hidden = shownFields.filter((name) => name !== primary);
+    const needsOpen = hidden.some(
+      (name) =>
+        Boolean(errors[name]) ||
+        isRequiredByShare(profile, item.type, name) ||
+        fieldsOf(item.type).some((field) => field.name === name && field.required) ||
+        hasValue(item.document[name]),
+    );
+    return (
+      <div className="record-form">
+        {notes && <RecordNotes recordRef={item.ref} shownFields={shownFields} />}
+        {renderField(primarySpec)}
+        <details
+          className="record-form-more"
+          open={moreOpen || needsOpen}
+          onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+        >
+          <summary>More details</summary>
+          <div className="record-form">{details}</div>
+        </details>
+      </div>
+    );
+  }
+
+  return (
+    <div className="record-form">
+      {notes && <RecordNotes recordRef={item.ref} shownFields={shownFields} />}
+      {details}
     </div>
   );
+}
+
+/** Whether a document value holds anything a member entered. */
+function hasValue(value: unknown): boolean {
+  if (value === null || value === undefined || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object') return Object.keys(value).length > 0;
+  return true;
 }
 
 /** Puts the two dates of a video side by side. */

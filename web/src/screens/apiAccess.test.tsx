@@ -203,6 +203,32 @@ describe('API access page', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows each key’s checks, matches, misses, and hit rate of the last 30 days (0034 #2)', async () => {
+    renderPage('reader', {
+      items: [
+        {
+          ...activeKey,
+          recentUsage: { days: 30, hashChecks: 1234, matches: 1100, misses: 134 },
+        },
+        {
+          ...activeKey,
+          id: 'k3',
+          name: 'Office',
+          recentUsage: { days: 30, hashChecks: 0, matches: 0, misses: 0 },
+        },
+      ],
+    });
+    const table = await screen.findByRole('table', { name: 'Personal API keys' });
+    expect(
+      within(table).getByRole('columnheader', { name: 'Lookups, last 30 days' }),
+    ).toBeInTheDocument();
+    const living = within(table).getByRole('row', { name: /Living room library/ });
+    expect(within(living).getByText('1,234 checks · 89.1% found')).toBeInTheDocument();
+    expect(within(living).getByText('1,100 matches, 134 misses')).toBeInTheDocument();
+    const office = within(table).getByRole('row', { name: /Office/ });
+    expect(within(office).getByText('No lookups')).toBeInTheDocument();
+  });
+
   it('replaces a key with a new one of the same permissions and keeps the old key until revoked', async () => {
     const calls = renderPage('reader', { items: [activeKey] });
     const user = userEvent.setup();

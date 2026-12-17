@@ -209,7 +209,7 @@ test("M1-05 the first version is published at once under the same video and a re
   ).toBeVisible();
   await expect(
     contributor.getByRole("listitem").filter({ hasText: KNOWN_OSHASH }),
-  ).toContainText("Exact");
+  ).toContainText("Confidence: exact");
 
   // The same hash again is reported as known and creates neither a version nor a confirmation.
   await contributor.getByRole("button", { name: "Add version" }).click();

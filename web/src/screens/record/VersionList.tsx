@@ -97,14 +97,26 @@ export function VersionList({
   );
 }
 
+/**
+ * The version's confidence level. Identify results call it a match ("Exact match"), because the
+ * member's own file was just checked. Everywhere else it is the version's property, so it reads
+ * "Confidence: exact" and never looks like the member's own check (decision record 0026 #8).
+ */
+function confidenceText(confidence: FileVersion['confidence'], wording: 'match' | 'confidence') {
+  if (wording === 'match') return confidence === 'exact' ? 'Exact match' : 'Probable match';
+  return confidence === 'exact' ? 'Confidence: exact' : 'Confidence: probable';
+}
+
 export function VersionSummary({
   version,
   fallbackLabel = 'Version',
   threshold,
+  confidenceWording = 'confidence',
 }: {
   version: FileVersion;
   fallbackLabel?: string;
   threshold?: number | null;
+  confidenceWording?: 'match' | 'confidence';
 }) {
   const details = technicalDetails(version);
   return (
@@ -112,7 +124,7 @@ export function VersionSummary({
       <div className="version-title">
         <strong>{version.label?.trim() || fallbackLabel}</strong>
         <Badge tone={version.confidence === 'exact' ? 'success' : 'warning'}>
-          {version.confidence === 'exact' ? 'Exact match' : 'Probable match'}
+          {confidenceText(version.confidence, confidenceWording)}
         </Badge>
         <span className="text-meta">{confirmationText(version.confirmations, threshold)}</span>
       </div>

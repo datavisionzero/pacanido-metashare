@@ -186,7 +186,7 @@ test("M5-05 task 1: a Reader finds a video by an alternative title, checks a loc
   await expect(dialog).toBeVisible();
   await shot(reader, "task1-07-confirm-dialog");
   await dialog.getByRole("button", { name: "Confirm match" }).click();
-  await expect(reader.getByText("You already confirmed this match")).toBeVisible();
+  await expect(reader.getByText("You confirmed this match", { exact: true })).toBeVisible();
   await shot(reader, "task1-08-confirmed");
 
   // Only the matching version counts the confirmation.

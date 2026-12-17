@@ -584,7 +584,7 @@ docker compose exec -T app metashare backup create --json > backup.json &&
   docker compose run --rm --no-deps -T app backup verify "$(jq -r .file backup.json)" --sha256 "$(jq -r .sha256 backup.json)" --json
 ```
 
-`backup create` prints the file name, size, SHA-256, creation time, version, and row counts, and nothing secret; `backup.json` keeps them for the later commands. Options: `--output-dir DIR` (default `/data/backups`; the file is named `metashare-backup-<UTC time>.zip`) or `--output-file PATH`; `--output-file -` writes the file to standard output for a pipe into your own tool, with messages on standard error:
+`backup create` prints the file name, size, SHA-256, creation time, version, and row counts, and nothing secret; `backup.json` keeps them for the later commands. It also records the creation time in the database, so **Administration → Overview** shows when the last backup was made, or that the share was never backed up. After a restore it shows the creation time of the restored backup. The dashboard does not warn about an old backup, because you schedule backups yourself. If the database cannot be reached once the file is complete, the backup is still valid and the result says `"recorded": false`. Options: `--output-dir DIR` (default `/data/backups`; the file is named `metashare-backup-<UTC time>.zip`) or `--output-file PATH`; `--output-file -` writes the file to standard output for a pipe into your own tool, with messages on standard error:
 
 ```sh
 docker compose exec -T app metashare backup create --output-file - | age -r age1... > metashare-$(date +%F).zip.age

@@ -56,7 +56,15 @@ public sealed record ApiKeyItem(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? LastUsedAt,
-    string Status);
+    string Status,
+    ApiKeyRecentUsage? RecentUsage = null);
+
+/// <summary>
+/// A key's hash checks, matches, and misses over the last <c>Days</c> days, today included, for its owner only
+/// (decision records 0027 #2 and 0034 #2). The hit rate is matches divided by matches plus misses. No hash is part of
+/// these counts.
+/// </summary>
+public sealed record ApiKeyRecentUsage(int Days, long HashChecks, long Matches, long Misses);
 
 public sealed record ApiKeyList(string ApiBaseUrl, IReadOnlyList<ApiKeyItem> Items);
 
@@ -81,7 +89,28 @@ public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, Met
             .Where(k => k.MemberId == actor.MemberId)
             .OrderByDescending(k => k.CreatedAt)
             .ToListAsync(cancellationToken);
-        return new ApiKeyList(options.ApiBaseUrl.ToString(), [.. keys.Select(k => ItemFor(k, now))]);
+        var usage = await RecentUsageAsync(actor.MemberId, now, cancellationToken);
+        return new ApiKeyList(options.ApiBaseUrl.ToString(), [.. keys.Select(k => ItemFor(k, now) with
+        {
+            RecentUsage = usage.GetValueOrDefault(k.Id) ?? new ApiKeyRecentUsage(RecentUsageDays, 0, 0, 0),
+        })]);
+    }
+
+    /// <summary>The days the API access page sums per key, today included.</summary>
+    public const int RecentUsageDays = 30;
+
+    private async Task<Dictionary<string, ApiKeyRecentUsage>> RecentUsageAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var first = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-(RecentUsageDays - 1));
+        var rows = await db.QueryAsync("""
+            SELECT api_key_id, sum(hash_checks)::bigint, sum(matches)::bigint, sum(misses)::bigint
+            FROM api_usage_daily
+            WHERE member_id = @member AND day >= @first
+            GROUP BY api_key_id
+            """,
+            r => (Key: r.GetString(0), Usage: new ApiKeyRecentUsage(RecentUsageDays, r.GetInt64(1), r.GetInt64(2), r.GetInt64(3))),
+            cancellationToken, RawSql.Param("member", memberId), RawSql.Param("first", first));
+        return rows.ToDictionary(r => r.Key, r => r.Usage, StringComparer.Ordinal);
     }
 
     public async Task<CreatedApiKey> CreateAsync(

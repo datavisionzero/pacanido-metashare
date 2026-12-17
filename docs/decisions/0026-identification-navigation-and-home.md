@@ -1,6 +1,6 @@
 # 0026 Identification in the browser, navigation, and Home
 
-**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
+**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md). Items #6, #7, #8, #9, #11, #12, and #13 are built in M7 on 2026-12-17, with the icons and the Add entry chosen in [0034](0034-maintainer-decisions-for-m7.md) #4 and #5. Item #10 needs no change.
 
 **Date** — 2026-12-15
 

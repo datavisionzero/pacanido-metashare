@@ -7,13 +7,20 @@ import {
   FolderTree,
   Globe,
   Plus,
+  RotateCcw,
   Search,
   Shapes,
   Tag,
   User,
   type LucideIcon,
 } from 'lucide-react';
-import { useRecordSearch, useVideoList, type ProposalItem, type RecordType } from '../../api';
+import {
+  useRecordSearch,
+  useVideoList,
+  type ArchivedRecordView,
+  type ProposalItem,
+  type RecordType,
+} from '../../api';
 import { useDocumentTitle } from '../../app/useSession';
 import { Button, EmptyState, LoadingState, Notice } from '../../components';
 import { formatCalendarDate, formatCount } from '../../lib/format';
@@ -21,6 +28,8 @@ import { looksLikeOshash } from '../../lib/oshash';
 import { recordPath, typeLabel } from '../../lib/records';
 import { primaryField } from '../../lib/recordSchema';
 import { clearHandedOffVersion, peekHandedOffVersion } from '../identify/identifyHandoff';
+import { ReactivateByIdForm } from '../contributions/Reactivation';
+import { reactivationItem } from '../../lib/reactivation';
 import { DraftEditor } from './DraftEditor';
 import './AddPages.css';
 
@@ -71,6 +80,62 @@ export function AddPage() {
           </li>
         ))}
       </ul>
+      <section className="add-other" aria-labelledby="add-other-heading">
+        <h2 id="add-other-heading">Bring back a record</h2>
+        <ul className="type-choices">
+          <li>
+            <Link to={ADD_REACTIVATION_PATH} className="type-choice">
+              <RotateCcw aria-hidden="true" />
+              <span>
+                <strong>Reactivate an archived record</strong>
+                <span className="text-secondary">
+                  Use the record ID that a duplicate check named. A Moderator or Administrator
+                  decides.
+                </span>
+              </span>
+              <ArrowRight aria-hidden="true" className="type-choice-arrow" />
+            </Link>
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+const ADD_REACTIVATION_PATH = '/add/reactivation';
+
+/**
+ * Add → Reactivate an archived record: find it by ID, then start a proposal that reactivates it
+ * (decision records 0019 and 0026 #12).
+ */
+export function AddReactivationPage() {
+  const heading = 'Reactivate an archived record';
+  useDocumentTitle(heading);
+  const [view, setView] = useState<ArchivedRecordView | null>(null);
+  if (view) {
+    return (
+      <div className="page">
+        <div className="page-heading">
+          <h1>{heading}</h1>
+          <p>
+            Only you can see the draft until you submit it. A Moderator or Administrator decides
+            every reactivation.
+          </p>
+        </div>
+        <DraftEditor draft={null} items={[reactivationItem(view)]} mainRef={view.recordId} />
+      </div>
+    );
+  }
+  return (
+    <div className="page page-narrow">
+      <div className="page-heading">
+        <h1>{heading}</h1>
+        <p>
+          An archived record keeps its metadata until its time in the archive ends. Reactivating it
+          brings it back unchanged, with its links and history.
+        </p>
+      </div>
+      <ReactivateByIdForm onInclude={setView} />
     </div>
   );
 }

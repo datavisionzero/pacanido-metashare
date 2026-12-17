@@ -1,6 +1,6 @@
 # 0024 Published API documentation and the API access page
 
-**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
+**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md). Item #4 is built in M7 on 2026-12-17: the vision and the integration guide state the deprecation rule of [0034](0034-maintainer-decisions-for-m7.md) #1.
 
 **Date** — 2026-12-15
 

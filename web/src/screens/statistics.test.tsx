@@ -87,6 +87,7 @@ function dashboard(range: 7 | 30 | 365): AdminDashboard {
       { key: 'background_tasks', state: 'ok', summary: 'On time.', link: '/admin#tasks' },
     ],
     tasks: { pending: 3, overdue: 0, retrying: 0, failures: [] },
+    backup: { lastBackupAt: null, restored: false },
   };
 }
 
@@ -143,6 +144,32 @@ describe('administration dashboard', () => {
         'true',
       );
       expect(calls.some((c) => c.query === `range=${range}`)).toBe(true);
+    }
+  });
+
+  it('shows the time of the last backup, that a share was never backed up, and a restored backup (0034 #3)', async () => {
+    const backups: AdminDashboard['backup'][] = [
+      { lastBackupAt: null, restored: false },
+      { lastBackupAt: '2026-12-12T03:00:00Z', restored: false },
+      { lastBackupAt: '2026-12-10T03:00:00Z', restored: true },
+    ];
+    for (const backup of backups) {
+      mockFetch({
+        ...signedIn('administrator'),
+        'GET /api/web/admin/dashboard': json(200, { ...dashboard(30), backup }),
+      });
+      const { unmount } = renderApp('/admin');
+      const storage = await screen.findByRole('region', { name: 'Storage' });
+      const figure = within(storage).getByText('Last backup').closest('div')!;
+      if (!backup.lastBackupAt) {
+        expect(within(figure).getByText('Never backed up')).toBeInTheDocument();
+      } else {
+        expect(within(figure).getByRole('time')).toHaveAttribute('dateTime', backup.lastBackupAt);
+        expect(within(figure).queryByText(/the restored backup/) !== null).toBe(backup.restored);
+      }
+      // No warning threshold: the dashboard only reports the time.
+      expect(within(storage).queryByRole('alert')).not.toBeInTheDocument();
+      unmount();
     }
   });
 

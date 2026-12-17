@@ -111,6 +111,26 @@ describe('Home', () => {
     expect(within(tasks).getByRole('link', { name: '3 submissions to review' })).toBeVisible();
   });
 
+  it('lists own submissions as Waiting for review after the tasks, outside Your tasks (0026 #6)', async () => {
+    renderHome('contributor', { ...POPULATED, tasks: { ownPending: 2, ownDrafts: 1 } });
+    const tasks = await screen.findByRole('region', { name: 'Your tasks' });
+    const waiting = screen.getByRole('region', { name: 'Waiting for review' });
+    expect(precedes(tasks, waiting)).toBe(true);
+    expect(within(tasks).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(tasks).getByRole('link', { name: '1 draft to finish' })).toBeVisible();
+    expect(within(tasks).queryByText(/review/)).toBeNull();
+    expect(within(waiting).getByRole('link', { name: '2 submissions' })).toHaveAttribute(
+      'href',
+      '/contributions?tab=pending',
+    );
+  });
+
+  it('shows Waiting for review without Your tasks when nothing is the member’s to do', async () => {
+    renderHome('contributor', { ...POPULATED, tasks: { ownPending: 1, ownDrafts: 0 } });
+    expect(await screen.findByRole('region', { name: 'Waiting for review' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Your tasks' })).toBeNull();
+  });
+
   it('links members to videos without an OSHash and Contributors to records that need details', async () => {
     renderHome('reader', POPULATED);
     const readerHelp = await screen.findByRole('region', { name: 'Help improve the catalog' });

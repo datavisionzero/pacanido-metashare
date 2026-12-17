@@ -41,8 +41,10 @@ test("M2-13 a second reviewer sees who else is reviewing; an outdated decision f
   // The queue shows the presence marker too.
   const adminQueue = await share.page(browser, "admin");
   await adminQueue.goto("/review/submissions");
+  // The administrator has the submission open in another tab and reads their own presence as "You"
+  // (decision record 0028 #9).
   await expect(adminQueue.getByRole("row").filter({ hasText: "Copper Tide" })).toContainText(
-    /Being reviewed by .*e2e-reader/,
+    "You are reviewing this, together with e2e-reader",
   );
 
   // The author revises while the administrator writes a request for changes on revision 1.

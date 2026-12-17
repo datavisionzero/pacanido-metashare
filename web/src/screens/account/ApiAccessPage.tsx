@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ExternalLink, KeyRound, Plus } from 'lucide-react';
-import { isApiError, useApiKeys, useRevokeApiKey, type ApiKey, type ApiKeyStatus } from '../../api';
+import {
+  isApiError,
+  useApiKeys,
+  useRevokeApiKey,
+  type ApiKey,
+  type ApiKeyRecentUsage,
+  type ApiKeyStatus,
+} from '../../api';
 import { useDocumentTitle, useSignedInMember } from '../../app/useSession';
 import {
   Badge,
@@ -17,6 +24,7 @@ import {
   type Column,
 } from '../../components';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { formatRate } from '../admin/dashboard/dashboardFormat';
 import { API_DOCS, SOURCE_ENDPOINTS, discoveryExample } from './apiDocs';
 import { ApiUsagePanel } from './ApiUsagePanel';
 import { ConnectionProfile } from './ConnectionProfile';
@@ -38,6 +46,28 @@ const STATUS: Record<ApiKeyStatus, { label: string; tone: BadgeTone }> = {
   expired: { label: 'Expired', tone: 'warning' },
   revoked: { label: 'Revoked', tone: 'neutral' },
 };
+
+/**
+ * How well a key's lookups matched over the last 30 days, shown only to the key's owner (decision
+ * records 0027 #2 and 0034 #2). The hit rate counts matches against matches plus misses, like the
+ * administration dashboard.
+ */
+function KeyLookups({ usage }: { usage?: ApiKeyRecentUsage | null }) {
+  if (!usage || usage.hashChecks === 0) return <span className="text-meta">No lookups</span>;
+  const answered = usage.matches + usage.misses;
+  return (
+    <span className="api-key-lookups">
+      <span>
+        {usage.hashChecks.toLocaleString('en')} {usage.hashChecks === 1 ? 'check' : 'checks'}
+        {answered > 0 && <> · {formatRate(usage.matches / answered)} found</>}
+      </span>
+      <span className="text-meta">
+        {usage.matches.toLocaleString('en')} {usage.matches === 1 ? 'match' : 'matches'},{' '}
+        {usage.misses.toLocaleString('en')} {usage.misses === 1 ? 'miss' : 'misses'}
+      </span>
+    </span>
+  );
+}
 
 /** Personal API keys and instructions for connecting pacanido. */
 export function ApiAccessPage() {
@@ -69,6 +99,12 @@ export function ApiAccessPage() {
       header: 'Last used',
       hideOnPhone: true,
       render: (key) => (key.lastUsedAt ? formatDateTime(key.lastUsedAt) : 'Never'),
+    },
+    {
+      key: 'lookups',
+      header: 'Lookups, last 30 days',
+      hideOnPhone: true,
+      render: (key) => <KeyLookups usage={key.recentUsage} />,
     },
     {
       key: 'expires',

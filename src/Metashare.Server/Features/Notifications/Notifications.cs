@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Metashare.Core.Access;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
@@ -167,6 +168,10 @@ public sealed class DatabaseNotifier(MetashareDbContext db, TimeProvider clock) 
     }
 }
 
+/// <summary>
+/// One notice as the member reads it. <c>RecordTitle</c> and <c>OtherRecords</c> name the first affected record and
+/// count the others. They are read when the list is shown and never stored (decision records 0028 #7 and 0034 #6).
+/// </summary>
 public sealed record NotificationView(
     Guid Id,
     string Kind,
@@ -175,14 +180,16 @@ public sealed record NotificationView(
     string? Link,
     JsonNode? Data,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ReadAt);
+    DateTimeOffset? ReadAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OtherRecords = null);
 
 public sealed record NotificationPage(IReadOnlyList<NotificationView> Items, int Unread, string? NextCursor);
 
 public sealed record UnreadCount(int Unread);
 
 /// <summary>The member's notification center: newest first with keyset paging, the unread count, and marking as read.</summary>
-public sealed class NotificationService(MetashareDbContext db, TimeProvider clock)
+public sealed class NotificationService(MetashareDbContext db, TimeProvider clock, NotificationTitles titles)
 {
     public const int DefaultLimit = 20;
     public const int MaxLimit = 100;
@@ -210,7 +217,14 @@ public sealed class NotificationService(MetashareDbContext db, TimeProvider cloc
         var rows = await query.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).Take(take + 1).ToListAsync(cancellationToken);
         var next = rows.Count > take ? Cursor(rows[take - 1]) : null;
         var unread = await db.Set<NotificationEntity>().CountAsync(n => n.MemberId == actor.MemberId && n.ReadAt == null, cancellationToken);
-        return new NotificationPage([.. rows.Take(take).Select(ViewOf)], unread, next);
+        var page = rows.Take(take).ToList();
+        var named = await titles.ForAsync(actor, page, cancellationToken);
+        return new NotificationPage(
+            [.. page.Select(n => named.TryGetValue(n.Id, out var title)
+                ? ViewOf(n) with { RecordTitle = title.Title, OtherRecords = title.OtherRecords }
+                : ViewOf(n))],
+            unread,
+            next);
     }
 
     public async Task<UnreadCount> CountUnreadAsync(Actor actor, CancellationToken cancellationToken)

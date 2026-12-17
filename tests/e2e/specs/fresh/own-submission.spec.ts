@@ -29,7 +29,9 @@ test("A sole reviewer sees why they cannot decide their own submission", async (
   // Home does not count the own submission as work to review.
   await admin.goto("/");
   await expect(
-    admin.getByRole("link", { name: "1 submission awaiting review" }),
+    admin
+      .getByRole("region", { name: "Waiting for review" })
+      .getByRole("link", { name: "1 submission" }),
   ).toBeVisible();
   await expect(admin.getByRole("link", { name: /to review$/ })).toHaveCount(0);
 

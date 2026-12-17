@@ -46,7 +46,7 @@ import {
   type QueueView as QueueViewState,
 } from './queueFilters';
 import { reviewReasonText, timerState } from './reviewState';
-import { joinNames } from './usePresence';
+import { presenceText } from './usePresence';
 import './Review.css';
 import { actionLabel } from '../../lib/actions';
 
@@ -208,7 +208,7 @@ function QueueView({
           {item.reviewers && item.reviewers.length > 0 && (
             <span className="queue-reviewing">
               <Eye aria-hidden="true" />
-              Being reviewed by {joinNames(item.reviewers)}
+              {presenceText(item.reviewers, member.username)}
             </span>
           )}
         </span>

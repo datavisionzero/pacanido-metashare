@@ -1,6 +1,6 @@
 # 0027 Community statistics, the administration dashboard, and audit log completeness
 
-**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
+**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md). Items #2 and #5 are built in M7 on 2026-12-17 as [0034](0034-maintainer-decisions-for-m7.md) #2 and #3 decided: per-key usage of the last 30 days on API access with 400 days kept, and the last backup on the dashboard.
 
 **Date** — 2026-12-15
 

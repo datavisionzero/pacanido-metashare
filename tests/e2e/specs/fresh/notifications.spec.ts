@@ -44,7 +44,7 @@ test("M2-12 notifications arrive once, show read states, and link to their subje
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await expect(contributor.getByRole("tab", { name: /Unread/ })).toContainText("2");
 
-  await contributor.getByRole("button", { name: "Mark “Your submission was rejected” as read" }).click();
+  await contributor.getByRole("button", { name: "Mark “Your submission was rejected: Granite Steps” as read" }).click();
   await expect(bell(contributor)).toHaveAccessibleName("Notifications, 1 unread");
   await contributor.getByRole("tab", { name: /Unread/ }).click();
   await expect(list.getByRole("listitem")).toHaveCount(1);

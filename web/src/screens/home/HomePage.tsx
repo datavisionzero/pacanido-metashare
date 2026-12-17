@@ -184,21 +184,33 @@ function PersonalTasks({ tasks, role }: { tasks: HomeSummary['tasks']; role: Rol
       </li>,
     );
   }
-  if (tasks.ownPending > 0) {
-    items.push(
-      <li key="pending">
-        <Hourglass aria-hidden="true" />
-        <Link to="/contributions?tab=pending">
-          {formatCount(tasks.ownPending, 'submission')} awaiting review
-        </Link>
-      </li>,
-    );
-  }
-  if (items.length === 0) return null;
   return (
-    <section className="home-tasks" aria-labelledby="tasks-heading">
-      <h2 id="tasks-heading">Your tasks</h2>
-      <ul>{items}</ul>
+    <>
+      {items.length > 0 && (
+        <section className="home-tasks" aria-labelledby="tasks-heading">
+          <h2 id="tasks-heading">Your tasks</h2>
+          <ul>{items}</ul>
+        </section>
+      )}
+      <WaitingForReview count={tasks.ownPending} />
+    </>
+  );
+}
+
+/**
+ * The member's own submissions that wait for a reviewer (decision record 0026 #6). Nothing here is
+ * the member's to do, so the line follows Your tasks and is not one of them.
+ */
+function WaitingForReview({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <section className="home-waiting" aria-labelledby="waiting-heading">
+      <h2 id="waiting-heading">Waiting for review</h2>
+      <p>
+        <Hourglass aria-hidden="true" />
+        <Link to="/contributions?tab=pending">{formatCount(count, 'submission')}</Link>
+        <span className="text-meta">A reviewer decides next. You get a notification.</span>
+      </p>
     </section>
   );
 }

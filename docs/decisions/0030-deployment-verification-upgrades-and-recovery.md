@@ -1,6 +1,6 @@
 # 0030 Deployment guide verification, upgrades, and recovery tests
 
-**Status** — Accepted, with a proposed product decision at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
+**Status** — Accepted, with a proposed product decision at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md). P1 waits for the release that first changes the pinned PostgreSQL major version and is listed under [After the first release](../Implementation-Plan.md#after-the-first-release).
 
 **Date** — 2026-12-15, updated 2026-12-16
 

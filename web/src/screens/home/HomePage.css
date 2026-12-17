@@ -100,3 +100,27 @@
     align-items: flex-start;
   }
 }
+
+.home-waiting {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.home-waiting h2 {
+  font-size: var(--font-size-title);
+  font-weight: 600;
+}
+
+.home-waiting p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.home-waiting svg.lucide {
+  color: var(--color-text-muted);
+}

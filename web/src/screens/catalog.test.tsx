@@ -709,9 +709,13 @@ describe('home', () => {
       'href',
       '/contributions',
     );
-    expect(
-      within(tasks).getByRole('link', { name: '1 submission awaiting review' }),
-    ).toHaveAttribute('href', '/contributions?tab=pending');
+    // Own pending submissions wait under their own heading, not among the tasks (decision record 0026 #6).
+    expect(within(tasks).queryByRole('link', { name: /^1 submission/ })).not.toBeInTheDocument();
+    const waiting = screen.getByRole('region', { name: 'Waiting for review' });
+    expect(within(waiting).getByRole('link', { name: '1 submission' })).toHaveAttribute(
+      'href',
+      '/contributions?tab=pending',
+    );
     expect(screen.getByRole('link', { name: 'Harbor Lights' })).toHaveAttribute(
       'href',
       '/videos/v-1',

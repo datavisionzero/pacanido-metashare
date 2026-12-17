@@ -99,6 +99,7 @@ Clients send only what the member chose to share: OSHashes for lookups, and the 
 - An incompatible change needs a new major path, such as `contributions/v2/`, beside the old one. The only exception is the Contribution API while it is a draft: incompatible changes between drafts are allowed and are announced in its [release notes](contribution-v1.md#release-notes) and in the Metashare release notes. It becomes **1.0.0** once pacanido or the pacanido Editor has completed a contribution against a share.
 - The Metadata Source API follows pacanido's contract. A new pinned contract version is announced in the Metashare release notes.
 - Deprecations are announced in this guide and in the release notes before removal. Each announcement names what replaces the deprecated part and the release that removes it.
+- **Minimum period.** Before Metashare 1.0.0 there is no guarantee: a deprecated part can be removed as soon as its replacement exists, even in the release that announces the deprecation. From Metashare 1.0.0 on, at least one full minor release lies between the announcement and the removal. For example, a part announced as deprecated in 1.3.0 still works in 1.4.0 and is removed in 1.5.0 at the earliest. The period follows the Metashare release, not the version of an API contract. The Metadata Source API follows pacanido's contract, and drafts of the Contribution API may still change incompatibly, as described above.
 
 | Deprecated | Replacement | Removed in |
 |---|---|---|

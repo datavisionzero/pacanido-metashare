@@ -112,6 +112,8 @@ public sealed class EnterRestoreReviewStep : IPostRestoreStep
             UPDATE setup_state
             SET restore_review_since = CASE WHEN completed_at IS NULL THEN NULL ELSE @now END,
                 last_restored_at = @now, restored_backup_created_at = @created, updated_at = @now, restored_api_keys_kept = @kept,
+                -- The restored backup is the last backup this share knows of (decision record 0034 #3).
+                last_backup_at = @created,
                 -- A backup taken before setup completion must not carry a usable setup code to the new server: the
                 -- next start applies the configured code or generates a new one.
                 code_hash = NULL, code_protected = NULL,

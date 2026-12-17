@@ -67,6 +67,9 @@ public static class BackupCommands
                 }
 
                 var manifest = written.Manifest;
+                // The dashboard shows the age of the last backup (decision record 0034 #3). The file is complete at this
+                // point, so a failure to record the time never makes the backup itself fail.
+                var recorded = await RecordAsync(options, manifest.CreatedAt, ct);
                 output.Result(
                     new
                     {
@@ -78,9 +81,11 @@ public static class BackupCommands
                         schemaVersion = manifest.Schema.Version,
                         tables = manifest.Tables.Count,
                         rows = manifest.TotalRows,
+                        recorded,
                     },
                     $"Backup written to {path ?? "standard output"}: {written.Bytes} bytes, SHA-256 {written.Sha256}, {manifest.Tables.Count} tables, "
-                    + $"{manifest.TotalRows} rows, Metashare {manifest.MetashareVersion}.{Environment.NewLine}{SecretNotice}");
+                    + $"{manifest.TotalRows} rows, Metashare {manifest.MetashareVersion}.{Environment.NewLine}{SecretNotice}"
+                    + (recorded ? "" : $"{Environment.NewLine}The backup time could not be recorded, so the dashboard still shows the previous backup."));
                 return ExitCodes.Success;
             });
         });
@@ -313,6 +318,25 @@ public static class BackupCommands
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new CliException(ExitCodes.Failure, "write_failed", $"The backup file cannot be written: {ex.Message}");
+        }
+    }
+
+    /// <summary>Stores the creation time of a completed backup for the administration dashboard.</summary>
+    private static async Task<bool> RecordAsync(MetashareOptions options, DateTimeOffset createdAt, CancellationToken cancellationToken)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString) { ApplicationName = "metashare-backup", Pooling = false };
+        try
+        {
+            await using var connection = new NpgsqlConnection(builder.ConnectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var command = new NpgsqlCommand(
+                "UPDATE setup_state SET last_backup_at = greatest(coalesce(last_backup_at, @created), @created) WHERE id = 1", connection);
+            command.Parameters.AddWithValue("created", createdAt);
+            return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        }
+        catch (NpgsqlException)
+        {
+            return false;
         }
     }
 

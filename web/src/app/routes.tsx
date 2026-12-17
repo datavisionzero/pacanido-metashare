@@ -18,7 +18,7 @@ import { ContributionsPage } from '../screens/contributions/ContributionsPage';
 import { PreviewPage } from '../screens/contributions/PreviewPage';
 import { RevisionPage } from '../screens/contributions/RevisionPage';
 import { SubmissionPage } from '../screens/contributions/SubmissionPage';
-import { AddPage, AddRecordPage } from '../screens/editor/AddPages';
+import { AddPage, AddReactivationPage, AddRecordPage } from '../screens/editor/AddPages';
 import { PublicDocumentPage } from '../screens/documents/PublicDocumentPage';
 import { DraftEditorPage, EditRecordPage } from '../screens/editor/EditPages';
 import { HelpDocumentPage } from '../screens/help/HelpDocumentPage';
@@ -180,6 +180,7 @@ export function SignedInRoutes() {
           />
         ))}
         <Route path="add" element={editor(<AddPage />)} />
+        <Route path="add/reactivation" element={editor(<AddReactivationPage />)} />
         <Route path="add/:type" element={editor(<AddRecordPage />)} />
         <Route path="contributions" element={contributor(<ContributionsPage />)} />
         <Route path="contributions/drafts/:draftId" element={editor(<DraftEditorPage />)} />

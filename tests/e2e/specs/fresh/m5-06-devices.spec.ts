@@ -115,8 +115,10 @@ test("M5-06 on a tablet a Contributor browses and corrects a field of a publishe
   ).toContainText(RETURNED);
   // The requested correction is the first thing on Home.
   expect((await homeSections(contributor))[0]).toBe("Changes requested");
-  // The returned submission waits for the member, so it is not also counted as awaiting review.
-  await expect(contributor.getByText(/awaiting review/)).toHaveCount(0);
+  // The returned submission waits for the member, so it is not also listed as waiting for review.
+  await expect(
+    contributor.getByRole("region", { name: "Waiting for review" }),
+  ).toHaveCount(0);
   await checkScreen(contributor, "home");
 
   // The navigation folds into a menu at tablet width; Browse is one tap away.

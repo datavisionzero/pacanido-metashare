@@ -1,12 +1,12 @@
 import { Link } from 'react-router';
 import {
+  BookOpen,
   ChevronRight,
-  FileSliders,
-  FileText,
   HardDrive,
   Mail,
   ScrollText,
   Settings,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { useDocumentTitle } from '../../app/useSession';
@@ -34,7 +34,7 @@ const AREAS: readonly Area[] = [
     title: 'Metadata Profile',
     summary:
       'The metadata profile with its custom fields, external IDs, and codes, and the requirements for new records.',
-    icon: FileSliders,
+    icon: SlidersHorizontal,
   },
   {
     to: '/admin/storage',
@@ -48,7 +48,7 @@ const AREAS: readonly Area[] = [
     title: 'Community documents',
     summary:
       'Description, rules, guidelines, privacy policy, and legal notice, with acknowledgments.',
-    icon: FileText,
+    icon: BookOpen,
   },
   {
     to: '/admin/invitations',

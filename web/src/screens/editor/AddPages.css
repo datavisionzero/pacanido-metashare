@@ -63,3 +63,13 @@
 .add-create {
   padding-top: var(--space-2);
 }
+
+.add-other {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.add-other h2 {
+  font-size: var(--font-size-section);
+}

@@ -219,6 +219,10 @@ describe('confirmations on the video page', () => {
       within(other).getByRole('button', { name: 'Confirm match of Other' }),
     ).toBeInTheDocument();
     expect(within(other).getByText('2 of 2 confirmations')).toBeInTheDocument();
+    // A record page names the version's confidence, never a match the member did not check (0026 #8).
+    expect(within(other).getByText('Confidence: exact')).toBeInTheDocument();
+    expect(within(mine).getByText('Confidence: probable')).toBeInTheDocument();
+    expect(screen.queryByText('Exact match')).not.toBeInTheDocument();
   });
 });
 

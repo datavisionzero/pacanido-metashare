@@ -187,6 +187,31 @@ public sealed partial class ApiDocumentationTests
         }
     }
 
+    /// <summary>
+    /// M7-09: the vision and the integration guide state the same minimum deprecation period (decision record 0034 #1):
+    /// no guarantee before Metashare 1.0.0, then at least one full minor release between announcement and removal.
+    /// </summary>
+    [Fact]
+    [Trait("Case", "M7-09")]
+    public void The_vision_and_the_integration_guide_state_the_same_deprecation_period()
+    {
+        var vision = Collapse(File.ReadAllText(Path.Combine(RepoRoot.Value, "Vision.md")));
+        var guide = Collapse(File.ReadAllText(Path.Combine(ApiDocs, "integration-guide.md")));
+        foreach (var rule in new[]
+        {
+            "Before Metashare 1.0.0",
+            "can be removed as soon as its replacement exists, even in the release that announces the deprecation.",
+            "at least one full minor release lies between the announcement and the removal.",
+            "a part announced as deprecated in 1.3.0 still works in 1.4.0 and is removed in 1.5.0 at the earliest.",
+        })
+        {
+            Assert.Contains(rule, vision, StringComparison.Ordinal);
+            Assert.Contains(rule, guide, StringComparison.Ordinal);
+        }
+
+        static string Collapse(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     [Fact]
     public void The_integration_guide_names_every_required_example_and_every_source_example()
     {

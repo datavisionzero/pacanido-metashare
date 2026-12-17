@@ -1,6 +1,6 @@
 # 0028 Community communication, member profiles, and notification delivery
 
-**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md).
+**Status** — Accepted, with proposed product decisions at the end. The maintainer accepted the open items for 0.1.0-rc.1 on 2026-12-17, see [0033](0033-maintainer-decisions-for-the-first-release-candidate.md). Items #7, #8, and #9 are built in M7 on 2026-12-17: notices name their first record in the app as [0034](0034-maintainer-decisions-for-m7.md) #6 decided, the notice for requested changes offers "Continue editing", and the queue says "You are reviewing this".
 
 **Date** — 2026-12-15
 

@@ -163,6 +163,15 @@ export interface ApiKey {
   expiresAt?: string | null;
   lastUsedAt?: string | null;
   status: ApiKeyStatus;
+  /** The key's lookups over the last `days` days, today included (decision record 0034 #2). */
+  recentUsage?: ApiKeyRecentUsage | null;
+}
+
+export interface ApiKeyRecentUsage {
+  days: number;
+  hashChecks: number;
+  matches: number;
+  misses: number;
 }
 
 export interface ApiKeyList {
@@ -983,6 +992,13 @@ export interface AppNotification {
   data?: Record<string, unknown> | null;
   createdAt: string;
   readAt?: string | null;
+  /**
+   * The title of the first affected record, read when the list was loaded and absent while the
+   * member may not see it (decision records 0028 #7 and 0034 #6).
+   */
+  recordTitle?: string | null;
+  /** How many other records the notice covers besides the named one. */
+  otherRecords?: number | null;
 }
 
 export interface NotificationPage {

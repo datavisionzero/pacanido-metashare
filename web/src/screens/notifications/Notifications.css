@@ -55,6 +55,10 @@ a.notification-title:hover {
   font-size: var(--font-size-small);
 }
 
+.notification-actions {
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 690px) {
   .notification {
     grid-template-columns: 10px minmax(0, 1fr);

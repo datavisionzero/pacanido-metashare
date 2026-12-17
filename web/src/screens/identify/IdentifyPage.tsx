@@ -406,6 +406,8 @@ function MatchResult({
   const record = useRecord(videoId);
   const [confirming, setConfirming] = useState(false);
   const [reporting, setReporting] = useState(false);
+  // A confirmation made during this visit reads differently from one found stored (decision record 0026 #13).
+  const [confirmedNow, setConfirmedNow] = useState(false);
 
   if (record.isPending) return <LoadingState label="Loading the video" rows={3} />;
   if (record.isError) {
@@ -468,6 +470,7 @@ function MatchResult({
           version={version}
           fallbackLabel={`Version ${index + 1}`}
           threshold={view.confirmationThreshold}
+          confidenceWording="match"
         />
       </div>
       {checked.details && (
@@ -512,7 +515,10 @@ function MatchResult({
           <p>Another member who checks this file can confirm it. Your own match does not count.</p>
         </Notice>
       ) : version.confirmedByYou ? (
-        <Notice tone="success" title="You already confirmed this match">
+        <Notice
+          tone="success"
+          title={confirmedNow ? 'You confirmed this match' : 'You already confirmed this match'}
+        >
           <p>Each member counts once.</p>
         </Notice>
       ) : null}
@@ -538,6 +544,7 @@ function MatchResult({
         title={title}
         version={version}
         prefill={checked.details}
+        onConfirmed={() => setConfirmedNow(true)}
         onClose={() => {
           setConfirming(false);
           void record.refetch();
@@ -662,6 +669,11 @@ function NoMatchResult({ checked, onRestart }: { checked: Checked; onRestart: ()
           </Button>
         </div>
       </form>
+      {contributor && (
+        <p className="text-meta" id="identify-adds-publish">
+          Adding your file publishes it as a new version right away.
+        </p>
+      )}
       {contributor && checked.details && (
         <Checkbox
           label={`Include the details of my file: ${detailsText(checked.details)}`}

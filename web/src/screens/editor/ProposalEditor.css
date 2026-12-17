@@ -93,6 +93,16 @@
   gap: var(--space-5);
 }
 
+.record-form-more summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.record-form-more[open] summary {
+  margin-bottom: var(--space-4);
+}
+
 .editor-section {
   display: grid;
   gap: var(--space-4);
@@ -399,17 +409,7 @@
 }
 
 .reactivate-by-id {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-
-.reactivate-by-id summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.reactivate-by-id[open] summary {
-  margin-bottom: var(--space-3);
+  max-width: 560px;
 }
 
 .reactivate-found {

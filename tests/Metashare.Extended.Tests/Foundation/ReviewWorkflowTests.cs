@@ -150,8 +150,13 @@ public sealed class ReviewWorkflowTests(PostgresFixture postgres)
         Assert.Contains("submission.automatic_approval:cancelled", await ReviewScenario.ActionsAsync(share, id));
 
         // The author learns the cause and the next steps; reviewers see the affected record.
+        // The notice names the author's own record (decision record 0028 #7) and nothing about the published match.
         var notice = Assert.Single(await world.Carla.NoticesAsync("submission_conflict", id));
-        Assert.DoesNotContain("Lantern", notice.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("Lantern harbour", notice["recordTitle"]!.GetValue<string>());
+        var withoutOwnTitle = notice.DeepClone().AsObject();
+        withoutOwnTitle.Remove("recordTitle");
+        Assert.DoesNotContain("Lantern", withoutOwnTitle.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(published["x"], notice.ToJsonString(), StringComparison.Ordinal);
         var own = await world.Carla.OwnAsync(id);
         var issue = own["issues"]!["issues"]!.AsArray().Single()!;
         // The published match now needs an explanation, so the stored proposal no longer validates as it stands.

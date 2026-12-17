@@ -24,8 +24,6 @@ import { CORRECTION_GUIDE_PATH } from '../help/taskGuides';
 import { RecordForm } from './RecordForm';
 import { RestrictedFieldsNotice } from './RestrictedFieldsNotice';
 import { SharedRecordUsage } from '../record/SharedRecordUsage';
-import { ReactivateByIdForm } from '../contributions/Reactivation';
-import { includeForReactivation } from '../../lib/reactivation';
 import { useProposalNames } from './useProposalNames';
 import type { ItemFieldError } from './useDraftSession';
 import './ProposalEditor.css';
@@ -308,9 +306,6 @@ export function ProposalEditor({
             );
           })}
         </ul>
-        <ReactivateByIdForm
-          onInclude={(view) => setItems((current) => includeForReactivation(current, view))}
-        />
         <EditorHelp />
       </aside>
 
@@ -458,6 +453,7 @@ function LinkedRecordDialog({
           // canceling it never leaves other new records behind.
           onPropose={open.added ? onPropose : undefined}
           headingLevel={3}
+          moreDetails={isNew}
         />
       </div>
     </Dialog>

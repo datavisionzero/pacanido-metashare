@@ -262,6 +262,70 @@ describe('Identify a video', () => {
     expect(screen.queryByText('No published match')).not.toBeInTheDocument();
   });
 
+  it('says "You confirmed this match" after a confirmation during this visit (0026 #13)', async () => {
+    const user = userEvent.setup();
+    let confirmed = false;
+    const view = () => ({
+      ...VIDEO,
+      versions: VIDEO.versions!.map((item) => ({ ...item, confirmedByYou: confirmed })),
+    });
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
+      'GET /api/web/home': json(200, emptyHome()),
+      'POST /api/web/identify': json(200, { outcome: 'match', videoId: 'vid1', versionId: 'ver1' }),
+      'GET /api/web/records/vid1': () => json(200, view()),
+      'POST /api/web/records/vid1/versions/ver1/confirm': () => {
+        confirmed = true;
+        return json(200, {
+          outcome: 'confirmed',
+          filledFields: [],
+          version: view().versions[0],
+        });
+      },
+    });
+    renderApp('/identify');
+    await screen.findByRole('button', { name: 'Choose a video file' });
+    await user.upload(fileInput(), syntheticFile());
+    // Identify results keep the match wording for the version's confidence (0026 #8).
+    expect(await screen.findByText('Exact match')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm match' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm this match?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm match' }));
+    expect(await screen.findByText('You confirmed this match')).toBeInTheDocument();
+    expect(screen.queryByText('You already confirmed this match')).toBeNull();
+  });
+
+  it('says "You already confirmed this match" for a confirmation stored before this visit', async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
+      'GET /api/web/home': json(200, emptyHome()),
+      'POST /api/web/identify': json(200, { outcome: 'match', videoId: 'vid1', versionId: 'ver1' }),
+      'GET /api/web/records/vid1': json(200, {
+        ...VIDEO,
+        versions: VIDEO.versions!.map((item) => ({ ...item, confirmedByYou: true })),
+      }),
+    });
+    renderApp('/identify');
+    await screen.findByRole('button', { name: 'Choose a video file' });
+    await user.upload(fileInput(), syntheticFile());
+    expect(await screen.findByText('You already confirmed this match')).toBeInTheDocument();
+  });
+
+  it('tells a Contributor before the click that adding the file publishes it at once (0026 #7)', async () => {
+    const user = userEvent.setup();
+    render('contributor', json(200, { outcome: 'no_match' }));
+    await screen.findByRole('button', { name: 'Choose a video file' });
+    await user.upload(fileInput(), syntheticFile());
+    await screen.findByRole('heading', { name: 'No published match' });
+    const hint = screen.getByText('Adding your file publishes it as a new version right away.');
+    expect(hint).toBeVisible();
+    await user.type(screen.getByLabelText('Title'), 'Coastal');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const add = await screen.findByRole('button', { name: 'Add my file to Coastal Morning Run' });
+    expect(hint.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('offers a Reader a title search and a Contributor to add the file or propose a new video', async () => {
     const user = userEvent.setup();
     render('reader', json(200, { outcome: 'no_match' }));
@@ -272,6 +336,7 @@ describe('Identify a video', () => {
     expect(
       screen.queryByRole('button', { name: 'Propose a new video with this file' }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/publishes it as a new version/)).not.toBeInTheDocument();
   });
 
   it('adds the file to an existing video for a Contributor with only the OSHash and kept details', async () => {

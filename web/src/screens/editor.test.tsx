@@ -441,6 +441,79 @@ describe('editor links', () => {
     expect(testLocation().pathname).toBe('/contributions/drafts/d-1');
   });
 
+  it('proposes a new person with only the name shown and the rest under More details (0026 #11)', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [VIDEO],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/records/search': json(200, { items: [] }),
+    });
+    renderApp('/contributions/drafts/d-1');
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Add a person as an actor' }),
+      'Mara Lind',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Propose a new person/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Propose a new person' });
+    expect(within(dialog).getByRole('textbox', { name: /Name/ })).toHaveValue('Mara Lind');
+    const more = within(dialog).getByText('More details').closest('details')!;
+    expect(more.open).toBe(false);
+    expect(within(more).queryByRole('textbox', { name: /Name/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Add to proposal' })).toBeVisible();
+  });
+
+  it('keeps reactivation by ID out of the In this proposal panel of an ordinary edit (0026 #12)', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts/d-1': json(200, {
+        id: 'd-1',
+        version: 1,
+        items: [VIDEO],
+        updatedAt: '2026-12-01T10:00:00Z',
+        expiresAt: '2026-12-31T10:00:00Z',
+      }),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+    });
+    renderApp('/contributions/drafts/d-1');
+    const panel = await screen.findByRole('complementary', { name: 'In this proposal' });
+    expect(within(panel).queryByText(/Reactivate an archived record/)).toBeNull();
+    expect(within(panel).queryByLabelText('Record ID')).toBeNull();
+  });
+
+  it('starts a reactivation proposal from Add → Reactivate an archived record', async () => {
+    mockFetch({
+      ...signedIn('contributor'),
+      'GET /api/web/contributions/drafts': json(200, { items: [] }),
+      'GET /api/web/archived-records/s-9': json(200, {
+        recordId: 's-9',
+        type: 'studio',
+        title: 'Harbor Films',
+        revision: 3,
+        document: { name: 'Harbor Films' },
+        requiresOshash: false,
+        reactivationOpen: false,
+      }),
+    });
+    renderApp('/add');
+    await userEvent.click(
+      await screen.findByRole('link', { name: /Reactivate an archived record/ }),
+    );
+    expect(testLocation().pathname).toBe('/add/reactivation');
+    await userEvent.type(await screen.findByLabelText('Record ID'), 's-9');
+    await userEvent.click(screen.getByRole('button', { name: 'Find' }));
+    expect(await screen.findByText('Harbor Films')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start a reactivation proposal' }));
+    const panel = await screen.findByRole('complementary', { name: 'In this proposal' });
+    expect(within(panel).getByText('Harbor Films')).toBeInTheDocument();
+    expect(within(panel).getByText(/Reactivat/)).toBeInTheDocument();
+  });
+
   it('shows the portrait of each matching person when the share shows artwork', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(

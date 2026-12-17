@@ -58,7 +58,15 @@ public sealed record AdminDashboardView(
     DashboardBacklog Backlog,
     DashboardStorage Storage,
     IReadOnlyList<DashboardHealthItem> Health,
-    DashboardTasks Tasks);
+    DashboardTasks Tasks,
+    DashboardBackup Backup);
+
+/// <summary>
+/// The creation time of the last backup that <c>backup create</c> completed, or null when the share was never backed
+/// up. After a restore it is the creation time of the restored backup, and <c>Restored</c> says so (decision record
+/// 0034 #3). There is no warning threshold: operators schedule backups outside Metashare.
+/// </summary>
+public sealed record DashboardBackup(DateTimeOffset? LastBackupAt, bool Restored);
 
 /// <summary>
 /// The administration dashboard: historical charts over 7, 30, or 365 UTC days, the moderation backlog, storage use,
@@ -156,6 +164,11 @@ public sealed class AdminDashboardService(
         var storageView = new DashboardStorage(databaseBytes, objectStorage.Usage.Files, objectStorage.Usage.Bytes);
 
         var tasks = await TasksAsync(now, cancellationToken);
+        var backup = (await db.QueryAsync("""
+            SELECT last_backup_at, coalesce(last_backup_at = restored_backup_created_at, false)
+            FROM setup_state WHERE id = 1
+            """, r => new DashboardBackup(r.IsDBNull(0) ? null : r.GetFieldValue<DateTimeOffset>(0), r.GetBoolean(1)), cancellationToken))
+            .SingleOrDefault() ?? new DashboardBackup(null, false);
         var snapshot = await settings.GetAsync(cancellationToken);
         var health = new List<DashboardHealthItem>
         {
@@ -163,7 +176,7 @@ public sealed class AdminDashboardService(
             EmailHealth(snapshot),
             TaskHealth(tasks),
         };
-        return new AdminDashboardView(days, from, today, series, catalog, api, backlog, storageView, health, tasks);
+        return new AdminDashboardView(days, from, today, series, catalog, api, backlog, storageView, health, tasks, backup);
     }
 
     private async Task<DashboardTasks> TasksAsync(DateTimeOffset now, CancellationToken cancellationToken)

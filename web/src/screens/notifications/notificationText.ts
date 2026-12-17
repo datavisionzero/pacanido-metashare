@@ -7,6 +7,8 @@ import { formatDateTime } from '../../lib/format';
 export interface NotificationText {
   title: string;
   detail?: string;
+  /** A direct next step beside the notice, such as Continue editing for requested changes. */
+  action?: { label: string; to: string };
 }
 
 function text(value: unknown): string | null {
@@ -49,8 +51,44 @@ export function notificationLink(notification: AppNotification): string | null {
   return notification.link ?? null;
 }
 
-/** The title and detail line of a notification. Unknown kinds get a neutral title from their code. */
+/**
+ * The first affected record as the server named it, with the number of the others: "Mara Lind and
+ * 2 more". The server leaves it out when the member may not see the record.
+ */
+export function recordSubject(notification: AppNotification): string | null {
+  const title = notification.recordTitle?.trim();
+  if (!title) return null;
+  const others = notification.otherRecords ?? 0;
+  return others > 0 ? `${title} and ${others} more` : title;
+}
+
+/** The title, detail line, and next step of a notification, naming its first record when known. */
 export function notificationText(notification: AppNotification): NotificationText {
+  const base = baseText(notification);
+  const subject = recordSubject(notification);
+  const action = correctionAction(notification);
+  return {
+    ...base,
+    title: subject ? `${base.title}: ${subject}` : base.title,
+    ...(action ? { action } : {}),
+  };
+}
+
+/** Requested corrections lead back into the editor, as on Home (decision record 0028 #8). */
+function correctionAction(notification: AppNotification): NotificationText['action'] {
+  if (
+    (notification.kind === 'submission_changes_requested' ||
+      notification.kind === 'submission_correction_reminder') &&
+    notification.subjectType === 'submission' &&
+    notification.link
+  ) {
+    return { label: 'Continue editing', to: `${notification.link}/revise` };
+  }
+  return undefined;
+}
+
+/** The fixed text of each kind. Unknown kinds get a neutral title from their code. */
+function baseText(notification: AppNotification): NotificationText {
   const data = notification.data ?? {};
   switch (notification.kind) {
     case 'submission_comment':
@@ -73,8 +111,8 @@ export function notificationText(notification: AppNotification): NotificationTex
       return {
         title: 'A reviewer requested changes',
         detail: closeAt
-          ? `Revise and resubmit by ${formatDateTime(closeAt)}.`
-          : 'Revise and resubmit it.',
+          ? `Continue editing and resubmit by ${formatDateTime(closeAt)}.`
+          : 'Continue editing and resubmit it.',
       };
     }
     case 'submission_correction_reminder': {

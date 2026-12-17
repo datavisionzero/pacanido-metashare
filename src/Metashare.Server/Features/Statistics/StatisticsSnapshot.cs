@@ -6,7 +6,7 @@ namespace Metashare.Server.Features.Statistics;
 
 /// <summary>
 /// Writes the community totals of each finished UTC day into <c>community_statistics_daily</c> once a day, shortly after
-/// midnight UTC, and removes daily statistics older than <see cref="RetainedDays"/>. After downtime it fills every missed
+/// midnight UTC, and removes daily statistics and per-key API usage older than <see cref="RetainedDays"/>. After downtime it fills every missed
 /// day with the totals at restart, which are exact: nothing can be published while the share is down.
 /// </summary>
 public sealed class StatisticsSnapshotHandler(CommunityStatisticsService statistics, ScheduledActionScheduler scheduler, TimeProvider clock) : IScheduledActionHandler
@@ -63,6 +63,8 @@ public sealed class StatisticsSnapshotHandler(CommunityStatisticsService statist
         var cutoff = today.AddDays(-RetainedDays);
         await db.ExecuteAsync("DELETE FROM community_statistics_daily WHERE day < @cutoff", cancellationToken, RawSql.Param("cutoff", cutoff));
         await db.ExecuteAsync("DELETE FROM api_usage_totals_daily WHERE day < @cutoff", cancellationToken, RawSql.Param("cutoff", cutoff));
+        // The per-key counts that the API access page shows are kept as long (decision record 0034 #2).
+        await db.ExecuteAsync("DELETE FROM api_usage_daily WHERE day < @cutoff", cancellationToken, RawSql.Param("cutoff", cutoff));
     }
 
     /// <summary>Schedules the run at the next midnight UTC. The day number keeps one action per day.</summary>

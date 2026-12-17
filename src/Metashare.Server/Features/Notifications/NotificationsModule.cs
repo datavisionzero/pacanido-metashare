@@ -11,6 +11,7 @@ public sealed class NotificationsModule : IFeatureModule
     {
         services.AddScoped<INotifier, DatabaseNotifier>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<NotificationTitles>();
         services.AddScoped<IMemberLifecycleHandler, NotificationLifecycleHandler>();
         services.AddScoped<NotificationPreferenceService>();
         services.AddScoped<NotificationRelevance>();
