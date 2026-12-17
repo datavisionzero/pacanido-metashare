@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { formatCount } from '../lib/format';
 import './Pagination.css';
+
+const AUTO_LOAD_INTERVAL_MS = 300;
 
 interface Continuation {
   hasNextPage: boolean;
@@ -32,26 +34,52 @@ export function ScrollFooter({
     fetchNextPage: loadMore,
   } = list;
   const footer = useRef<HTMLDivElement>(null);
+  const nextAutoLoad = useRef(0);
+  const pending = useRef<number | undefined>(undefined);
+  const cancelPending = useCallback(() => {
+    window.clearTimeout(pending.current);
+    pending.current = undefined;
+  }, []);
   const [showTop, setShowTop] = useState(false);
 
   useEffect(() => {
     // Only advance on downward movement. A tall viewport or an appended batch
     // must never start a chain of requests while the reader is idle.
     let previous = window.scrollY;
+    function nearEnd() {
+      const bounds = footer.current?.getBoundingClientRect();
+      return bounds && bounds.bottom >= 0 && bounds.top <= window.innerHeight + 360;
+    }
+
+    function advance() {
+      pending.current = undefined;
+      if (!nearEnd()) return;
+      const now = performance.now();
+      const wait = nextAutoLoad.current - now;
+      if (wait > 0) {
+        // Keep one trailing request even if the wheel reaches the bottom before the interval ends.
+        pending.current = window.setTimeout(advance, Math.ceil(wait));
+        return;
+      }
+      nextAutoLoad.current = now + AUTO_LOAD_INTERVAL_MS;
+      void loadMore({ cancelRefetch: false });
+    }
+
     function onScroll() {
-      const down = window.scrollY > previous;
+      const delta = window.scrollY - previous;
       previous = window.scrollY;
       setShowTop(window.scrollY > window.innerHeight / 2);
-      if (!down || !hasMore || loading || failed || !footer.current) return;
-      // About five typical rows before the end.
-      const bounds = footer.current.getBoundingClientRect();
-      if (bounds.bottom >= 0 && bounds.top <= window.innerHeight + 360) {
-        void loadMore({ cancelRefetch: false });
+      if (delta < 0) cancelPending();
+      if (delta > 0 && hasMore && !loading && !failed && pending.current === undefined) {
+        advance();
       }
     }
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [hasMore, loading, failed, loadMore]);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelPending();
+    };
+  }, [hasMore, loading, failed, loadMore, cancelPending]);
 
   if (!count && !hasMore) return null;
   return (
@@ -69,7 +97,10 @@ export function ScrollFooter({
         <Button
           size="small"
           loading={loading}
-          onClick={() => void loadMore({ cancelRefetch: false })}
+          onClick={() => {
+            cancelPending();
+            void loadMore({ cancelRefetch: false });
+          }}
         >
           {failed ? 'Try again' : loading ? 'Loading…' : label}
         </Button>

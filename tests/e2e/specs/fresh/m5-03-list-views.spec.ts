@@ -240,6 +240,47 @@ async function placeOf(page: Page, recordId: string) {
     });
 }
 
+test("M5-03 category batches include parent links without record requests", async ({
+  browser,
+}) => {
+  const admin = await share.api("admin");
+  const created = await propose(admin, [
+    {
+      ref: "music",
+      type: "category",
+      action: "create",
+      document: { name: "Music" },
+    },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      ref: `child${i}`,
+      type: "category",
+      action: "create" as const,
+      document: { name: `Session ${i + 1}`, parentId: "music" },
+      explanation: "Each category covers a different session.",
+    })),
+  ]);
+  await admin.dispose();
+  expect(created.outcome).toBe("published");
+
+  const reader = await share.page(browser, "reader");
+  const requests: string[] = [];
+  reader.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/api/web/catalog/categories" || pathname.startsWith("/api/web/records/")) {
+      requests.push(pathname);
+    }
+  });
+  await reader.goto("/browse/categories");
+  const table = reader.getByRole("table", { name: "Categories" });
+  await expect(table.getByText("Top level")).toBeVisible();
+  const parents = table.locator(`td a[href="/categories/${created.recordIds.music}"]`);
+  await expect(parents).toHaveCount(19);
+  await reader.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(parents).toHaveCount(20);
+  await expect(parents.last()).toHaveText("Music");
+  expect(requests).toEqual(["/api/web/catalog/categories", "/api/web/catalog/categories"]);
+});
+
 /** Scrolls the list as far down as still shows the view switch below the header, and names the first visible result. */
 async function scrollToSwitch(page: Page): Promise<string> {
   const first = await page
