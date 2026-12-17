@@ -167,44 +167,13 @@ export function ApiAccessPage() {
         API access
       </PageTitle>
 
-      <ApiUsagePanel />
-
-      <section className="section" aria-labelledby="connect-heading">
-        <div className="section-heading">
-          <h2 id="connect-heading">Connect pacanido</h2>
-          <Link to={CONNECT_GUIDE_PATH}>Step-by-step guide</Link>
-        </div>
-        {apiBaseUrl && (
-          <CopyField
-            label="API base URL"
-            value={apiBaseUrl}
-            hint="Applications append their paths to this address."
-          />
-        )}
-        <ConnectionProfile />
-        <ol className="steps">
-          <li>
-            In pacanido, open <strong>Metadata sources → Add source → Connect an API source</strong>
-            .
-          </li>
-          <li>Paste the API base URL.</li>
-          <li>
-            Create a key below and paste its secret. A library connection needs only{' '}
-            <strong>Read</strong>.
-          </li>
-          <li>
-            Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
-            whose version is added later are found within a week.
-          </li>
-        </ol>
-      </section>
-
       <section className="section" aria-labelledby="keys-heading">
         <div className="section-heading">
           <h2 id="keys-heading">Personal API keys</h2>
           <Button
             variant="primary"
             icon={<Plus />}
+            aria-haspopup="dialog"
             onClick={() => {
               setReplacing(null);
               setCreating(true);
@@ -241,6 +210,38 @@ export function ApiAccessPage() {
           If your role changes, a key loses permissions the new role lacks and never gains new ones.{' '}
           {KEY_BOUNDARY}
         </p>
+      </section>
+
+      <ApiUsagePanel />
+
+      <section className="section" aria-labelledby="connect-heading">
+        <div className="section-heading">
+          <h2 id="connect-heading">Connect pacanido</h2>
+          <Link to={CONNECT_GUIDE_PATH}>Step-by-step guide</Link>
+        </div>
+        {apiBaseUrl && (
+          <CopyField
+            label="API base URL"
+            value={apiBaseUrl}
+            hint="Applications append their paths to this address."
+          />
+        )}
+        <ConnectionProfile />
+        <ol className="steps">
+          <li>
+            In pacanido, open <strong>Metadata sources → Add source → Connect an API source</strong>
+            .
+          </li>
+          <li>Paste the API base URL.</li>
+          <li>
+            Create a key and paste its secret. A library connection needs only <strong>Read</strong>
+            .
+          </li>
+          <li>
+            Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
+            whose version is added later are found within a week.
+          </li>
+        </ol>
       </section>
 
       <section className="section" aria-labelledby="recommended-heading">
@@ -316,18 +317,18 @@ export function ApiAccessPage() {
         </ul>
       </section>
 
-      <CreateApiKeyDialog
-        // A new instance per key to replace, so the form starts from that key.
-        key={replacing?.id ?? 'new'}
-        open={creating || replacing !== null}
-        role={member.role}
-        replacing={replacing}
-        onClose={() => {
-          setCreating(false);
-          setReplacing(null);
-        }}
-      />
-
+      {(creating || replacing) && (
+        <CreateApiKeyDialog
+          // A new instance per key to replace, so the form starts from that key.
+          key={replacing?.id ?? 'new'}
+          role={member.role}
+          replacing={replacing}
+          onClose={() => {
+            setCreating(false);
+            setReplacing(null);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={revoking !== null}
         title={`Revoke ${revoking?.name ?? 'this key'}?`}

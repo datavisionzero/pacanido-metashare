@@ -76,3 +76,4 @@ Add each record to this table.
 | [0035](0035-navigation-and-page-headings.md) | Accepted | Separate menus for Review and Administration, compact page headings, one search for the current task, and contextual Add actions |
 | [0036](0036-findings-of-the-first-nightly-run.md) | Accepted | The first nightly run on GitHub: PostgreSQL gets 256 MB of shared memory in the deployment and in every test suite, because Docker's default 64 MB fails parallel queries under load (53100), and a phone check with a wide font so the system font cannot widen the search page unnoticed; after the second run, tabs keep the selected tab in view when counts arrive late |
 | [0037](0037-list-filters.md) | Accepted | Compact list controls, a right-hand panel for multiple filters, removable conditions and a shared menu for personal views |
+| [0038](0038-creating-items-from-lists.md) | Accepted | A right-hand panel for short create forms and a dedicated page for multi-step work |

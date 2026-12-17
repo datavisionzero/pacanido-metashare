@@ -85,63 +85,8 @@
 .active-filters .button-quiet {
   color: var(--color-accent);
 }
-.dialog-end {
-  margin: 0 0 0 auto;
-  width: min(440px, 100%);
-  height: 100dvh;
-  max-height: none;
-  max-width: none;
-  overflow: hidden;
-  border-width: 0 0 0 1px;
-  border-radius: 0;
-}
-.dialog-end::backdrop {
-  background: var(--color-shadow);
-}
-.dialog-end .dialog-body {
-  height: 100%;
-  padding: 0;
-  gap: 0;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-columns: minmax(0, 1fr);
-}
-.dialog-end .dialog-header,
-.dialog-end .dialog-footer {
-  margin: 0;
-  padding: var(--space-4) var(--space-5);
-}
-.dialog-end .dialog-header {
-  border-bottom: 1px solid var(--color-border);
-}
-.dialog-end h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--font-size-section);
-}
-.dialog-end h2 svg {
-  color: var(--color-accent);
-}
-.dialog-end .dialog-footer {
-  border-top: 1px solid var(--color-border);
-}
-.dialog-end .dialog-footer .button:first-child {
+.dialog-footer .clear-filter-draft {
   margin-right: auto;
-}
-.filter-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.filter-fields > * {
-  flex-shrink: 0;
-}
-.filter-fields .input-wrap,
-.filter-fields .input {
-  min-width: 0;
 }
 .filter-fields .field-label,
 .filter-fields .input {
@@ -278,13 +223,5 @@
 @media (max-width: 410px) {
   .filter-pair {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .dialog-end .dialog-header,
-  .dialog-end .dialog-footer,
-  .filter-fields {
-    padding: var(--space-3);
-  }
-  .dialog-end .dialog-footer .button {
-    padding-inline: 10px;
   }
 }

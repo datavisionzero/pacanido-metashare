@@ -95,11 +95,14 @@ test("M2-01 an invitation restricted to one address, sent by email", async ({
 }) => {
   const admin = await share.page(browser, "admin");
   await admin.goto("/admin/invitations");
+  await admin.getByRole("button", { name: "Create invitation" }).click();
+  const panel = admin.getByRole("dialog", { name: "Create invitation" });
   await admin.getByRole("radio", { name: "Contributor", exact: true }).check();
   await admin.getByLabel(/^Email address/).fill("invited@example.test");
   await admin.getByLabel("Send the link to this address by email").check();
-  await admin.getByRole("button", { name: "Create invitation" }).click();
+  await panel.getByRole("button", { name: "Create invitation" }).click();
   await expect(admin.getByText("The link was sent by email.")).toBeVisible();
+  await admin.getByRole("button", { name: "Done" }).click();
   await expect(
     admin.getByRole("cell", { name: "One email address" }),
   ).toBeVisible();

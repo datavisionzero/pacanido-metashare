@@ -54,6 +54,12 @@ test("M5-08: an announcement reaches every member in the app", async ({ browser 
   await admin.getByLabel("Text").fill("The share is read-only for an hour while we update it.");
   await admin.getByRole("button", { name: "Publish" }).click();
   await expect(admin.getByRole("link", { name: "Maintenance on Sunday" })).toBeVisible();
+  await admin.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = admin.getByRole("dialog", { name: "Edit announcement" });
+  await expect(edit.getByLabel("Title")).toHaveValue("Maintenance on Sunday");
+  await edit.getByLabel("Text").fill("Maintenance starts at noon.");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(admin.getByText("Maintenance starts at noon.")).toBeVisible();
 
   const reader = await share.page(browser, "reader", { viewport: { width: 390, height: 844 } });
   await reader.goto("/");

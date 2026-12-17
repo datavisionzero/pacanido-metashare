@@ -552,12 +552,23 @@ describe('invitations', () => {
     renderApp('/admin/invitations');
 
     expect(await screen.findByText('No invitations yet')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Valid for (days)')).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Create invitation' });
+    await user.click(trigger);
+    const panel = screen.getByRole('dialog', { name: 'Create invitation' });
     expect(screen.getByLabelText('Valid for (days)')).toHaveValue(7);
     await user.click(screen.getByRole('radio', { name: 'Contributor' }));
-    await user.click(screen.getByRole('button', { name: 'Create invitation' }));
+    await user.click(within(panel).getByRole('button', { name: 'Create invitation' }));
 
     expect(await screen.findByDisplayValue('https://share.test/join#abc')).toBeInTheDocument();
     const post = calls.find((call) => call.method === 'POST');
     expect(post?.body).toEqual({ role: 'contributor', validDays: 7 });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByLabelText('Invitation link')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    expect(screen.getByRole('radio', { name: 'Reader' })).toBeChecked();
+    expect(screen.queryByLabelText('Invitation link')).not.toBeInTheDocument();
   });
 });

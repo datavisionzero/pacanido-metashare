@@ -17,6 +17,7 @@ import {
   Button,
   ButtonLink,
   EmptyState,
+  FormPanel,
   LoadingState,
   Markdown,
   MemberName,
@@ -53,28 +54,30 @@ export function AnnouncementsPage() {
   const member = useSignedInMember();
   const isAdministrator = member.role === 'administrator';
   const announcements = useAnnouncements();
-  const [composing, setComposing] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Announcement | 'new' | null>(null);
   const items = announcements.data?.items ?? [];
 
   return (
     <div className="page page-narrow">
       <PageTitle>Announcements</PageTitle>
-      {isAdministrator && !composing && (
-        <Button
-          className="compose-button"
-          variant="primary"
-          icon={<Plus />}
-          onClick={() => setComposing(true)}
-        >
-          New announcement
-        </Button>
+      {isAdministrator && (
+        <div className="list-toolbar">
+          <div className="list-actions">
+            <Button
+              variant="primary"
+              icon={<Plus />}
+              aria-haspopup="dialog"
+              onClick={() => setEditing('new')}
+            >
+              New announcement
+            </Button>
+          </div>
+        </div>
       )}
-      {composing && (
+      {isAdministrator && editing && (
         <AnnouncementForm
-          onDone={() => setComposing(false)}
-          submitLabel="Publish"
-          hint="Every member gets a notice. Members who chose email receive a link, not the text."
+          announcement={editing === 'new' ? undefined : editing}
+          onDone={() => setEditing(null)}
         />
       )}
       {announcements.isPending ? (
@@ -93,28 +96,18 @@ export function AnnouncementsPage() {
         <ul className="announcement-list" aria-label="Announcements">
           {items.map((item) => (
             <li key={item.id} className="announcement">
-              {editing === item.id ? (
-                <AnnouncementForm
-                  announcement={item}
-                  submitLabel="Save changes"
-                  onDone={() => setEditing(null)}
-                />
-              ) : (
-                <>
-                  <div className="announcement-head">
-                    <h2>
-                      <Link to={announcementPath(item.id)} className="record-link">
-                        {item.title}
-                      </Link>
-                    </h2>
-                    {isAdministrator && (
-                      <AdminActions announcement={item} onEdit={() => setEditing(item.id)} />
-                    )}
-                  </div>
-                  <Byline announcement={item} />
-                  <Markdown className="announcement-body">{item.body}</Markdown>
-                </>
-              )}
+              <div className="announcement-head">
+                <h2>
+                  <Link to={announcementPath(item.id)} className="record-link">
+                    {item.title}
+                  </Link>
+                </h2>
+                {isAdministrator && (
+                  <AdminActions announcement={item} onEdit={() => setEditing(item)} />
+                )}
+              </div>
+              <Byline announcement={item} />
+              <Markdown className="announcement-body">{item.body}</Markdown>
             </li>
           ))}
         </ul>
@@ -178,13 +171,9 @@ function AdminActions({
 
 function AnnouncementForm({
   announcement,
-  submitLabel,
-  hint,
   onDone,
 }: {
   announcement?: Announcement;
-  submitLabel: string;
-  hint?: string;
   onDone: () => void;
 }) {
   const publish = usePublishAnnouncement();
@@ -225,10 +214,17 @@ function AnnouncementForm({
   const titleError = tooLongErrors.title ?? communityFieldMessage(mutation.error, 'title');
   const bodyError = tooLongErrors.body ?? communityFieldMessage(mutation.error, 'body');
   return (
-    <form noValidate onSubmit={submit} className="stack announcement-form">
+    <FormPanel
+      title={announcement ? 'Edit announcement' : 'New announcement'}
+      submitLabel={announcement ? 'Save changes' : 'Publish'}
+      onClose={onDone}
+      pending={mutation.isPending}
+      onSubmit={submit}
+    >
       <TextField
         id="announcement-title"
         label="Title"
+        data-autofocus
         limit={ANNOUNCEMENT_TITLE_LIMIT}
         value={title}
         onChange={(event) => {
@@ -242,7 +238,11 @@ function AnnouncementForm({
         label="Text"
         rows={6}
         limit={ANNOUNCEMENT_BODY_LIMIT}
-        hint={hint ?? 'Markdown works for links, lists, and emphasis.'}
+        hint={
+          announcement
+            ? 'Markdown works for links, lists, and emphasis.'
+            : 'Every member gets a notice. Members who chose email receive a link, not the text.'
+        }
         value={body}
         onChange={(event) => {
           setBody(event.target.value);
@@ -253,15 +253,7 @@ function AnnouncementForm({
       {mutation.isError && !titleError && !bodyError && (
         <Notice tone="danger">{communityErrorMessage(mutation.error)}</Notice>
       )}
-      <div className="row">
-        <Button type="submit" variant="primary" loading={mutation.isPending}>
-          {submitLabel}
-        </Button>
-        <Button variant="quiet" onClick={onDone} disabled={mutation.isPending}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+    </FormPanel>
   );
 }
 

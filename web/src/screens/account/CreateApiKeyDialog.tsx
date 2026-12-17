@@ -7,7 +7,15 @@ import {
   type CreateApiKeyRequest,
   type Role,
 } from '../../api';
-import { Button, Checkbox, CopyField, Dialog, Fieldset, Notice, TextField } from '../../components';
+import {
+  Checkbox,
+  CopyField,
+  FormPanel,
+  OneTimePanel,
+  Fieldset,
+  Notice,
+  TextField,
+} from '../../components';
 import {
   characterCount,
   splitServerErrors,
@@ -48,7 +56,6 @@ function replacementName(name: string): string {
 }
 
 interface CreateApiKeyDialogProps {
-  open: boolean;
   role: Role;
   /** An active key to replace: the form starts with its name and the permissions the role still allows. */
   replacing?: ApiKey | null;
@@ -56,12 +63,7 @@ interface CreateApiKeyDialogProps {
 }
 
 /** Creates a named key, then shows its secret exactly once. Mount it with a new key for each replacement. */
-export function CreateApiKeyDialog({
-  open,
-  role,
-  replacing = null,
-  onClose,
-}: CreateApiKeyDialogProps) {
+export function CreateApiKeyDialog({ role, replacing = null, onClose }: CreateApiKeyDialogProps) {
   const create = useCreateApiKey();
   const offered = permissionsFor(role);
   const initialPermissions = (): ApiKeyPermission[] =>
@@ -74,17 +76,6 @@ export function CreateApiKeyDialog({
   const [expiry, setExpiry] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-
-  const close = () => {
-    // Forget the secret and the form when the dialog closes.
-    create.reset();
-    setName(replacing ? replacementName(replacing.name) : '');
-    setPermissions(initialPermissions());
-    setExpiry('');
-    setErrors({});
-    setFormError(null);
-    onClose();
-  };
 
   const toggle = (id: ApiKeyPermission, checked: boolean) => {
     setPermissions((current) =>
@@ -125,16 +116,7 @@ export function CreateApiKeyDialog({
 
   if (create.data) {
     return (
-      <Dialog
-        open={open}
-        onClose={close}
-        title="Copy your new key"
-        footer={
-          <Button variant="primary" onClick={close}>
-            Done
-          </Button>
-        }
-      >
+      <OneTimePanel title="Copy your new key" onDone={onClose}>
         <Notice tone="warning" title="This secret is shown only once">
           Copy it now and paste it into your application. If you lose it, create a new key and
           revoke this one.
@@ -146,89 +128,79 @@ export function CreateApiKeyDialog({
             shows a <strong>Last used</strong> time, revoke <strong>{replacing.name}</strong>.
           </p>
         )}
-      </Dialog>
+      </OneTimePanel>
     );
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={close}
+    <FormPanel
       title={replacing ? `Replace ${replacing.name}` : 'Create an API key'}
-      dismissible={!create.isPending}
-      size="medium"
+      submitLabel="Create key"
+      pending={create.isPending}
+      onClose={onClose}
+      onSubmit={submit}
     >
-      <form className="stack" noValidate onSubmit={submit}>
-        {replacing && (
-          <p className="text-secondary">
-            The new key works alongside <strong>{replacing.name}</strong> until you revoke it, so
-            the application keeps working while you switch.
-          </p>
-        )}
-        <TextField
-          id={FIELD_IDS.name}
-          label="Name"
-          hint="For example, the library or computer that uses it."
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            setErrors((current) => withoutError(current, 'name'));
-          }}
-          error={errors.name}
-          limit={NAME_MAX}
-          autoComplete="off"
-          data-autofocus
-          required
-        />
-        <Fieldset
-          id={FIELD_IDS.permissions}
-          legend="Permissions"
-          hint="A pacanido library needs only Read. Choose only what the application needs."
-          error={errors.permissions}
-        >
-          {offered.map((permission) => (
-            <Checkbox
-              key={permission.id}
-              label={permission.label}
-              description={permission.description}
-              checked={permissions.includes(permission.id)}
-              onChange={(event) => toggle(permission.id, event.target.checked)}
-            />
-          ))}
-        </Fieldset>
-        {selectionNote(permissions) && (
-          <p className="text-meta api-key-note" role="status">
-            {selectionNote(permissions)}
-          </p>
-        )}
-        {offered.length < PERMISSIONS.length && (
-          <p className="text-meta">Contribute and Manage submissions need the Contributor role.</p>
-        )}
-        <p className="text-meta">{KEY_BOUNDARY}</p>
-        <TextField
-          id={FIELD_IDS.expiresAt}
-          label="Expires on"
-          optional
-          type="date"
-          min={tomorrow()}
-          hint="The key stops working at the end of this day. Leave it blank to keep it until you revoke it."
-          value={expiry}
-          onChange={(event) => {
-            setExpiry(event.target.value);
-            setErrors((current) => withoutError(current, 'expiresAt'));
-          }}
-          error={errors.expiresAt}
-        />
-        {formError && <Notice tone="danger">{formError}</Notice>}
-        <div className="dialog-footer">
-          <Button variant="secondary" onClick={close} disabled={create.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" loading={create.isPending}>
-            Create key
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+      {replacing && (
+        <p className="text-secondary">
+          The new key works alongside <strong>{replacing.name}</strong> until you revoke it, so the
+          application keeps working while you switch.
+        </p>
+      )}
+      <TextField
+        id={FIELD_IDS.name}
+        label="Name"
+        hint="For example, the library or computer that uses it."
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value);
+          setErrors((current) => withoutError(current, 'name'));
+        }}
+        error={errors.name}
+        limit={NAME_MAX}
+        autoComplete="off"
+        data-autofocus
+        required
+      />
+      <Fieldset
+        id={FIELD_IDS.permissions}
+        legend="Permissions"
+        hint="A pacanido library needs only Read. Choose only what the application needs."
+        error={errors.permissions}
+      >
+        {offered.map((permission) => (
+          <Checkbox
+            key={permission.id}
+            label={permission.label}
+            description={permission.description}
+            checked={permissions.includes(permission.id)}
+            onChange={(event) => toggle(permission.id, event.target.checked)}
+          />
+        ))}
+      </Fieldset>
+      {selectionNote(permissions) && (
+        <p className="text-meta api-key-note" role="status">
+          {selectionNote(permissions)}
+        </p>
+      )}
+      {offered.length < PERMISSIONS.length && (
+        <p className="text-meta">Contribute and Manage submissions need the Contributor role.</p>
+      )}
+      <p className="text-meta">{KEY_BOUNDARY}</p>
+      <TextField
+        id={FIELD_IDS.expiresAt}
+        label="Expires on"
+        optional
+        type="date"
+        min={tomorrow()}
+        hint="The key stops working at the end of this day. Leave it blank to keep it until you revoke it."
+        value={expiry}
+        onChange={(event) => {
+          setExpiry(event.target.value);
+          setErrors((current) => withoutError(current, 'expiresAt'));
+        }}
+        error={errors.expiresAt}
+      />
+      {formError && <Notice tone="danger">{formError}</Notice>}
+    </FormPanel>
   );
 }

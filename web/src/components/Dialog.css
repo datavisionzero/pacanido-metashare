@@ -98,3 +98,72 @@
   padding-left: 1.3em;
   color: var(--color-text);
 }
+
+/* Right-hand panels keep actions in view while the content scrolls. */
+.dialog-end {
+  margin: 0 0 0 auto;
+  width: min(440px, 100%);
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  overflow: hidden;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+.dialog-end::backdrop {
+  background: var(--color-shadow);
+}
+.dialog-end .dialog-body {
+  height: 100%;
+  padding: 0;
+  gap: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dialog-end .dialog-header,
+.dialog-end .dialog-footer {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+}
+.dialog-end .dialog-header {
+  border-bottom: 1px solid var(--color-border);
+}
+.dialog-end .dialog-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-size-section);
+}
+.dialog-end h2 svg {
+  color: var(--color-accent);
+}
+.dialog-end .dialog-footer {
+  border-top: 1px solid var(--color-border);
+}
+.panel-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.panel-content > * {
+  flex-shrink: 0;
+}
+.panel-content .input-wrap,
+.panel-content .input {
+  min-width: 0;
+}
+@media (max-width: 410px) {
+  .dialog-end .dialog-header,
+  .dialog-end .dialog-footer,
+  .panel-content {
+    padding: var(--space-3);
+  }
+  .dialog-end .dialog-footer .button {
+    padding-inline: 10px;
+  }
+}

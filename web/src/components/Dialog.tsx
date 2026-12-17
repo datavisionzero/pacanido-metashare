@@ -7,14 +7,15 @@ import './Dialog.css';
 
 export interface DialogProps {
   open: boolean;
-  onClose: () => void;
+  /** Omit for results that require an explicit Done action. */
+  onClose?: () => void;
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
   /** Actions shown at the bottom, usually a cancel and a confirm button. */
   footer?: ReactNode;
   size?: 'small' | 'medium' | 'large';
-  /** Navigation opens at the start edge, filters at the end edge. */
+  /** Navigation opens at the start edge, forms and filters at the end edge. */
   placement?: 'center' | 'start' | 'end';
   /** When false, Escape and the close button are disabled, for example during a request. */
   dismissible?: boolean;
@@ -68,7 +69,7 @@ function OpenDialog({
 
     const onCancel = (event: Event) => {
       event.preventDefault();
-      if (dismissibleRef.current) onCloseRef.current();
+      if (dismissibleRef.current) onCloseRef.current?.();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // jsdom and older browsers without native cancel events.
@@ -96,19 +97,21 @@ function OpenDialog({
       aria-describedby={description ? descriptionId : undefined}
       onClick={(event) => {
         // A click on the backdrop targets the dialog element itself.
-        if (event.target === ref.current && dismissible) onClose();
+        if (event.target === ref.current && dismissible) onClose?.();
       }}
     >
       <div className="dialog-body">
         <div className="dialog-header">
           <h2 id={titleId}>{title}</h2>
-          <IconButton
-            label="Close"
-            icon={<X />}
-            onClick={onClose}
-            disabled={!dismissible}
-            tooltip="end"
-          />
+          {onClose && (
+            <IconButton
+              label="Close"
+              icon={<X />}
+              onClick={onClose}
+              disabled={!dismissible}
+              tooltip="end"
+            />
+          )}
         </div>
         {description && (
           <div className="dialog-description" id={descriptionId}>

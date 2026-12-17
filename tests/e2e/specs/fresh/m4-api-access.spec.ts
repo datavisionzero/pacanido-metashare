@@ -230,6 +230,8 @@ test("M4-02 a Contributor can create a key with each of the 15 permission combin
   await expect(dialog).not.toContainText("cannot send revised proposals");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
+  await contributor.getByRole("button", { name: "Discard" }).click();
+
   for (const chosen of combinations(PERMISSIONS)) {
     const name = `Contributor ${chosen.join(" and ")}`;
     const secret = await createKey(contributor, name, chosen);

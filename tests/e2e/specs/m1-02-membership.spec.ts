@@ -14,8 +14,11 @@ async function createInvitation(
   admin: Page,
   roleLabel: string,
 ): Promise<string> {
-  await admin.getByRole("radio", { name: roleLabel, exact: true }).check();
-  await admin.getByRole("button", { name: "Create invitation" }).click();
+  const trigger = admin.getByRole("button", { name: "Create invitation" });
+  await trigger.click();
+  const panel = admin.getByRole("dialog", { name: "Create invitation" });
+  await panel.getByRole("radio", { name: roleLabel, exact: true }).check();
+  await panel.getByRole("button", { name: "Create invitation" }).click();
   const created = admin
     .getByRole("status")
     .filter({ hasText: `${roleLabel} invitation created` });
@@ -24,7 +27,12 @@ async function createInvitation(
     .getByRole("textbox", { name: "Invitation link" })
     .inputValue();
   expect(link).toMatch(/\/join#.+/);
-  await created.getByRole("button", { name: "Dismiss" }).click();
+  await admin.keyboard.press("Escape");
+  await admin.mouse.click(10, 100);
+  await expect(created).toBeVisible();
+  await admin.getByRole("button", { name: "Done" }).click();
+  await expect(trigger).toBeFocused();
+  await expect(admin.getByLabel("Invitation link")).toHaveCount(0);
   return link;
 }
 
@@ -143,6 +151,8 @@ test("M1-02 invitations assign roles once and a Reader key can call discovery", 
     .getByRole("textbox", { name: "Secret for Living room library" })
     .inputValue();
   expect(secret.length).toBeGreaterThan(20);
+  await reader.keyboard.press("Escape");
+  await reader.mouse.click(10, 100);
   await secretDialog.getByRole("button", { name: "Done" }).click();
 
   const keys = reader.getByRole("table", { name: "Personal API keys" });

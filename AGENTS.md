@@ -5,6 +5,7 @@
 1. Read [Vision.md](Vision.md), especially [implementation sequence and acceptance](Vision.md#implementation-sequence-and-acceptance). It is the product specification. The plan orders the work and the acceptance cases illustrate it. If they disagree, follow the vision and correct the supporting document.
 2. Inspect the working tree and the [progress table](docs/Implementation-Plan.md#progress). Preserve existing work. For a full implementation assignment, start at the first unfinished task and continue across milestones. For a narrower request, work within that scope.
 3. Use the [acceptance criteria](docs/Acceptance-Criteria.md) while implementing each workflow. Check the linked vision sections for details. Do not silently drop a requirement because it lacks a separate test ID.
+4. Before designing, changing, or reviewing the web UI, read the [design guide](docs/Design-Guide.md). Apply its rules across affected screens. Add a rule only when it is agreed for the whole app. Keep proposals in [decision records](docs/decisions/README.md).
 
 Keep repository content in English, including UI text, code, tests, and documentation. Choose the project layout, libraries, schema, indexing, and background processing within the agreed stack. Record consequential choices and their reasons as [decision records](docs/decisions/README.md). Raise unresolved product conflicts there with a concrete example and a recommendation while continuing independent work.
 

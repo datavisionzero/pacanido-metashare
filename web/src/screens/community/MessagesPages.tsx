@@ -17,6 +17,7 @@ import {
   Button,
   ButtonLink,
   EmptyState,
+  FormPanel,
   LoadingState,
   MemberName,
   Notice,
@@ -110,16 +111,25 @@ export function AdminMessagesPage() {
       <PageTitle help="Private conversations with single members. Every Administrator can read and answer them; Moderators and other members cannot.">
         Member messages
       </PageTitle>
-      {!composing && (
-        <Button
-          className="compose-button"
-          variant="primary"
-          icon={<Plus />}
-          onClick={() => setComposing(true)}
-        >
-          New message
-        </Button>
-      )}
+      <div className="list-toolbar">
+        <ListSearchField
+          id="admin-messages-filter"
+          label="Member"
+          placeholder="Filter conversations by username…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+        <div className="list-actions">
+          <Button
+            variant="primary"
+            icon={<Plus />}
+            aria-haspopup="dialog"
+            onClick={() => setComposing(true)}
+          >
+            New message
+          </Button>
+        </div>
+      </div>
       {composing && (
         <StartConversationForm
           initialUsername={to}
@@ -129,15 +139,6 @@ export function AdminMessagesPage() {
           }}
         />
       )}
-      <div className="list-toolbar">
-        <ListSearchField
-          id="admin-messages-filter"
-          label="Member"
-          placeholder="Filter conversations by username…"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-      </div>
       {conversations.isPending ? (
         <LoadingState label="Loading conversations" rows={2} />
       ) : conversations.isError ? (
@@ -192,9 +193,16 @@ function StartConversationForm({
     body: tooLongErrors.body ?? communityFieldMessage(start.error, 'body'),
   };
   return (
-    <form noValidate onSubmit={submit} className="stack announcement-form">
+    <FormPanel
+      title="New message"
+      submitLabel="Send"
+      onClose={onCancel}
+      pending={start.isPending}
+      onSubmit={submit}
+    >
       <TextField
         id="message-username"
+        data-autofocus={!initialUsername || undefined}
         label="To (username)"
         value={username}
         onChange={(event) => setUsername(event.target.value)}
@@ -203,6 +211,7 @@ function StartConversationForm({
       />
       <TextField
         id="message-subject"
+        data-autofocus={!!initialUsername || undefined}
         label="Subject"
         limit={MESSAGE_SUBJECT_LIMIT}
         value={subject}
@@ -228,15 +237,7 @@ function StartConversationForm({
       {start.isError && !errors.username && !errors.subject && !errors.body && (
         <Notice tone="danger">{communityErrorMessage(start.error)}</Notice>
       )}
-      <div className="row">
-        <Button type="submit" variant="primary" loading={start.isPending}>
-          Send
-        </Button>
-        <Button variant="quiet" onClick={onCancel} disabled={start.isPending}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+    </FormPanel>
   );
 }
 

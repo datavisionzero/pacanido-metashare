@@ -1,13 +1,12 @@
 import { PageTitle } from '../../app/shell/PageTitle';
 import { useState, type SubmitEvent } from 'react';
-import { Mail } from 'lucide-react';
+import { Mail, Plus } from 'lucide-react';
 import {
   isApiError,
   useCreateInvitation,
   useInvitations,
   useRevokeInvitation,
   useSettings,
-  type CreatedInvitation,
   type InvitableRole,
   type Invitation,
   type InvitationStatus,
@@ -21,8 +20,10 @@ import {
   ConfirmDialog,
   CopyField,
   EmptyState,
+  FormPanel,
   LoadingState,
   Notice,
+  OneTimePanel,
   RadioGroup,
   ServiceFailureState,
   Table,
@@ -61,81 +62,10 @@ const FIELD_IDS = {
 export function InvitationsPage() {
   useDocumentTitle('Invitations');
   const invitations = useInvitations();
-  const create = useCreateInvitation();
+  const [creating, setCreating] = useState(false);
   const revoke = useRevokeInvitation();
   const toast = useToast();
-  const share = useShare();
-  // The default validity and email delivery come from the share settings. Without them the form still works.
-  const settings = useSettings();
-  const configuredDays = settings.data?.groups
-    .flatMap((group) => group.settings)
-    .find((setting) => setting.key === 'invitations.validity_days')?.value;
-  const deliveryConfigured = settings.data?.email.deliveryConfigured ?? false;
-  const collectsEmail = share.emailPolicy !== 'disabled';
-  const [role, setRole] = useState<InvitableRole>('reader');
-  // Until the Administrator types a value, the field follows the share's default validity.
-  const [typedDays, setTypedDays] = useState<string | null>(null);
-  const validDays =
-    typedDays ??
-    (typeof configuredDays === 'number' ? String(configuredDays) : String(DEFAULT_VALID_DAYS));
-  const [email, setEmail] = useState('');
-  const [sendEmail, setSendEmail] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  // The link is returned only once. Keep it in component state until dismissed.
-  const [created, setCreated] = useState<CreatedInvitation | null>(null);
   const [revoking, setRevoking] = useState<Invitation | null>(null);
-
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
-    const days = Number(validDays);
-    if (!Number.isInteger(days) || days < 1) {
-      setErrors({ validDays: 'Enter a whole number of days, 1 or more.' });
-      document.getElementById(FIELD_IDS.validDays)?.focus();
-      return;
-    }
-    const address = collectsEmail ? email.trim() : '';
-    const sending = deliveryConfigured && sendEmail;
-    if (address && !looksLikeEmail(address)) {
-      setErrors({ email: 'Enter an email address such as name@example.com.' });
-      document.getElementById(FIELD_IDS.email)?.focus();
-      return;
-    }
-    if (sending && !address) {
-      setErrors({ email: 'Enter the address to send the invitation to.' });
-      document.getElementById(FIELD_IDS.email)?.focus();
-      return;
-    }
-    setErrors({});
-    setFormError(null);
-    setCreated(null);
-    create.mutate(
-      {
-        role,
-        validDays: days,
-        ...(address ? { email: address } : {}),
-        ...(sending ? { sendEmail: true } : {}),
-      },
-      {
-        onSuccess: (invitation) => {
-          setCreated(invitation);
-          setEmail('');
-          setSendEmail(false);
-          create.reset();
-        },
-        onError: (error) => {
-          const { fields, other } = splitServerErrors(error, FIELD_IDS);
-          setErrors(fields);
-          if (other.length) setFormError(other.join(' '));
-          else if (Object.keys(fields).length === 0) {
-            setFormError(
-              isApiError(error) ? error.message : 'The invitation could not be created.',
-            );
-          }
-        },
-      },
-    );
-  };
 
   const confirmRevoke = () => {
     if (!revoking) return;
@@ -219,131 +149,40 @@ export function InvitationsPage() {
         Invitations
       </PageTitle>
 
-      <section className="section" aria-labelledby="create-invitation-heading">
-        <h2 id="create-invitation-heading">Create an invitation</h2>
-        <form className="invitation-form" noValidate onSubmit={submit}>
-          <RadioGroup
-            id={FIELD_IDS.role}
-            legend="Role"
-            name="role"
-            value={role}
-            onChange={setRole}
-            error={errors.role}
-            options={INVITABLE_ROLES.map((value) => ({
-              value,
-              label: roleLabel(value),
-              description: ROLE_DESCRIPTIONS[value],
-            }))}
-            hint="Moderator and Administrator roles are granted to existing members."
-          />
-          <TextField
-            id={FIELD_IDS.validDays}
-            label="Valid for (days)"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            value={validDays}
-            onChange={(event) => {
-              setTypedDays(event.target.value);
-              setErrors({});
-            }}
-            error={errors.validDays}
-            className="invitation-days"
-          />
-          {collectsEmail && (
-            <TextField
-              id={FIELD_IDS.email}
-              label="Email address"
-              optional
-              type="email"
-              hint="Only this address can register with the link. The address is not shown in the list or the audit log."
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                setErrors({});
-              }}
-              error={errors.email}
-              autoComplete="off"
-              className="invitation-email"
-            />
-          )}
-          {collectsEmail && deliveryConfigured && (
-            <div>
-              <Checkbox
-                id={FIELD_IDS.sendEmail}
-                label="Send the link to this address by email"
-                checked={sendEmail}
-                onChange={(event) => {
-                  setSendEmail(event.target.checked);
-                  setErrors({});
-                }}
-              />
-              {errors.sendEmail && <p className="field-error">{errors.sendEmail}</p>}
-            </div>
-          )}
-          {formError && <Notice tone="danger">{formError}</Notice>}
-          <div>
-            <Button type="submit" variant="primary" loading={create.isPending}>
-              Create invitation
-            </Button>
-          </div>
-        </form>
-
-        {created && (
-          <Notice
-            tone="success"
-            title={`${roleLabel(created.role)} invitation created`}
-            onDismiss={() => setCreated(null)}
+      <div className="list-toolbar">
+        <div className="list-actions">
+          <Button
+            variant="primary"
+            icon={<Plus />}
+            aria-haspopup="dialog"
+            onClick={() => setCreating(true)}
           >
-            <div className="stack invitation-created">
-              {created.emailDelivery === 'sent' && (
-                <p>The link was sent by email. You can also copy it below.</p>
-              )}
-              {created.emailDelivery === 'failed' && (
-                <Notice tone="warning">
-                  The email could not be sent. Copy the link and send it yourself.
-                </Notice>
-              )}
-              <p>
-                This link is shown only once.{' '}
-                {created.emailDelivery === 'sent'
-                  ? ''
-                  : 'Copy it and send it to the person you are inviting. '}
-                It works once
-                {created.emailRestricted ? ' and only for the address you entered' : ''}, and it
-                expires {formatDateTime(created.expiresAt)}.
-              </p>
-              <CopyField label="Invitation link" value={created.link} secret />
-            </div>
-          </Notice>
-        )}
-      </section>
-
-      <section className="section" aria-labelledby="invitation-list-heading">
-        <h2 id="invitation-list-heading">All invitations</h2>
-        {invitations.isPending ? (
-          <LoadingState label="Loading invitations" rows={3} />
-        ) : invitations.isError ? (
-          <ServiceFailureState
-            compact
-            error={invitations.error}
-            onRetry={() => void invitations.refetch()}
-            retrying={invitations.isFetching}
-          />
-        ) : invitations.data.items.length === 0 ? (
-          <EmptyState icon={<Mail />} title="No invitations yet" compact headingLevel={3}>
-            <p>Invitations you create appear here with their status.</p>
-          </EmptyState>
-        ) : (
-          <Table
-            caption="Invitations"
-            columns={columns}
-            rows={invitations.data.items}
-            rowKey={(item) => item.id}
-          />
-        )}
-      </section>
+            Create invitation
+          </Button>
+        </div>
+      </div>
+      {creating && <InvitationPanel onClose={() => setCreating(false)} />}
+      {invitations.isPending ? (
+        <LoadingState label="Loading invitations" rows={3} />
+      ) : invitations.isError ? (
+        <ServiceFailureState
+          compact
+          error={invitations.error}
+          onRetry={() => void invitations.refetch()}
+          retrying={invitations.isFetching}
+        />
+      ) : invitations.data.items.length === 0 ? (
+        <EmptyState icon={<Mail />} title="No invitations yet" compact headingLevel={2}>
+          <p>Invitations you create appear here with their status.</p>
+        </EmptyState>
+      ) : (
+        <Table
+          caption="Invitations"
+          columns={columns}
+          rows={invitations.data.items}
+          rowKey={(item) => item.id}
+        />
+      )}
 
       <ConfirmDialog
         open={revoking !== null}
@@ -367,5 +206,170 @@ export function InvitationsPage() {
         </p>
       </ConfirmDialog>
     </div>
+  );
+}
+
+function InvitationPanel({ onClose }: { onClose: () => void }) {
+  const create = useCreateInvitation();
+  const share = useShare();
+  // The default validity and email delivery come from the share settings. Without them the form still works.
+  const settings = useSettings();
+  const configuredDays = settings.data?.groups
+    .flatMap((group) => group.settings)
+    .find((setting) => setting.key === 'invitations.validity_days')?.value;
+  const deliveryConfigured = settings.data?.email.deliveryConfigured ?? false;
+  const collectsEmail = share.emailPolicy !== 'disabled';
+  const [role, setRole] = useState<InvitableRole>('reader');
+  // Until the Administrator types a value, the field follows the share's default validity.
+  const [typedDays, setTypedDays] = useState<string | null>(null);
+  const validDays =
+    typedDays ??
+    (typeof configuredDays === 'number' ? String(configuredDays) : String(DEFAULT_VALID_DAYS));
+  const [email, setEmail] = useState('');
+  const [sendEmail, setSendEmail] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    const days = Number(validDays);
+    if (!Number.isInteger(days) || days < 1) {
+      setErrors({ validDays: 'Enter a whole number of days, 1 or more.' });
+      document.getElementById(FIELD_IDS.validDays)?.focus();
+      return;
+    }
+    const address = collectsEmail ? email.trim() : '';
+    const sending = deliveryConfigured && sendEmail;
+    if (address && !looksLikeEmail(address)) {
+      setErrors({ email: 'Enter an email address such as name@example.com.' });
+      document.getElementById(FIELD_IDS.email)?.focus();
+      return;
+    }
+    if (sending && !address) {
+      setErrors({ email: 'Enter the address to send the invitation to.' });
+      document.getElementById(FIELD_IDS.email)?.focus();
+      return;
+    }
+    setErrors({});
+    setFormError(null);
+    create.mutate(
+      {
+        role,
+        validDays: days,
+        ...(address ? { email: address } : {}),
+        ...(sending ? { sendEmail: true } : {}),
+      },
+      {
+        onError: (error) => {
+          const { fields, other } = splitServerErrors(error, FIELD_IDS);
+          setErrors(fields);
+          if (other.length) setFormError(other.join(' '));
+          else if (Object.keys(fields).length === 0) {
+            setFormError(
+              isApiError(error) ? error.message : 'The invitation could not be created.',
+            );
+          }
+        },
+      },
+    );
+  };
+
+  const created = create.data;
+  if (created) {
+    return (
+      <OneTimePanel title="Copy invitation link" onDone={onClose}>
+        <Notice tone="success" title={`${roleLabel(created.role)} invitation created`}>
+          <div className="stack invitation-created">
+            {created.emailDelivery === 'sent' && (
+              <p>The link was sent by email. You can also copy it below.</p>
+            )}
+            {created.emailDelivery === 'failed' && (
+              <Notice tone="warning">
+                The email could not be sent. Copy the link and send it yourself.
+              </Notice>
+            )}
+            <p>
+              This link is shown only once.{' '}
+              {created.emailDelivery === 'sent'
+                ? ''
+                : 'Copy it and send it to the person you are inviting. '}
+              It works once
+              {created.emailRestricted ? ' and only for the address you entered' : ''}, and it
+              expires {formatDateTime(created.expiresAt)}.
+            </p>
+          </div>
+        </Notice>
+        <CopyField label="Invitation link" value={created.link} secret />
+      </OneTimePanel>
+    );
+  }
+  return (
+    <FormPanel
+      title="Create invitation"
+      submitLabel="Create invitation"
+      onSubmit={submit}
+      pending={create.isPending}
+      onClose={onClose}
+    >
+      <RadioGroup
+        id={FIELD_IDS.role}
+        legend="Role"
+        name="role"
+        value={role}
+        onChange={setRole}
+        error={errors.role}
+        options={INVITABLE_ROLES.map((value) => ({
+          value,
+          label: roleLabel(value),
+          description: ROLE_DESCRIPTIONS[value],
+        }))}
+        hint="Moderator and Administrator roles are granted to existing members."
+      />
+      <TextField
+        id={FIELD_IDS.validDays}
+        label="Valid for (days)"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        step={1}
+        value={validDays}
+        onChange={(event) => {
+          setTypedDays(event.target.value);
+          setErrors({});
+        }}
+        error={errors.validDays}
+        className="invitation-days"
+      />
+      {collectsEmail && (
+        <TextField
+          id={FIELD_IDS.email}
+          label="Email address"
+          optional
+          type="email"
+          hint="Only this address can register with the link. The address is not shown in the list or the audit log."
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setErrors({});
+          }}
+          error={errors.email}
+          autoComplete="off"
+        />
+      )}
+      {collectsEmail && deliveryConfigured && (
+        <div>
+          <Checkbox
+            id={FIELD_IDS.sendEmail}
+            label="Send the link to this address by email"
+            checked={sendEmail}
+            onChange={(event) => {
+              setSendEmail(event.target.checked);
+              setErrors({});
+            }}
+          />
+          {errors.sendEmail && <p className="field-error">{errors.sendEmail}</p>}
+        </div>
+      )}
+      {formError && <Notice tone="danger">{formError}</Notice>}
+    </FormPanel>
   );
 }

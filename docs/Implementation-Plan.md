@@ -20,6 +20,8 @@ Keep the current state here so a new session can resume without chat history. Th
 
 **List filters follow-up, 2026-12-17.** [Compact controls and right-hand panel](decisions/0037-list-filters.md) implemented. Fast checks, browser type checking and all 195 browser tests passed locally. The local demo runs the rebuilt image. [Verification](verification/M5.md#list-filters-follow-up-2026-12-17) covers the panel and saved views. Nightly evidence is pending. The maintainer approved the local demo.
 
+**Creating items from lists, 2026-12-17.** The [design guide](Design-Guide.md) and [0038](decisions/0038-creating-items-from-lists.md) put lists first. Invitations, Announcements, Member messages and API access use a shared right-hand panel. Catalog creation keeps its dedicated pages. [Verification](verification/M5.md#creating-items-from-lists-2026-12-17) covers the fast checks, browser type check, 200 browser tests and 26 focused cases after the final adjustment. The local demo runs the rebuilt image. Nightly verification is pending.
+
 Use the sequence to prioritize dependencies. Start a milestone only after the previous milestone's acceptance cases pass locally, and commit each completed milestone with the updated table. The [milestone gate](../AGENTS.md#verification-and-handoff) describes what to do when a milestone cannot pass. Work can continue while nightly evidence is pending. Apply the server-side access rules, privacy constraints, and desktop design from M1 onward. As each feature lands, update operator and user documentation, examples, and the relevant acceptance coverage.
 
 ## M1 First community workflow

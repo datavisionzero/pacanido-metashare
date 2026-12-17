@@ -29,3 +29,4 @@ export * from './memberLinkContext';
 export * from './ListThumbnail';
 export * from './FilterBar';
 export * from './DebouncedSearch';
+export * from './FormPanel';

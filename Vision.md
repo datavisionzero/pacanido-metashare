@@ -199,6 +199,8 @@ These priorities guide layout and testing. Screen size never changes a member's 
 
 **Page headings and search.** The header carries the page title, optional help, the notification bell, and the account menu. Keep content titles with the records, profiles, or announcements they identify. Home offers catalog search. Elsewhere, show the search for the current task. In Browse, keep the query across record types. Ctrl+K or ⌘K opens catalog search on demand.
 
+**Creating items from lists.** Show the list first, with a clearly labelled action for members who can add entries. A single form opens in a right-hand panel with its actions in reach. Use a dedicated page for work with multiple steps, drafts or previews. Preserve the list behind the panel and confirm before discarding changes. Keep one-time invitation links and API key secrets visible until the member chooses **Done**. See the [design guide](docs/Design-Guide.md).
+
 **List filters.** Keep the main search or queue phase, sorting, and a single additional filter in a compact toolbar. When there are several additional filters, open them together in a right-hand panel with **Filters**. Apply the changes together with **Apply filters**. Show active conditions above results with individual removal and **Clear filters**. Keep the main search, phase, and sorting when clearing those conditions. Put personal searches and queue defaults under **View options**.
 
 **Adding records.** For Contributors and above, offer **Add** on Home and My contributions. In Browse, name the primary action after the selected type, such as **Add video**. The adjacent menu offers other types and reactivation. Carry ordinary search text into the check for an existing record of the selected type.

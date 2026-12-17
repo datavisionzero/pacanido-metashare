@@ -159,6 +159,7 @@ export function FilterBar<T extends object>({
           footer={
             <>
               <Button
+                className="clear-filter-draft"
                 variant="quiet"
                 onClick={() => {
                   setDraft(empty);
@@ -177,7 +178,7 @@ export function FilterBar<T extends object>({
           <form
             key={reset}
             id={formId}
-            className="filter-fields"
+            className="panel-content filter-fields"
             onSubmit={(event) => {
               event.preventDefault();
               apply(draft);
