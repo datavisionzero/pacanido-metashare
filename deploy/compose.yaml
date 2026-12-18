@@ -11,7 +11,7 @@ services:
   app:
     # The release process pins this default to the exact version of each release (marker: metashare-image-pin).
     # Override METASHARE_IMAGE in .env to select another version or a locally built image.
-    image: ${METASHARE_IMAGE:-ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2} # metashare-image-pin
+    image: ${METASHARE_IMAGE:-ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.3} # metashare-image-pin
     restart: unless-stopped
     depends_on:
       postgres:

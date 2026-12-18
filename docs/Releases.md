@@ -2,11 +2,11 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
-**Release candidate [0.1.0-rc.2](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.2)** includes [M7](verification/M7.md), navigation and administration improvements, and [Contribution API draft 2](#contribution-api-changes-in-010-rc2). The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
+**Release candidate [0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.3)** moves the Contribution API to [draft 3](#contribution-api-changes-in-010-rc3), the candidate for contract 1.0.0, and adds the published profile download, read proofs, and published studio logos. The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.3` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
 
-When [updating](Deployment.md#updates) from rc.1, create and verify a backup first. Replace the Compose files to pick up the new 256 MB shared memory limit for PostgreSQL. Keep your configuration, secrets and backups. PostgreSQL stays on major version 18. Startup applies the database migrations, including the change to how open match disputes affect confidence.
+When [updating](Deployment.md#updates) from rc.2, create and verify a backup first. The release has no database migration and changes no Compose file except the image pin. PostgreSQL stays on major version 18. **Update the clients with the share:** pacanido and the pacanido Editor builds that require contract `1.0.0-draft.2` stop working with this release until they accept draft 3.
 
-## Unreleased
+## Contribution API changes in 0.1.0-rc.3
 
 The Contribution API moves to **1.0.0-draft.3**, the candidate for 1.0.0 ([decision record 0048](decisions/0048-contribution-api-before-1-0-0.md)). The Metadata Source contract stays unchanged.
 
