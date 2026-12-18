@@ -71,7 +71,7 @@ public sealed class ClosureImageUploadPathTests(PostgresFixture postgres, Object
         }
 
         var tooMany = ApiItems.Proposal(ApiItems.Create("new-1", "video", new { title = "Twenty-one stills", imageIds = ids }));
-        var preview = (await client.PostAsync("proposals/preview", tooMany, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync("proposals/validate", tooMany, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.False(preview["valid"]!.GetValue<bool>());
         Assert.Contains(preview["errors"]!.AsArray(), e => e!["field"]?.GetValue<string>() == "imageIds" && e["code"]!.GetValue<string>() == "too_many_items");
         Assert.Null(preview["previewToken"]);
@@ -80,7 +80,7 @@ public sealed class ClosureImageUploadPathTests(PostgresFixture postgres, Object
         Assert.Equal(0L, await DatabaseSnapshot.ScalarAsync<long>(share.Database, "SELECT count(*) FROM submissions"));
 
         var twenty = ApiItems.Proposal(ApiItems.Create("new-1", "video", new { title = "Twenty stills", imageIds = ids.Take(20).ToArray() }));
-        var valid = (await client.PostAsync("proposals/preview", twenty, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var valid = (await client.PostAsync("proposals/validate", twenty, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.True(valid["valid"]!.GetValue<bool>(), valid.ToJsonString());
     }
 

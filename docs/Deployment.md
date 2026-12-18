@@ -73,7 +73,7 @@ Collect these before you start. An agent receives them from the operator; nothin
 | Proxy mode | bundled Caddy | `.env`: `COMPOSE_FILE` |
 | Share name | `My Share` | Setup |
 | Administrator user name | `admin` | Setup |
-| Release to install | `0.1.0-rc.2` | Step 1 and [Updates](#updates) |
+| Release to install | `0.1.0-rc.3` | Step 1 and [Updates](#updates) |
 | Optional object storage: endpoint, region, bucket | `https://storage.example.com`, `example-region`, `metashare-images` | `.env`, see [step 5](#5-object-storage-for-member-images) |
 | Optional object storage keys, as two files | `/path/to/s3-access-key`, `/path/to/s3-secret-key` | Protected files |
 
@@ -86,13 +86,13 @@ The commands below use exactly these example values. Replace them with your own 
 Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](Releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
 
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.2 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
+git clone --depth 1 --branch v0.1.0-rc.3 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
 sudo install -d -m 0755 -o "$USER" /opt/metashare
 cp -R /tmp/metashare-src/deploy/. /opt/metashare/
 cd /opt/metashare
 ```
 
-Replace `v0.1.0-rc.2` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
+Replace `v0.1.0-rc.3` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
 
 ## 2. Configure
 
@@ -299,9 +299,9 @@ The block asks every 5 seconds while the server is starting (exit 4), for at mos
 | 1 | none | The container is not running, for example after a [failed migration](#when-a-step-fails) | `docker compose ps app` and `docker compose logs --tail 50 app` |
 
 ```json
-{"state":"starting","version":"0.1.0-rc.2"}
-{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.2"}
-{"state":"ready","setup":"complete","version":"0.1.0-rc.2"}
+{"state":"starting","version":"0.1.0-rc.3"}
+{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.3"}
+{"state":"ready","setup":"complete","version":"0.1.0-rc.3"}
 ```
 
 **Health and readiness endpoints.** The server answers two unauthenticated endpoints, also through the proxy at the public address. Monitoring can use them.
@@ -742,11 +742,11 @@ The fresh volume needs no `--replace-existing`. `--keep-api-keys` keeps members'
 ## Building the image locally from a tag
 
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.2 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
-docker build -t metashare:0.1.0-rc.2 --build-arg METASHARE_VERSION=0.1.0-rc.2 metashare-src
+git clone --depth 1 --branch v0.1.0-rc.3 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
+docker build -t metashare:0.1.0-rc.3 --build-arg METASHARE_VERSION=0.1.0-rc.3 metashare-src
 ```
 
-Then set `METASHARE_IMAGE=metashare:0.1.0-rc.2` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
+Then set `METASHARE_IMAGE=metashare:0.1.0-rc.3` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
 
 ## Trying it locally without a domain
 

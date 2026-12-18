@@ -21,7 +21,7 @@
         },
         "body": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.2",
+          "contractVersion": "1.0.0-draft.3",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {
@@ -49,7 +49,7 @@
                 "blockedBy": null
               },
               {
-                "action": "preview_proposal",
+                "action": "validate_proposal",
                 "allowed": false,
                 "requiredPermissions": [
                   "contribute"
@@ -220,7 +220,8 @@
             "id": "metashare.examplecustomprof",
             "revision": 3,
             "name": "Example profile",
-            "standard": false
+            "standard": false,
+            "exportAvailable": true
           },
           "proposalActions": [
             "create",
@@ -429,7 +430,9 @@
             "resetAt": "2026-12-16T00:00:00Z"
           },
           "shareId": "11b86410-17e0-4066-bfd9-e94ba63b86b5",
-          "memberId": "9ebae425-e054-4165-9354-28514719fbc9"
+          "memberId": "9ebae425-e054-4165-9354-28514719fbc9",
+          "recordReadProof": true,
+          "studioLogoArtwork": true
         }
       }
     },
@@ -506,7 +509,7 @@
         "body": {
           "code": "acknowledgment_required",
           "message": "A new revision of the Contribution Guidelines needs your acknowledgment before you can make changes. Open the web app to acknowledge them.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "restriction": {
               "code": "acknowledgment_required",
@@ -535,7 +538,7 @@
         "body": {
           "code": "two_factor_enrollment_required",
           "message": "Your role requires two-factor authentication. Set it up in the web app; your API keys work again afterwards.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "restriction": {
               "code": "two_factor_enrollment_required",
@@ -564,7 +567,7 @@
         "body": {
           "code": "account_suspended",
           "message": "This account is suspended until 2026-12-20 12:00 UTC.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "restriction": {
               "code": "account_suspended",

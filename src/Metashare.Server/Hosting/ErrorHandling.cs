@@ -44,8 +44,7 @@ public static class ErrorResults
         }
         if (context.Request.Path.StartsWithSegments(ContributionApiPath))
         {
-            // Every Contribution API error links the error code table of the integration guide (decision record 0022).
-            body = body with { Documentation = body.Documentation ?? ContributionErrorDocumentation };
+            body = WithContributionDocumentation(context, body);
         }
         await context.Response.WriteAsJsonAsync(body);
     }
@@ -65,8 +64,18 @@ public static class ErrorResults
 
     public const string ContributionApiPath = "/api/contributions/v1";
 
-    public const string ContributionErrorDocumentation =
-        "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes";
+    /// <summary>The guide's error code table below the share's public address.</summary>
+    public const string ContributionErrorDocumentationPath = "api-docs/contribution-v1.md#error-codes";
+
+    /// <summary>
+    /// Every Contribution API error links the error code table of the guide that this share serves for its installed
+    /// version (decision records 0022, 0024, and 0048).
+    /// </summary>
+    public static ErrorBody WithContributionDocumentation(HttpContext context, ErrorBody body) =>
+        body.Documentation is not null ? body : body with
+        {
+            Documentation = new Uri(context.RequestServices.GetRequiredService<MetashareOptions>().PublicUrl, ContributionErrorDocumentationPath).AbsoluteUri,
+        };
 
     public static bool IsBearerSurface(PathString path) =>
         path.StartsWithSegments("/api/v1") || path.StartsWithSegments("/api/contributions/v1");

@@ -82,7 +82,7 @@ public sealed class ClosureApiTests(PostgresFixture postgres)
         Assert.Null(Field(after, "video", "description")["requiredBy"]);
 
         // The preview enforces what the capabilities announce.
-        var preview = (await client.PostAsync("proposals/preview", ApiItems.Proposal(ApiItems.Create("v", "video", new { title = "Open water" })), operationKey: null))
+        var preview = (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("v", "video", new { title = "Open water" })), operationKey: null))
             .Expect(HttpStatusCode.OK).Json;
         Assert.False(preview["valid"]!.GetValue<bool>());
         Assert.Equal(["publishedOn", "studioIds"],
@@ -110,7 +110,7 @@ public sealed class ClosureApiTests(PostgresFixture postgres)
         AssertExplains(standalone.Json["message"]!.GetValue<string>());
 
         var proposal = ApiItems.Proposal(ApiItems.Create("n", "video", new { title = "Echo chamber, part two" }, new { oshash = hash }));
-        var preview = (await client.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         var issue = Assert.Single(preview["errors"]!.AsArray(), e => e!["code"]!.GetValue<string>() == "hash_blocked")!;
         Assert.Equal(("n", "versions[0].oshash"), (issue["ref"]!.GetValue<string>(), issue["field"]!.GetValue<string>()));
         AssertExplains(issue["message"]!.GetValue<string>());

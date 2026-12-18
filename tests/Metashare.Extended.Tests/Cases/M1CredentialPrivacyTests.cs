@@ -140,8 +140,8 @@ public sealed class M1CredentialPrivacyTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("v1/capabilities")).StatusCode);
             foreach (var (path, body) in new[]
             {
-                ("contributions/v1/proposals/preview", $"{{\"items\":[{{\"ref\":\"{key}\""),
-                ("contributions/v1/proposals/preview", $"{{\"items\":{{\"ref\":\"{token.Secret}\"}}}}"),
+                ("contributions/v1/proposals/validate", $"{{\"items\":[{{\"ref\":\"{key}\""),
+                ("contributions/v1/proposals/validate", $"{{\"items\":{{\"ref\":\"{token.Secret}\"}}}}"),
                 ("contributions/v1/drafts", $"{{\"items\":[{{\"ref\":\"a\",\"type\":[\"{token.Secret}\"]}}]}}"),
                 ("contributions/v1/proposals", $"{{\"items\":[]{new string(' ', 300 * 1024)}{token.Secret}}}"),
                 ("v1/lookup", $"{{\"hashes\":{{\"oshash\":\"{token.Secret}\"}}}}"),

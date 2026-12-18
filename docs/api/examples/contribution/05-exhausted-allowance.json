@@ -225,7 +225,7 @@
         "body": {
           "code": "daily_limit_reached",
           "message": "The daily API allowance of 10,000 requests is used up. It resets at midnight UTC. The web app stays available.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes"
         }
       }
     },
@@ -249,7 +249,7 @@
         "body": {
           "code": "api_access_disabled",
           "message": "API access is switched off for your role on this share. The web app stays available.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes"
         }
       }
     }

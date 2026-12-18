@@ -35,12 +35,12 @@ public sealed class CapabilitiesService(
     ObjectStorageConfiguration storage,
     DailyApiAllowance allowance)
 {
-    public const string ContractVersion = "1.0.0-draft.2";
+    public const string ContractVersion = "1.0.0-draft.3";
 
     private static readonly (string Action, ApiKeyScope Scopes, Role MinimumRole, bool Writes)[] Actions =
     [
         ("read_records", 0, Role.Reader, false),
-        ("preview_proposal", ApiKeyScope.Contribute, Role.Contributor, true),
+        ("validate_proposal", ApiKeyScope.Contribute, Role.Contributor, true),
         ("submit_proposal", ApiKeyScope.Contribute, Role.Contributor, true),
         ("manage_drafts", ApiKeyScope.ManageSubmissions, Role.Contributor, true),
         ("follow_submissions", ApiKeyScope.ManageSubmissions, Role.Contributor, false),
@@ -131,7 +131,7 @@ public sealed class CapabilitiesService(
                 ["revision"] = profile.PublisherRevision,
                 ["name"] = profile.Name,
                 ["standard"] = profile.IsStandard,
-                ["exportAvailable"] = effective.HasFlag(ApiKeyScope.Read) && daily.Remaining > 0,
+                ["exportAvailable"] = effective.HasFlag(ApiKeyScope.Read),
             },
             ["proposalActions"] = Strings(["create", "edit", "reactivate", "archive", "reassign"]),
             ["recordTypes"] = new JsonArray([.. RecordTypes.All.Select(type => (JsonNode)RecordTypeOf(type, rules))]),

@@ -117,8 +117,8 @@ scenario_caddy() {
     fi
   done
   capture api-doc-contract share_https "$(share_url /api-docs/contribution-v1.openapi.json)"
-  expect_json api-doc-contract '.openapi == "3.1.0" and .info.version == "1.0.0-draft.2"' \
-    "the served Contribution API contract is OpenAPI 3.1 at 1.0.0-draft.2"
+  expect_json api-doc-contract '.openapi == "3.1.0" and .info.version == "1.0.0-draft.3"' \
+    "the served Contribution API contract is OpenAPI 3.1 at 1.0.0-draft.3"
 
   step "Invalid setup code before setup (M1-07)"
   local admin_password="$WORK/caddy-admin-password"

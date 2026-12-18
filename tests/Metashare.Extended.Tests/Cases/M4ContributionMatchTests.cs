@@ -123,7 +123,7 @@ public sealed class M4ContributionMatchTests(PostgresFixture postgres)
             ["versions"] = new JsonArray(new JsonObject { ["oshash"] = hash }),
             ["explanation"] = "The archived upload was a duplicate; the file belongs here.",
         });
-        var preview = (await client.PostAsync("proposals/preview", Request(), operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync("proposals/validate", Request(), operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.True(preview["valid"]!.GetValue<bool>(), preview.ToJsonString());
         Assert.Equal("manual_decision", preview["review"]!.Str("route"));
         var submitted = (await client.PostAsync("proposals", Request())).Expect(HttpStatusCode.Created).Json;

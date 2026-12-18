@@ -10,7 +10,7 @@ What runs today from this checkout:
 - **Installation and operation.** Build the image and install a fresh share with Docker Compose, behind the bundled Caddy or an external reverse proxy, following the [deployment guide](docs/Deployment.md). Set it up in the web wizard or unattended with `metashare setup init`; both offer the same settings. The eight [commands](#command-line) check readiness, set up, recover an Administrator, and create, verify, and restore backups. Updates apply pending database migrations at start, and a failed migration stops the application with one log line that names it.
 - **Members and administration.** Registration or invitations, email verification, community documents, two-factor authentication, password recovery, personal API keys, roles, suspension, deletion, share settings, the metadata profile editor, storage and artwork, announcements, private messages from Administrators, notifications, the dashboard, and the audit log. Sign-in, recovery, and rapid web writes, lookups, and uploads are throttled.
 - **The catalog.** Multi-record proposals with autosave, conflict resolution, preview, and review with direct, timed, or manual publication. File versions by OSHash with confirmations, hash moderation, artwork in S3-compatible storage, archival, reactivation, restoration, merges, and content reports. Search with filters and saved searches, and identification of a local file by an OSHash computed in the browser.
-- **The APIs.** pacanido reads published metadata through the read-only Metadata Source API (single and batch lookup, browsing, search, and artwork) under a daily allowance per member. External applications use the Contribution API, contract 1.0.0-draft.2 until a real client completes its workflow. The share serves both guides at `/api-docs/`.
+- **The APIs.** pacanido reads published metadata through the read-only Metadata Source API (single and batch lookup, browsing, search, and artwork) under a daily allowance per member. External applications use the Contribution API, contract 1.0.0-draft.3, the candidate for 1.0.0. The share serves both guides at `/api-docs/`.
 - **Tests.** The [fast checks](#fast-checks) and every [extended suite](#extended-tests), including the capacity scenario with 100,000 videos, run on a development machine with Docker alone.
 
 The [reconciliation](docs/verification/Reconciliation.md) maps every vision requirement to its code and tests. It lists what is still missing or only partly built, with examples, the behaviour of the pinned pacanido client, the product decisions awaiting a maintainer, and the steps needed before the first release. The [verification records](docs/verification/README.md) hold the evidence for each acceptance case.
@@ -29,7 +29,7 @@ The [reconciliation](docs/verification/Reconciliation.md) maps every vision requ
 | [Reconciliation](docs/verification/Reconciliation.md) | Every vision requirement mapped to code, tests, and status, with the open points in one list |
 | [Deployment guide](docs/Deployment.md) and [releases](docs/Releases.md) | Installing, updating, and recovering a share, and how releases are published |
 | [Metadata Source API guide](docs/api/metadata-source.md) | Connecting pacanido, with the weekly recheck and the client limitations |
-| [Contribution API guide](docs/api/contribution-v1.md) | Integration guide for external editors, with the [OpenAPI contract](docs/api/contribution-v1.openapi.json) 1.0.0-draft.2 and [worked examples](docs/api/examples/contribution/) |
+| [Contribution API guide](docs/api/contribution-v1.md) | Integration guide for external editors, with the [OpenAPI contract](docs/api/contribution-v1.openapi.json) 1.0.0-draft.3 and [worked examples](docs/api/examples/contribution/) |
 
 ### Starting an implementation session
 
@@ -93,9 +93,11 @@ Check [Read proofs and studio artwork](docs/api/contribution-v1.md#read-proofs-a
 
 Check the [published profile download](docs/api/contribution-v1.md#published-profile-export) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ProfileExportTests"`. Run `scripts/extended-tests.sh client -- --filter "FullyQualifiedName~M4ClientProfileTests"` to import the downloaded file with the pinned pacanido client.
 
+Check the [corrections of contract draft 3](docs/verification/M4.md#contract-draft-3-before-100) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ContributionDraft3Tests"`.
+
 Run the observation tests with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~MatchObservationTests"` and `scripts/extended-tests.sh e2e -- --grep M3-06`.
 
-Run the [editor integration cases](docs/verification/M4.md#editor-integration-in-draft-2) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4EditorTests"`. The [editor workflow](docs/api/integration-guide.md#editor-workflow-in-draft-2) covers validation without reporting, bounded reads, change checks and linking many videos to one approved studio.
+Run the [editor integration cases](docs/verification/M4.md#editor-integration-in-draft-2) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4EditorTests"`. The [editor workflow](docs/api/integration-guide.md#editor-workflow) covers validation without reporting, bounded reads, change checks and linking many videos to one approved studio.
 
 Run one acceptance case with `scripts/extended-tests.sh integration -- --filter "Case=M1-07"`. Results go to `TestResults/extended/`.
 

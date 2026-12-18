@@ -112,7 +112,8 @@ public sealed class M4ProfileExportTests(PostgresFixture postgres)
         var last = (await server.GetAsync("capabilities")).Expect(HttpStatusCode.OK);
         Assert.Equal("0", last.Header("X-RateLimit-Remaining"));
         Assert.Equal(0, last.Json["dailyRequests"]!["remaining"]!.GetValue<int>());
-        Assert.False(last.Json["profile"]!["exportAvailable"]!.GetValue<bool>());
+        // The flag is the key's right to the export. The used allowance shows in the headers and in the 429.
+        Assert.True(last.Json["profile"]!["exportAvailable"]!.GetValue<bool>());
         var exhausted = (await server.GetAsync(Export)).Expect(HttpStatusCode.TooManyRequests, "daily_limit_reached");
         Assert.True(exhausted.Headers.RetryAfter?.Delta > TimeSpan.Zero);
         Assert.Equal(4, await M4ContributionFailureTests.UsedAsync(share));

@@ -36,7 +36,7 @@ public sealed class M4ContributionWorkflowTests(PostgresFixture postgres)
             }, new { oshash = hash, label = "1080p", width = 1920, height = 1080, durationSeconds = 1834.5 }),
             ApiItems.Create("new-studio", "studio", new { name = "Northwind Pictures" }),
             ApiItems.Create("new-person", "person", new { name = "Ada Lindqvist" }));
-        var preview = (await client.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.True(preview["valid"]!.GetValue<bool>(), preview.ToJsonString());
         Assert.Equal("submit_for_review", preview.Str("outcome"));
         Assert.Equal("manual_decision", preview["review"]!.Str("route"));
@@ -178,7 +178,7 @@ public sealed class M4ContributionWorkflowTests(PostgresFixture postgres)
             ["description"] = "A night walk along the harbor.",
             ["publishedOn"] = null,
         }));
-        var preview = (await client.PostAsync("proposals/preview", edit, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync("proposals/validate", edit, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.True(preview["valid"]!.GetValue<bool>(), preview.ToJsonString());
         var id = (await client.PostAsync("proposals", edit)).Expect(HttpStatusCode.Created).SubmissionId();
         var proposed = (await client.GetAsync($"submissions/{id}")).Expect(HttpStatusCode.OK).Json["items"]![0]!["changes"]!.AsObject();

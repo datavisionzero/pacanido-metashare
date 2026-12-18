@@ -135,7 +135,7 @@ public sealed class M4ContributionOutageTests(IsolatedPostgres postgres, ObjectS
         var storageDown = (await client.UploadAsync(TestImages.Jpeg(320, 180))).Expect(HttpStatusCode.ServiceUnavailable, "storage_unavailable");
         Assert.True(storageDown.Headers.RetryAfter?.Delta > TimeSpan.Zero);
         (await client.GetAsync($"images/{upload.Str("id")}")).Expect(HttpStatusCode.ServiceUnavailable, "storage_unavailable");
-        (await client.PostAsync("proposals/preview", ApiItems.Proposal(ApiItems.Create("s", "studio", new { name = "Northwind" })), operationKey: null)).Expect(HttpStatusCode.OK);
+        (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("s", "studio", new { name = "Northwind" })), operationKey: null)).Expect(HttpStatusCode.OK);
         images.Switch.Reachable = true;
         (await client.GetAsync($"images/{upload.Str("id")}")).Expect(HttpStatusCode.OK);
 

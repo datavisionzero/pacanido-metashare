@@ -8,6 +8,8 @@
 
 **[0045 follow-up](0045-match-observations.md).** A conflicting claim also withdraws the claimant’s own evidence and suppresses future automatic observations.
 
+**[0048 follow-up](0048-contribution-api-before-1-0-0.md).** Draft 3 removes the Contribution API previews, so only its writes make a claim. The web preview keeps its behavior.
+
 ## Context
 
 The vision's [videos and file versions](../../Vision.md#videos-and-file-versions) section says: "If the member explicitly claims the hash for a different video or version, Metashare flags the conflict for reviewers and preserves the published match." It also says: "The history records each decision, including who lifted a block and when."

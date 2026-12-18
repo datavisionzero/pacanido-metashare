@@ -43,11 +43,11 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         (await confirm.GetAsync($"records/{video}")).Expect(HttpStatusCode.OK);
         (await confirm.PostAsync($"videos/{video}/versions/{version}/confirmations", NoDetails)).Expect(HttpStatusCode.Created);
         (await confirm.GetAsync("match-reports")).Expect(HttpStatusCode.OK);
-        AssertMissing(await confirm.PostAsync("proposals/preview", newStudio, operationKey: null), "contribute");
+        AssertMissing(await confirm.PostAsync("proposals/validate", newStudio, operationKey: null), "contribute");
         AssertMissing(await confirm.GetAsync("submissions"), "manage_submissions");
 
         // Contribute: preview, submit, add versions, upload; following the submission needs Manage submissions.
-        (await contribute.PostAsync("proposals/preview", newStudio, operationKey: null)).Expect(HttpStatusCode.OK);
+        (await contribute.PostAsync("proposals/validate", newStudio, operationKey: null)).Expect(HttpStatusCode.OK);
         var submitted = (await contribute.PostAsync("proposals", newStudio)).Expect(HttpStatusCode.Created);
         var id = submitted.SubmissionId();
         AssertMissing(await contribute.GetAsync($"submissions/{id}"), "manage_submissions");
@@ -86,7 +86,7 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
                 .Select(a => a!.Str("action")).ToList();
             // The same sixteen contribution actions as for any member; no decision, moderation, or administration action.
             Assert.Equal(
-                ["read_records", "preview_proposal", "submit_proposal", "manage_drafts", "follow_submissions", "reply_to_feedback", "revise_submission",
+                ["read_records", "validate_proposal", "submit_proposal", "manage_drafts", "follow_submissions", "reply_to_feedback", "revise_submission",
                     "withdraw_submission", "upload_images", "add_versions", "confirm_matches", "observe_matches", "report_matches", "request_archival", "request_reactivation",
                     "request_reassignment"],
                 actions);
@@ -116,7 +116,7 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         // Revocation: the next request after the web app revokes the key is refused.
         var revoked = await carla.CreateApiKeyAsync("Revoked", "read", "contribute", "manage_submissions");
         using var revokedClient = new ContributionClient(share, revoked.Secret);
-        (await revokedClient.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK);
+        (await revokedClient.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK);
         using (var delete = await carla.SendAsync(HttpMethod.Delete, $"/api/web/account/api-keys/{revoked.Key.Id}"))
         {
             Assert.True(delete.IsSuccessStatusCode, $"Revoking returned {(int)delete.StatusCode}.");
@@ -126,7 +126,7 @@ public sealed class M4ContributionPermissionTests(PostgresFixture postgres)
         // Demotion: the same key keeps only what the new role allows, from the next request on.
         var kept = await carla.CreateApiKeyAsync("Organizer", "read", "contribute", "manage_submissions");
         using var client = new ContributionClient(share, kept.Secret);
-        (await client.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK);
+        (await client.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK);
         await admin.ChangeRoleAsync(carla.Id(), "reader");
         var capabilities = (await client.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json;
         Assert.Equal("reader", capabilities["member"]!.Str("role"));

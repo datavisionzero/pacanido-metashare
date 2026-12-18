@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Metashare.Core.Errors;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Access;
+using Metashare.Server.Hosting;
 using Microsoft.EntityFrameworkCore;
 
 namespace Metashare.Server.Features.ContributionApi;
@@ -56,7 +57,7 @@ public sealed class OperationReceipts(MetashareDbContext db, TimeProvider clock,
             var receipt = existing.Result is null ? [] : JsonNode.Parse(existing.Result)?.AsObject() ?? [];
             var body = await replay(existing.Status, receipt, cancellationToken);
             http.Response.Headers[ReplayedHeader] = "true";
-            return Respond(existing.Status, body);
+            return Respond(http, existing.Status, body);
         }
 
         var outcome = await act(cancellationToken);
@@ -71,7 +72,7 @@ public sealed class OperationReceipts(MetashareDbContext db, TimeProvider clock,
             RawSql.Param("digest", digest), RawSql.Param("status", outcome.Status), RawSql.Param("result", outcome.Receipt.ToJsonString()),
             RawSql.Param("now", now));
         await transaction.CommitAsync(cancellationToken);
-        return Respond(outcome.Status, outcome.Body);
+        return Respond(http, outcome.Status, outcome.Body);
     }
 
     /// <summary>Deletes receipts older than the retry window.</summary>
@@ -86,8 +87,9 @@ public sealed class OperationReceipts(MetashareDbContext db, TimeProvider clock,
         return $"{http.Request.Method} {pattern} {string.Join("&", values)}".Trim();
     }
 
-    private static IResult Respond(int status, object? body) =>
-        status == StatusCodes.Status204NoContent ? Results.NoContent() : ApiJson.Result(body, status);
+    private static IResult Respond(HttpContext http, int status, object? body) =>
+        status == StatusCodes.Status204NoContent ? Results.NoContent()
+        : ApiJson.Result(body is ErrorBody error ? ErrorResults.WithContributionDocumentation(http, error) : body, status);
 }
 
 /// <summary>

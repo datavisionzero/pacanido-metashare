@@ -7,14 +7,14 @@ namespace Metashare.Server.Tests.Contracts;
 
 /// <summary>
 /// M4-01: the Contribution API contract (<c>docs/api/contribution-v1.openapi.json</c>) is valid OpenAPI 3.1 at version
-/// 1.0.0-draft.2, every operation documents its key permissions, examples, and failure responses, and every inline
+/// 1.0.0-draft.3, every operation documents its key permissions, examples, and failure responses, and every inline
 /// example and every worked example in <c>docs/api/examples/contribution/</c> validates against its schema. The
 /// OpenAPI 3.1 document schema is the official one (https://spec.openapis.org/oas/3.1/schema/2022-10-07), vendored
 /// next to this file so the check needs no network.
 /// </summary>
 public sealed partial class ContributionContractTests
 {
-    private const string ContractVersion = "1.0.0-draft.2";
+    private const string ContractVersion = "1.0.0-draft.3";
     private const string BasePath = "/api/contributions/v1";
     private static readonly string[] Permissions = ["read", "confirm", "contribute", "manage_submissions"];
     private static readonly string[] Roles = ["reader", "contributor", "trusted_contributor", "moderator", "administrator"];
@@ -50,21 +50,23 @@ public sealed partial class ContributionContractTests
     }
 
     [Fact]
-    public void Only_the_legacy_previews_flag_claims_and_validation_cannot_return_one()
+    public void Validation_is_the_only_evaluation_without_submission_and_documents_no_claim()
     {
+        // Decision record 0048: the previews that flagged a conflicting OSHash as a claim left the contract.
+        Assert.DoesNotContain(Operations(), o => o.Path.EndsWith("/preview", StringComparison.Ordinal));
+        Assert.DoesNotContain(Operations(), o => o.Operation["x-metashare-flags-claims"] is not null);
+        Assert.False(Components["schemas"]!.AsObject().ContainsKey("HashClaim"));
+        Assert.False(Components["schemas"]!["Issue"]!["properties"]!.AsObject().ContainsKey("claim"));
         var paths = Contract.Value["paths"]!;
-        foreach (var prefix in new[] { "/proposals", "/drafts/{draftId}", "/submissions/{submissionId}" })
+        foreach (var (prefix, write) in new[] { ("/proposals", ""), ("/drafts/{draftId}", "/submit"), ("/submissions/{submissionId}", "/revisions") })
         {
-            var preview = paths[prefix + "/preview"]!["post"]!;
             var check = paths[prefix + "/validate"]!["post"]!;
-            Assert.True(preview["x-metashare-flags-claims"]!.GetValue<bool>());
-            Assert.False(check["x-metashare-flags-claims"]!.GetValue<bool>());
-            Assert.True(JsonNode.DeepEquals(preview["x-metashare-permissions"], check["x-metashare-permissions"]));
-            Assert.True(JsonNode.DeepEquals(preview["requestBody"], check["requestBody"]));
-            var schema = BuildSchema(check["responses"]!["200"]!["content"]!["application/json"]!["schema"]!);
-            var invalid = Components["examples"]!["Invalid"]!["value"]!.DeepClone();
-            invalid["errors"]![0]!["claim"] = new JsonObject { ["reportId"] = "21a12a8f-2964-46e6-97dc-04743cda10af" };
-            Assert.False(schema.Evaluate(ToElement(invalid), Strict).IsValid);
+            Assert.False(check["x-metashare-write"]!.GetValue<bool>());
+            Assert.DoesNotContain((check["parameters"]?.AsArray() ?? []).Select(p => Resolve(p!)), p => p["name"]?.GetValue<string>() == "Idempotency-Key");
+            Assert.True(JsonNode.DeepEquals(paths[prefix + write]!["post"]!["x-metashare-permissions"], check["x-metashare-permissions"]));
+            Assert.Equal("#/components/schemas/Preview", check["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.GetValue<string>());
+            // A request that cannot be evaluated answers like the write it prepares.
+            Assert.Equal("validation_failed", Assert.Single(check["responses"]!["422"]!["x-metashare-error-codes"]!.AsArray())!.GetValue<string>());
         }
     }
 
@@ -89,42 +91,51 @@ public sealed partial class ContributionContractTests
             var body = result["example"]!.DeepClone();
             body["items"]![0]!["status"] = status;
             Assert.True(output.Evaluate(ToElement(body), Strict).IsValid);
-            body["items"]![0]!["oshash"] = request["example"]!["items"]![0]!["oshash"]!.DeepClone();
-            Assert.False(output.Evaluate(ToElement(body), Strict).IsValid);
         }
+        // The contract documents nothing but a status per input: no hash, ID, or evidence comes back.
+        Assert.Equal(["status"], Components["schemas"]!["MatchObservationResults"]!["properties"]!["items"]!["items"]!["properties"]!.AsObject().Select(p => p.Key));
     }
 
     [Fact]
-    public void Read_extensions_are_optional_and_proofs_belong_only_to_directly_published_batch_items()
+    public void Read_extensions_are_always_reported_and_proofs_belong_only_to_directly_published_batch_items()
     {
         var discovery = BuildSchema(Components["schemas"]!["Capabilities"]!);
-        var legacy = Components["examples"]!["Contributor"]!["value"]!.DeepClone().AsObject();
-        Assert.True(legacy.Remove("recordReadProof"));
-        Assert.True(legacy.Remove("studioLogoArtwork"));
-        AssertValid(discovery, legacy, "discovery without read extensions");
+        var example = Components["examples"]!["Contributor"]!["value"]!;
+        AssertValid(discovery, example, "discovery");
         foreach (var flag in new[] { "recordReadProof", "studioLogoArtwork" })
         {
-            legacy[flag] = "true";
-            Assert.False(discovery.Evaluate(ToElement(legacy), Strict).IsValid);
-            legacy.Remove(flag);
+            // Every share of this contract reports both flags, so a client never has to guess from their absence.
+            var copy = example.DeepClone().AsObject();
+            Assert.True(copy.Remove(flag));
+            Assert.False(discovery.Evaluate(ToElement(copy), Strict).IsValid);
+            copy[flag] = "true";
+            Assert.False(discovery.Evaluate(ToElement(copy), Strict).IsValid);
         }
 
         var batch = BuildSchema(Components["schemas"]!["BatchRecord"]!);
         var item = Contract.Value["paths"]!["/records/batch"]!["post"]!["responses"]!["200"]!["content"]!["application/json"]!["example"]!["items"]![0]!.DeepClone();
-        AssertValid(batch, item, "legacy batch");
+        AssertValid(batch, item, "batch without proof");
         item["readProof"] = "ExampleReadProof";
         AssertValid(batch, item, "published batch");
+        // A later contract version may add members to a published row. An unavailable row stays id and status alone.
+        item["laterAddition"] = true;
+        AssertValid(batch, item, "published batch with a later addition");
+        item.AsObject().Remove("laterAddition");
         item["status"] = "merged";
         Assert.False(batch.Evaluate(ToElement(item), Strict).IsValid);
+        var missing = new JsonObject { ["id"] = item["id"]!.DeepClone(), ["status"] = "missing" };
+        AssertValid(batch, missing, "missing batch row");
+        missing["laterAddition"] = true;
+        Assert.False(batch.Evaluate(ToElement(missing), Strict).IsValid);
     }
 
     [Fact]
-    public void Profile_export_is_optional_in_discovery_and_has_only_the_pacanido_file_members()
+    public void Profile_export_is_always_reported_in_discovery_and_has_only_the_pacanido_file_members()
     {
         var discovery = BuildSchema(Components["schemas"]!["Capabilities"]!);
         var legacy = Components["examples"]!["Contributor"]!["value"]!.DeepClone();
         Assert.True(legacy["profile"]!.AsObject().Remove("exportAvailable"));
-        AssertValid(discovery, legacy, "discovery without profile export");
+        Assert.False(discovery.Evaluate(ToElement(legacy), Strict).IsValid);
         legacy["profile"]!["exportAvailable"] = "true";
         Assert.False(discovery.Evaluate(ToElement(legacy), Strict).IsValid);
 

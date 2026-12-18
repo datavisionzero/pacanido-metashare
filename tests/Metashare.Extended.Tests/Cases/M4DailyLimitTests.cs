@@ -117,7 +117,7 @@ public sealed class M4DailyLimitTests(PostgresFixture postgres, ObjectStorageFix
         {
             await firstContributions.GetAsync("capabilities"),
             await secondContributions.PostAsync("drafts", ApiItems.Proposal(ApiItems.Create("t", "tag", new { name = "Harbor" }))),
-            await thirdContributions.PostAsync("proposals/preview", draft, operationKey: null),
+            await thirdContributions.PostAsync("proposals/validate", draft, operationKey: null),
         })
         {
             call.Expect(HttpStatusCode.TooManyRequests, "daily_limit_reached");

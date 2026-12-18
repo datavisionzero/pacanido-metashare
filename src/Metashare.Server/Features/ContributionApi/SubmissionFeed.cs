@@ -37,6 +37,11 @@ public sealed class SubmissionFeed(
     public async Task<ApiSubmissionPage> ListAsync(Actor actor, string? status, string? cursor, int? limit, CancellationToken cancellationToken)
     {
         var size = Limit(limit);
+        if (!string.IsNullOrEmpty(status) && !SubmissionStatuses.IsKnown(status))
+        {
+            throw new MetashareException(ErrorKind.BadRequest, "invalid_request", "Correct the list parameters.",
+                [new FieldError("status", "invalid_status", "Filter by pending, approved, rejected, withdrawn, or closed.")]);
+        }
         long startSeq;
         DateTimeOffset issued;
         (DateTimeOffset, Guid)? after = null;
@@ -127,7 +132,9 @@ public sealed class SubmissionFeed(
         }
         return changed.Count > size
             ? new ApiSubmissionChangePage(items, Issue(actor, "cc", [Text(from), Text(to), Text(issued.ToUnixTimeMilliseconds()), pageIds[^1].ToString("N")]), null)
-            : new ApiSubmissionChangePage(items, null, Issue(actor, "cp", [Text(to), Text(clock.GetUtcNow().ToUnixTimeMilliseconds())]));
+            // The checkpoint ages from the moment its journal position was read, on the first page of this run. A later
+            // time would let it outlive the journal entries behind that position.
+            : new ApiSubmissionChangePage(items, null, Issue(actor, "cp", [Text(to), Text(issued.ToUnixTimeMilliseconds())]));
     }
 
     /// <summary>Removes journal entries no checkpoint can reach any more.</summary>
@@ -137,7 +144,7 @@ public sealed class SubmissionFeed(
     private async Task<long> MaxSeqAsync(CancellationToken cancellationToken) =>
         await db.Set<SubmissionEventEntity>().MaxAsync(e => (long?)e.Seq, cancellationToken) ?? 0;
 
-    private static int Limit(int? limit) => limit switch
+    public static int Limit(int? limit) => limit switch
     {
         null => DefaultLimit,
         < 1 or > MaxLimit => throw new MetashareException(ErrorKind.BadRequest, "invalid_request", $"Choose a limit from 1 to {MaxLimit}."),

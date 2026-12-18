@@ -4,6 +4,8 @@
 
 **Date** — 2026-12-17
 
+**[0048 follow-up](0048-contribution-api-before-1-0-0.md).** `profile.exportAvailable` no longer depends on today's remaining requests. It says that the key has Read, and a used allowance answers 429 on the download.
+
 ## Context
 
 A library needs the [published profile](../../Vision.md#one-catalog-one-profile) before it can connect to some shares. Contribution discovery describes submission fields and requirements. Reconstructing the file from those fields could lose credit labels and introduce share-specific rules.

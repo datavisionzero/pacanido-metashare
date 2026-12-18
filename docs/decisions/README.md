@@ -85,3 +85,5 @@ Add each record to this table.
 | [0044](0044-editor-integration.md) | Accepted | Side-effect-free validation, scoped editor identities and targeted catalog checks |
 | [0045](0045-match-observations.md) | Accepted | Count observed files once per member and association, and respect disputes across scans |
 | [0046](0046-published-profile-export.md) | Accepted | Offer the published pacanido profile file to Read keys through Contribution v1 |
+| [0047](0047-read-proofs-and-studio-artwork.md) | Accepted | Key-bound read proofs for archive status and published studio logos through existing artwork delivery |
+| [0048](0048-contribution-api-before-1-0-0.md) | Accepted | Draft 3 as the candidate for 1.0.0: no legacy previews, everything baseline with compatibility rules, paged match reports |

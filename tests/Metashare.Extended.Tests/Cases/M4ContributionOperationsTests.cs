@@ -82,7 +82,7 @@ public sealed class M4ContributionOperationsTests(PostgresFixture postgres, Obje
         Assert.Equal("2025-11-02", edit["changes"]!.Str("publishedOn"));
         Assert.Null(edit["changes"]!["title"]);
         (await client.GetAsync($"drafts/{draftId}")).Expect(HttpStatusCode.OK);
-        var preview = (await client.PostAsync($"drafts/{draftId}/preview", new { version = 2 }, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var preview = (await client.PostAsync($"drafts/{draftId}/validate", new { version = 2 }, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.True(preview["valid"]!.GetValue<bool>(), preview.ToJsonString());
         var submitted = (await client.PostAsync($"drafts/{draftId}/submit", new { version = 2, previewToken = preview.Str("previewToken") }))
             .Expect(HttpStatusCode.Created).SubmissionId();

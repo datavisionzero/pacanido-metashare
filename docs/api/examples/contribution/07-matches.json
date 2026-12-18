@@ -162,7 +162,7 @@
         "body": {
           "code": "hash_reserved",
           "message": "This OSHash is reserved for an archived video. You can request its reassignment to this video.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "nextStep": "request_reassignment",
             "oshash": "0f1e2d3c4b5a6978"
@@ -243,7 +243,7 @@
         "body": {
           "code": "hash_conflict",
           "message": "This OSHash already belongs to another video. The published match stays unchanged, and reviewers were told about your claim. Report the match if it is wrong.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "videoId": "exvideo000000002",
             "versionId": "exver00002",

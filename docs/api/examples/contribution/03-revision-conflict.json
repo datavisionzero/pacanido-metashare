@@ -42,7 +42,7 @@
         "body": {
           "code": "merge_conflicts",
           "message": "The record changed since your base revision and some changes conflict. Resolve each conflict and send the proposal again with a new operation ID.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "conflicts": [
               {
@@ -155,7 +155,7 @@
         "body": {
           "code": "stale_revision",
           "message": "This submission has a newer revision and your changes conflict with it. Load it, resolve the conflicts, and send the revision again with a new operation ID.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "currentRevision": 3,
             "conflicts": [
@@ -213,7 +213,7 @@
         "body": {
           "code": "records_locked",
           "message": "Another open submission is changing these records. Retry after it has been reviewed.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "details": {
             "lockedRecordIds": [
               "exvideo000000002"

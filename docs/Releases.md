@@ -2,13 +2,30 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
-**Release candidate [0.1.0-rc.2](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.2)** includes [M7](verification/M7.md), navigation and administration improvements, and [Contribution API draft 2](#contribution-api-changes-in-010-rc2). The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
+**Release candidate [0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.3)** moves the Contribution API to [draft 3](#contribution-api-changes-in-010-rc3), the candidate for contract 1.0.0, and adds the published profile download, read proofs, and published studio logos. The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.3` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
 
-When [updating](Deployment.md#updates) from rc.1, create and verify a backup first. Replace the Compose files to pick up the new 256 MB shared memory limit for PostgreSQL. Keep your configuration, secrets and backups. PostgreSQL stays on major version 18. Startup applies the database migrations, including the change to how open match disputes affect confidence.
+When [updating](Deployment.md#updates) from rc.2, create and verify a backup first. The release has no database migration and changes no Compose file except the image pin. PostgreSQL stays on major version 18. **Update the clients with the share:** pacanido and the pacanido Editor builds that require contract `1.0.0-draft.2` stop working with this release until they accept draft 3.
 
-## Unreleased
+## Contribution API changes in 0.1.0-rc.3
 
-Contribution API draft 2 adds an optional [published profile download](api/contribution-v1.md#published-profile-export) for Read keys. Check `profile.exportAvailable` before using it. The Metadata Source contract stays unchanged.
+The Contribution API moves to **1.0.0-draft.3**, the candidate for 1.0.0 ([decision record 0048](decisions/0048-contribution-api-before-1-0-0.md)). The Metadata Source contract stays unchanged.
+
+Incompatible with draft 2:
+
+- `POST /proposals/preview`, `/drafts/{draftId}/preview`, and `/submissions/{submissionId}/preview` are gone and answer 404. Use the [`/validate` routes](api/contribution-v1.md#validation), which return the same preview and never flag a claim.
+- The discovery action `preview_proposal` is now `validate_proposal`.
+- `profile.exportAvailable` says only that the key has Read. It stays true when the daily allowance is used up, and the download then answers 429 `daily_limit_reached`.
+- `GET /match-reports` returns pages of at most 100 reports (50 by default). Follow `next` with `cursor`.
+- `DELETE /drafts/{draftId}` without `version` and `GET /submissions` with an unknown `status` answer 400 `invalid_request`.
+- An image upload repeated under the same operation ID for another `purpose` answers 409 `idempotency_key_reused`.
+- Clients that pin the discovery version must accept 1.0.0-draft.3. From 1.0.0 on, compare versions and accept any later 1.x.
+
+Compatible:
+
+- A [published profile download](api/contribution-v1.md#published-profile-export) for Read keys, [read proofs](api/contribution-v1.md#read-proofs-and-studio-artwork) on batch reads, and published studio logos. Every share on this version offers them. `profile.exportAvailable`, `recordReadProof`, and `studioLogoArtwork` are always present and say whether the key may use them now.
+- The guide states the [compatibility rules](api/contribution-v1.md#compatibility) for later versions.
+- A status feed checkpoint now expires seven days after the start of the run that returned it.
+- The `documentation` link of an error leads to the guide the share serves for its own version, `https://<share>/api-docs/contribution-v1.md`, instead of the repository's default branch.
 
 ## Versions and tags
 
