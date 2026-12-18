@@ -6,6 +6,8 @@
 
 **[0045 follow-up](0045-match-observations.md).** Batch snapshots include the automatic share of the confirmation total.
 
+**[0048 follow-up](0048-contribution-api-before-1-0-0.md).** Draft 3 removes the legacy previews. The validation routes are the only evaluation without a submission.
+
 ## Context
 
 An editor preparing many selected contributions must be able to check eligibility without claiming another video's hash. A name can refer to multiple people and confirming a version can change a visible video without a metadata edit.

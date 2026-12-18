@@ -51,6 +51,34 @@ public sealed record ConfirmBody(ConsentBody? Consent, long? FileSize, int? Widt
 
 public sealed record ReportBody(string? Explanation, string? SuggestedVideoId);
 
+/// <summary>A page of the caller's own match reports. <c>next</c> is absent on the last page.</summary>
+public sealed record ApiMatchReportPage(IReadOnlyList<OwnReportView> Items, string? Next);
+
+/// <summary>
+/// The paging cursor of the caller's own match reports: the change time and ID of the last report of the previous
+/// page. It names nothing but a position in the caller's own list, so it needs no protection.
+/// </summary>
+public static class ReportCursor
+{
+    private const string Prefix = "mr1.";
+
+    public static string Issue(OwnReportView last) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Prefix}{last.UpdatedAt.UtcTicks}.{last.Id:N}");
+
+    public static (DateTimeOffset UpdatedAt, Guid Id) Read(string cursor)
+    {
+        var parts = cursor.Length <= 80 && cursor.StartsWith(Prefix, StringComparison.Ordinal) ? cursor[Prefix.Length..].Split('.') : [];
+        if (parts.Length == 2
+            && long.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ticks)
+            && ticks <= DateTimeOffset.MaxValue.UtcTicks
+            && Guid.TryParseExact(parts[1], "N", out var id))
+        {
+            return (new DateTimeOffset(ticks, TimeSpan.Zero), id);
+        }
+        throw new MetashareException(ErrorKind.BadRequest, "invalid_cursor", "This cursor is not valid. List your reports again without a cursor.");
+    }
+}
+
 /// <summary>
 /// The Contribution API (<c>/api/contributions/v1</c>, decision record 0022). Every operation calls the shared
 /// services of the web app, which check the member's current role and state, validate, and publish or queue exactly
@@ -129,36 +157,35 @@ public sealed class ContributionApiModule : IFeatureModule
             await records.ChangesAsync(current.Require(), await EditorInputs.ReadAsync<KnownRecord>(http), http.RequestAborted))
             .WithMetadata(ContributionOperation.Any("checkRecords", any), new ExemptFromWriteChecksAttribute());
 
-        foreach (var (group, action, flagClaims) in new[] { (api, "preview", true), (reads, "validate", false) })
+        // Validation evaluates a proposal like a submission would and returns the preview. It runs in the read snapshot,
+        // so it never flags a claim, notifies anyone, or keeps anything (decision record 0048).
+        reads.MapPost("/proposals/validate", async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
         {
-            group.MapPost("/proposals/" + action, async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
-            {
-                var (body, _) = await ApiJson.ReadAsync<PreviewBody>(http);
-                var request = ApiRequestContext.Of(http);
-                var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), request, http.RequestAborted);
-                var view = await service.PreviewAsync(current.Require(), inputs, http.RequestAborted, Resolutions(body.Resolutions), flagClaims);
-                return ApiJson.Result(await views.PreviewAsync(view, Proposals.Parse(inputs), http.RequestAborted));
-            }).WithMetadata(ContributionOperation.All(action + "Proposal", Contribute));
-            group.MapPost("/drafts/{draftId:guid}/" + action, async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views) =>
-            {
-                var (body, _) = await ApiJson.ReadAsync<DraftPreviewBody>(http);
-                var actor = current.Require();
-                var version = Required(body.Version, "version");
-                await RequireDraftVersionAsync(drafts, actor, draftId, version, http.RequestAborted);
-                var view = await service.PreviewDraftAsync(actor, draftId, version, http.RequestAborted, Resolutions(body.Resolutions), flagClaims);
-                var stored = await drafts.LoadOwnAsync(actor, draftId, http.RequestAborted);
-                return ApiJson.Result(await views.PreviewAsync(view, Proposals.FromJson(stored.Proposal), http.RequestAborted));
-            }).WithMetadata(ContributionOperation.All(action + "Draft", Contribute | Manage));
-            group.MapPost("/submissions/{submissionId:guid}/" + action, async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
-            {
-                var (body, _) = await ApiJson.ReadAsync<RevisionPreviewBody>(http);
-                var actor = current.Require();
-                var resolutions = Resolutions(body.Resolutions);
-                var (items, revision) = await RevisedItemsAsync(actor, submissionId, Required(body.Revision, "revision"), body.Items, body.RemoveItems, resolutions, http, service, proposals, views);
-                var view = await service.PreviewRevisionAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], http.RequestAborted, resolutions, flagClaims);
-                return ApiJson.Result(await views.PreviewAsync(view, items, http.RequestAborted));
-            }).WithMetadata(ContributionOperation.All(action + "Revision", Contribute | Manage));
-        }
+            var (body, _) = await ApiJson.ReadAsync<PreviewBody>(http);
+            var request = ApiRequestContext.Of(http);
+            var inputs = await proposals.ToInputsAsync(Required(body.Items, "items"), request, http.RequestAborted);
+            var view = await service.PreviewAsync(current.Require(), inputs, http.RequestAborted, Resolutions(body.Resolutions), flagClaims: false);
+            return ApiJson.Result(await views.PreviewAsync(view, Proposals.Parse(inputs), http.RequestAborted));
+        }).WithMetadata(ContributionOperation.All("validateProposal", Contribute));
+        reads.MapPost("/drafts/{draftId:guid}/validate", async (Guid draftId, HttpContext http, RequestActor current, ContributionService service, DraftService drafts, ContributionApiViews views) =>
+        {
+            var (body, _) = await ApiJson.ReadAsync<DraftPreviewBody>(http);
+            var actor = current.Require();
+            var version = Required(body.Version, "version");
+            await RequireDraftVersionAsync(drafts, actor, draftId, version, http.RequestAborted);
+            var view = await service.PreviewDraftAsync(actor, draftId, version, http.RequestAborted, Resolutions(body.Resolutions), flagClaims: false);
+            var stored = await drafts.LoadOwnAsync(actor, draftId, http.RequestAborted);
+            return ApiJson.Result(await views.PreviewAsync(view, Proposals.FromJson(stored.Proposal), http.RequestAborted));
+        }).WithMetadata(ContributionOperation.All("validateDraft", Contribute | Manage));
+        reads.MapPost("/submissions/{submissionId:guid}/validate", async (Guid submissionId, HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views) =>
+        {
+            var (body, _) = await ApiJson.ReadAsync<RevisionPreviewBody>(http);
+            var actor = current.Require();
+            var resolutions = Resolutions(body.Resolutions);
+            var (items, revision) = await RevisedItemsAsync(actor, submissionId, Required(body.Revision, "revision"), body.Items, body.RemoveItems, resolutions, http, service, proposals, views);
+            var view = await service.PreviewRevisionAsync(actor, submissionId, revision, [.. items.Select(ApiProposals.ToInput)], http.RequestAborted, resolutions, flagClaims: false);
+            return ApiJson.Result(await views.PreviewAsync(view, items, http.RequestAborted));
+        }).WithMetadata(ContributionOperation.All("validateRevision", Contribute | Manage));
 
         // Proposals without a draft.
         api.MapPost("/proposals", async (HttpContext http, RequestActor current, ContributionService service, ApiProposals proposals, ContributionApiViews views, OperationReceipts receipts) =>
@@ -210,7 +237,7 @@ public sealed class ContributionApiModule : IFeatureModule
         }).WithMetadata(ContributionOperation.All("updateDraft", Manage, write: true));
         api.MapDelete("/drafts/{draftId:guid}", async (Guid draftId, int? version, HttpContext http, RequestActor current, DraftService drafts, OperationReceipts receipts) =>
         {
-            var required = Required(version, "version");
+            var required = RequiredQuery(version, "version");
             return await receipts.RunAsync(http, ApiJson.Digest(new JsonObject { ["version"] = required }), async ct =>
             {
                 await drafts.DeleteAsync(current.Require(), draftId, ct, required);
@@ -302,7 +329,9 @@ public sealed class ContributionApiModule : IFeatureModule
         {
             var bytes = await ApiJson.ReadBytesAsync(http.Request, (int)ImageRules.MaxUploadBytes, "image_too_large",
                 $"Images can be at most {ImageRules.MaxUploadBytes / (1024 * 1024)} MB.", http.RequestAborted);
-            return await receipts.RunAsync(http, ApiJson.Digest(bytes), async ct =>
+            // The purpose is part of the payload: the same bytes for another purpose are a different upload.
+            var digest = ApiJson.Digest(new JsonObject { ["purpose"] = purpose, ["image"] = ApiJson.Digest(bytes) });
+            return await receipts.RunAsync(http, digest, async ct =>
             {
                 using var stream = new MemoryStream(bytes, writable: false);
                 var image = await store.UploadAsync(current.Require(), purpose, stream, ct);
@@ -398,9 +427,14 @@ public sealed class ContributionApiModule : IFeatureModule
                 return new ApiWrite(result.Outcome == "created" ? StatusCodes.Status201Created : StatusCodes.Status200OK, receipt, receipt);
             }, (_, receipt, _) => Task.FromResult<object?>(receipt));
         }).WithMetadata(ContributionOperation.All("reportMatch", Confirm, write: true));
-        api.MapGet("/match-reports", async (RequestActor current, MatchService matches, CancellationToken ct) =>
-            ApiJson.Result(new { (await matches.ListOwnReportsAsync(current.Require(), ct, limit: 500)).Items }))
-            .WithMetadata(ContributionOperation.All("listMatchReports", Confirm));
+        api.MapGet("/match-reports", async (string? cursor, int? limit, RequestActor current, MatchService matches, CancellationToken ct) =>
+        {
+            var size = SubmissionFeed.Limit(limit);
+            (DateTimeOffset UpdatedAt, Guid Id)? after = cursor is null ? null : ReportCursor.Read(cursor);
+            var rows = (await matches.ListOwnReportsAsync(current.Require(), ct, limit: size + 1, after: after)).Items;
+            var page = rows.Take(size).ToList();
+            return ApiJson.Result(new ApiMatchReportPage(page, rows.Count > size ? ReportCursor.Issue(page[^1]) : null));
+        }).WithMetadata(ContributionOperation.All("listMatchReports", Confirm));
         api.MapGet("/match-reports/{reportId:guid}", async (Guid reportId, RequestActor current, MatchService matches, CancellationToken ct) =>
             ApiJson.Result(await matches.GetOwnReportAsync(current.Require(), reportId, ct)))
             .WithMetadata(ContributionOperation.All("getMatchReport", Confirm));
@@ -507,7 +541,7 @@ public sealed class ContributionApiModule : IFeatureModule
         }
         details["refs"] = conflict["refs"]?.Deserialize<List<string?>>(ApiJson.Options);
         details["claims"] = conflict["claims"]?.Deserialize<List<ConflictClaimItem>>(ApiJson.Options);
-        return new ErrorBody(ProposalEvaluator.HashConflict, ConflictClaims.ConflictMessage, null, details, ErrorResults.ContributionErrorDocumentation);
+        return new ErrorBody(ProposalEvaluator.HashConflict, ConflictClaims.ConflictMessage, null, details);
     }
 
     /// <summary>One claim of a refused proposal as the API reports it.</summary>
@@ -565,8 +599,7 @@ public sealed class ContributionApiModule : IFeatureModule
     /// </summary>
     private static ErrorBody ConflictBody(IReadOnlyDictionary<string, object?> details) =>
         new(ProposalEvaluator.HashConflict, ConflictClaims.ConflictMessage, null,
-            new[] { "reportId", "videoId", "versionId", "nextStep" }.Where(details.ContainsKey).ToDictionary(k => k, k => details[k]),
-            ErrorResults.ContributionErrorDocumentation);
+            new[] { "reportId", "videoId", "versionId", "nextStep" }.Where(details.ContainsKey).ToDictionary(k => k, k => details[k]));
 
     private static ConfirmMatchRequest ConfirmRequestOf(ConfirmBody body)
     {
@@ -631,6 +664,13 @@ public sealed class ContributionApiModule : IFeatureModule
     private static T Required<T>(T? value, string field)
         where T : class =>
         value ?? throw MetashareException.Validation([new FieldError(field, "required", $"Send {field}.")]);
+
+    /// <summary>A required query parameter. A missing or invalid one is a malformed request, 400 like any other bad parameter.</summary>
+    private static int RequiredQuery(int? value, string name) =>
+        value is { } number && number >= 1
+            ? number
+            : throw new MetashareException(ErrorKind.BadRequest, "invalid_request", "Correct the request parameters.",
+                [new FieldError(name, "required", $"Send the query parameter {name}, a number from 1.")]);
 
     private static int Required(int? value, string field) =>
         value is { } number && number >= 1

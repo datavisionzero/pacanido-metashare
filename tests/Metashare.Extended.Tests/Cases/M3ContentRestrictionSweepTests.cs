@@ -285,10 +285,10 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
             {
                 foreach (var (path, body) in new (string, object)[]
                 {
-                    ("/api/contributions/v1/proposals/preview", new { items = new object[] { new { @ref = harbor, type = "video", action = "edit", baseRevision = 1, changes = new { recordedOn = "2021-01-02" } } } }),
-                    ($"/api/contributions/v1/drafts/{draft.Id}/preview", new { version = draft.Version }),
-                    ($"/api/contributions/v1/drafts/{claiming.Id}/preview", new { version = claiming.Version }),
-                    ($"/api/contributions/v1/submissions/{submission}/preview", new { revision = 1, items = new object[] { new { @ref = harbor, changes = new { recordedOn = "2021-01-03" } } } }),
+                    ("/api/contributions/v1/proposals/validate", new { items = new object[] { new { @ref = harbor, type = "video", action = "edit", baseRevision = 1, changes = new { recordedOn = "2021-01-02" } } } }),
+                    ($"/api/contributions/v1/drafts/{draft.Id}/validate", new { version = draft.Version }),
+                    ($"/api/contributions/v1/drafts/{claiming.Id}/validate", new { version = claiming.Version }),
+                    ($"/api/contributions/v1/submissions/{submission}/validate", new { revision = 1, items = new object[] { new { @ref = harbor, changes = new { recordedOn = "2021-01-03" } } } }),
                 })
                 {
                     using var response = await contributions.PostAsJsonAsync(path, body, TestContext.Current.CancellationToken);

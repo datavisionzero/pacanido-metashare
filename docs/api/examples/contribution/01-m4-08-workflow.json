@@ -1,6 +1,6 @@
 {
   "title": "Submit related records, correct in the web app, and follow the result",
-  "description": "The M4-08 workflow: discover, preview, submit a video with a new studio and person by temporary references, poll status changes, receive requested changes, let the member correct the submission in the web app, revise from the client without losing those corrections, and read the final record IDs.",
+  "description": "The M4-08 workflow: discover, validate, submit a video with a new studio and person by temporary references, poll status changes, receive requested changes, let the member correct the submission in the web app, revise from the client without losing those corrections, and read the final record IDs.",
   "exchanges": [
     {
       "name": "Discover the contract, profile, requirements, policy, and rights",
@@ -21,7 +21,7 @@
         },
         "body": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.2",
+          "contractVersion": "1.0.0-draft.3",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {
@@ -49,7 +49,7 @@
                 "blockedBy": null
               },
               {
-                "action": "preview_proposal",
+                "action": "validate_proposal",
                 "allowed": true,
                 "requiredPermissions": [
                   "contribute"
@@ -212,7 +212,8 @@
             "id": "metashare.examplecustomprof",
             "revision": 3,
             "name": "Example profile",
-            "standard": false
+            "standard": false,
+            "exportAvailable": true
           },
           "proposalActions": [
             "create",
@@ -421,16 +422,18 @@
             "resetAt": "2026-12-16T00:00:00Z"
           },
           "shareId": "11b86410-17e0-4066-bfd9-e94ba63b86b5",
-          "memberId": "9ebae425-e054-4165-9354-28514719fbc9"
+          "memberId": "9ebae425-e054-4165-9354-28514719fbc9",
+          "recordReadProof": true,
+          "studioLogoArtwork": true
         }
       }
     },
     {
-      "name": "Preview the video with a new studio and person",
-      "operationId": "previewProposal",
+      "name": "Validate the video with a new studio and person",
+      "operationId": "validateProposal",
       "request": {
         "method": "POST",
-        "path": "/api/contributions/v1/proposals/preview",
+        "path": "/api/contributions/v1/proposals/validate",
         "headers": {
           "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
           "Content-Type": "application/json"
@@ -1586,7 +1589,7 @@
         "body": {
           "code": "checkpoint_expired",
           "message": "This checkpoint has expired. List your submissions again to get a new checkpoint.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes"
         }
       }
     }

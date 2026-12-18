@@ -49,11 +49,11 @@ public sealed class Round2DuplicateCandidateTests(PostgresFixture postgres)
         using var client = new ContributionClient(share, (await world.Carla.CreateApiKeyAsync("Organizer", "read", "contribute")).Secret);
         JsonArray Matches(JsonObject preview) => Assert.Single(preview["duplicates"]!.AsArray())!["matches"]!.AsArray();
 
-        var published = (await client.PostAsync("proposals/preview", ApiItems.Proposal(ApiItems.Create("n", "person", new { name = "Mara Lind" })), operationKey: null))
+        var published = (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("n", "person", new { name = "Mara Lind" })), operationKey: null))
             .Expect(HttpStatusCode.OK).Json;
         Assert.Contains(Matches(published), m => m!["recordId"]?.GetValue<string>() == exact && m["strength"]!.GetValue<string>() == "exact");
 
-        var pending = (await client.PostAsync("proposals/preview", ApiItems.Proposal(ApiItems.Create("n", "person", new { name = "Ines Moreau" })), operationKey: null))
+        var pending = (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("n", "person", new { name = "Ines Moreau" })), operationKey: null))
             .Expect(HttpStatusCode.OK).Json;
         Assert.Contains(Matches(pending), m => m!["kind"]!.GetValue<string>() == "pending_submission" && m["strength"]!.GetValue<string>() == "exact");
     }

@@ -55,8 +55,10 @@ public sealed class M4EditorTests(PostgresFixture postgres)
             Assert.Equal(1, (await client.GetAsync($"submissions/{submission}")).Json["revision"]!.GetValue<int>());
             if (pass == 0)
             {
-                var legacy = (await client.PostAsync("proposals/preview", proposal, null)).Expect(HttpStatusCode.OK);
-                Assert.NotNull(Assert.Single(legacy.Json["errors"]!.AsArray(), e => e!.Str("code") == "hash_conflict")!["claim"]);
+                // The previews that flagged a claim left the contract (decision record 0048). Only a write claims.
+                (await client.PostAsync("proposals/preview", proposal, null)).Expect(HttpStatusCode.NotFound, "not_found");
+                var refused = (await client.PostAsync("proposals", proposal)).Expect(HttpStatusCode.Conflict, "hash_conflict");
+                Assert.NotNull(refused.Json["details"]!["reportId"]);
             }
             else if (pass == 1)
             {

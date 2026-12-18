@@ -4,6 +4,8 @@
 
 **Date** — 2026-12-17
 
+**[0048 follow-up](0048-contribution-api-before-1-0-0.md#release-condition).** On 2026-12-18 the maintainer accepted the test client's M4-08 run as the condition that ends the draft.
+
 ## Context
 
 The M6-09 [reconciliation](../verification/Reconciliation.md) ended with questions only a maintainer can answer: three places where the implementation differs from the wording of the vision ([list (c)](../verification/Reconciliation.md#c-proposed-decisions-awaiting-a-maintainer), tier 1), about a hundred proposed decisions in records 0015 to 0032 (tiers 2 and 3), and two remaining defects ([still open](../verification/Reconciliation.md#still-open), rows 3 and 4). The maintainer answered them on 2026-12-17, after the final M6 gate.

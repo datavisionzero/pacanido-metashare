@@ -8,7 +8,24 @@ When [updating](Deployment.md#updates) from rc.1, create and verify a backup fir
 
 ## Unreleased
 
-Contribution API draft 2 adds an optional [published profile download](api/contribution-v1.md#published-profile-export) for Read keys. Check `profile.exportAvailable` before using it. The Metadata Source contract stays unchanged.
+The Contribution API moves to **1.0.0-draft.3**, the candidate for 1.0.0 ([decision record 0048](decisions/0048-contribution-api-before-1-0-0.md)). The Metadata Source contract stays unchanged.
+
+Incompatible with draft 2:
+
+- `POST /proposals/preview`, `/drafts/{draftId}/preview`, and `/submissions/{submissionId}/preview` are gone and answer 404. Use the [`/validate` routes](api/contribution-v1.md#validation), which return the same preview and never flag a claim.
+- The discovery action `preview_proposal` is now `validate_proposal`.
+- `profile.exportAvailable` says only that the key has Read. It stays true when the daily allowance is used up, and the download then answers 429 `daily_limit_reached`.
+- `GET /match-reports` returns pages of at most 100 reports (50 by default). Follow `next` with `cursor`.
+- `DELETE /drafts/{draftId}` without `version` and `GET /submissions` with an unknown `status` answer 400 `invalid_request`.
+- An image upload repeated under the same operation ID for another `purpose` answers 409 `idempotency_key_reused`.
+- Clients that pin the discovery version must accept 1.0.0-draft.3. From 1.0.0 on, compare versions and accept any later 1.x.
+
+Compatible:
+
+- A [published profile download](api/contribution-v1.md#published-profile-export) for Read keys, [read proofs](api/contribution-v1.md#read-proofs-and-studio-artwork) on batch reads, and published studio logos. Every share on this version offers them. `profile.exportAvailable`, `recordReadProof`, and `studioLogoArtwork` are always present and say whether the key may use them now.
+- The guide states the [compatibility rules](api/contribution-v1.md#compatibility) for later versions.
+- A status feed checkpoint now expires seven days after the start of the run that returned it.
+- The `documentation` link of an error leads to the guide the share serves for its own version, `https://<share>/api-docs/contribution-v1.md`, instead of the repository's default branch.
 
 ## Versions and tags
 

@@ -8,6 +8,8 @@
 
 **[0045 follow-up](0045-match-observations.md).** The optional Confirm action accepts automatic observations independently of manual checks.
 
+**[0048 follow-up](0048-contribution-api-before-1-0-0.md).** Draft 3 removes the preview routes from this API, pages own match reports, corrects five refusals, and links `documentation` to the guide the share serves itself. The web preview keeps its behavior.
+
 ## Context
 
 The vision requires the [Contribution API](../../Vision.md#contribution-api-for-external-applications) to be documented before it is implemented, as an OpenAPI 3.1 contract at version 1.0.0-draft.1 under `contributions/v1/`, with permissions per operation, examples, validation errors, revision conflicts, idempotency, and status paging ([plan, M4 task 1](../Implementation-Plan.md#m4-external-applications); case M4-01). M1 to M3 built every rule the API needs as shared services behind the web app's private API: proposals with temporary references and three-way merges ([0012](0012-multi-record-contributions.md)), the review policy and timers ([0014](0014-review-policy-timers-retention-and-notifications.md)), requirements, profiles, and external ID claims ([0015](0015-catalog-rules-external-ids-profiles.md)), matches ([0016](0016-hash-moderation-and-archival-primitive.md)), images ([0017](0017-image-storage-and-artwork.md)), archival requests ([0019](0019-archival-reactivation-retention.md)), and content restrictions ([0021](0021-content-reports-and-restrictions.md)). Keys and their permissions come from [0004](0004-accounts-sessions-and-keys.md). Route `/api/contributions/v1/` is reserved by [0001](0001-solution-layout-and-libraries.md). The contract must let one set of services serve both entry points.

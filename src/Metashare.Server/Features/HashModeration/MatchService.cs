@@ -171,8 +171,13 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
         return new ReportMatchResult(rows[0].Id, rows[0].Inserted ? "created" : "updated");
     }
 
-    /// <summary>The member's own reports, newest first, with outcome and reason once decided.</summary>
-    public async Task<OwnReportList> ListOwnReportsAsync(Actor actor, CancellationToken cancellationToken, int page = 1, Guid? onlyId = null, int limit = WebList.Size, string? q = null)
+    /// <summary>
+    /// The member's own reports, the most recently changed first, with outcome and reason once decided. The web app
+    /// pages by number. The Contribution API continues after the last report of the previous page (<paramref name="after"/>).
+    /// </summary>
+    public async Task<OwnReportList> ListOwnReportsAsync(
+        Actor actor, CancellationToken cancellationToken, int page = 1, Guid? onlyId = null, int limit = WebList.Size, string? q = null,
+        (DateTimeOffset UpdatedAt, Guid Id)? after = null)
     {
         actor.Require(Permission.ConfirmMatches);
         var query = db.Set<HashReportEntity>().AsNoTracking()
@@ -190,6 +195,10 @@ public sealed class MatchService(MetashareDbContext db, TimeProvider clock, Memb
                     && (v.SortKey.Contains(name) || db.Set<VideoVersionEntity>().Any(l => l.VideoId == v.Id && l.Id == x.a.VersionId && l.Label != null && l.Label.ToLower().Contains(term)))));
         }
         var total = await query.CountAsync(cancellationToken);
+        if (after is { } position)
+        {
+            query = query.Where(x => x.r.UpdatedAt < position.UpdatedAt || (x.r.UpdatedAt == position.UpdatedAt && x.r.Id.CompareTo(position.Id) > 0));
+        }
         var rows = await query.OrderByDescending(x => x.r.UpdatedAt).ThenBy(x => x.r.Id)
             .Skip(WebList.Offset(page)).Take(limit)
             .ToListAsync(cancellationToken);

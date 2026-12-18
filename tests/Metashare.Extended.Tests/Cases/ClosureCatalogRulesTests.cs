@@ -136,7 +136,7 @@ public sealed class ClosureCatalogRulesTests(PostgresFixture postgres)
         {
             var type = name == "Ines Moreau" ? "person" : "video";
             object document = type == "person" ? new { name } : new { title = name };
-            var preview = (await client.PostAsync("proposals/preview", ApiItems.Proposal(ApiItems.Create("n", type, document)), operationKey: null)).Expect(HttpStatusCode.OK).Json;
+            var preview = (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("n", type, document)), operationKey: null)).Expect(HttpStatusCode.OK).Json;
             AssertArchivedMatch(preview, id, requiresOshash);
         }
 

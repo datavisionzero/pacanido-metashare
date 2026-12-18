@@ -52,7 +52,7 @@ public sealed class ClosurePublicationCheckTests(PostgresFixture postgres, Objec
         // record and field before it reaches the queue.
         using var client = new ContributionClient(share, (await carla.CreateApiKeyAsync("Organizer", "read", "contribute")).Secret);
         var proposal = ApiItems.Proposal(ApiItems.Create("new-1", "video", new { title = CombiningTitle }));
-        var apiPreview = (await client.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var apiPreview = (await client.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
         Assert.False(apiPreview["valid"]!.GetValue<bool>());
         var apiIssue = Assert.Single(apiPreview["errors"]!.AsArray())!;
         Assert.Equal(("schema_mismatch", "new-1", "title"),

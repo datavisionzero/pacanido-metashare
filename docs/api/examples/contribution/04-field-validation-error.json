@@ -74,7 +74,7 @@
         "body": {
           "code": "validation_failed",
           "message": "Some fields need attention.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes",
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes",
           "fields": [
             {
               "field": "items[0].document.publishedOn",
@@ -120,7 +120,7 @@
         "body": {
           "code": "invalid_request",
           "message": "The request body is missing or malformed.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes"
         }
       }
     }

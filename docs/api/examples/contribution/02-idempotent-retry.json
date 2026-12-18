@@ -293,7 +293,7 @@
         "body": {
           "code": "idempotency_key_reused",
           "message": "This Idempotency-Key was already used for a different request within the last 24 hours. Generate a new operation ID.",
-          "documentation": "https://github.com/datavisionzero/pacanido-metashare/blob/main/docs/api/contribution-v1.md#error-codes"
+          "documentation": "https://share.example/api-docs/contribution-v1.md#error-codes"
         }
       }
     }

@@ -89,15 +89,24 @@ public sealed class ProposalHashClaimTests(PostgresFixture postgres)
         var flagged = Assert.Single((await mona.ReportedMatchAsync(laterAssociation))["reports"]!.AsArray())!;
         Assert.Equal(("claim", "rosa", b), (flagged.Str("kind"), flagged["reporter"]!.Str("username"), flagged["suggestedVideo"]!.Str("id")));
 
-        // The Contribution API: the preview names the claim, and a refused submission keeps it with its receipt. A retry
-        // with the same operation ID replays the conflict and adds nothing.
+        // The Contribution API: validation names the match without a claim, and a refused submission flags the claim and
+        // keeps it with its receipt. A retry with the same operation ID replays the conflict and adds nothing.
         var proposal = ApiItems.Proposal(WithVersion(ApiItems.Edit(b, "video", 1, new { title = "Harbor at dawn, festival cut" }), hash));
-        var previewed = (await rosaKey.PostAsync("proposals/preview", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
-        var rosaClaim = HashClaimOf(previewed).Str("reportId");
+        var claimsBefore = await ClaimsOfAsync(share, "rosa");
+        var validated = (await rosaKey.PostAsync("proposals/validate", proposal, operationKey: null)).Expect(HttpStatusCode.OK).Json;
+        var conflict = Assert.Single(validated["errors"]!.AsArray(), e => e!.Str("code") == "hash_conflict")!;
+        Assert.Null(conflict["claim"]);
+        Assert.Equal((a, versionId, "report_match"), (conflict["match"]!.Str("videoId"), conflict["match"]!.Str("versionId"), conflict["match"]!.Str("nextStep")));
+        Assert.Equal(claimsBefore, await ClaimsOfAsync(share, "rosa"));
         var operation = ContributionClient.NewOperationKey();
         var first = (await rosaKey.PostAsync("proposals", proposal, operation)).Expect(HttpStatusCode.Conflict, "hash_conflict");
-        Assert.Equal((rosaClaim, a, versionId), (first.Json["details"]!.Str("reportId"), first.Json["details"]!.Str("videoId"), first.Json["details"]!.Str("versionId")));
+        var rosaClaim = first.Json["details"]!.Str("reportId");
+        Assert.Equal(claimsBefore + 1, await ClaimsOfAsync(share, "rosa"));
+        Assert.Equal((a, versionId), (first.Json["details"]!.Str("videoId"), first.Json["details"]!.Str("versionId")));
         var retried = (await rosaKey.PostAsync("proposals", proposal, operation)).Expect(HttpStatusCode.Conflict, "hash_conflict");
+        // A conflict answered from the receipt path links the served guide like every other error.
+        Assert.Equal("https://share.test/api-docs/contribution-v1.md#error-codes", first.Json.Str("documentation"));
+        Assert.Equal(first.Json.Str("documentation"), retried.Json.Str("documentation"));
         Assert.Equal("true", retried.Header("Idempotency-Replayed"));
         Assert.Equal(first.Text, retried.Text);
         Assert.Equal(2L, await ClaimsOfAsync(share, "rosa"));

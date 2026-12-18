@@ -175,8 +175,9 @@ public static partial class ContributionContract
         var beforeCount = (call.Body as JsonObject)?["details"]?["restriction"]?["effect"]?.GetValue<string>() == "no_api_access";
         if (call.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.ServiceUnavailable)
             && !beforeCount
+            // not_found: a path ID without the documented syntax matches no operation and is answered before authentication.
             && call.Code is not ("api_access_disabled" or "daily_limit_reached" or "account_suspended" or "deletion_pending" or "share_under_review"
-                or "two_factor_enrollment_required" or "email_verification_required"))
+                or "two_factor_enrollment_required" or "email_verification_required" or "not_found"))
         {
             Assert.True(call.Header("X-RateLimit-Limit") is not null, $"{where} answered without the daily allowance headers.");
             Assert.True(call.Header("X-RateLimit-Remaining") is not null, $"{where} answered without X-RateLimit-Remaining.");
