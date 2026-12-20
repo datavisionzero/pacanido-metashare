@@ -16,6 +16,9 @@ public sealed record LookupRequest(string? OsHash);
 /// <summary>One batch item. <paramref name="Malformed"/> marks a permanent item failure, reported as <c>error</c>.</summary>
 public sealed record BatchItem(int Id, string? OsHash, bool Malformed);
 
+/// <summary>One page of the only synchronized collection, the hash index.</summary>
+public sealed record SyncRequest(int Limit, string? Cursor);
+
 /// <summary>A live catalog or search request.</summary>
 public sealed record SourceQuery(string Operation, RecordType Type, int Limit, string? Query, DateOnly? From, DateOnly? To, string? Cursor)
 {
@@ -34,6 +37,30 @@ public static class SourceRequests
     public const int MaxQueryLength = 200;
     public const int MaxCursorLength = 1024;
     public const int MaxLimit = 100;
+    public const string HashIndexCollection = "hashIndex";
+
+    public static SyncRequest ParseSync(JsonNode? body)
+    {
+        var root = body as JsonObject ?? throw Invalid("The request body must be a JSON object.");
+        RequireOnly(root, "collection", "cursor", "limit");
+        if (StringOf(root["collection"]) != HashIndexCollection)
+        {
+            throw Invalid("Only the hashIndex collection supports synchronization.");
+        }
+        return new SyncRequest(ParseLimit(root), ParseCursor(root));
+    }
+
+    public static string ParseVideoFetch(JsonNode? body)
+    {
+        var root = body as JsonObject ?? throw Invalid("The request body must be a JSON object.");
+        RequireOnly(root, "id");
+        var id = StringOf(root["id"]);
+        if (string.IsNullOrWhiteSpace(id) || Accounts.AccountRules.CountCharacters(id) > 200 || id.Any(char.IsControl))
+        {
+            throw Invalid("Send a nonblank video ID of 1 to 200 characters without control characters.");
+        }
+        return id;
+    }
 
     public static LookupRequest ParseLookup(JsonNode? body)
     {
@@ -99,20 +126,8 @@ public static class SourceRequests
         {
             throw Invalid("Choose a supported collection.");
         }
-        if (root["limit"] is not JsonValue limitValue || limitValue.GetValueKind() != JsonValueKind.Number
-            || !limitValue.TryGetValue<int>(out var limit) || limit is < 1 or > MaxLimit)
-        {
-            throw Invalid($"Send a limit from 1 to {MaxLimit}.");
-        }
-        string? cursor = null;
-        if (root.ContainsKey("cursor"))
-        {
-            cursor = StringOf(root["cursor"]);
-            if (cursor is not { Length: > 0 and <= MaxCursorLength })
-            {
-                throw Invalid("The cursor is invalid.");
-            }
-        }
+        var limit = ParseLimit(root);
+        var cursor = ParseCursor(root);
         string? query = null;
         if (search)
         {
@@ -145,6 +160,27 @@ public static class SourceRequests
     }
 
     public static MetashareException Invalid(string message) => new(ErrorKind.BadRequest, "invalid_request", message);
+
+    private static int ParseLimit(JsonObject root)
+    {
+        if (root["limit"] is not JsonValue limitValue || limitValue.GetValueKind() != JsonValueKind.Number
+            || !limitValue.TryGetValue<int>(out var limit) || limit is < 1 or > MaxLimit)
+        {
+            throw Invalid($"Send a limit from 1 to {MaxLimit}.");
+        }
+        return limit;
+    }
+
+    private static string? ParseCursor(JsonObject root)
+    {
+        if (!root.ContainsKey("cursor"))
+        {
+            return null;
+        }
+        var cursor = StringOf(root["cursor"]);
+        return !string.IsNullOrEmpty(cursor) && Accounts.AccountRules.CountCharacters(cursor) <= MaxCursorLength
+            ? cursor : throw Invalid("The cursor is invalid.");
+    }
 
     private static (string? OsHash, bool Malformed) ParseHashes(JsonNode? node)
     {

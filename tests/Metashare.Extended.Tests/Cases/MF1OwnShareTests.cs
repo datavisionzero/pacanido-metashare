@@ -28,15 +28,12 @@ public sealed class MF1OwnShareTests(PostgresFixture postgres)
         using var source = share.NewApiClient(key);
         using var client = new ContributionClient(share, key);
 
-        // Both discovery documents. The index and the video fetch are not advertised before their routes exist.
+        // The same owner key can discover both APIs and synchronize the empty share.
         var discovery = (await source.GetFromJsonAsync<JsonObject>("v1/capabilities", TestContext.Current.CancellationToken))!;
-        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search"], Strings(discovery["capabilities"]));
-        Assert.Null(discovery["syncCollections"]);
-        foreach (var route in new[] { "v1/sync", "v1/video" })
-        {
-            using var absent = await source.PostAsJsonAsync(route, new { }, TestContext.Current.CancellationToken);
-            Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
-        }
+        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "sync", "videoFetch"], Strings(discovery["capabilities"]));
+        Assert.Equal(["hashIndex"], Strings(discovery["syncCollections"]));
+        var start = await IndexApi.ReadAsync(source);
+        Assert.Empty(start.Items);
         var capabilities = (await client.GetAsync("capabilities")).Expect(HttpStatusCode.OK).Json;
         Assert.Equal("administrator", capabilities["member"]!.Str("role"));
         Assert.Equal(["read", "confirm", "contribute", "manage_submissions"], Strings(capabilities["rights"]!["effectivePermissions"]));
@@ -98,5 +95,10 @@ public sealed class MF1OwnShareTests(PostgresFixture postgres)
         Assert.Equal(video, item.Key);
         Assert.Equal(2, item.Value.Split(',').Length);
         Assert.DoesNotContain("probable", item.Value);
+        var delta = await IndexApi.ReadAsync(source, start.Checkpoint);
+        Assert.Equal([video], delta.Items.Keys);
+        Assert.Equal(2, delta.Items[video]!.Length);
+        Assert.All(delta.Items[video]!, version => Assert.Equal("exact", version.Confidence));
+        Assert.Equal(2, (await IndexApi.FetchAsync(source, video))["versions"]!.AsArray().Count);
     }
 }

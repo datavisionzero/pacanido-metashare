@@ -5,6 +5,8 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Core.Security;
 using Metashare.Server.Data;
+using Metashare.Server.Features.Discovery;
+using Metashare.Server.Features.SourceApi;
 using Metashare.Server.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -60,13 +62,13 @@ public sealed record ApiKeyItem(
     ApiKeyRecentUsage? RecentUsage = null);
 
 /// <summary>
-/// A key's hash checks, matches, and misses over the last <c>Days</c> days, today included, for its owner only
+/// A key's Metadata Source requests, hash checks, matches, and misses over the last <c>Days</c> days, today included, for its owner only
 /// (decision records 0027 #2 and 0034 #2). The hit rate is matches divided by matches plus misses. No hash is part of
 /// these counts.
 /// </summary>
-public sealed record ApiKeyRecentUsage(int Days, long HashChecks, long Matches, long Misses);
+public sealed record ApiKeyRecentUsage(int Days, long SourceRequests, long HashChecks, long Matches, long Misses);
 
-public sealed record ApiKeyList(string ApiBaseUrl, IReadOnlyList<ApiKeyItem> Items, int Total);
+public sealed record ApiKeyList(string ApiBaseUrl, IReadOnlyList<ApiKeyItem> Items, int Total, bool HashIndexAvailable);
 
 /// <summary>A new key. The secret is shown once and never stored.</summary>
 public sealed record CreatedApiKey(ApiKeyItem Key, string Secret);
@@ -75,7 +77,7 @@ public sealed record CreatedApiKey(ApiKeyItem Key, string Secret);
 /// Personal API keys (decision record 0004). Every member manages their own keys in the web app; a key can never
 /// manage keys. Creation rejects permissions the owner's role does not allow, so a later promotion adds nothing.
 /// </summary>
-public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, MetashareOptions options)
+public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, MetashareOptions options, IEnumerable<ISourceCapability> capabilities)
 {
     public const int NameMaxLength = 100;
     public const int MaxActiveKeys = 100;
@@ -92,8 +94,8 @@ public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, Met
         var usage = await RecentUsageAsync(actor.MemberId, now, [.. keys.Select(k => k.Id)], cancellationToken);
         return new ApiKeyList(options.ApiBaseUrl.ToString(), [.. keys.Select(k => ItemFor(k, now) with
         {
-            RecentUsage = usage.GetValueOrDefault(k.Id) ?? new ApiKeyRecentUsage(RecentUsageDays, 0, 0, 0),
-        })], total);
+            RecentUsage = usage.GetValueOrDefault(k.Id) ?? new ApiKeyRecentUsage(RecentUsageDays, 0, 0, 0, 0),
+        })], total, HashIndexCapability.IsRegistered(capabilities));
     }
 
     /// <summary>The days the API access page sums per key, today included.</summary>
@@ -103,12 +105,12 @@ public sealed class ApiKeyService(MetashareDbContext db, TimeProvider clock, Met
     {
         var first = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-(RecentUsageDays - 1));
         var rows = await db.QueryAsync("""
-            SELECT api_key_id, sum(hash_checks)::bigint, sum(matches)::bigint, sum(misses)::bigint
+            SELECT api_key_id, sum(requests)::bigint, sum(hash_checks)::bigint, sum(matches)::bigint, sum(misses)::bigint
             FROM api_usage_daily
             WHERE member_id = @member AND day >= @first AND api_key_id = ANY(@ids)
             GROUP BY api_key_id
             """,
-            r => (Key: r.GetString(0), Usage: new ApiKeyRecentUsage(RecentUsageDays, r.GetInt64(1), r.GetInt64(2), r.GetInt64(3))),
+            r => (Key: r.GetString(0), Usage: new ApiKeyRecentUsage(RecentUsageDays, r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4))),
             cancellationToken, RawSql.Param("member", memberId), RawSql.Param("first", first), RawSql.Param("ids", ids));
         return rows.ToDictionary(r => r.Key, r => r.Usage, StringComparer.Ordinal);
     }

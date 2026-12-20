@@ -11,9 +11,9 @@
 #   scripts/extended-tests.sh upgrade              updates from an earlier commit, failed migrations, rollback, and
 #                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
-#   scripts/extended-tests.sh client               pinned pacanido clients for source reads and automatic observations
+#   scripts/extended-tests.sh client               pinned pacanido clients for remote reads, index sync and observations
 #   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08),
-#                                                  and the rebuild of the hash index journal on that data set (MF1-05)
+#                                                  and index rebuild and synchronization on that data set (MF1-05 and MF2-11)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
 # The reference-provider suite never runs by default. It reads the test zone's connection from
@@ -125,7 +125,7 @@ suite_conformance() {
 # --- end of conformance suite ---
 
 # --- client suite: real pacanido clients against test shares (decisions 0023 and 0045) ---
-# Builds pacanido 0.1.0-rc.29 and 0.3.0 from pinned commits (scripts/build-pacanido-client.sh), then runs the tests of
+# Builds pacanido 0.1.0-rc.29 and 0.5.0 from pinned commits (scripts/build-pacanido-client.sh), then runs the tests of
 # Suite=client. Each test starts a share, exposes it on a loopback port, and starts a fresh pacanido container on the host
 # network with synthetic media. pacanido instances use loopback ports from METASHARE_TEST_CLIENT_PORT (default 5540) up
 # to 19 above it; give a second run on the same machine another range. Each run labels its containers and tags both images with its own run ID.
@@ -134,7 +134,7 @@ suite_client() (
   local image sender run
   run="$(date +%s)-$$-$RANDOM"
   image="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:daa6daba603a-run-$run}"
-  sender="${METASHARE_TEST_SENDER_IMAGE:-metashare-test-pacanido:f3c2201a1eba-run-$run}"
+  sender="${METASHARE_TEST_SENDER_IMAGE:-metashare-test-pacanido:8ce9300a5d61-run-$run}"
   if [[ "$image" == "$sender" ]]; then
     echo "The baseline and sender need different image tags." >&2
     exit 2
@@ -164,7 +164,7 @@ suite_client() (
 # or broken invariants, never on a latency threshold. Run it on a machine that is otherwise quiet. Optional:
 # METASHARE_LOAD_SECONDS (traffic duration, default 180), METASHARE_LOAD_VIDEOS (default 100000), METASHARE_LOAD_SESSIONS
 # (default 100), METASHARE_LOAD_LOOKUP_CLIENTS (default 10), METASHARE_TEST_LOAD_POSTGRES_PORT (fixed host port).
-# A second case rebuilds the hash index journal on the same data set and writes hash-index-report.md (MF1-05). It
+# A second case measures rebuild, snapshot, empty polls and a burst of changes in hash-index-report.md (MF1-05, MF2-11). It
 # fails when the settings request that rebuilds the journal exceeds METASHARE_LOAD_REBUILD_BUDGET_SECONDS (default 30).
 # Run one case alone with a filter: scripts/extended-tests.sh load -- --filter "Case=MF1-05"
 suite_load() {

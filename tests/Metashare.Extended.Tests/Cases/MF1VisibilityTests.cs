@@ -12,12 +12,14 @@ public sealed class MF1VisibilityTests(PostgresFixture postgres)
 {
     [Fact]
     [Trait("Case", "MF1-01")]
+    [Trait("Case", "MF2-07")]
     public async Task A_hidden_hash_is_in_neither_the_lookup_the_shared_query_the_record_reads_nor_the_index()
     {
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
+        await world.Admin.SetMinimumConfirmationsAsync(1);
         var mona = await share.AddModeratorAsync(world.Admin, "mona");
-        var api = share.NewApiClient((await world.Reader.CreateApiKeyAsync("Library")).Secret);
+        using var api = share.NewApiClient((await world.Reader.CreateApiKeyAsync("Library")).Secret);
         using var records = new ContributionClient(share, (await world.Reader.CreateApiKeyAsync("Organizer", "read")).Secret);
         var ids = await world.Admin.PublishDirectlyAsync(
             M2Scenario.Create("open", "video", new { title = "Open harbor" }),
@@ -30,7 +32,7 @@ public sealed class MF1VisibilityTests(PostgresFixture postgres)
         var hash = Enumerable.Range(0, 9).Select(HashScenario.Hash).ToArray();
         var version = new Dictionary<int, string>
         {
-            [1] = await world.Admin.AddVersionAsync(ids["open"], hash[1]),
+            [1] = await world.Carla.AddVersionAsync(ids["open"], hash[1]),
             [2] = await world.Admin.AddVersionAsync(ids["blocked"], hash[2]),
             [3] = await world.Admin.AddVersionAsync(ids["blocked"], hash[3]),
             [4] = await world.Admin.AddVersionAsync(ids["archived"], hash[4]),
@@ -63,12 +65,24 @@ public sealed class MF1VisibilityTests(PostgresFixture postgres)
         {
             expected = [.. expected.Order(StringComparer.Ordinal)];
             // Remote Lookup, one hash at a time and as a batch.
+            var (snapshot, _, _) = await IndexApi.ReadAsync(api, limit: 2);
+            var indexed = snapshot.SelectMany(item => item.Value!.Select(v =>
+                (Video: item.Key, v.Hashes.Oshash, v.Confidence))).ToList();
+            Assert.Equal(expected, indexed.Select(v => v.Oshash).Order(StringComparer.Ordinal));
             var resolved = new List<string>();
             foreach (var value in everyHash)
             {
-                if (await HashScenario.ResolvesAsync(api, value))
+                var (status, match) = await SourceApi.LookupAsync(api, value);
+                if (match is not null)
                 {
+                    var hit = Assert.Single(indexed, v => v.Oshash == value);
+                    Assert.Equal((hit.Video, hit.Confidence), (match["document"]!["video"]!.Str("id"), match.Str("confidence")));
                     resolved.Add(value);
+                }
+                else
+                {
+                    Assert.Equal(HttpStatusCode.NotFound, status);
+                    Assert.DoesNotContain(indexed, v => v.Oshash == value);
                 }
             }
             Assert.Equal(expected, resolved.Order(StringComparer.Ordinal));

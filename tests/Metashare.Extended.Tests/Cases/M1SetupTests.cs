@@ -61,8 +61,10 @@ public sealed class M1SetupTests(PostgresFixture postgres)
         using (var api = share.NewApiClient(key.Secret))
         {
             var capabilities = await MemberClient.Read<CapabilitiesDto>(await api.GetAsync("v1/capabilities"));
-            Assert.Equal(["hashLookup", "batchLookup", "catalog", "search"], capabilities.Capabilities);
+            Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "sync", "videoFetch"], capabilities.Capabilities);
             Assert.Equal(["*"], capabilities.Profiles);
+            Assert.Equal(["hashIndex"], capabilities.SyncCollections);
+            Assert.Empty((await IndexApi.ReadAsync(api)).Items);
             foreach (var collection in capabilities.Collections!)
             {
                 var page = await SourceApi.CatalogAsync(api, new { collection, limit = 100 });

@@ -81,8 +81,9 @@ public sealed class M1MembershipTests(PostgresFixture postgres)
             Assert.Equal("bearer", capabilities.Authentication);
             Assert.Equal(["*"], capabilities.Profiles);
             Assert.Equal(["oshash"], capabilities.HashAlgorithms);
-            Assert.DoesNotContain("sync", capabilities.Capabilities);
-            Assert.DoesNotContain("videoFetch", capabilities.Capabilities);
+            Assert.Contains("sync", capabilities.Capabilities);
+            Assert.Contains("videoFetch", capabilities.Capabilities);
+            Assert.Equal(["hashIndex"], capabilities.SyncCollections);
         }
         Assert.Equal(share.Clock.GetUtcNow(), (await reader.GetAsync<ApiKeyListDto>("/api/web/account/api-keys")).Items[0].LastUsedAt);
 

@@ -12,12 +12,12 @@ using System.Text.Json.Nodes;
 namespace Metashare.Extended.Tests.Client;
 
 /// <summary>
-/// A disposable installation of the real pinned pacanido client (baseline or observation sender), built unmodified from the pinned commit
+/// A disposable installation of the real pinned pacanido client (earlier baseline or current server), built unmodified from the pinned commit
 /// by <c>scripts/build-pacanido-client.sh</c>. It runs in a container on the host network, so it reaches the share's
 /// loopback proxy with plain HTTP, which pacanido accepts only on loopback. Its data lives in a tmpfs of the container
 /// and its media folder is a temporary host directory with synthetic files, mounted read-only. The harness drives it
 /// through pacanido's own HTTP admin API as its administrator; <see cref="SqlAsync"/> reads its SQLite database inside the
-/// container, and writes only the scanner's settling timestamp, as pacanido's own integration tests do.
+/// container, and adjusts the scanner and sync due times in accelerated scenarios. The real-time test keeps the sync schedule.
 /// </summary>
 public sealed class PacanidoInstance : IAsyncDisposable
 {
@@ -48,6 +48,8 @@ public sealed class PacanidoInstance : IAsyncDisposable
         _http = new HttpClient { BaseAddress = address, Timeout = TimeSpan.FromSeconds(60) };
     }
 
+    public bool IsBaseline { get; private init; }
+
     public string Container { get; }
 
     public Uri Address { get; }
@@ -68,7 +70,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
     /// </summary>
     public static Task<PacanidoInstance> StartAsync() => StartAsync(Image(ImageVariable), Version);
 
-    public static Task<PacanidoInstance> StartSenderAsync() => StartAsync(Image("METASHARE_TEST_SENDER_IMAGE"), "0.3.0");
+    public static Task<PacanidoInstance> StartCurrentAsync() => StartAsync(Image("METASHARE_TEST_SENDER_IMAGE"), "0.5.0");
 
     private static async Task<PacanidoInstance> StartAsync(string image, string version)
     {
@@ -92,7 +94,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
                 + $" && exec dotnet Pacanido.dll --urls http://127.0.0.1:{port}"],
             environment: new() { ["PACANIDO_ADMIN_PASSWORD"] = password });
         Assert.True(code == 0, $"pacanido did not start: {output}");
-        var instance = new PacanidoInstance(name, new Uri($"http://127.0.0.1:{port}/"), media, password);
+        var instance = new PacanidoInstance(name, new Uri($"http://127.0.0.1:{port}/"), media, password) { IsBaseline = version == Version };
         try
         {
             await instance.WaitUntilReadyAsync();

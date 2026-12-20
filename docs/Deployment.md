@@ -74,7 +74,7 @@ Collect these before you start. An agent receives them from the operator; nothin
 | Proxy mode | bundled Caddy | `.env`: `COMPOSE_FILE` |
 | Share name | `My Share` | Setup |
 | Administrator user name | `admin` | Setup |
-| Release to install | `0.1.0-rc.3` | Step 1 and [Updates](#updates) |
+| Release to install | `0.1.0-rc.4` | Step 1 and [Updates](#updates) |
 | Optional object storage: endpoint, region, bucket | `https://storage.example.com`, `example-region`, `metashare-images` | `.env`, see [step 5](#5-object-storage-for-member-images) |
 | Optional object storage keys, as two files | `/path/to/s3-access-key`, `/path/to/s3-secret-key` | Protected files |
 
@@ -84,16 +84,18 @@ The commands below use exactly these example values. Replace them with your own 
 
 ## 1. Get the deployment files
 
+Check the [published Metashare releases](https://github.com/datavisionzero/pacanido-metashare/releases) first. The examples on the development branch use the next candidate, `0.1.0-rc.4`. Until its image and archive are published, use the [rc.3 deployment guide](https://github.com/datavisionzero/pacanido-metashare/blob/v0.1.0-rc.3/docs/Deployment.md) with its matching files for an existing release. That version offers Remote lookup only.
+
 Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](Releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
 
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.3 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
+git clone --depth 1 --branch v0.1.0-rc.4 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
 sudo install -d -m 0755 -o "$USER" /opt/metashare
 cp -R /tmp/metashare-src/deploy/. /opt/metashare/
 cd /opt/metashare
 ```
 
-Replace `v0.1.0-rc.3` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
+Replace `v0.1.0-rc.4` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
 
 ## 2. Configure
 
@@ -300,9 +302,9 @@ The block asks every 5 seconds while the server is starting (exit 4), for at mos
 | 1 | none | The container is not running, for example after a [failed migration](#when-a-step-fails) | `docker compose ps app` and `docker compose logs --tail 50 app` |
 
 ```json
-{"state":"starting","version":"0.1.0-rc.3"}
-{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.3"}
-{"state":"ready","setup":"complete","version":"0.1.0-rc.3"}
+{"state":"starting","version":"0.1.0-rc.4"}
+{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.4"}
+{"state":"ready","setup":"complete","version":"0.1.0-rc.4"}
 ```
 
 **Health and readiness endpoints.** The server answers two unauthenticated endpoints, also through the proxy at the public address. Monitoring can use them.
@@ -464,14 +466,16 @@ bearer editor-key | curl -fsS -K - https://metashare.example.com/api/contributio
       -d '{"items":[{"ref":"check","type":"video","action":"create","document":{"title":"Own share check"}}]}' \
       https://metashare.example.com/api/contributions/v1/proposals/validate \
     | jq -e 'select(.valid and .outcome == "publish_now") | {valid, outcome}' &&
-  bearer server-key | curl -fsS -K - https://metashare.example.com/api/v1/capabilities | jq -e '{name, capabilities}'
+  bearer server-key | curl -fsS -K - https://metashare.example.com/api/v1/capabilities | jq -e '{name, capabilities, syncCollections}'
 ```
 
-The first line must show the role `administrator` with all four permissions, the second `"outcome":"publish_now"`, and the third the share name with `hashLookup` and `batchLookup`. No output from the first or second command means that direct publication is off or the proposal would wait for review.
+The first line must show the role `administrator` with all four permissions, the second `"outcome":"publish_now"`, and the third the share name with `hashLookup`, `batchLookup`, `sync`, `videoFetch` and `"syncCollections":["hashIndex"]`. No output from the first or second command means that direct publication is off or the proposal would wait for review.
 
 After checking both keys, enter the content of `editor-key` in the Editor and the content of `server-key` in the server’s source settings, together with the API base URL `https://metashare.example.com/api/`. Once both connections work, delete the files. If you lose a secret, revoke that key under **API access** and create a new one.
 
-**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. A batch lookup checks up to 100 files per request. A batch read fetches up to 50 records per request. Allow for retries and observations as well. Before importing several hundred thousand files, you can increase **Daily limit for Administrators** under **Administration → Share settings → API access**. The optional block below sets it to 100,000.
+**Bind the server library.** In [pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0), connect the source with no libraries selected. Open **Libraries → your library → Settings → Metashare** and select that source. Choose **Preview binding**. Check the share, account, profile and **Local hash index**, then choose **Confirm binding**. The server matches files locally and checks for new versions every 15 minutes by default. You can close the Editor after publication. An earlier Remote lookup binding keeps its settings until you [switch modes](api/metadata-source.md#connect-pacanido).
+
+**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. Each index page covers up to 100 videos. A first snapshot of 100,000 indexed videos costs about 1,000 requests. A batch read fetches up to 50 matched videos or other records per request. Each empty index update costs one request. A Remote lookup batch checks up to 100 files per request. Allow for retries and observations as well. Before importing several hundred thousand files, you can increase **Daily limit for Administrators** under **Administration → Share settings → API access**. The optional block below sets it to 100,000.
 
 <!-- ops-test: own-share-allowance -->
 ```sh
@@ -705,7 +709,7 @@ Then wait with the loop of [step 7](#7-wait-for-the-right-state); `status` exits
 
 The report also names the post-restore steps that ran (`postRestoreSteps`) and the number of stored image files the backup knows (`imageFiles`).
 
-**The hash index after a restore.** The journal behind the hash index for libraries is not part of a backup. The restore fills it from the restored catalog (`rebuild_hash_index` among the post-restore steps) and gives it a new generation, so a library that synchronizes the index starts again with a full snapshot. The same happens after a catalog change made directly in the database: the server notices it and rebuilds the journal at its next start or in its daily maintenance. Never change catalog tables by hand on a running share.
+**The hash index after a restore.** The journal behind the hash index for libraries is not part of a backup. The restore fills it from the restored catalog (`rebuild_hash_index` among the post-restore steps) and gives it a new generation, so a library that synchronizes the index receives HTTP 410 for an old cursor or checkpoint and starts again with a full snapshot. The same happens after a catalog change made directly in the database: the server notices it and rebuilds the journal at its next start or in its daily maintenance. Never change catalog tables by hand on a running share.
 
 **Images after a restore.** The image files themselves stay in object storage and are not part of the backup. Keep the same bucket and storage credentials in `.env`, then verify the connection again as an Administrator. Stored images are delivered at once, but the restored share shows the connection as not verified until it has checked the connection itself, and switching artwork or profile pictures on waits for that check. Shortly after the server starts, Metashare compares the restored database with the bucket:
 
@@ -829,11 +833,11 @@ The fresh volume needs no `--replace-existing`. `--keep-api-keys` keeps members'
 ## Building the image locally from a tag
 
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.3 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
-docker build -t metashare:0.1.0-rc.3 --build-arg METASHARE_VERSION=0.1.0-rc.3 metashare-src
+git clone --depth 1 --branch v0.1.0-rc.4 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
+docker build -t metashare:0.1.0-rc.4 --build-arg METASHARE_VERSION=0.1.0-rc.4 metashare-src
 ```
 
-Then set `METASHARE_IMAGE=metashare:0.1.0-rc.3` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
+Then set `METASHARE_IMAGE=metashare:0.1.0-rc.4` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
 
 ## Trying it locally without a domain
 
@@ -877,7 +881,7 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 | `metashare.example.com`, `https://metashare.example.com` | `metashare.test` and `https://metashare.test:<test port>` |
 | `10.84.84.` (edge subnet) | A random private subnet per run |
 | `https://storage.example.com`, `example-region`, `metashare-images`, `/path/to/s3-access-key`, `/path/to/s3-secret-key` | An S3-compatible storage container (RustFS) on the edge network with a private bucket and throwaway keys |
-| `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.2` and `…:0.1.0-rc.1` | The image built from the checkout and an image built from an earlier commit ([decision record 0030](decisions/0030-deployment-verification-upgrades-and-recovery.md) names the commits) |
+| `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.4` and the previous release image | The image built from the checkout and an image built from an earlier commit ([decision record 0030](decisions/0030-deployment-verification-upgrades-and-recovery.md) names the commits) |
 | `curl` | `curl` with the throwaway root certificate (`--cacert`) and `--resolve` to 127.0.0.1 |
 | `sudo install -d -m 0700 -o 1654 -g 1654 backups` | The same ownership and mode, set by a root container, so the suite needs no `sudo` |
 | `docker compose pull` | Pulls every image except the locally built application image |
@@ -885,8 +889,8 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 
 | Suite | What it runs |
 |---|---|
-| `ops` scenario `guide` (M6-01, M6-02, MF1-08, MF1-09) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
-| `ops` scenarios `caddy` and `proxy` (MF1-08) | [A share of your own](#a-share-of-your-own) immediately after unattended setup, with one account, one key and the default settings. Both installations complete the workflow before the first invitation, without SMTP or object storage. |
+| `ops` scenario `guide` (M6-01, M6-02, MF1-08, MF1-09, MF2-12) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a snapshot, a change set, a complete video fetch, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
+| `ops` scenarios `caddy` and `proxy` (MF1-08 and MF2-12) | [A share of your own](#a-share-of-your-own) immediately after unattended setup, with one account, one key and the default settings. Both installations complete the workflow before the first invitation, without SMTP or object storage. The test compares the version IDs and OSHashes of the changed index item with the fetched video over HTTPS. |
 | `ops` scenarios `image`, `cli`, `caddy`, `proxy` | The release image, the command surface of the eight commands against the [vision](../Vision.md#command-line-setup-and-recovery) and this guide, restarts and replacements of containers, configured setup codes, forwarded-header trust, the missing access log, and [backup and restore](#backups-and-restore) into a fresh volume |
 | `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier commit, populated through the APIs, backed up with the `backup` block, then: the current build's refusal of that backup, which predates the backup seal, a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), and a successful update with readiness held back until the migrations finish, after which the hash index journal holds the earlier release's file version. Then, from a later commit whose backups are sealed, the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 onto the current build (`pg-major-remove`, `pg-major-restore`) |
 

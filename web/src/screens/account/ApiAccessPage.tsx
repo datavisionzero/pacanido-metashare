@@ -28,7 +28,14 @@ import {
 } from '../../components';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { formatRate } from '../admin/dashboard/dashboardFormat';
-import { API_DOCS, SOURCE_ENDPOINTS, discoveryExample } from './apiDocs';
+import {
+  API_DOCS,
+  INDEX_ENDPOINTS,
+  INDEX_EXAMPLE,
+  INDEX_USAGE,
+  SOURCE_ENDPOINTS,
+  discoveryExample,
+} from './apiDocs';
 import { ApiUsagePanel } from './ApiUsagePanel';
 import { ConnectionProfile } from './ConnectionProfile';
 import { CreateApiKeyDialog } from './CreateApiKeyDialog';
@@ -55,19 +62,29 @@ const STATUS: Record<ApiKeyStatus, { label: string; tone: BadgeTone }> = {
  * records 0027 #2 and 0034 #2). The hit rate counts matches against matches plus misses, like the
  * administration dashboard.
  */
-function KeyLookups({ usage }: { usage?: ApiKeyRecentUsage | null }) {
-  if (!usage || usage.hashChecks === 0) return <span className="text-meta">No lookups</span>;
+function KeyUsage({ usage }: { usage?: ApiKeyRecentUsage | null }) {
+  if (!usage || usage.sourceRequests === 0) return <span className="text-meta">No requests</span>;
   const answered = usage.matches + usage.misses;
   return (
     <span className="api-key-lookups">
       <span>
-        {usage.hashChecks.toLocaleString('en')} {usage.hashChecks === 1 ? 'check' : 'checks'}
-        {answered > 0 && <> · {formatRate(usage.matches / answered)} found</>}
+        {usage.sourceRequests.toLocaleString('en')}{' '}
+        {usage.sourceRequests === 1 ? 'request' : 'requests'}
       </span>
-      <span className="text-meta">
-        {usage.matches.toLocaleString('en')} {usage.matches === 1 ? 'match' : 'matches'},{' '}
-        {usage.misses.toLocaleString('en')} {usage.misses === 1 ? 'miss' : 'misses'}
-      </span>
+      {usage.hashChecks === 0 ? (
+        <span className="text-meta">No lookups</span>
+      ) : (
+        <>
+          <span className="text-meta">
+            {usage.hashChecks.toLocaleString('en')} {usage.hashChecks === 1 ? 'check' : 'checks'}
+            {answered > 0 && <> · {formatRate(usage.matches / answered)} found</>}
+          </span>
+          <span className="text-meta">
+            {usage.matches.toLocaleString('en')} {usage.matches === 1 ? 'match' : 'matches'},{' '}
+            {usage.misses.toLocaleString('en')} {usage.misses === 1 ? 'miss' : 'misses'}
+          </span>
+        </>
+      )}
     </span>
   );
 }
@@ -104,10 +121,10 @@ export function ApiAccessPage() {
       render: (key) => (key.lastUsedAt ? formatDateTime(key.lastUsedAt) : 'Never'),
     },
     {
-      key: 'lookups',
-      header: 'Lookups, last 30 days',
+      key: 'usage',
+      header: 'Source API, last 30 days',
       hideOnPhone: true,
-      render: (key) => <KeyLookups usage={key.recentUsage} />,
+      render: (key) => <KeyUsage usage={key.recentUsage} />,
     },
     {
       key: 'expires',
@@ -162,6 +179,10 @@ export function ApiAccessPage() {
   };
 
   const apiBaseUrl = keys.data?.apiBaseUrl;
+  const index = keys.data?.hashIndexAvailable;
+  const endpoints = index ? [...SOURCE_ENDPOINTS, ...INDEX_ENDPOINTS] : SOURCE_ENDPOINTS;
+
+  const docs = index ? [...API_DOCS, INDEX_EXAMPLE] : API_DOCS;
 
   return (
     <div className="page page-narrow api-access-page">
@@ -209,6 +230,7 @@ export function ApiAccessPage() {
             <ScrollFooter list={keys} count={keys.data.items.length} />
           </div>
         )}
+        {index && <p className="text-meta">{INDEX_USAGE}</p>}
         <p className="text-meta">
           Create a separate key for each application, so you can revoke one without interrupting the
           others. To rotate a key, use <strong>Replace</strong>, switch the application to the new
@@ -240,13 +262,24 @@ export function ApiAccessPage() {
           </li>
           <li>Paste the API base URL.</li>
           <li>
-            Create a separate key for this source and paste its secret. Choose <strong>Read</strong>
-            for lookup. Add <strong>Confirm</strong> only if you enable automatic observations.
+            Create a separate key for this source and paste its secret. Choose <strong>Read</strong>{' '}
+            to identify files. Add <strong>Confirm</strong> only if you enable automatic
+            observations.
           </li>
-          <li>
-            Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
-            whose version is added later are found within a week.
-          </li>
+          {index ? (
+            <li>
+              Leave the library selection empty and choose <strong>Connect source</strong>. In
+              <strong> Libraries → your library → Settings → Metashare</strong>, preview the
+              binding. Check the profile and <strong>local hash index</strong> before you confirm.
+              The server checks for new matches every 15 minutes by default. Unmatched hashes stay
+              local.
+            </li>
+          ) : index === false ? (
+            <li>
+              Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
+              whose version is added later are found within a week.
+            </li>
+          ) : null}
         </ol>
       </section>
 
@@ -290,7 +323,7 @@ export function ApiAccessPage() {
               </tr>
             </thead>
             <tbody>
-              {SOURCE_ENDPOINTS.map((endpoint) => (
+              {endpoints.map((endpoint) => (
                 <tr key={endpoint.path}>
                   <th scope="row">{endpoint.operation}</th>
                   <td>
@@ -311,7 +344,7 @@ export function ApiAccessPage() {
           {apiBaseUrl && <pre className="api-example">{discoveryExample(apiBaseUrl)}</pre>}
         </details>
         <ul className="api-docs">
-          {API_DOCS.map((doc) => (
+          {docs.map((doc) => (
             <li key={doc.href}>
               <a href={doc.href} target="_blank" rel="noreferrer">
                 {doc.label}

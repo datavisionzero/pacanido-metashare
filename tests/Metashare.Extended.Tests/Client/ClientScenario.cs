@@ -16,12 +16,14 @@ public sealed class ClientCollection
 }
 
 /// <summary>
-/// What the share answered to one Metadata Source request from the client, as the loopback proxy saw it. It keeps the
+/// What the share answered to one API request from the client, as the loopback proxy saw it. It keeps the
 /// operation, status, sizes, and the item statuses of a batch, and never a hash or a document.
 /// </summary>
 public sealed record SourceRequest(string Path, int Status, int ResponseBytes, int Items, IReadOnlyDictionary<string, int> Statuses, TimeSpan? RetryAfter)
 {
     public bool IsLookup => Path.EndsWith("/v1/lookup", StringComparison.Ordinal) || IsBatch;
+
+    public bool IsSync => Path == "/api/v1/sync";
 
     public bool IsBatch => Path.EndsWith("/v1/lookup/batch", StringComparison.Ordinal);
 
@@ -30,7 +32,7 @@ public sealed record SourceRequest(string Path, int Status, int ResponseBytes, i
 
 /// <summary>
 /// A test share with an Administrator, exposed on a loopback port for a pacanido container on the host network, which
-/// records each Metadata Source request the client makes (<see cref="SourceRequest"/>).
+/// records each API request the client makes (<see cref="SourceRequest"/>).
 /// </summary>
 public sealed class ClientShare : IAsyncDisposable
 {
@@ -51,7 +53,7 @@ public sealed class ClientShare : IAsyncDisposable
     /// <summary>The share's API base URL as the client enters it.</summary>
     public string Endpoint => new Uri(Proxy.Address, "api/").ToString();
 
-    /// <summary>The Metadata Source requests the client made so far, in order.</summary>
+    /// <summary>The API requests the client made so far, in order.</summary>
     public IReadOnlyList<SourceRequest> Requests => [.. _requests];
 
     public static async Task<ClientShare> StartAsync(PostgresFixture postgres)
@@ -85,7 +87,17 @@ public sealed class ClientShare : IAsyncDisposable
         }
         var items = 0;
         var statuses = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (exchange.Path.EndsWith("/v1/lookup/batch", StringComparison.Ordinal))
+        if (exchange.Path == "/api/contributions/v1/records/batch")
+        {
+            items = JsonNode.Parse(exchange.RequestBody)?["items"]?.AsArray().Count ?? 0;
+        }
+        else if (exchange.Path == "/api/v1/sync" && exchange.Status == 200)
+        {
+            var page = JsonNode.Parse(exchange.ResponseBody)!;
+            items = page["items"]!.AsArray().Count + page["deleted"]!.AsArray().Count;
+            statuses[page.Str("mode")] = 1;
+        }
+        else if (exchange.Path.EndsWith("/v1/lookup/batch", StringComparison.Ordinal))
         {
             items = JsonNode.Parse(exchange.RequestBody)?["items"]?.AsArray().Count ?? 0;
             if (exchange.Status == 200)
@@ -101,7 +113,7 @@ public sealed class ClientShare : IAsyncDisposable
     }
 }
 
-/// <summary>pacanido's own admin HTTP API at 0.1.0-rc.29, as an administrator uses it.</summary>
+/// <summary>The administrator and playback endpoints of the pinned clients.</summary>
 public static class PacanidoAdmin
 {
     /// <summary>Adds a library for the media subfolder <paramref name="folder"/>, optionally on a profile.</summary>
@@ -113,16 +125,28 @@ public static class PacanidoAdmin
     }
 
     /// <summary>
-    /// Metadata sources → Add source → Connect an API source: the base URL and the personal key, with Remote Lookup for
+    /// Metadata sources → Add source → Connect an API source: the base URL and the personal key, with a matching mode for
     /// the libraries. Returns pacanido's answer: the new source's <c>id</c>, or the error for an expected failure.
     /// </summary>
     public static async Task<JsonNode> AddSourceAsync(this PacanidoInstance pacanido, ClientShare share, string key, string[] libraries,
-        bool autoApply = true, HttpStatusCode? expect = null)
+        HttpStatusCode? expect = null, string matchMode = "remote")
     {
         // An unauthenticated probe: the share answers 401 and counts nothing.
         await pacanido.WaitUntilReachableAsync(share.Endpoint + "v1/capabilities");
-        return (await pacanido.CallAsync(HttpMethod.Post, "admin/metadata-sources",
-            new { endpoint = share.Endpoint, apiKey = key, name = "Metashare", libraries, autoApply, matchMode = "remote" }, expect))!;
+        var settings = System.Text.Json.JsonSerializer.SerializeToNode(
+            new { endpoint = share.Endpoint, apiKey = key, name = "Metashare", libraries, matchMode })!.AsObject();
+        if (pacanido.IsBaseline)
+        {
+            settings["autoApply"] = true;
+        }
+        return (await pacanido.CallAsync(HttpMethod.Post, "admin/metadata-sources", settings, expect))!;
+    }
+
+    public static async Task GrantPlaybackAsync(this PacanidoInstance server, string library)
+    {
+        var status = await server.CallAsync(HttpMethod.Get, "admin/status");
+        var user = status!["users"]![0]!.Str("id");
+        await server.CallAsync(HttpMethod.Put, $"admin/libraries/{library}/grants/user/{user}", new { enabled = true });
     }
 
     /// <summary>Imports a profile file as an administrator does under System → Profiles.</summary>
@@ -190,4 +214,39 @@ public static class PacanidoAdmin
             .Order(StringComparer.Ordinal)];
 
     public static string Title(JsonObject video) => video["fields"]!["title"]!.GetValue<string>();
+}
+
+/// <summary>Exercise the same consent and reporting workflow in remote and index modes.</summary>
+internal static class ObservationScenario
+{
+    internal static string Route(string library, string source) => $"admin/libraries/{library}/references/{source}/match-observations";
+
+    internal static async Task EnableAsync(PacanidoInstance sender, string route, string endpoint)
+    {
+        var settings = await sender.CallAsync(HttpMethod.Put, route, new { enabled = true, endpoint });
+        Assert.Equal("allowed", settings.Str("permission"));
+        Assert.True(settings!["enabled"]!.GetValue<bool>());
+    }
+
+    internal static async Task DisableAsync(PacanidoInstance sender, string route)
+    {
+        var settings = await sender.CallAsync(HttpMethod.Put, route, new { enabled = false });
+        Assert.False(settings!["enabled"]!.GetValue<bool>());
+        Assert.Equal(0, settings["pending"]!.GetValue<int>());
+    }
+
+    internal static async Task ExpectResultAsync(PacanidoInstance sender, string route, string expected)
+    {
+        await PacanidoInstance.WaitAsync(async () =>
+        {
+            var status = (await sender.CallAsync(HttpMethod.Get, route))!;
+            Assert.Null(status["error"]);
+            if (status["lastAt"] is null || status["pending"]!.GetValue<int>() != 0)
+            {
+                return false;
+            }
+            Assert.Equal(1, status["results"]![expected]?.GetValue<int>() ?? 0);
+            return true;
+        }, $"the sender to report {expected}", TimeSpan.FromSeconds(60));
+    }
 }

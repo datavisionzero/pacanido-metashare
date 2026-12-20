@@ -65,6 +65,7 @@ function dashboard(range: 7 | 30 | 365): AdminDashboard {
       peakActiveMembers: 1,
     },
     api: {
+      hashIndexAvailable: true,
       requests: 1,
       sourceRequests: 1,
       contributionRequests: 0,
@@ -131,6 +132,7 @@ describe('administration dashboard', () => {
     const lookups = screen.getByRole('region', { name: /Lookups in 30 days/ });
     expect(within(lookups).getByText('80%')).toBeInTheDocument();
     expect(within(lookups).getByText(/80 matches of 100 answered checks/)).toBeInTheDocument();
+    expect(within(lookups).getByText(/Libraries match files locally/)).toBeVisible();
     const backlog = screen.getByRole('region', { name: 'Moderation backlog' });
     expect(within(backlog).getByRole('link', { name: 'Submissions' })).toHaveAttribute(
       'href',

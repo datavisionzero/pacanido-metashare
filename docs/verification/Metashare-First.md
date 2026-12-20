@@ -1,6 +1,6 @@
 # Metashare-first verification record
 
-Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop) and for the tasks of the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
+Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
 
 [Phase 1](https://github.com/datavisionzero/pacanido-metashare/pull/6) was built and tested locally on 2026-12-20. The tested implementation is [`bb108ea`](https://github.com/datavisionzero/pacanido-metashare/commit/bb108eac9622bb7bcd4e78f45d215cd6e4b03c83). The first implementation was `f48e144`. Two additional PostgreSQL tests exposed races during a rebuild. A third test showed how an unchanged match could be lost after a filtered page. The results below include the fixes.
 
@@ -34,7 +34,7 @@ Each task of [phase 1](../Metashare-First-Plan.md#phase-1--first-loop) with its 
 |---|---|---|
 | MF-1.1 Change the vision | Passed | MF1-11. `Vision.md`, the compatibility paragraph and "After the first release" of the implementation plan, and `docs/api/metadata-source.md` |
 | MF-1.2 Record the decision | Passed | MF1-11. [0049](../decisions/0049-hash-index.md), listed in the decision index and linked from the progress table |
-| MF-1.3 Agree and pin the contract | Blocked | The [server plan at `fc25985`](https://github.com/datavisionzero/pacanido/blob/fc25985fe8c775e0ef50b2ab314bdbe772891cd8/metashare-first-server.md#contract-changes-the-server-makes) tracks the optional confidence field and its `exact` default under task 2.1. The latest release, [0.4.4](https://github.com/datavisionzero/pacanido/blob/9584cf36b89e60d02cd1e0ef9719583ebf4448a6/contracts/metadata-source-v1.json), still declares draft 8 and rejects additional index version fields. The pins stay at 0.1.0-rc.29 and 0.3.0. The conformance suite passes on the current pin with `sync` absent (the unmodified pinned suite, 1 test) |
+| MF-1.3 Agree and pin the contract | Passed in phase 2 | pacanido 0.5.0 supplies the confidence field for Metadata Source 1.0.0-draft.9. The checksum, schema, client build and [conformance checks](#draft-9-and-the-release-gate) passed, including a run before the routes were advertised. |
 | MF-1.4 Progress and evidence | Passed | The progress row, this record, and the cases MF1-01 to MF1-11 |
 | MF-1.5 Shared visibility query | Passed | MF1-01. `VisibleVersions` |
 | MF-1.6 Journal schema | Passed | MF1-07. Migrations `202612200100_hash_index_journal.sql` and `202612201832_hash_index_stale_writes.sql`, three tables in `BackupTables.Excluded`, post-restore step `rebuild_hash_index`. The journal is seeded by the server at its first start, not by the migration, because the visibility rule lives in the application |
@@ -88,8 +88,14 @@ The bulk import through `COPY` on a connection of its own marked the journal sta
 | `e2e` | Passed all 211 tests. The first run failed two cases of `m3-hash-screens.spec.ts`. The Reader confirmed and then reported the same match. Under decision 0045 a report withdraws the reporter’s own confirmation. The Administrator now confirms, and the suite passed completely |
 | `load` | Passed both cases. See the measurement for MF1-05 above. The M6-08 capacity scenario handled 35,455 requests over 181 seconds, including 4,173 batches of 100 hash checks. All invariants held. The only refusals were 13 hash conflicts and 85 stale decisions from competing writers |
 
-## Still open
+## Phase 2
 
-- **MF-1.3** waits for the pacanido release with Metadata Source 1.0.0-draft.9. Server task 2.1 tracks the contract change.
-- **Nightly coverage** of the new cases is pending until the next scheduled run.
-- **No route reads the journal yet.** Tokens, 410 for an older generation or a sequence below the floor, and 503 while the journal is stale are part of MF-2.1.
+### Draft 9 and the release gate
+
+[pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) at [`8ce9300`](https://github.com/datavisionzero/pacanido/commit/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2) supplies the Metadata Source 1.0.0-draft.9 schemas, the conformance suite, the observation client and the index client. M4-11 to M4-13 still use 0.1.0-rc.29 until MF-3.3. Neither suite needs an adjacent checkout.
+
+- The original draft 9 conformance test expected every fixture hash on Signal, including SHA-256, even though Metashare advertised OSHash alone. [pacanido PR 21](https://github.com/datavisionzero/pacanido/pull/21) compares the algorithms in discovery and still checks the exact set on the fetched document. The share remains OSHash-only.
+- The first real import on the development client sent 200 single video requests and 199 more record reads. [pacanido PR 22](https://github.com/datavisionzero/pacanido/pull/22) batches matched IDs and retains the returned snapshots and read proofs for adoption. The [release workflow](https://github.com/datavisionzero/pacanido/actions/runs/50674873222) verified the packages. A separate download verified all eight GitHub digests and both checksum manifests. The GHCR tags `0.5.0`, `0.5` and `latest` resolved to the same Linux AMD64 and ARM64 manifest at publication.
+- `scripts/fetch-pacanido-refs.sh` checked seven pinned files. The unchanged upstream conformance test ran first with both routes absent. A disposable test host then exposed both operations for client and conformance testing. The pinned client exercised both routes successfully before the share started advertising them.
+
+The complete local test matrix on the integrated tree and the next scheduled nightly run are pending.

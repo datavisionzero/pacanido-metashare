@@ -276,6 +276,47 @@ public sealed class SourceRequestTests
     private static JsonNode Parse(string json) => JsonNode.Parse(json)!;
 
     [Fact]
+    public void Sync_accepts_only_the_hash_index_a_bounded_limit_and_an_optional_opaque_cursor()
+    {
+        Assert.Equal(new SyncRequest(1, null), SourceRequests.ParseSync(Parse("""{"collection":"hashIndex","limit":1}""")));
+        var maximum = new string('x', 1024);
+        var request = new JsonObject { ["collection"] = "hashIndex", ["limit"] = 100, ["cursor"] = maximum };
+        Assert.Equal(new SyncRequest(100, maximum), SourceRequests.ParseSync(request));
+        foreach (var invalid in new[]
+        {
+            "null", "[]", "{}", """{"collection":"videos","limit":1}""", """{"collection":"people","limit":1}""",
+            """{"collection":"hashindex","limit":1}""", """{"collection":"hashIndex"}""", """{"limit":1}""",
+            """{"collection":"hashIndex","limit":0}""", """{"collection":"hashIndex","limit":101}""",
+            """{"collection":"hashIndex","limit":"1"}""", """{"collection":"hashIndex","limit":1.5}""",
+            """{"collection":"hashIndex","limit":1,"cursor":null}""", """{"collection":"hashIndex","limit":1,"cursor":""}""",
+            """{"collection":"hashIndex","limit":1,"cursor":42}""", $$"""{"collection":"hashIndex","limit":1,"cursor":"{{maximum}}x"}""",
+            """{"collection":"hashIndex","limit":1,"hashes":{}}""", """{"collection":"hashIndex","limit":1,"libraryId":"private"}""",
+            """{"collection":"hashIndex","limit":1,"filters":{}}""", """{"collection":"hashIndex","limit":1,"query":"private"}""",
+        })
+        {
+            Assert.Equal("invalid_request", Assert.Throws<MetashareException>(() => SourceRequests.ParseSync(Parse(invalid))).Code);
+        }
+    }
+
+    [Fact]
+    public void Fetch_takes_one_case_sensitive_nonblank_record_id_without_control_characters()
+    {
+        foreach (var id in new[] { "signal", "A:x.7", "  opaque  ", new string('z', 200), string.Concat(Enumerable.Repeat("🎬", 200)) })
+        {
+            Assert.Equal(id, SourceRequests.ParseVideoFetch(new JsonObject { ["id"] = id }));
+        }
+        foreach (var invalid in new[]
+        {
+            "[]", "{}", """{"id":null}""", """{"id":5}""", """{"id":""}""", """{"id":"   "}""",
+            """{"id":"a\tb"}""", """{"id":"a\u009fb"}""", $$"""{"id":"{{new string('x', 201)}}"}""",
+            """{"id":"signal","hashes":{}}""", """{"id":"signal","include":"anything"}""",
+        })
+        {
+            Assert.Equal("invalid_request", Assert.Throws<MetashareException>(() => SourceRequests.ParseVideoFetch(Parse(invalid))).Code);
+        }
+    }
+
+    [Fact]
     public void Lookup_accepts_one_valid_oshash_and_rejects_anything_else()
     {
         Assert.Equal("e1cd9aff5da0dca5", SourceRequests.ParseLookup(Parse("""{"hashes":{"oshash":"e1cd9aff5da0dca5"}}""")).OsHash);

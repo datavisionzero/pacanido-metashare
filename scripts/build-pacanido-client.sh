@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the pinned pacanido Metadata Source baseline or match observation sender as a local Docker image for the client
+# Builds the pinned pacanido Metadata Source baseline or index and observation client as a local Docker image for the client
 # interoperability suite. Fetches exactly the pinned commit from the public repository into the git-ignored
 # .cache/pacanido-src/<commit>/, checks that the checkout is that commit with no local change, and builds pacanido's own
 # Dockerfile unmodified. No sibling checkout is needed and nothing of pacanido is copied into this repository.
@@ -14,8 +14,8 @@ case "${1:-baseline}" in
     VERSION="0.1.0-rc.29"
     ;;
   sender)
-    COMMIT="f3c2201a1ebaa7909b7e940916c17fa8da973c37"
-    VERSION="0.3.0"
+    COMMIT="8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2"
+    VERSION="0.5.0"
     ;;
   *) echo "Usage: $0 [baseline|sender]" >&2; exit 2 ;;
 esac

@@ -15,7 +15,7 @@ namespace Metashare.Server.Tests.Contracts;
 /// </summary>
 public sealed partial class ApiDocumentationTests
 {
-    private const string PacanidoCommit = "daa6daba603aa6730abb2e0ded95e8aec8b38c1e";
+    private const string PacanidoCommit = "8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2";
     private const string SourceBase = "https://source.test/contracts/";
 
     private static readonly EvaluationOptions Strict = new() { OutputFormat = OutputFormat.List };
@@ -29,6 +29,8 @@ public sealed partial class ApiDocumentationTests
         "examples/source/01-read-only-connection.json",
         "examples/source/02-batch-mixed-results.json",
         "examples/source/03-video-without-hash.json",
+        "examples/source/04-daily-allowance.json",
+        "examples/source/05-hash-index.json",
         "examples/contribution/08-video-without-hash.json",
         "examples/contribution/01-m4-08-workflow.json",
         "examples/contribution/02-idempotent-retry.json",
@@ -75,7 +77,7 @@ public sealed partial class ApiDocumentationTests
     public void Source_examples_validate_against_the_pinned_contract()
     {
         var files = SourceExampleFiles();
-        Assert.True(files.Count >= 4, "The source examples are missing.");
+        Assert.True(files.Count >= 5, "The source examples are missing.");
         var operations = SourceOperations().ToDictionary(o => o.Operation["operationId"]!.GetValue<string>(), StringComparer.Ordinal);
         var guide = File.ReadAllText(Path.Combine(ApiDocs, "metadata-source.md"));
         var checkedBodies = 0;
@@ -157,6 +159,45 @@ public sealed partial class ApiDocumentationTests
             }
         }
         Assert.True(checkedBodies >= 15, $"Only {checkedBodies} bodies were validated.");
+    }
+
+    [Fact]
+    public void Index_example_carries_cursors_through_a_snapshot_fetch_confidence_change_and_deletion()
+    {
+        Assert.Equal("1.0.0-draft.9", SourceContract.Value["info"]!["version"]!.GetValue<string>());
+        var file = Path.Combine(ApiDocs, "examples", "source", "05-hash-index.json");
+        var exchanges = JsonNode.Parse(File.ReadAllText(file))!["exchanges"]!.AsArray();
+        JsonNode Reply(int i) => exchanges[i]!["response"]!["body"]!;
+        JsonNode Request(int i) => exchanges[i]!["request"]!["body"]!;
+        Assert.Equal("hashIndex", Assert.Single(Reply(0)["syncCollections"]!.AsArray())!.GetValue<string>());
+        Assert.Contains("sync", Reply(0)["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()));
+        Assert.Contains("videoFetch", Reply(0)["capabilities"]!.AsArray().Select(c => c!.GetValue<string>()));
+
+        var first = Reply(1)["items"]![0]!;
+        var indexSchema = BuildSourceSchema(SourceContract.Value["components"]!["schemas"]!["HashIndexRecord"]!);
+        AssertValid(indexSchema, first, "first index item");
+        var omitted = first.DeepClone();
+        Assert.True(omitted["versions"]![0]!.AsObject().Remove("confidence"));
+        AssertValid(indexSchema, omitted, "an older index item without explicit confidence");
+        Assert.Equal("probable", first["versions"]![0]!["confidence"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(first["id"], Request(3)["id"]));
+        Assert.True(JsonNode.DeepEquals(first["id"], Reply(3)["video"]!["id"]));
+        Assert.True(JsonNode.DeepEquals(omitted["versions"], Reply(3)["versions"]));
+
+        Assert.Null(Request(1)["cursor"]);
+        foreach (var (page, next) in new[] { (1, 2), (2, 4), (4, 5), (5, 6), (6, 7) })
+        {
+            var token = Reply(page)["nextCursor"] ?? Reply(page)["checkpoint"];
+            Assert.NotNull(token);
+            Assert.True(JsonNode.DeepEquals(token, Request(next)["cursor"]));
+        }
+        Assert.Equal("changes", Reply(4)["mode"]!.GetValue<string>());
+        omitted["versions"]![0]!["confidence"] = "exact";
+        Assert.True(JsonNode.DeepEquals(omitted, Reply(4)["items"]![0]));
+        Assert.True(JsonNode.DeepEquals(Reply(2)["items"]![0]!["id"], Reply(5)["deleted"]![0]));
+        Assert.Empty(Reply(6)["items"]!.AsArray());
+        Assert.Empty(Reply(6)["deleted"]!.AsArray());
+        Assert.Equal(410, exchanges[7]!["response"]!["status"]!.GetValue<int>());
     }
 
     [Fact]

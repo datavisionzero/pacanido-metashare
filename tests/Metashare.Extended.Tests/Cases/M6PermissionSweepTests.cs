@@ -280,7 +280,7 @@ public sealed partial class M6PermissionSweepTests(PostgresFixture postgres)
     private static readonly string[] Source =
     [
         "GET /api/v1/artwork/{id}", "GET /api/v1/capabilities", "POST /api/v1/catalog", "POST /api/v1/lookup", "POST /api/v1/lookup/batch",
-        "POST /api/v1/search",
+        "POST /api/v1/search", "POST /api/v1/sync", "POST /api/v1/video",
     ];
 
     private enum State

@@ -22,7 +22,7 @@ export function ConnectionProfile() {
         </p>
         <p className="text-meta">
           The share sends only standard fields, so a library on any profile can connect and import
-          them. Nothing needs to be installed in pacanido.
+          them. Binding selects Standard for this library.
         </p>
       </div>
     );
@@ -39,9 +39,9 @@ export function ConnectionProfile() {
         Profile ID <CopyValue value={active.id} label="profile ID" />
       </p>
       <p className="text-meta">
-        Install this profile in pacanido under <strong>System → Profiles</strong> and use it for the
-        library you connect. Only libraries on this profile ID can import its custom fields. A fresh
-        installation can install the current revision directly; earlier revisions are not needed.
+        A Metashare binding installs this profile and follows its revisions. For a manual
+        connection, install the current revision under <strong>System → Profiles</strong> and select
+        it for your library. Only this profile ID can import the share’s custom fields.
       </p>
       <p>
         <a

@@ -2,7 +2,6 @@ using Metashare.Core.Access;
 using Metashare.Core.Catalog;
 using Metashare.Core.Errors;
 using Metashare.Core.Members;
-using Metashare.Core.Security;
 using Metashare.Server.Data;
 using Metashare.Server.Features.Contributions;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +24,7 @@ public sealed record AddVersionResult(string Outcome, VersionView Version);
 /// </summary>
 public sealed class VersionService(
     MetashareDbContext db, TimeProvider clock, CatalogQueries queries, MemberWriteGuard guard, OpenSubmissionRecheck recheck, HashModeration.HashGuard hashes,
-    HashModeration.ConflictClaims claims)
+    HashModeration.ConflictClaims claims, IRecordIdSource recordIds)
 {
     public const int VersionIdLength = 10;
 
@@ -85,7 +84,7 @@ public sealed class VersionService(
         var version = new VideoVersionEntity
         {
             VideoId = videoId,
-            Id = Secrets.NewId(VersionIdLength),
+            Id = recordIds.NewVersionId(videoId),
             Label = input.Label,
             FileSize = input.FileSize,
             Width = input.Width,

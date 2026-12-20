@@ -121,7 +121,7 @@ test("M5-09 the administration dashboard shows health, backlog, and charts for 7
   const lookups = admin.getByRole("region", { name: "Lookups in 30 days" });
   await expect(lookups.getByText("80%")).toBeVisible();
   await expect(lookups).toContainText("4 matches of 5 answered checks");
-  await expect(lookups).toContainText("5 OSHashes checked in 1 API requests");
+  await expect(lookups).toContainText("5 OSHashes checked in 1 API request.");
   await expect(
     admin.getByRole("region", { name: "Moderation backlog" }),
   ).toBeVisible();

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Metashare supplement to Metadata Source v1 artwork",
-    "version": "1.0.0-draft.8"
+    "version": "1.0.0-draft.9"
   },
   "paths": {
     "/api/v1/artwork/{id}": {

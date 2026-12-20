@@ -20,7 +20,8 @@ public sealed record CapabilitiesDocument(
     int? MaxBatchSize,
     IReadOnlyList<string>? Collections,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Filters,
-    IReadOnlyDictionary<string, long>? ProfileRevisions = null);
+    IReadOnlyDictionary<string, long>? ProfileRevisions = null,
+    IReadOnlyList<string>? SyncCollections = null);
 
 /// <summary>Collects what the working source capabilities contribute to discovery.</summary>
 public sealed class CapabilitiesBuilder
@@ -30,6 +31,8 @@ public sealed class CapabilitiesBuilder
     public int? MaxBatchSize { get; set; }
 
     public SortedSet<string> Collections { get; } = new(StringComparer.Ordinal);
+
+    public SortedSet<string> SyncCollections { get; } = new(StringComparer.Ordinal);
 
     public SortedDictionary<string, List<string>> Filters { get; } = new(StringComparer.Ordinal);
 }
@@ -79,7 +82,8 @@ public sealed class DiscoveryService(ShareSettingsStore settings, ProfileStore p
             // A custom profile requires its current publisher revision: documents may use codes or slots it added.
             ProfileRevisions: profile.PublisherRevision is { } revision
                 ? new Dictionary<string, long>(StringComparer.Ordinal) { [profileId] = revision }
-                : null);
+                : null,
+            SyncCollections: builder.SyncCollections.Count > 0 ? [.. builder.SyncCollections] : null);
     }
 }
 

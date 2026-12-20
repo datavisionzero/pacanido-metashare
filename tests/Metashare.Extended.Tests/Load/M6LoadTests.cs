@@ -117,17 +117,8 @@ public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture s
         {
             CreatedInvitationDto? invitation = null;
             await AdminWrite(async () => invitation = await admin.InviteAsync(role));
-            var member = share.NewMember();
             var address = Interlocked.Increment(ref addresses);
-            member.Http.DefaultRequestHeaders.Add(ClientAddressStartupFilter.Header, $"10.20.{address / 200}.{address % 200 + 1}");
-            var session = await member.PostAsync<SessionDto>("/api/web/registration", new
-            {
-                invitationToken = invitation!.Token,
-                username,
-                password = TestShare.PasswordFor(username),
-            });
-            member.Adopt(session);
-            return member;
+            return await share.RegisterAsync(invitation!.Token, username, address: $"10.20.{address / 200}.{address % 200 + 1}");
         }
         var moderators = new List<MemberClient>();
         for (var i = 0; i < moderatorCount; i++)

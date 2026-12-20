@@ -10,7 +10,7 @@ namespace Metashare.Server.Features.HashIndex;
 
 /// <summary>
 /// Keeps the hash index journal current: the commit step of every transaction, the rebuild of a stale journal at
-/// startup and after a restore, and the daily retention. No route reads the journal yet (decision record 0049).
+/// startup and after a restore, and the daily retention (decision record 0049).
 /// </summary>
 public sealed class HashIndexModule : IFeatureModule
 {

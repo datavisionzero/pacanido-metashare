@@ -170,6 +170,7 @@ export interface ApiKey {
 
 export interface ApiKeyRecentUsage {
   days: number;
+  sourceRequests: number;
   hashChecks: number;
   matches: number;
   misses: number;
@@ -178,6 +179,7 @@ export interface ApiKeyRecentUsage {
 export interface ApiKeyList {
   total: number;
   apiBaseUrl: string;
+  hashIndexAvailable: boolean;
   items: ApiKey[];
 }
 
