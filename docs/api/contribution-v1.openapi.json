@@ -9446,6 +9446,7 @@
         "properties": {
           "kind": {
             "type": "string",
+            "description": "The kind published is reserved and never sent. A direct publication creates no submission, so it has no events and appears in neither the submission list nor this feed.",
             "enum": [
               "submitted",
               "revised",

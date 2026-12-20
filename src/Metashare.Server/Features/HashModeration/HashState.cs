@@ -13,7 +13,8 @@ namespace Metashare.Server.Features.HashModeration;
 /// versions, publication of proposals, report decisions, block changes, and the cleanup after misuse. A transaction
 /// advisory lock per hash serializes those writers, so a block and an assignment of the same hash can never both
 /// commit, and each writer rechecks blocks and live associations after taking it. Lock order: member row, open
-/// submissions holding record locks, record rows, hash locks (sorted), association rows.
+/// submissions holding record locks, record rows, hash locks (sorted), association rows, and last, at commit, the lock
+/// of the hash index journal (<see cref="HashIndex.HashIndexJournal"/>), under which no other lock is taken.
 /// </summary>
 public sealed class HashGuard(MetashareDbContext db)
 {

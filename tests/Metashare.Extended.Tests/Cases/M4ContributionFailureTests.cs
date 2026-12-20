@@ -140,6 +140,7 @@ public sealed class M4ContributionOutageTests(IsolatedPostgres postgres, ObjectS
         (await client.GetAsync($"images/{upload.Str("id")}")).Expect(HttpStatusCode.OK);
 
         // A stopped database: every operation answers 503 temporarily_unavailable with Retry-After.
+        await share.AssertHashIndexBeforeOutageAsync();
         await DatabaseContainer().StopAsync();
         foreach (var call in new[]
         {

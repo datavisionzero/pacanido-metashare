@@ -12,7 +12,8 @@
 #                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
 #   scripts/extended-tests.sh client               pinned pacanido clients for source reads and automatic observations
-#   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08)
+#   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08),
+#                                                  and the rebuild of the hash index journal on that data set (MF1-05)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
 #
 # The reference-provider suite never runs by default. It reads the test zone's connection from
@@ -156,24 +157,21 @@ suite_client() (
 )
 # --- end of client suite ---
 
-# --- load suite: the M6-08 capacity scenario (decision record 0031) ---
+# --- load suite: the M6-08 capacity scenario (decision record 0031) and the hash index journal (0049) ---
 # Writes 100,000 published videos straight to a PostgreSQL container with default settings, then runs 100 browsing
 # sessions, parallel batch lookups, and contributions with reviews at once against an in-process share. It writes
 # load-report.md with latency, outcomes, concurrency, storage, hardware, and versions, and fails on unexpected responses
 # or broken invariants, never on a latency threshold. Run it on a machine that is otherwise quiet. Optional:
 # METASHARE_LOAD_SECONDS (traffic duration, default 180), METASHARE_LOAD_VIDEOS (default 100000), METASHARE_LOAD_SESSIONS
 # (default 100), METASHARE_LOAD_LOOKUP_CLIENTS (default 10), METASHARE_TEST_LOAD_POSTGRES_PORT (fixed host port).
+# A second case rebuilds the hash index journal on the same data set and writes hash-index-report.md (MF1-05). It
+# fails when the settings request that rebuilds the journal exceeds METASHARE_LOAD_REBUILD_BUDGET_SECONDS (default 30).
+# Run one case alone with a filter: scripts/extended-tests.sh load -- --filter "Case=MF1-05"
 suite_load() {
   local dir="$results/load"
   mkdir -p "$dir"
   [[ "$dir" == /* ]] || dir="$PWD/$dir"
-  METASHARE_LOAD_REPORT="${METASHARE_LOAD_REPORT:-$dir/load-report.md}" dotnet test tests/Metashare.Extended.Tests \
-    --configuration "$configuration" \
-    --results-directory "$dir" \
-    --logger "trx;LogFileName=load.trx" \
-    --logger "console;verbosity=normal" \
-    --filter "Suite=load" \
-    "$@"
+  METASHARE_LOAD_REPORT="${METASHARE_LOAD_REPORT:-$dir/load-report.md}" run_filtered_tests load "Suite=load" "$@"
 }
 # --- end of load suite ---
 

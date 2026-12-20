@@ -532,6 +532,7 @@ public sealed class M2DeletionTests(PostgresFixture postgres)
         // Public discovery UUIDs are generated independently and never store a members.id reference.
         "members.contribution_id",
         "setup_state.share_id",
+        "hash_index_state.generation",
         "drafts.id",
         "drafts.source_submission_id",
         "draft_records.draft_id",

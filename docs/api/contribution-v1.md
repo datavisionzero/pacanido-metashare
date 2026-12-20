@@ -278,7 +278,7 @@ Field names follow the pacanido sidecar where it has them. The fields a share of
 
 **Outcomes.** Submission revalidates everything, even after a validation. A preview token is optional: send the `previewToken` of a validation only if the client wants the submission refused with `preview_outdated` when the comparison changed. The answer is:
 
-- `published` with `recordIds` when the member may publish directly and nothing requires review, or
+- `published` with `recordIds` when the member may publish directly and nothing requires review. This answer has no `submissionId`, and the status feed never mentions it ([Following submissions](#following-submissions)), or
 - `submitted` with `submissionId`, `revision`, and the `review` route (`timed_approval` or `manual_decision`, with the reason).
 
 **Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A flagged duplicate always needs a decision by a Moderator or Administrator other than the author, so it never publishes directly, not even for a trusted role; with the share's explicit allowance it can take the automatic approval timer. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
@@ -347,7 +347,9 @@ API submissions and web submissions are the same thing: they enter one review qu
 
 `GET /submissions` lists the member's own submissions with status (`pending`, `approved`, `rejected`, `withdrawn`, `closed`), phase (`awaiting_review`, `awaiting_corrections`), revision, deadlines, decision, and the permanent IDs of published records. Its last page returns a `checkpoint`.
 
-`GET /submission-changes?checkpoint=…` returns only the submissions that changed after the checkpoint, each with its latest state and the events since then: `submitted`, `revised`, `published`, `approved`, `rejected`, `changes_requested`, `manual_review_required`, `issues_found`, `correction_reminder`, `withdrawn`, `closed`, `comment_added` (with the comment), and `deleted` (retention removed it; `submission` is then null).
+`GET /submission-changes?checkpoint=…` returns only the submissions that changed after the checkpoint, each with its latest state and the events since then: `submitted`, `revised`, `approved`, `rejected`, `changes_requested`, `manual_review_required`, `issues_found`, `correction_reminder`, `withdrawn`, `closed`, `comment_added` (with the comment), and `deleted` (retention removed it; `submission` is then null). The kind `published` is reserved and never sent.
+
+**Direct publications are not submissions.** A proposal that answers `published` creates no submission. It never appears in `GET /submissions` or `GET /submission-changes`, and no event follows it. The `recordIds` of that answer are the only place where the client learns the permanent IDs, so store them with the operation. A retry with the same `Idempotency-Key` returns the same answer.
 
 - **Paging.** At most `limit` (1 to 100, default 50) submissions per page. While `next` is present, request `?cursor=<next>`; the cursor carries the checkpoint. Only the last page returns the new `checkpoint`. A submission that changes during a run appears again in the next run.
 - **Expiry.** A checkpoint is valid for **7 days**. It also expires when the share is restored from a backup. An expired checkpoint or cursor returns **410** `checkpoint_expired`; list `/submissions` again and continue from its new checkpoint. A malformed one is **400** `invalid_cursor`.

@@ -59,7 +59,7 @@ The server never redirects an API request and sets no cookies for it.
 - `artwork` appears only while the administrator has artwork switched on and object storage is configured. It disappears at once when artwork is switched off.
 - `profiles` is `["*"]` while the Standard profile is active, because the share then returns only standard fields. With a custom profile it is the exact profile ID, and `profileRevisions` names the current publisher revision.
 - OSHash is the only hash algorithm.
-- The share does not offer `sync`, the offline hash index, or `videoFetch`. Those requests answer 404.
+- The share does not offer `sync` with the hash index or `videoFetch` yet. Both requests answer 404 until a later release advertises them in discovery. An offline copy of the catalog is never offered.
 
 ### Lookups
 

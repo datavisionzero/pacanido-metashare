@@ -293,7 +293,10 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         return fields.Length == 0 ? null : fields;
     }
 
-    public static VersionView VersionViewOf(LiveVersion live, int minimumConfirmations) => new(
+    public static VersionView VersionViewOf(LiveVersion live, int minimumConfirmations) =>
+        VersionViewOf(live, CatalogQueries.ConfidenceOf(live, minimumConfirmations));
+
+    public static VersionView VersionViewOf(LiveVersion live, MatchConfidence confidence) => new(
         live.Version.Id,
         live.Association.Hash,
         live.Version.Label,
@@ -302,7 +305,7 @@ public sealed class CatalogReadService(MetashareDbContext db, CatalogQueries que
         live.Version.Height,
         live.Version.DurationSeconds,
         live.Confirmations,
-        CatalogQueries.ConfidenceOf(live, minimumConfirmations).ToWire(),
+        confidence.ToWire(),
         live.Version.CreatedAt, AutomaticObservations: live.AutomaticObservations);
 
     public static MetashareException RecordNotFound() => MetashareException.NotFound("record_not_found", "This record does not exist or is not published.");

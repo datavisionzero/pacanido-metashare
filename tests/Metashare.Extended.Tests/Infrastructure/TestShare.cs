@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using Metashare.Server.Cli;
 using Metashare.Server.Data;
+using Metashare.Server.Features.HashIndex;
 using Metashare.Server.Features.Scheduling;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -53,6 +54,7 @@ public sealed class TestShare : IAsyncDisposable
 
     private readonly TestShareOptions _options;
     private ShareFactory _factory;
+    private bool _journalCheckedBeforeOutage;
 
     private TestShare(TestDatabase database, TestShareOptions options, Dictionary<string, string?> configuration)
     {
@@ -163,12 +165,68 @@ public sealed class TestShare : IAsyncDisposable
         return await query(scope.ServiceProvider.GetRequiredService<MetashareDbContext>());
     }
 
-    public async ValueTask DisposeAsync() => await _factory.DisposeAsync();
+    /// <summary>
+    /// The hash index journal as it stands: its state, and the videos whose current item differs from the shared
+    /// visibility query. Every test ends with this check, so a writer that forgets the journal fails the suite.
+    /// </summary>
+    public Task<(HashIndexState State, IReadOnlyList<string> Differences)> HashIndexAsync() => QueryAsync(async db =>
+    {
+        var journal = new HashIndexJournal(db, Clock);
+        return (await journal.StateAsync(default), await journal.DifferencesAsync(default));
+    });
+
+    /// <summary>Outage tests stop PostgreSQL permanently. Check the journal while it is still reachable.</summary>
+    public async Task AssertHashIndexBeforeOutageAsync()
+    {
+        await HashIndexScenario.AssertCurrentAsync(this);
+        _journalCheckedBeforeOutage = true;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await AssertHashIndexAsync();
+        }
+        finally
+        {
+            await _factory.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Fails when the server left the journal stale or different from the catalog. A journal that a test made stale
+    /// through its own connection is not the server's fault and is skipped, as is a server that never became ready.
+    /// </summary>
+    private async Task AssertHashIndexAsync()
+    {
+        if (_journalCheckedBeforeOutage || !_factory.Started || !Services.GetRequiredService<StartupState>().DatabaseReady)
+        {
+            return;
+        }
+        var (state, differences) = await HashIndexAsync();
+        if (state.Stale)
+        {
+            Assert.True(state.StaleSource != "metashare", "The server changed catalog data without the hash index commit step.");
+            return;
+        }
+        Assert.True(differences.Count == 0, $"The hash index journal differs from the visible versions of {differences.Count} videos.");
+    }
 
     private void EnsureStarted() => _ = _factory.Server;
 
     private sealed class ShareFactory(TestShare share) : WebApplicationFactory<Metashare.Server.Program>
     {
+        /// <summary>Whether the server was built, so a check never starts one that failed or was never used.</summary>
+        public bool Started { get; private set; }
+
+        protected override Microsoft.Extensions.Hosting.IHost CreateHost(Microsoft.Extensions.Hosting.IHostBuilder builder)
+        {
+            var host = base.CreateHost(builder);
+            Started = true;
+            return host;
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");

@@ -35,7 +35,9 @@ test.beforeAll(async () => {
   const reported = await addVersion(contributor, videoId, syntheticOshash(), {
     label: "Festival screener",
   });
-  await confirmMatch(reader, videoId, reported.versionId);
+  // The Administrator confirms and the Reader reports: a report withdraws the reporter's own confirmation (decision
+  // record 0045), so the confirmation that the cleanup preview counts must come from another member.
+  await confirmMatch(admin, videoId, reported.versionId);
   await reportMatch(
     reader,
     videoId,

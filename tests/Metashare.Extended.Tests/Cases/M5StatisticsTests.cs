@@ -271,11 +271,12 @@ public sealed class M5StatisticsTests(PostgresFixture postgres)
                 Assert.False(text.Contains(hash, StringComparison.OrdinalIgnoreCase), $"An unknown lookup hash appeared in the {surface}.");
             }
         }
-        // Known hashes appear only in the catalog's own tables: checked over every table, not a chosen few.
+        // Known hashes appear only in the catalog's own tables and in the hash index journal, which holds published
+        // hashes alone (decision record 0049): checked over every table, not a chosen few.
         var holding = surfaces.Where(s => s.Key.StartsWith("table ", StringComparison.Ordinal)
                 && known.Any(hash => s.Value.Contains(hash, StringComparison.OrdinalIgnoreCase)))
             .Select(s => s.Key["table ".Length..]).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(["hash_associations"], holding);
+        Assert.Equal(["hash_associations", "hash_index_items"], holding);
     }
 
     [Fact]

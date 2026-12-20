@@ -20,7 +20,7 @@ public sealed record SourceView(RestrictionSnapshot Restrictions, bool ArtworkEn
 /// field while artwork is off. A video document is complete: it carries every linked published record once, with the
 /// owner of a linked studio and the parent of a linked category, so a library can import it without further requests.
 /// </summary>
-public sealed class SourceDocumentLoader(MetashareDbContext db, ShareSettingsStore settings, ContentRestrictions restrictions, ProfileStore profiles, CatalogQueries queries)
+public sealed class SourceDocumentLoader(MetashareDbContext db, ShareSettingsStore settings, ContentRestrictions restrictions, ProfileStore profiles, VisibleVersions visible)
 {
     public async Task<SourceView> ViewAsync(CancellationToken cancellationToken) => new(
         await restrictions.CurrentAsync(cancellationToken),
@@ -28,18 +28,19 @@ public sealed class SourceDocumentLoader(MetashareDbContext db, ShareSettingsSto
         await profiles.GetActiveAsync(cancellationToken));
 
     /// <summary>
-    /// Complete video documents keyed by video ID, with all published versions (or <paramref name="versions"/>) and
-    /// the active profile envelope. The rows must be published and not withheld.
+    /// Complete video documents keyed by video ID, with every visible version and the active profile envelope. The
+    /// rows must be published and not withheld.
     /// </summary>
     public async Task<IReadOnlyDictionary<string, JsonObject>> CompleteVideosAsync(
-        SourceView view, IReadOnlyList<RecordEntity> videos, ILookup<string, LiveVersion>? versions, CancellationToken cancellationToken)
+        SourceView view, IReadOnlyList<RecordEntity> videos, CancellationToken cancellationToken)
     {
         var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         if (videos.Count == 0)
         {
             return result;
         }
-        versions ??= await queries.LoadVersionsAsync([.. videos.Select(v => v.Id)], cancellationToken);
+        var versions = (await visible.OfVideosAsync([.. videos.Select(v => v.Id)], cancellationToken))
+            .ToLookup(v => v.VideoId, v => v.Live, StringComparer.Ordinal);
         var documents = await VisibleAsync(view, videos, cancellationToken);
         var linked = await LinkedAsync(view, documents.Values, cancellationToken);
         foreach (var video in videos)

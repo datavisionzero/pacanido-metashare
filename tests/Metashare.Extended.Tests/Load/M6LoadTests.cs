@@ -28,6 +28,7 @@ namespace Metashare.Extended.Tests.Load;
 /// response that is neither a success nor a deliberate refusal, and on any broken invariant: a duplicate or wrong match,
 /// a partial publication, a stranded lock, or counters that differ from the requests sent.
 /// </summary>
+[Collection(LoadCollection.Name)]
 public sealed class M6LoadTests(PostgresFixture postgres, ObjectStorageFixture storage, ITestOutputHelper output)
 {
     private static int Setting(string name, int fallback) =>

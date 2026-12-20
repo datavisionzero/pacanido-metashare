@@ -87,3 +87,5 @@ Add each record to this table.
 | [0046](0046-published-profile-export.md) | Accepted | Offer the published pacanido profile file to Read keys through Contribution v1 |
 | [0047](0047-read-proofs-and-studio-artwork.md) | Accepted | Key-bound read proofs for archive status and published studio logos through existing artwork delivery |
 | [0048](0048-contribution-api-before-1-0-0.md) | Accepted | Draft 3 as the candidate for 1.0.0: no legacy previews, everything baseline with compatibility rules, paged match reports |
+| [0049](0049-hash-index.md) | Accepted | Offer the hash index and the video fetch from a commit-ordered journal that holds exactly what a lookup reveals |
+| [0050](0050-filtered-index-pages.md) | Accepted | Restore matches omitted from a pinned page when they become visible again before the next synchronization |

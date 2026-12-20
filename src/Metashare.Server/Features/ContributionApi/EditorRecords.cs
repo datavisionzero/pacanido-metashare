@@ -33,8 +33,8 @@ public static class EditorInputs
 public sealed record KnownRecord(string Id, int Revision, string? ChangeToken, string? ReadProof);
 
 public sealed class EditorRecords(
-    MetashareDbContext db, CatalogQueries queries, RecordRedirects redirects, ContentRestrictions restrictions, PublishedArtwork artwork,
-    IDataProtectionProvider dataProtection)
+    MetashareDbContext db, CatalogQueries queries, VisibleVersions visibleVersions, RecordRedirects redirects, ContentRestrictions restrictions,
+    PublishedArtwork artwork, IDataProtectionProvider dataProtection)
 {
     private sealed record Snapshot(string CurrentId, string Type, int Revision, JsonObject Document, VersionView[]? Versions)
     {
@@ -75,10 +75,10 @@ public sealed class EditorRecords(
             return (type, visible.Filter(row.Id, type, JsonNode.Parse(row.Document)!.AsObject()));
         })], ct);
         var videos = records.Where(r => r.Type == "video").Select(r => r.Id).ToArray();
-        var versions = await queries.LoadVersionsAsync(videos, ct);
-        var threshold = await queries.MinimumConfirmationsAsync(ct);
+        // The versions come from the shared rule, so they equal the video's item in the hash index.
+        var versions = (await visibleVersions.OfVideosAsync(videos, ct)).ToLookup(v => v.VideoId, StringComparer.Ordinal);
         var snapshots = records.Select((r, i) => new Snapshot(r.Id, r.Type, r.Revision, documents[i],
-            r.Type == "video" ? [.. versions[r.Id].Select(v => CatalogReadService.VersionViewOf(v, threshold))] : null))
+            r.Type == "video" ? [.. versions[r.Id].Select(v => CatalogReadService.VersionViewOf(v.Live, v.Confidence))] : null))
             .ToDictionary(s => s.CurrentId, s => (Row: s, Token: s.Token()), StringComparer.Ordinal);
 
         var proofs = includeReadProof ? await RecordReadProof.ForAsync(db, dataProtection, actor, ct) : null;
