@@ -262,9 +262,31 @@ verify_share_over_https() { # <username> <password-file> <label>
   else
     fail "the session cookie is not a Secure __Host- cookie"
   fi
-  local csrf
-  csrf=$(jq -r .csrfToken "$OUT_DIR/signin-$label.out")
-  capture "invite-$label" share_https -b "$jar" -H "X-Metashare-CSRF: $csrf" -H 'Content-Type: application/json' \
+  local csrf="$WORK/$label-csrf.header" key="$WORK/$label-own-key"
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' "$OUT_DIR/signin-$label.out" >"$csrf"
+
+  # Both minimal installations run the one-key workflow before any invitation or setting change.
+  step "Own share ($label): one Administrator and one key after unattended setup (MF1-08)"
+  LAST_CAPTURE=""
+  share_https -f -b "$jar" -H "@$csrf" -H 'Content-Type: application/json' \
+    -d '{"name":"Own share","permissions":["read","contribute","manage_submissions","confirm"]}' \
+    "$(share_url /api/web/account/api-keys)" | jq -er '.secret | select(type == "string" and length > 0)' >"$key" \
+    || fail "the Administrator could not create the member key"
+  expect_eq "$(share_sql "SELECT count(*) FROM api_keys")" "1" "the share has exactly one member key"
+  own_call "$label-contribution" "$key" GET contributions/v1/capabilities
+  expect_http 200 "the member key reads Contribution API discovery"
+  expect_json "$label-contribution" '.member.role == "administrator" and .review.directPublication and
+    (.rights.effectivePermissions | sort) == ["confirm", "contribute", "manage_submissions", "read"]' \
+    "the Administrator has all four permissions and direct publication is on"
+  own_call "$label-source" "$key" GET v1/capabilities
+  expect_http 200 "the same key reads Metadata Source discovery"
+  expect_json "$label-source" '.capabilities | index("hashLookup") != null and index("batchLookup") != null' \
+    "single and batch lookups are available"
+  verify_own_publication "$label-own" "$key" "$key"
+  expect_eq "$(share_sql "SELECT count(*) FROM invitations")" "0" "the one-member share needed no invitation"
+
+  step "Public URLs ($label)"
+  capture "invite-$label" share_https -b "$jar" -H "@$csrf" -H 'Content-Type: application/json' \
     -d '{"role":"reader"}' "$(share_url /api/web/admin/invitations)"
   expect_json "invite-$label" ".link | startswith(\"$(share_url /join#)\")" "the invitation link uses the public HTTPS address"
   capture "keys-$label" share_https -b "$jar" "$(share_url /api/web/account/api-keys)"

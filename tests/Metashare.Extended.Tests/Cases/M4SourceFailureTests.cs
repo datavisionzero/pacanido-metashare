@@ -94,6 +94,7 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
         var tables = await StateInspection.DumpTablesAsync(share.Database);
 
         // A stopped database container: 503 with a retry hint on every path, and the web API too. Never a miss.
+        await share.AssertHashIndexBeforeOutageAsync();
         await DatabaseContainer().StopAsync();
         foreach (var (path, response) in await SendAllAsync(api, cover, known, Unknown(unknowns)))
         {

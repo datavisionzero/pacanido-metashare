@@ -68,13 +68,15 @@ public static class HashIndexScenario
     /// The change set between two sequences, read in small pages: video ID to its new item, or to null for a deletion.
     /// Fails when a video appears twice.
     /// </summary>
-    public static async Task<SortedDictionary<string, string?>> ChangesAsync(TestShare share, long from, long to, int pageSize = 3)
+    public static async Task<SortedDictionary<string, string?>> ChangesAsync(
+        TestShare share, long from, long to, int pageSize = 3, bool fromFilteredCheckpoint = false)
     {
         var result = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         string? after = null;
         while (true)
         {
-            var page = await share.QueryAsync(db => new HashIndexJournal(db, share.Clock).ChangesAsync(from, to, after, pageSize, default));
+            var page = await share.QueryAsync(db => new HashIndexJournal(db, share.Clock)
+                .ChangesAsync(from, to, after, pageSize, fromFilteredCheckpoint, default));
             foreach (var change in page)
             {
                 Assert.True(after is null || string.CompareOrdinal(change.VideoId, after) > 0, $"Video {change.VideoId} is repeated or out of order in the change set.");

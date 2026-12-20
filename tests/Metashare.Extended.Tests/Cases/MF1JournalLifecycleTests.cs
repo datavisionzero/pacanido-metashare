@@ -1,4 +1,6 @@
 using Metashare.Extended.Tests.Infrastructure;
+using Metashare.Server.Data;
+using Metashare.Server.Features.HashIndex;
 
 namespace Metashare.Extended.Tests.Cases;
 
@@ -162,6 +164,70 @@ public sealed class MF1JournalLifecycleTests(PostgresFixture postgres)
         Assert.Contains(HashScenario.Hash(503), await HashIndexScenario.ItemAsync(share, b));
         Assert.DoesNotContain(HashScenario.Hash(502), await HashIndexScenario.ItemAsync(share, b));
     }
+
+    [Fact]
+    [Trait("Case", "MF1-07")]
+    public async Task An_external_change_during_a_rebuild_keeps_the_journal_stale()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var video = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Winter harbor" })))["v"];
+        await world.Carla.AddVersionAsync(video, HashScenario.Hash(504));
+        await M2Scenario.SetSettingAsync(share, "matches.minimum_confirmations", "1");
+        Assert.True((await HashIndexScenario.StateAsync(share)).Stale);
+
+        // The rebuild has read the catalog, but its new generation has not committed. Another connection still
+        // sees the old stale flag and removes a match that the rebuild has already included.
+        var generation = await RebuildWhileAsync(share, () => M2Scenario.ExecuteAsync(share.Database, """
+            UPDATE hash_associations SET state = 'removed', ended_kind = 'removed', ended_at = now() WHERE state = 'live'
+            """));
+        var (state, differences) = await share.HashIndexAsync();
+        await share.RestartAsync();
+        Assert.Equal(generation, state.Generation);
+        Assert.True(state.Stale);
+        Assert.Equal([video], differences);
+        Assert.NotEqual(generation, (await HashIndexScenario.AssertCurrentAsync(share)).Generation);
+        Assert.Empty(await HashIndexScenario.CurrentAsync(share));
+    }
+
+    [Fact]
+    [Trait("Case", "MF1-06")]
+    public async Task Maintenance_keeps_the_generation_of_a_rebuild_that_commits_while_it_waits()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        await M2World.CreateAsync(share);
+        await M2Scenario.SetSettingAsync(share, "matches.minimum_confirmations", "1");
+        Assert.True((await HashIndexScenario.StateAsync(share)).Stale);
+        share.Clock.Advance(TimeSpan.FromDays(1));
+
+        var generation = await RebuildWhileAsync(share, share.RunDueActionsAsync);
+        Assert.Equal(generation, (await HashIndexScenario.AssertCurrentAsync(share)).Generation);
+        Assert.Equal(1L, await PendingMaintenanceAsync(share));
+        Assert.Equal(0, await share.RunDueActionsAsync());
+    }
+
+    // Let the competing operation finish or reach a lock held by the rebuild before committing the rebuild.
+    // The ordering comes from PostgreSQL, independent of how fast either connection runs.
+    private static Task<Guid> RebuildWhileAsync(TestShare share, Func<Task> competingOperation) =>
+        share.QueryAsync(async db =>
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await HashIndexJournal.LockAsync(db, ct);
+            await HashIndexJournal.RebuildAsync(db, share.Clock, ct);
+            var rebuilt = await HashIndexJournal.StateAsync(db, ct);
+            var other = competingOperation();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            const string waiting = "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))";
+            while (!other.IsCompleted && !(await db.QueryAsync(waiting, r => r.GetBoolean(0), timeout.Token)).Single())
+            {
+                await Task.Delay(10, timeout.Token);
+            }
+            await transaction.CommitAsync(ct);
+            await other;
+            return rebuilt.Generation;
+        });
 
     [Fact]
     [Trait("Case", "MF1-07")]

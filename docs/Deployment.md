@@ -400,18 +400,19 @@ docker compose exec -T app metashare status &&
 
 `/readyz` reports `"setup":"complete"` and the bootstrap document the share name. Then sign in at the public address as the Administrator.
 
-**Check the public URLs and the object storage.** In the web app, create an invitation under **Administration** and open **Account → API keys**: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same checks go through the web app's own API (private, used here for verification only):
+**Check the public URLs and the object storage.** In the web app, create an invitation under **Administration** and open **API access** in the account menu: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same checks go through the web app's own API (private, used here for verification only):
 
 <!-- ops-test: verify-urls -->
 ```sh
+umask 077
 jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
   | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
       https://metashare.example.com/api/web/session > session.json &&
   curl -fsS -b cookies https://metashare.example.com/api/web/account/api-keys | jq -e '{apiBaseUrl}' &&
-  curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -H @- -H 'Content-Type: application/json' \
     -d '{"role":"reader"}' https://metashare.example.com/api/web/admin/invitations | jq -e '{link: (.link | split("#")[0] + "#…")}' &&
   curl -fsS -b cookies https://metashare.example.com/api/web/admin/storage | jq -e '{state, artworkEnabled, profilePicturesEnabled}' &&
-  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -X DELETE -H @- -o /dev/null \
     https://metashare.example.com/api/web/session
 rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 ```
@@ -420,16 +421,16 @@ The second command prints `apiBaseUrl`, the third creates a Reader invitation an
 
 ## A share of your own
 
-A share with one account holds a private catalog, or one whose records are published the moment you write them. It is the installation of steps 1 to 9 and nothing more: no second account, no invitation, no SMTP server, and no separate mode ([decision 0049](decisions/0049-hash-index.md)). Other members can join later. Object storage is needed only for artwork and profile pictures; without it, records are published without images.
+For a private catalog, install a regular share with one account ([decision 0049](decisions/0049-hash-index.md)). Follow steps 1 to 9. You can skip the invitation check in step 9 and go straight to the key checks below. You need neither a second account nor SMTP. Object storage is optional and enables artwork and profile pictures. Other members can join later.
 
-**Why it works with one account.** The first account is an Administrator, so its proposals are published at once and its file matches are exact. Two settings carry this, and both are already right after setup. Leave them as they are:
+**Why it works with one account.** The first account is an Administrator. With the setup defaults, ordinary catalog edits publish immediately and file matches are exact. Keep these settings for a one-member share.
 
 | Setting | Keep | In the web app |
 |---|---|---|
-| `contributions.direct_publication` | on (default) | **Administration → Settings → Catalog and moderation**, "Direct publication" |
-| `matches.minimum_confirmations` | 0 (default) | **Administration → Settings → Catalog and moderation**, "Minimum confirmations" |
+| `contributions.direct_publication` | on (default) | **Administration → Share settings → Catalog and moderation**, "Direct publication" |
+| `matches.minimum_confirmations` | 0 (default) | **Administration → Share settings → Catalog and moderation**, "Minimum confirmations" |
 
-**One key per application.** A key shows its secret once. In the web app, create the keys under **Account → API keys**: one for the pacanido Editor with Read, Contribute, Manage submissions and Confirm, and one for the pacanido server with Read, plus Confirm so the library can send [match observations](api/contribution-v1.md#automatic-match-observations). Without a browser, this block signs in, creates both keys through the web app's own API, and writes each secret to a file that only you can read. A key file that already exists is kept, so a rerun creates nothing.
+**One key per application.** A key shows its secret once. Open **API access** from the account menu and choose **Create key** for each application. Give the pacanido Editor Read, Contribute, Manage submissions and Confirm. Give the pacanido server Read and add Confirm for [match observations](api/contribution-v1.md#automatic-match-observations). Without a browser, this block signs in, creates both keys through the web app's own API, and writes each secret to a file that only you can read. A rerun keeps each nonempty key file. The examples assume the username and password file from step 8.
 
 <!-- ops-test: own-share-keys -->
 ```sh
@@ -438,21 +439,19 @@ jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("
   | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
       https://metashare.example.com/api/web/session > session.json &&
   { [ -s editor-key ] || {
-      curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+      jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -H @- -H 'Content-Type: application/json' \
         -d '{"name":"pacanido Editor","permissions":["read","contribute","manage_submissions","confirm"]}' \
         https://metashare.example.com/api/web/account/api-keys | jq -er .secret > editor-key.new &&
         mv editor-key.new editor-key; }; } &&
   { [ -s server-key ] || {
-      curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+      jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -H @- -H 'Content-Type: application/json' \
         -d '{"name":"pacanido server","permissions":["read","confirm"]}' \
         https://metashare.example.com/api/web/account/api-keys | jq -er .secret > server-key.new &&
         mv server-key.new server-key; }; } &&
-  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -X DELETE -H @- -o /dev/null \
     https://metashare.example.com/api/web/session
 rc=$?; rm -f cookies session.json editor-key.new server-key.new; [ "$rc" -eq 0 ]
 ```
-
-Enter the content of `editor-key` in the Editor and the content of `server-key` in the server's source settings, together with the API base URL `https://metashare.example.com/api/`. Delete both files once the applications hold the keys. A lost secret cannot be shown again: revoke the key under **Account → API keys** and create a new one.
 
 **Check both keys.** The block reads only. A validation is a dry run that stores nothing, and its outcome `publish_now` says that a proposal from this key is published at once. The keys reach `curl` through its standard input, never through a command line.
 
@@ -470,22 +469,25 @@ bearer editor-key | curl -fsS -K - https://metashare.example.com/api/contributio
 
 The first line must show the role `administrator` with all four permissions, the second `"outcome":"publish_now"`, and the third the share name with `hashLookup` and `batchLookup`. No output from the first or second command means that direct publication is off or the proposal would wait for review.
 
-**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. A first scan of a library sends one request per 100 files, and reading the matched videos one request per 50 videos, so 10,000 is enough for most libraries. Raise it before a first import of several hundred thousand files, in the web app under **Administration → Settings → API access**, or with this block:
+After checking both keys, enter the content of `editor-key` in the Editor and the content of `server-key` in the server’s source settings, together with the API base URL `https://metashare.example.com/api/`. Once both connections work, delete the files. If you lose a secret, revoke that key under **API access** and create a new one.
+
+**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. A batch lookup checks up to 100 files per request. A batch read fetches up to 50 records per request. Allow for retries and observations as well. Before importing several hundred thousand files, you can increase **Daily limit for Administrators** under **Administration → Share settings → API access**. The optional block below sets it to 100,000.
 
 <!-- ops-test: own-share-allowance -->
 ```sh
+umask 077
 jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
   | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
       https://metashare.example.com/api/web/session > session.json &&
-  curl -fsS -b cookies -X PATCH -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -X PATCH -H @- -H 'Content-Type: application/json' \
     -d '{"values":{"api.daily_limit.administrator":100000}}' -o /dev/null \
     https://metashare.example.com/api/web/admin/settings &&
-  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+  jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -X DELETE -H @- -o /dev/null \
     https://metashare.example.com/api/web/session
 rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 ```
 
-**What then happens.** The Editor validates and sends a proposal, and the answer is `201` with `outcome: "published"` and the permanent `recordIds`. A direct publication is no submission, so it appears in no submission list and no status feed: the returned IDs are the client's copy. A lookup of the file answers `exact` at once. A further file of the same video goes through `POST contributions/v1/videos/{id}/versions`. The server reads a matched video through `POST contributions/v1/records/batch`, and its observation of your own file answers `own_match` and changes nothing.
+**What to expect from the API.** When the Editor submits a valid new video with a file, the share returns `201` with `outcome: "published"` and the permanent `recordIds`. Keep those IDs. A direct publication creates no submission and never appears in the submission list or status feed. A lookup of the file returns `exact` immediately. Add another file to the same video through `POST contributions/v1/videos/{id}/versions`. The server key can read the matched video through `POST contributions/v1/records/batch`. An observation of your own file returns `own_match` and adds no confirmation.
 
 ### Limits of a one-member share
 
@@ -883,7 +885,8 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 
 | Suite | What it runs |
 |---|---|
-| `ops` scenario `guide` (M6-01, M6-02) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
+| `ops` scenario `guide` (M6-01, M6-02, MF1-08, MF1-09) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
+| `ops` scenarios `caddy` and `proxy` (MF1-08) | [A share of your own](#a-share-of-your-own) immediately after unattended setup, with one account, one key and the default settings. Both installations complete the workflow before the first invitation, without SMTP or object storage. |
 | `ops` scenarios `image`, `cli`, `caddy`, `proxy` | The release image, the command surface of the eight commands against the [vision](../Vision.md#command-line-setup-and-recovery) and this guide, restarts and replacements of containers, configured setup codes, forwarded-header trust, the missing access log, and [backup and restore](#backups-and-restore) into a fresh volume |
 | `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier commit, populated through the APIs, backed up with the `backup` block, then: the current build's refusal of that backup, which predates the backup seal, a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), and a successful update with readiness held back until the migrations finish, after which the hash index journal holds the earlier release's file version. Then, from a later commit whose backups are sealed, the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 onto the current build (`pg-major-remove`, `pg-major-restore`) |
 

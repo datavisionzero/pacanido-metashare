@@ -89,9 +89,11 @@ public sealed class HashIndexMaintenanceHandler(HashIndexJournal journal, Schedu
 
     public async Task<ScheduledActionOutcome> HandleAsync(ScheduledActionEntity action, MetashareDbContext db, CancellationToken cancellationToken)
     {
+        // Check the state after any concurrent rebuild commits. Pruning must also take the journal lock first,
+        // because it deletes closed items before updating the state row and a rebuild takes those locks in reverse.
+        await HashIndexJournal.LockAsync(db, cancellationToken);
         if ((await journal.StateAsync(cancellationToken)).Stale)
         {
-            await HashIndexJournal.LockAsync(db, cancellationToken);
             await HashIndexJournal.RebuildAsync(db, clock, cancellationToken);
         }
         else

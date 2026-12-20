@@ -107,6 +107,42 @@ public sealed class MF1JournalHistoryTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Case", "MF1-03")]
+    public async Task A_match_omitted_from_a_page_while_archived_returns_even_if_its_item_is_unchanged()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        var videos = await world.Admin.PublishDirectlyAsync(
+            M2Scenario.Create("a", "video", new { title = "Dawn crossing" }),
+            M2Scenario.Create("b", "video", new { title = "Noon crossing" }),
+            M2Scenario.Create("c", "video", new { title = "Evening crossing" }));
+        var ids = videos.Values.Order(StringComparer.Ordinal).ToArray();
+        for (var i = 0; i < ids.Length; i++)
+        {
+            await world.Admin.AddVersionAsync(ids[i], HashScenario.Hash(120 + i));
+        }
+
+        var start = (await HashIndexScenario.AssertCurrentAsync(share)).Sequence;
+        var copy = await HashIndexScenario.SnapshotAsync(share, start, pageSize: 1);
+        // Model the live visibility check on the second page of the pinned snapshot.
+        await world.Admin.ArchiveAsync(ids[1]);
+        Assert.Empty(await HashIndexScenario.VisibleItemsAsync(share, ids[1]));
+        Assert.True(copy.Remove(ids[1]));
+
+        // The second video returns with its original version before the next sync. The third leaves for good.
+        await world.Admin.ReactivateAsync(ids[1]);
+        await world.Admin.ArchiveAsync(ids[2]);
+        var end = (await HashIndexScenario.AssertCurrentAsync(share)).Sequence;
+        var ordinary = await HashIndexScenario.ChangesAsync(share, start, end);
+        Assert.Equal([ids[2]], ordinary.Keys);
+        var changes = await HashIndexScenario.ChangesAsync(share, start, end, pageSize: 1, fromFilteredCheckpoint: true);
+        Assert.Equal([ids[1], ids[2]], changes.Keys);
+        Assert.Null(changes[ids[2]]);
+        HashIndexScenario.Apply(copy, changes);
+        Assert.Equal(await HashIndexScenario.CurrentAsync(share), copy);
+    }
+
+    [Fact]
     [Trait("Case", "MF1-04")]
     public async Task Writers_that_commit_in_the_opposite_order_of_their_start_never_hide_a_change_from_a_reader()
     {

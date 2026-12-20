@@ -54,6 +54,7 @@ public sealed class TestShare : IAsyncDisposable
 
     private readonly TestShareOptions _options;
     private ShareFactory _factory;
+    private bool _journalCheckedBeforeOutage;
 
     private TestShare(TestDatabase database, TestShareOptions options, Dictionary<string, string?> configuration)
     {
@@ -174,8 +175,12 @@ public sealed class TestShare : IAsyncDisposable
         return (await journal.StateAsync(default), await journal.DifferencesAsync(default));
     });
 
-    /// <summary>Set by a test that leaves the journal wrong on purpose, for example by writing catalog rows itself.</summary>
-    public bool SkipHashIndexCheck { get; set; }
+    /// <summary>Outage tests stop PostgreSQL permanently. Check the journal while it is still reachable.</summary>
+    public async Task AssertHashIndexBeforeOutageAsync()
+    {
+        await HashIndexScenario.AssertCurrentAsync(this);
+        _journalCheckedBeforeOutage = true;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -195,21 +200,11 @@ public sealed class TestShare : IAsyncDisposable
     /// </summary>
     private async Task AssertHashIndexAsync()
     {
-        if (SkipHashIndexCheck || !_factory.Started || !Services.GetRequiredService<StartupState>().DatabaseReady)
+        if (_journalCheckedBeforeOutage || !_factory.Started || !Services.GetRequiredService<StartupState>().DatabaseReady)
         {
             return;
         }
-        HashIndexState state;
-        IReadOnlyList<string> differences;
-        try
-        {
-            (state, differences) = await HashIndexAsync();
-        }
-        catch (Exception ex) when (ex is Npgsql.NpgsqlException || ex.InnerException is Npgsql.NpgsqlException)
-        {
-            // The test stopped, dropped or replaced the database, for example to prove an outage or to restore into it.
-            return;
-        }
+        var (state, differences) = await HashIndexAsync();
         if (state.Stale)
         {
             Assert.True(state.StaleSource != "metashare", "The server changed catalog data without the hash index commit step.");

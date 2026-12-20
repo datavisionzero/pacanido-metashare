@@ -63,9 +63,13 @@ public sealed class HashIndexJournal(MetashareDbContext db, TimeProvider clock)
     /// <summary>
     /// One page of what changed after <paramref name="from"/> up to <paramref name="to"/>, ordered by video ID. Each
     /// video whose item differs between the two sequences appears once, with its item at <paramref name="to"/> or as a
-    /// deletion. A video that changed and changed back is left out. <paramref name="from"/> must not be below the floor.
+    /// deletion. A video that changed and changed back is normally left out. When live visibility checks filtered
+    /// the previous pages, the reader may lack a version that has since returned. In that case also send the final
+    /// item of every video touched in the interval that is still present (decision 0050).
+    /// <paramref name="from"/> must not be below the floor.
     /// </summary>
-    public async Task<IReadOnlyList<HashIndexChange>> ChangesAsync(long from, long to, string? after, int limit, CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyList<HashIndexChange>> ChangesAsync(
+        long from, long to, string? after, int limit, bool fromFilteredCheckpoint, CancellationToken cancellationToken) =>
         await db.QueryAsync("""
             WITH touched AS (
                 SELECT DISTINCT video_id FROM hash_index_items
@@ -75,10 +79,12 @@ public sealed class HashIndexJournal(MetashareDbContext db, TimeProvider clock)
             FROM touched t
             LEFT JOIN hash_index_items o ON o.video_id = t.video_id AND o.from_seq <= @from AND (o.to_seq IS NULL OR o.to_seq > @from)
             LEFT JOIN hash_index_items n ON n.video_id = t.video_id AND n.from_seq <= @to AND (n.to_seq IS NULL OR n.to_seq > @to)
-            WHERE o.versions IS DISTINCT FROM n.versions AND (@after::text IS NULL OR t.video_id > @after::text)
+            WHERE (o.versions IS DISTINCT FROM n.versions OR (@from_filtered AND n.versions IS NOT NULL))
+              AND (@after::text IS NULL OR t.video_id > @after::text)
             ORDER BY t.video_id LIMIT @limit
             """, r => new HashIndexChange(r.GetString(0), r.IsDBNull(1) ? null : Parse(r.GetString(1))), cancellationToken,
-            Param("from", from), Param("to", to), Param("after", NpgsqlDbType.Text, after), Param("limit", limit));
+            Param("from", from), Param("to", to), Param("after", NpgsqlDbType.Text, after), Param("limit", limit),
+            Param("from_filtered", fromFilteredCheckpoint));
 
     /// <summary>
     /// The videos whose current item differs from what <see cref="VisibleVersions"/> answers now. Empty while the
