@@ -116,7 +116,7 @@ The [acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-un
 | MF2-10 | `97937a2` | `MF2IndexClientTests` and `M4ClientObservationTests` exercised pacanido 0.5.0. See the [client results](#client-results) below. | Passed 2026-12-20 | Pending | Scheduled run |
 | MF2-11 | `97937a2` | `MF1HashIndexLoadTests` measured the [index on the capacity data set](#index-on-the-capacity-data-set), compared all items with the catalog after the burst and checked an empty follow-up poll. | Passed 2026-12-20 | Pending | Scheduled run |
 | MF2-12 | `869593d` | `ApiDocumentationTests` validated the vendored files, examples and cursor chain. `apiAccess.test.tsx`, `statistics.test.tsx`, `m4-api-access.spec.ts` and `m5-dashboards.spec.ts` checked instructions, permissions and usage. The installation tests compared sync and video fetch over HTTPS with both proxies. | Passed 2026-12-20 | Pending | Scheduled run |
-| MF2-13 | `869593d` | [Candidate 0.1.0-rc.4](../Releases.md#metadata-source-changes-in-010-rc4) has an exact Compose pin, upgrade and rollback instructions. Checked tag selection, deployment archive, both proxy configurations, production build and the full local matrix. | Passed 2026-12-20 | Pending | Publishing Metashare remains a separate decision |
+| MF2-13 | `53160a0` | [Candidate 0.1.0-rc.4](../Releases.md#metadata-source-changes-in-010-rc4) has an exact Compose pin, upgrade and rollback instructions. Checked tag selection, deployment archive, both proxy configurations, production build and the full local matrix. | Passed 2026-12-20 | Pending | Publishing Metashare remains a separate decision |
 
 **Additional check of MF2-02.** A separate local client used only HTTP on the candidate image. It created 40 videos and paged with limits between one and six. It archived and reactivated records between pages of a snapshot and three successive change sets, respecting the web API's retry delays. Across 12 runs it read 300 pages and made 412 changes to record visibility. No page exposed a hidden version and no ID appeared twice in one synchronization. After the writes stopped, one further change set always gave the same result as a fresh snapshot and the client's own list of active videos. The following poll was empty.
 
@@ -147,11 +147,11 @@ The local test host served the API in process with PostgreSQL 18 in Docker, dura
 
 ### Suites run on the phase 2 tree
 
-The local run covered all eight extended suites in the [scheduled workflow](../../.github/workflows/nightly.yml). Both tested commits have identical application and deployment files. The only change in [`97937a2`](https://github.com/datavisionzero/pacanido-metashare/commit/97937a21e6ff7d0e644a0275df534beb1340aef1) points the test container's health probe at its assigned loopback port. The image's default probe checked port 8080 even when the test server used another port. The corrected probe reported healthy with both pinned clients.
+The local run covered all eight extended suites in the [scheduled workflow](../../.github/workflows/nightly.yml). The tested commits have identical application and deployment files. The only change in [`97937a2`](https://github.com/datavisionzero/pacanido-metashare/commit/97937a21e6ff7d0e644a0275df534beb1340aef1) points the test container's health probe at its assigned loopback port. The image's default probe checked port 8080 even when the test server used another port. The corrected probe reported healthy with both pinned clients.
 
 | Check | Local result on 2026-12-20 |
 |---|---|
-| `scripts/check.sh`, web production build and browser type check | Passed formatting, analyzers, 384 Core tests, 186 Server tests, 465 web tests and 29 CI script tests. The build retained the existing Vite chunk-size warning. |
+| `scripts/check.sh`, web production build and browser type check | Passed formatting, analyzers, 384 Core tests, 186 Server tests, 465 web tests and 31 CI script tests, including two new release script regressions. The build retained the existing Vite chunk-size warning. |
 | `integration` | All 557 tests passed, including visibility, read-only routing, permissions, restore and failures. |
 | `e2e` | All 212 browser tests passed, including the new per-key index usage check and desktop and phone layouts. |
 | `ops` | All 494 checks passed. The one-key setup and the two-key guide both exercised index updates and video fetch through Caddy and an external proxy. |
@@ -160,9 +160,15 @@ The local run covered all eight extended suites in the [scheduled workflow](../.
 | `client` | All 13 tests passed with both images built from the pinned sources. The same 13 passed with the published 0.5.0 image and the corrected probe. |
 | `load` | Both cases passed. M6-08 handled 58,786 requests in 180 s, including 12,127 lookup batches. Every invariant held. See MF2-11 above. |
 | `reference-provider` | Passed the optional Bunny Storage test-zone check. |
-| Candidate packaging | The tag selector chose `0.1.0-rc.4` and `rc`. The archive and Compose checksums passed, as did Compose resolution with and without storage in both proxy modes. |
+| Candidate packaging | The tag selector chose `0.1.0-rc.4` and `rc`. The archive and Compose checksums passed, as did Compose resolution with and without storage in both proxy modes. See the [linked checkout check](#packaging-from-a-linked-checkout). |
 | Candidate image | Another 250 image and installation checks passed on a local build labelled `0.1.0-rc.4`. All 44 PostgreSQL move checks passed again using the rc.3 source at `5f09478` for the backup. The candidate verified the sealed backup, applied two pending migrations and rebuilt the item with its exact version. |
 | Release platform | Built a local `linux/amd64` image and ran it under emulation on ARM64. Its 44 image and CLI checks passed, including all eight commands. A new installation served discovery, a snapshot and 40 matching video documents. After ten archives the next change set removed those videos, all ten fetches returned 404 and the next poll succeeded. |
+
+### Packaging from a linked checkout
+
+A fresh clone under the macOS temporary directory exposed a packaging failure after the normal checkout had passed. When the path contained a symbolic link, Node resolved the script's location but kept the link in the command line. The release tag selector and Compose pin script treated direct execution as an import. Both exited successfully with empty output, even when asked to reject a wrong pin.
+
+[`53160a0`](https://github.com/datavisionzero/pacanido-metashare/commit/53160a00582a4d29c3f522c5076893208fbda513) fixes both entry points. Both regression tests failed on the previous code. All 31 script tests passed on Node 24.0.0, 24.24.0 and 26.15.0. Packaging from a fresh clone through a directory link with a space in its name then passed. The script rejected a mismatched pin and an invalid version. Both checksum entries verified, and the extracted deployment files matched the repository byte for byte.
 
 ### Remaining work
 
