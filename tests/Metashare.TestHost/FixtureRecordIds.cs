@@ -17,7 +17,21 @@ public sealed partial class FixtureRecordIds : IRecordIdSource
     public const string ReferencePrefix = "fixture:";
 
     private readonly ConcurrentDictionary<string, string> _armed = new(StringComparer.Ordinal);
-    private readonly RandomRecordIds _random = new();
+    private readonly IRecordIdSource _random = new RandomRecordIds();
+
+    private readonly ConcurrentDictionary<string, string> _versions = new(StringComparer.Ordinal);
+
+    public void ArmVersion(string videoId, string versionId)
+    {
+        if (!IdPattern().IsMatch(videoId) || !IdPattern().IsMatch(versionId))
+        {
+            throw new ArgumentException("Invalid fixture video or version ID.");
+        }
+        _versions[videoId] = versionId;
+    }
+
+    public string NewVersionId(string videoId) =>
+        _versions.TryRemove(videoId, out var id) ? id : _random.NewVersionId(videoId);
 
     /// <summary>Arms fixed IDs by reference. Returns an English error, or null when every pair is acceptable.</summary>
     public string? Arm(IReadOnlyDictionary<string, string> ids)

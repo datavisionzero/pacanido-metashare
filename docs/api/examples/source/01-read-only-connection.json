@@ -28,7 +28,9 @@
             "batchLookup",
             "catalog",
             "search",
-            "artwork"
+            "artwork",
+            "sync",
+            "videoFetch"
           ],
           "profiles": [
             "*"
@@ -50,7 +52,10 @@
             "videos": [
               "publishedOn"
             ]
-          }
+          },
+          "syncCollections": [
+            "hashIndex"
+          ]
         }
       },
       "note": "profiles is [\"*\"] while the built-in Standard profile is active: the share sends only standard fields, which every library profile can import. artwork appears only while the administrator has artwork switched on."
@@ -80,7 +85,9 @@
             "hashLookup",
             "batchLookup",
             "catalog",
-            "search"
+            "search",
+            "sync",
+            "videoFetch"
           ],
           "profiles": [
             "org.example.archive"
@@ -105,7 +112,10 @@
           },
           "profileRevisions": {
             "org.example.archive": 3
-          }
+          },
+          "syncCollections": [
+            "hashIndex"
+          ]
         }
       },
       "note": "Only a library on profile org.example.archive at revision 3 or later can connect. A fresh pacanido installation can install revision 3 directly. Artwork is switched off on this share, so artwork is not advertised."

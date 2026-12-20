@@ -4,7 +4,7 @@ A Metashare share offers two bearer APIs under one base URL. This guide covers w
 
 | API | Path | Contract | Purpose |
 |---|---|---|---|
-| Metadata Source API | `v1/` | pacanido Metadata Source **1.0.0-draft.8**, [guide](metadata-source.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json) | Read-only lookups, browsing, search, and artwork for pacanido libraries |
+| Metadata Source API | `v1/` | pacanido Metadata Source **1.0.0-draft.9**, [guide](metadata-source.md), [OpenAPI 3.1](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/sidecar-v1.schema.json) | Read-only hash index sync, video fetch, lookups, browsing, search and artwork for pacanido libraries |
 | Contribution API | `contributions/v1/` | **1.0.0-draft.3**, [guide](contribution-v1.md), [OpenAPI 3.1](contribution-v1.openapi.json) | Downloading published profiles and submitting and following catalog work |
 
 Every share serves this documentation for its installed version at `https://<share>/api-docs/`, for example `https://<share>/api-docs/integration-guide.md`. The files are the same as `docs/api/` in the Metashare repository at the release tag.
@@ -50,9 +50,15 @@ A Standard share supports read-only Metadata Source access from any library prof
 
 Check the optional Contribution discovery fields `recordReadProof` and `studioLogoArtwork` separately. Send `Prefer: include-read-proof` on batch reads when `recordReadProof` is true. [Backfill missing proofs once and omit them on downgrade](contribution-v1.md#read-proofs-and-studio-artwork). Compare the studio itself for changes to its [logo](metadata-source.md#studio-logos). Keep the source key at Read for both operations.
 
+## Match files locally
+
+Check Source discovery for `sync`, `syncCollections` containing `hashIndex` and `videoFetch`. Until all three are present, use Remote lookup. The [index walkthrough](metadata-source.md#local-matching-with-the-hash-index) and [example](examples/source/05-hash-index.json) cover the draft 9 workflow.
+
+Compare local files only against a complete index. A `changes` response can replace a video, move a file to another ID, change confidence or delete an item. Apply all pages together. Use `records/batch` for groups of up to 50 matched IDs and `v1/video` for a single complete live video. Compare version IDs and hashes with the indexed item before linking. A client that has not opted into observations can do all of this with Read.
+
 ## Daily allowance
 
-Each member has one request counter per UTC day, shared by all their keys and both APIs. The administrator sets the limit per role, 10,000 by default. Every request with a valid key counts once, whatever its result: discovery, lookups that miss, artwork, retries, and errors. A batch of up to 100 hashes counts once. For example, looking up 1,000 files in ten full batches and loading 200 images costs 210 requests. Requests without a valid key, and requests the allowance refuses, do not count. The web app never counts.
+Each member has one request counter per UTC day, shared by all their keys and both APIs. The administrator sets the limit per role, 10,000 by default. Every request with a valid key counts once, whatever its result: discovery, lookups that miss, artwork, retries, and errors. Each page of up to 100 index items, each single video fetch, each batch of up to 50 matched records and each lookup batch of up to 100 hashes counts once. For example, looking up 1,000 files in ten full batches and loading 200 images costs 210 requests. Requests without a valid key, and requests the allowance refuses, do not count. The web app never counts.
 
 Every counted response carries these headers, and so do 429 and 403 `api_access_disabled`:
 
@@ -61,7 +67,7 @@ Every counted response carries these headers, and so do 429 and 403 `api_access_
 | `X-RateLimit-Limit` | The daily limit of the member's current role |
 | `X-RateLimit-Remaining` | Requests left today |
 | `X-RateLimit-Reset` | The next reset, midnight UTC, in Unix seconds |
-| `Retry-After` | On 429 only: seconds until midnight UTC |
+| `Retry-After` | For 429, seconds until midnight UTC. For a temporary 503, seconds to wait before retrying. |
 
 - **Used up.** HTTP 429 `daily_limit_reached` until midnight UTC. Pause background work until `X-RateLimit-Reset`; checking earlier only returns 429.
 - **Off for the role.** A role limit of 0 answers HTTP 403 `api_access_disabled` on every request. It is not temporary.
@@ -73,11 +79,12 @@ Both APIs answer JSON error bodies with a stable `code` and an English `message`
 
 | Status | Meaning | Retry |
 |---|---|---|
-| 400 | Malformed request, unsupported field, invalid cursor or date | No, fix the request |
+| 400 | Malformed request, unsupported field, invalid catalog cursor or date | No, fix the request |
 | 401 | Missing, invalid, expired, or revoked key | No, use a valid key |
 | 403 | The key or role lacks the permission, the account is restricted, or API access is off for the role | No |
 | 404 | No match, unknown record, or no deliverable image | No |
 | 409 | Contribution API: lock, stale revision, or reused operation ID | After refreshing |
+| 410 | Expired or unusable index cursor or checkpoint | Restart the snapshot without a cursor |
 | 413 | Contribution API: upload too large | No |
 | 422 | Contribution API: validation failures, all reported together | After correcting |
 | 429 | Daily allowance used up | After `Retry-After` |
@@ -98,6 +105,7 @@ Each example file holds one or more exchanges, each with the operation ID of its
 | Video without a hash: publishing and editing it | [examples/contribution/08-video-without-hash.json](examples/contribution/08-video-without-hash.json) |
 | Multi-record contribution and a correction: a video with a new studio and person, corrected in the web app and revised by the client | [examples/contribution/01-m4-08-workflow.json](examples/contribution/01-m4-08-workflow.json) |
 | Recovery after a lost response: retries with the same operation ID, after key rotation, and with different content | [examples/contribution/02-idempotent-retry.json](examples/contribution/02-idempotent-retry.json) |
+| Local hash matching, selective fetch, updates and restart after 410 | [examples/source/05-hash-index.json](examples/source/05-hash-index.json) |
 | Daily allowance: last request, used up, off for the role | [examples/source/04-daily-allowance.json](examples/source/04-daily-allowance.json) |
 
 The [contribution examples](contribution-v1.md) also cover revision conflicts, validation errors, account restrictions, and file versions and matches.
@@ -121,9 +129,9 @@ Clients send only what the member chose to share: OSHashes for lookups, and the 
 
 ## Client limitations
 
-These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tracks them, and the [Metadata Source API guide](metadata-source.md#what-pacanido-does-and-does-not-do-today) lists what pacanido does and does not do today.
+These belong to pacanido 0.1.0-rc.29, not to the share. Decision record 0023 tracks them, and the [Metadata Source API guide](metadata-source.md#earlier-remote-lookup-clients) describes this earlier client.
 
-- **Rechecks.** pacanido's recheck asks again only about files without a match. Choose a weekly recheck, so a file version added later is found within a week. Imported videos are refreshed only when looked up again; lock a video you edited locally before you do that.
+- **Rechecks.** pacanido's recheck asks again only about files without a match. Set a recheck interval so a file version added later is found. Imported videos are refreshed only when looked up again; lock a video you edited locally before you do that.
 - **Large batches.** When matched documents are large, a batch can mark items `retry`. pacanido makes three attempts per item and then reports a failure. Run Recheck for those files; they are never marked unknown.
 - **Used-up allowance.** After a 429, pacanido waits until the `Retry-After` time and then continues. If the limit is raised sooner, refresh the source in pacanido.
 

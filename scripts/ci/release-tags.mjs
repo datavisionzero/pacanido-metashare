@@ -13,8 +13,7 @@
 // Exits 2 for a tag that is not a release tag.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 
 // No leading zeros (SemVer), and release candidates count from 1.
 const NUMBER = '(0|[1-9][0-9]*)';
@@ -136,6 +135,10 @@ function main(argv) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// Early Node 24 releases need the fallback. Only argv can still contain directory symlinks.
+if (
+  import.meta.main ??
+  (existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
+) {
   process.exitCode = main(process.argv.slice(2));
 }

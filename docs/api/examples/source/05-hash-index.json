@@ -1,0 +1,333 @@
+{
+  "title": "Match files locally with the hash index",
+  "description": "Draft 9 exchanges on a share advertising the index. All data and tokens are synthetic.",
+  "exchanges": [
+    {
+      "name": "Check for local matching",
+      "operationId": "getCapabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/capabilities",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9999",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "apiVersion": "1",
+          "name": "Example share",
+          "authentication": "bearer",
+          "capabilities": [
+            "hashLookup",
+            "batchLookup",
+            "catalog",
+            "search",
+            "artwork",
+            "sync",
+            "videoFetch"
+          ],
+          "profiles": [
+            "*"
+          ],
+          "hashAlgorithms": [
+            "oshash"
+          ],
+          "maxBatchSize": 100,
+          "collections": [
+            "categories",
+            "genres",
+            "people",
+            "sources",
+            "studios",
+            "tags",
+            "videos"
+          ],
+          "filters": {
+            "videos": [
+              "publishedOn"
+            ]
+          },
+          "syncCollections": [
+            "hashIndex"
+          ]
+        }
+      },
+      "note": "Check both sync with hashIndex and videoFetch. A missing capability means this workflow is unavailable."
+    },
+    {
+      "name": "Start a snapshot",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9998",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "mode": "snapshot",
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "versions": [
+                {
+                  "id": "exfile0001",
+                  "hashes": {
+                    "oshash": "0000000000000001"
+                  },
+                  "confidence": "probable"
+                }
+              ]
+            }
+          ],
+          "deleted": [],
+          "nextCursor": "example-next-1"
+        }
+      },
+      "note": "Stage this page. Tokens are opaque placeholders in this example."
+    },
+    {
+      "name": "Finish the same snapshot",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1,
+          "cursor": "example-next-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9997",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "mode": "snapshot",
+          "items": [
+            {
+              "id": "exvideo000000002",
+              "versions": [
+                {
+                  "id": "exfile0002",
+                  "hashes": {
+                    "oshash": "0000000000000002"
+                  },
+                  "confidence": "exact"
+                }
+              ]
+            }
+          ],
+          "deleted": [],
+          "checkpoint": "example-checkpoint-1"
+        }
+      },
+      "note": "Publish both pages and save the final checkpoint together."
+    },
+    {
+      "name": "Read one matched video",
+      "operationId": "fetchVideo",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/video",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "exvideo000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9996",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "schemaVersion": "1",
+          "video": {
+            "id": "exvideo000000001",
+            "title": "The crossing"
+          },
+          "versions": [
+            {
+              "id": "exfile0001",
+              "hashes": {
+                "oshash": "0000000000000001"
+              }
+            }
+          ]
+        }
+      },
+      "note": "Compare the version IDs and hashes with the index. The index supplies confidence."
+    },
+    {
+      "name": "Receive a confidence change",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1,
+          "cursor": "example-checkpoint-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9995",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "mode": "changes",
+          "items": [
+            {
+              "id": "exvideo000000001",
+              "versions": [
+                {
+                  "id": "exfile0001",
+                  "hashes": {
+                    "oshash": "0000000000000001"
+                  },
+                  "confidence": "exact"
+                }
+              ]
+            }
+          ],
+          "deleted": [],
+          "nextCursor": "example-next-2"
+        }
+      },
+      "note": "Replace the complete item when the run finishes."
+    },
+    {
+      "name": "Remove an archived video",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1,
+          "cursor": "example-next-2"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9994",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "mode": "changes",
+          "items": [],
+          "deleted": [
+            "exvideo000000002"
+          ],
+          "checkpoint": "example-checkpoint-2"
+        }
+      },
+      "note": "Apply the replacement and deletion together."
+    },
+    {
+      "name": "Poll an unchanged index",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1,
+          "cursor": "example-checkpoint-2"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9993",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "mode": "changes",
+          "items": [],
+          "deleted": [],
+          "checkpoint": "example-checkpoint-3"
+        }
+      },
+      "note": "Save the new checkpoint even when the page is empty."
+    },
+    {
+      "name": "Recover after a rebuild",
+      "operationId": "syncCollection",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/sync",
+        "headers": {
+          "Authorization": "Bearer mshr_EXAMPLE_KEY_DO_NOT_USE",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "collection": "hashIndex",
+          "limit": 1,
+          "cursor": "example-checkpoint-3"
+        }
+      },
+      "response": {
+        "status": 410,
+        "headers": {
+          "X-RateLimit-Limit": "10000",
+          "X-RateLimit-Remaining": "9992",
+          "X-RateLimit-Reset": "1797379200"
+        },
+        "body": {
+          "code": "cursor_expired",
+          "message": "This cursor or checkpoint is no longer valid. Start a new snapshot without a cursor."
+        }
+      },
+      "note": "Keep the last complete result while a fresh snapshot is downloading."
+    }
+  ]
+}

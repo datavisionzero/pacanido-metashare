@@ -1,8 +1,9 @@
 using Metashare.Extended.Tests.Infrastructure;
+using static Metashare.Extended.Tests.Client.ObservationScenario;
 
 namespace Metashare.Extended.Tests.Client;
 
-/// <summary>Drive pacanido Server 0.3.0 through its admin API. Only the server worker sends observations.</summary>
+/// <summary>Drive pacanido Server 0.5.0 through its admin API. Only the server worker sends observations.</summary>
 [Trait("Suite", "client")]
 [Collection(ClientCollection.Name)]
 public sealed class M4ClientObservationTests(PostgresFixture postgres)
@@ -19,7 +20,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         using var member = await client.Share.AddMemberAsync(client.Admin, "reader", "rhea");
         var key = await member.CreateApiKeyAsync("Source", canConfirm ? ["read", "confirm"] : ["read"]);
         var video = (await client.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Harbor" })))["v"];
-        await using var sender = await PacanidoInstance.StartSenderAsync();
+        await using var sender = await PacanidoInstance.StartCurrentAsync();
         var library = await sender.AddLibraryAsync("films");
         var source = (await sender.AddSourceAsync(client, key.Secret, [library])).Str("id");
         var route = Route(library, source);
@@ -40,7 +41,11 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         await ScanNewFileAsync(sender, library);
         var matches = await sender.WaitForMatchesAsync(source, 1);
         Assert.Equal("applied", matches["feature.mp4"].State);
-        Assert.Equal("Harbor", PacanidoAdmin.Title(await sender.VideoOfAsync(library, "feature.mp4")));
+        await sender.GrantPlaybackAsync(library);
+        var videoId = (await sender.FilesAsync(library))["feature.mp4"].Str("videoId");
+        var detail = await sender.CallAsync(HttpMethod.Get, $"api/media/libraries/{library}/videos/{videoId}");
+        Assert.Equal("Harbor", detail.Str("title"));
+        Assert.False(detail!["generated"]!.GetValue<bool>());
         var status = await sender.CallAsync(HttpMethod.Get, route);
         Assert.False(status!["enabled"]!.GetValue<bool>());
         Assert.Equal(0, status["pending"]!.GetValue<int>());
@@ -61,7 +66,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         var key = (await first.CreateApiKeyAsync("Library", "read", "confirm")).Secret;
         using var api = new ContributionClient(client.Share, key);
         var video = (await client.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Harbor" })))["v"];
-        await using var sender = await PacanidoInstance.StartSenderAsync();
+        await using var sender = await PacanidoInstance.StartCurrentAsync();
         var hash = sender.AddMediaFile("films/feature.mp4", 310);
         var version = await supplier.AddVersionAsync(video, hash);
         await supplier.AddVersionAsync(video, sender.AddMediaFile("films/removed.mp4", 311));
@@ -72,7 +77,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         var route = Route(library, source);
         await sender.SettleAsync(3);
         var matches = await sender.WaitForMatchesAsync(source, 3);
-        Assert.All(matches.Values, m => Assert.Equal("suggested", m.State));
+        Assert.All(matches.Values, m => Assert.Equal("applied", m.State));
         Assert.DoesNotContain(client.Requests, r => r.Path.Contains("/contributions/", StringComparison.Ordinal));
         Assert.False((await sender.CallAsync(HttpMethod.Get, route))!["enabled"]!.GetValue<bool>());
         await CheckAsync(0, "probable");
@@ -104,10 +109,10 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
 
         async Task FreshScanAsync(MemberClient member, string expected)
         {
-            await using var fresh = await PacanidoInstance.StartSenderAsync();
+            await using var fresh = await PacanidoInstance.StartCurrentAsync();
             var folder = await fresh.AddLibraryAsync("copies");
             var secret = (await member.CreateApiKeyAsync("Source " + expected, "read", "confirm")).Secret;
-            var id = (await fresh.AddSourceAsync(client, secret, [folder], autoApply: false)).Str("id");
+            var id = (await fresh.AddSourceAsync(client, secret, [folder])).Str("id");
             var settings = Route(folder, id);
             await EnableAsync(fresh, settings, client.Endpoint);
             fresh.AddMediaFile("copies/another.mp4", 310);
@@ -135,36 +140,5 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         // through the admin API so the next pass does not depend on the hourly schedule.
         await sender.CallAsync(HttpMethod.Post, $"admin/libraries/{library}/scan");
         await sender.SettleAsync(1);
-    }
-
-    private static string Route(string library, string source) => $"admin/libraries/{library}/references/{source}/match-observations";
-
-    private static async Task EnableAsync(PacanidoInstance sender, string route, string endpoint)
-    {
-        var settings = await sender.CallAsync(HttpMethod.Put, route, new { enabled = true, endpoint });
-        Assert.Equal("allowed", settings.Str("permission"));
-        Assert.True(settings!["enabled"]!.GetValue<bool>());
-    }
-
-    private static async Task DisableAsync(PacanidoInstance sender, string route)
-    {
-        var settings = await sender.CallAsync(HttpMethod.Put, route, new { enabled = false });
-        Assert.False(settings!["enabled"]!.GetValue<bool>());
-        Assert.Equal(0, settings["pending"]!.GetValue<int>());
-    }
-
-    private static async Task ExpectResultAsync(PacanidoInstance sender, string route, string expected)
-    {
-        await PacanidoInstance.WaitAsync(async () =>
-        {
-            var status = (await sender.CallAsync(HttpMethod.Get, route))!;
-            Assert.Null(status["error"]);
-            if (status["lastAt"] is null || status["pending"]!.GetValue<int>() != 0)
-            {
-                return false;
-            }
-            Assert.Equal(1, status["results"]![expected]?.GetValue<int>() ?? 0);
-            return true;
-        }, $"the sender to report {expected}", TimeSpan.FromSeconds(60));
     }
 }

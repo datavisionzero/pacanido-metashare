@@ -28,9 +28,13 @@ public static class ShareScenario
         admin.PostAsync<CreatedInvitationDto>("/api/web/admin/invitations", new { role, validDays });
 
     /// <summary>Registers a new member through an invitation token and returns their signed-in browser.</summary>
-    public static async Task<MemberClient> RegisterAsync(this TestShare share, string token, string username, string? email = null)
+    public static async Task<MemberClient> RegisterAsync(this TestShare share, string token, string username, string? email = null, string? address = null)
     {
         var member = share.NewMember();
+        if (address is not null)
+        {
+            member.Http.DefaultRequestHeaders.Add(ClientAddressStartupFilter.Header, address);
+        }
         var session = await member.PostAsync<SessionDto>("/api/web/registration", new
         {
             invitationToken = token,

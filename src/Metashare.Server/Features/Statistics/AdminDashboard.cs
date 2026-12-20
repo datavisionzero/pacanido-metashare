@@ -3,8 +3,10 @@ using Metashare.Core.Errors;
 using Metashare.Core.Members;
 using Metashare.Core.Settings;
 using Metashare.Server.Data;
+using Metashare.Server.Features.Discovery;
 using Metashare.Server.Features.Images;
 using Metashare.Server.Features.Settings;
+using Metashare.Server.Features.SourceApi;
 
 namespace Metashare.Server.Features.Statistics;
 
@@ -30,7 +32,9 @@ public sealed record DashboardDay(
 /// API usage over the chosen range. A batch is one request and each of its items one hash check. The hit rate is
 /// matches divided by matches plus misses; failed and deferred checks stay out of it. Null without any answered check.
 /// </summary>
-public sealed record DashboardApiSummary(long Requests, long SourceRequests, long ContributionRequests, long HashChecks, long Matches, long Misses, long FailedChecks, double? HitRate);
+public sealed record DashboardApiSummary(
+    long Requests, long SourceRequests, long ContributionRequests, long HashChecks, long Matches, long Misses,
+    long FailedChecks, double? HitRate, bool HashIndexAvailable);
 
 public sealed record DashboardCatalogSummary(CommunityTotals Current, int? VideosAtStart, int Registrations, int PeakActiveMembers);
 
@@ -78,7 +82,8 @@ public sealed class AdminDashboardService(
     TimeProvider clock,
     CommunityStatisticsService statistics,
     ShareSettingsStore settings,
-    ObjectStorageService storage)
+    ObjectStorageService storage,
+    IEnumerable<ISourceCapability> capabilities)
 {
     public static readonly IReadOnlyList<int> Ranges = [7, 30, 365];
 
@@ -149,7 +154,7 @@ public sealed class AdminDashboardService(
         var api = new DashboardApiSummary(
             series.Sum(d => d.ApiRequests), series.Sum(d => d.SourceRequests), series.Sum(d => d.ContributionRequests),
             checks, matches, misses, checks - matches - misses,
-            matches + misses == 0 ? null : (double)matches / (matches + misses));
+            matches + misses == 0 ? null : (double)matches / (matches + misses), HashIndexCapability.IsRegistered(capabilities));
         var catalog = new DashboardCatalogSummary(current, series[0].Videos, series.Sum(d => d.Registrations), series.Max(d => d.ActiveMembers));
 
         var backlog = (await db.QueryAsync("""

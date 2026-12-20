@@ -34,27 +34,24 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
         // Setup switches artwork on with a verified connection; start with it off.
         await admin.SetArtworkAsync(false);
 
-        // Artwork off: lookup, batch, catalog, and search for all seven collections, OSHash only, Standard as "*", no sync.
+        // Artwork off: lookup, batch, catalog, and search for all seven collections, OSHash only, Standard as "*", hash index only for sync.
         var discovery = (await api.GetFromJsonAsync<JsonObject>("v1/capabilities"))!;
         Assert.Equal("1", discovery["apiVersion"]!.GetValue<string>());
         Assert.Equal("bearer", discovery["authentication"]!.GetValue<string>());
-        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search"], Strings(discovery["capabilities"]));
+        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "sync", "videoFetch"], Strings(discovery["capabilities"]));
         Assert.Equal(100, discovery["maxBatchSize"]!.GetValue<int>());
         Assert.Equal(SevenCollections, Strings(discovery["collections"]));
         Assert.Equal(["publishedOn"], Strings(discovery["filters"]!["videos"]));
         Assert.Equal(["oshash"], Strings(discovery["hashAlgorithms"]));
         Assert.Equal(["*"], Strings(discovery["profiles"]));
-        foreach (var absent in new[] { "syncCollections", "profileRevisions" })
-        {
-            Assert.Null(discovery[absent]);
-        }
-        Assert.DoesNotContain("sync", discovery.ToJsonString(), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("videoFetch", discovery.ToJsonString(), StringComparison.Ordinal);
+        Assert.Null(discovery["profileRevisions"]);
+        Assert.Equal(["hashIndex"], Strings(discovery["syncCollections"]));
+        Assert.True((await reader.JsonAsync("/api/web/account/api-keys"))["hashIndexAvailable"]!.GetValue<bool>());
         Assert.DoesNotContain("sha256", discovery.ToJsonString(), StringComparison.Ordinal);
-        foreach (var operation in new[] { "sync", "video" })
+        Assert.Empty((await IndexApi.PageAsync(api)).Items);
+        using (var offline = await api.PostAsJsonAsync("v1/sync", new { collection = "videos", limit = 1 }))
         {
-            using var missing = await api.PostAsJsonAsync($"v1/{operation}", new { collection = "videos", limit = 1 });
-            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, offline.StatusCode);
         }
 
         // Artwork on: advertised, and an approved gallery image is delivered to a key, never anonymously or redirected.
@@ -67,6 +64,9 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
             ImageScenario.VideoWithImages("Signal study", "v", [cover]),
             M2Scenario.Create("s", "studio", new { name = "Signal works", logoImageId = logo }));
         Assert.Contains("artwork", Strings((await api.GetFromJsonAsync<JsonObject>("v1/capabilities"))!["capabilities"]));
+        var fetched = await IndexApi.FetchAsync(api, ids["v"]);
+        Assert.Equal(ids["v"], fetched["video"]!.Str("id"));
+        Assert.Empty(fetched["versions"]!.AsArray());
         using (var image = await api.GetAsync($"v1/artwork/{cover}"))
         {
             Assert.Equal(HttpStatusCode.OK, image.StatusCode);
@@ -117,6 +117,8 @@ public sealed class M4SourceApiTests(PostgresFixture postgres, ObjectStorageFixt
                 () => client.PostAsJsonAsync("v1/lookup/batch", new { items = new[] { new { id = 0, hashes = new { oshash = HashScenario.Hash(1) } } } }),
                 () => client.PostAsJsonAsync("v1/catalog", new { collection = "videos", limit = 1 }),
                 () => client.PostAsJsonAsync("v1/search", new { collection = "videos", limit = 1, query = "Signal" }),
+                () => client.PostAsJsonAsync("v1/sync", IndexApi.Request(1)),
+                () => client.PostAsJsonAsync("v1/video", new { id = ids["v"] }),
             })
             {
                 using var response = await request();

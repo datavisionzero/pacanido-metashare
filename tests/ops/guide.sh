@@ -408,7 +408,8 @@ guide_own_share() { # <mode>
   if jq -se '
       (.[0] | .role == "administrator" and (.permissions | sort) == ["confirm", "contribute", "manage_submissions", "read"])
       and (.[1] | .valid and .outcome == "publish_now")
-      and (.[2] | (.capabilities | index("hashLookup") != null and index("batchLookup") != null))' \
+      and (.[2] | .syncCollections == ["hashIndex"] and
+        (.capabilities | contains(["hashLookup", "batchLookup", "sync", "videoFetch"])))' \
     "$OUT_DIR/$p-check.out" >/dev/null 2>&1; then
     pass "the Editor's key belongs to the Administrator with four permissions, a proposal would be published at once, and the server's key reads discovery"
   else
@@ -462,11 +463,35 @@ verify_own_publication() { # <capture-prefix> <editor-key-file> <server-key-file
   expect_json "$p-batch" '(.results | map(select(.id == 1))[0].match.confidence == "exact") and (.results | map(select(.id == 2))[0].status == "missing")' \
     "the known file is an exact match and the unknown file is missing"
 
+  # MF2-12. Take the snapshot before the second file arrives. Keep its opaque checkpoint out of diagnostics.
+  own_call "$p-index" "$server" POST v1/sync '{"collection":"hashIndex","limit":100}'
+  LAST_CAPTURE=""
+  expect_http 200 "the server's key reads the hash index over HTTPS"
+  jq -e --arg v "$video" '.mode == "snapshot" and (.checkpoint | length > 0) and
+    (.items | length == 1) and .items[0].id == $v and (.items[0].versions | length == 1)' \
+    "$OUT_DIR/$p-index.out" >/dev/null || fail "the snapshot lacks the first publication or a checkpoint"
   body=$(jq -cn --arg h "$second" '{oshash: $h, label: "4K"}')
   own_call "$p-version" "$editor" POST "contributions/v1/videos/$video/versions" "$body" "$(random_secret 16)"
   expect_http 201 "the Editor's key adds a second file to the video"
   expect_json "$p-version" '.outcome == "added" and (.version.id | type == "string")' "the second file is added at once"
   version=$(jq -r '.version.id' "$OUT_DIR/$p-version.out")
+
+  body=$(jq -c '{collection:"hashIndex", limit:100, cursor:.checkpoint}' "$OUT_DIR/$p-index.out")
+  own_call "$p-changes" "$server" POST v1/sync "$body"
+  LAST_CAPTURE=""
+  expect_http 200 "the server's key resumes the index from the checkpoint"
+  body=$(jq -cn --arg v "$video" '{id:$v}')
+  own_call "$p-fetch" "$server" POST v1/video "$body"
+  LAST_CAPTURE=""
+  expect_http 200 "the server's key fetches one complete video over HTTPS"
+  jq -e --arg v "$video" --slurpfile delta "$OUT_DIR/$p-changes.out" '
+    def files: map({id, hashes}) | sort_by(.id);
+    .video.id == $v and $delta[0].mode == "changes" and ($delta[0].checkpoint | length > 0) and
+    $delta[0].deleted == [] and ($delta[0].items | length == 1) and $delta[0].items[0].id == $v and
+    ($delta[0].items[0].versions | length == 2 and all(.confidence == "exact")) and
+    ((.versions | files) == ($delta[0].items[0].versions | files))' "$OUT_DIR/$p-fetch.out" >/dev/null \
+    || fail "the changed index item and the fetched versions disagree"
+  pass "the fetched video and the change set agree on both file versions"
 
   body=$(jq -cn --arg v "$video" '{items: [$v]}')
   own_call "$p-read" "$server" POST contributions/v1/records/batch "$body"

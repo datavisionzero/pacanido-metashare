@@ -17,6 +17,7 @@ import {
   formatFileSize,
   formatRelative,
 } from '../../../lib/format';
+import { INDEX_USAGE } from '../../account/apiDocs';
 import { TrendChart } from './TrendChart';
 import {
   RANGES,
@@ -160,8 +161,9 @@ function DashboardContent({ dashboard }: { dashboard: AdminDashboard }) {
             {api.failedChecks > 0 &&
               `${api.failedChecks.toLocaleString('en')} failed checks are not counted. `}
             {api.hashChecks.toLocaleString('en')} OSHashes checked in{' '}
-            {api.requests.toLocaleString('en')} API requests.
+            {api.requests.toLocaleString('en')} API {api.requests === 1 ? 'request' : 'requests'}.
           </p>
+          {api.hashIndexAvailable && <p className="text-meta">{INDEX_USAGE}</p>}
         </section>
         <section className="dashboard-tile" aria-labelledby="storage-heading">
           <h3 id="storage-heading">

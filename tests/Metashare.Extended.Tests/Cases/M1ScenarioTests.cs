@@ -41,7 +41,7 @@ public sealed class M1ScenarioTests(PostgresFixture postgres)
         var key = await reader.CreateApiKeyAsync("Disposable library key");
         using var api = share.NewApiClient(key.Secret);
         var discovery = await MemberClient.Read<CapabilitiesDto>(await api.GetAsync("v1/capabilities"));
-        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search"], discovery.Capabilities);
+        Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "sync", "videoFetch"], discovery.Capabilities);
         Assert.Equal(100, discovery.MaxBatchSize);
         Assert.Equal(["publishedOn"], discovery.Filters!["videos"]);
         using (var anonymous = share.NewApiClient(null))

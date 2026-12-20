@@ -1,6 +1,6 @@
 # Metashare-first verification record
 
-Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop) and for the tasks of the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
+Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
 
 [Phase 1](https://github.com/datavisionzero/pacanido-metashare/pull/6) was built and tested locally on 2026-12-20. The tested implementation is [`bb108ea`](https://github.com/datavisionzero/pacanido-metashare/commit/bb108eac9622bb7bcd4e78f45d215cd6e4b03c83). The first implementation was `f48e144`. Two additional PostgreSQL tests exposed races during a rebuild. A third test showed how an unchanged match could be lost after a filtered page. The results below include the fixes.
 
@@ -34,7 +34,7 @@ Each task of [phase 1](../Metashare-First-Plan.md#phase-1--first-loop) with its 
 |---|---|---|
 | MF-1.1 Change the vision | Passed | MF1-11. `Vision.md`, the compatibility paragraph and "After the first release" of the implementation plan, and `docs/api/metadata-source.md` |
 | MF-1.2 Record the decision | Passed | MF1-11. [0049](../decisions/0049-hash-index.md), listed in the decision index and linked from the progress table |
-| MF-1.3 Agree and pin the contract | Blocked | The [server plan at `fc25985`](https://github.com/datavisionzero/pacanido/blob/fc25985fe8c775e0ef50b2ab314bdbe772891cd8/metashare-first-server.md#contract-changes-the-server-makes) tracks the optional confidence field and its `exact` default under task 2.1. The latest release, [0.4.4](https://github.com/datavisionzero/pacanido/blob/9584cf36b89e60d02cd1e0ef9719583ebf4448a6/contracts/metadata-source-v1.json), still declares draft 8 and rejects additional index version fields. The pins stay at 0.1.0-rc.29 and 0.3.0. The conformance suite passes on the current pin with `sync` absent (the unmodified pinned suite, 1 test) |
+| MF-1.3 Agree and pin the contract | Passed in phase 2 | pacanido 0.5.0 supplies the confidence field for Metadata Source 1.0.0-draft.9. The checksum, schema, client build and [conformance checks](#draft-9-and-the-release-gate) passed, including a run before the routes were advertised. |
 | MF-1.4 Progress and evidence | Passed | The progress row, this record, and the cases MF1-01 to MF1-11 |
 | MF-1.5 Shared visibility query | Passed | MF1-01. `VisibleVersions` |
 | MF-1.6 Journal schema | Passed | MF1-07. Migrations `202612200100_hash_index_journal.sql` and `202612201832_hash_index_stale_writes.sql`, three tables in `BackupTables.Excluded`, post-restore step `rebuild_hash_index`. The journal is seeded by the server at its first start, not by the migration, because the visibility rule lives in the application |
@@ -88,8 +88,88 @@ The bulk import through `COPY` on a connection of its own marked the journal sta
 | `e2e` | Passed all 211 tests. The first run failed two cases of `m3-hash-screens.spec.ts`. The Reader confirmed and then reported the same match. Under decision 0045 a report withdraws the reporter’s own confirmation. The Administrator now confirms, and the suite passed completely |
 | `load` | Passed both cases. See the measurement for MF1-05 above. The M6-08 capacity scenario handled 35,455 requests over 181 seconds, including 4,173 batches of 100 hash checks. All invariants held. The only refusals were 13 hash conflicts and 85 stale decisions from competing writers |
 
-## Still open
+## Phase 2
 
-- **MF-1.3** waits for the pacanido release with Metadata Source 1.0.0-draft.9. Server task 2.1 tracks the contract change.
-- **Nightly coverage** of the new cases is pending until the next scheduled run.
-- **No route reads the journal yet.** Tokens, 410 for an older generation or a sequence below the floor, and 503 while the journal is stale are part of MF-2.1.
+The [acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended) cover tasks MF-2.1 to MF-2.11 and finish MF-1.3. The implementation tested locally is [`869593d`](https://github.com/datavisionzero/pacanido-metashare/commit/869593dd0a6f5d799089b16c556e5a9e5cdbb18b). All shares, libraries and media in the tests were disposable. The client test proxy counted operations, statuses and items without recording hashes, bodies or credentials.
+
+### Draft 9 and the release gate
+
+[pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) at [`8ce9300`](https://github.com/datavisionzero/pacanido/commit/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2) supplies the Metadata Source 1.0.0-draft.9 schemas, the conformance suite, the observation client and the index client. M4-11 to M4-13 still use 0.1.0-rc.29 until MF-3.3. Neither suite needs an adjacent checkout.
+
+- The original draft 9 conformance test expected every fixture hash on Signal, including SHA-256, even though Metashare advertised OSHash alone. [pacanido PR 21](https://github.com/datavisionzero/pacanido/pull/21) compares the algorithms in discovery and still checks the exact set on the fetched document. The share remains OSHash-only.
+- The first real import on the development client sent 200 single video requests and 199 more record reads. [pacanido PR 22](https://github.com/datavisionzero/pacanido/pull/22) batches matched IDs and retains the returned snapshots and read proofs for adoption. The [release workflow](https://github.com/datavisionzero/pacanido/actions/runs/50674873222) passed for AMD64 and ARM64. A separate download verified all eight GitHub digests and both checksum manifests. The GHCR tags `0.5.0`, `0.5` and `latest` resolved to the same Linux AMD64 and ARM64 manifest at publication.
+- `scripts/fetch-pacanido-refs.sh` checked seven pinned files. The unchanged upstream conformance test ran first with both routes absent. A disposable test host then exposed both operations for client and conformance testing. The pinned client exercised both routes successfully before the share started advertising them. The published routes were tested again in the full matrix below.
+
+### Cases on the phase 2 tree
+
+| Case | Commit | Evidence | Local | Nightly | Remaining work |
+|---|---|---|---|---|---|
+| MF2-01 | `869593d` | `MF2SyncTests` read 250 items in pages of 100, 100 and 50. A retry across restart and key rotation returned the same versions. Publications committed during paging first appeared in the following run. Applying the paged replacements and deletions reproduced a fresh snapshot, followed by an empty change set. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-02 | `869593d` | `MF2SyncTests` moved a version from ahead of the snapshot cursor to a video behind it. The next two one-item pages carried both replacements without duplicating the hash. Blocking a version, hiding a page or the entire tail and reactivating records during two filtered runs respected [0050](../decisions/0050-filtered-index-pages.md). | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-03 | `869593d` | `MF2SyncTests`, `MF1JournalLifecycleTests` and `M4SourceFailureTests` checked 410 for invalid tokens, another share, a change set below the retention floor, a new threshold and a restore with the API key retained. A token worked at 30 days and expired one tick later. Both operations returned 503 with a retry delay for a stale journal and a stopped database. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-04 | `869593d` | `MF2ReadTests.Confidence_changes_in_both_directions_and_only_a_flip_replaces_the_item` checked probable, exact after confirmation, probable after a report and exact after an observation. A further confirmation produced no change. Record batches agreed throughout. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-05 | `869593d` | `MF2ReadTests` compared complete documents with the catalog, index and pinned `SyncVideo` schema. Signal had version `320`, Relay had none. Missing, archived, withheld and retired merge IDs gave the same 404. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-06 | `869593d` | `MF2ReadTests` read 20,000 distinct videos in 200 index pages and 400 batches of 50 with Read. IDs, hashes and confidence agreed. Separate batches resolved linked records. A mixed batch returned missing and merged outcomes alongside published records. With a read proof, `records/changes` reported archival. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-07 | `869593d` | `MF1VisibilityTests` compared the shared query, lookup, sync, video and record reads. `MF2AccessTests` checked rejected inputs, database tables, cache keys, server logs, error bodies and usage counters. `M3ContentRestrictionSweepTests` covered both routes. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-08 | `869593d` | `PacanidoConformanceTests` checked bearer discovery, the fixture, an invented cursor and an extra video request member. `SourceRequestTests`, `MF2AccessTests` and the permission sweep cover Read, collection, limit, cursor, duplicate members, malformed UTF-8 and unpaired escapes. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-09 | `869593d` | `MF2AccessTests` exhausted two requests, received 429 with a retry delay, resumed the same cursor after midnight UTC and checked member and admin counts. Four charged requests, zero checks, no hit rate. The response for 100 videos with 100 versions each measured 804,305 bytes against an 8 MiB limit. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-10 | `97937a2` | `MF2IndexClientTests` and `M4ClientObservationTests` exercised pacanido 0.5.0. See the [client results](#client-results) below. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-11 | `97937a2` | `MF1HashIndexLoadTests` measured the [index on the capacity data set](#index-on-the-capacity-data-set), compared all items with the catalog after the burst and checked an empty follow-up poll. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-12 | `869593d` | `ApiDocumentationTests` validated the vendored files, examples and cursor chain. `apiAccess.test.tsx`, `statistics.test.tsx`, `m4-api-access.spec.ts` and `m5-dashboards.spec.ts` checked instructions, permissions and usage. The installation tests compared sync and video fetch over HTTPS with both proxies. | Passed 2026-12-20 | Pending | Scheduled run |
+| MF2-13 | `53160a0` | [Candidate 0.1.0-rc.4](../Releases.md#metadata-source-changes-in-010-rc4) has an exact Compose pin, upgrade and rollback instructions. Checked tag selection, deployment archive, both proxy configurations, production build and the full local matrix. | Passed 2026-12-20 | Pending | Publishing Metashare remains a separate decision |
+
+**Additional check of MF2-02.** A separate local client used only HTTP on the candidate image. It created 40 videos and paged with limits between one and six. It archived and reactivated records between pages of a snapshot and three successive change sets, respecting the web API's retry delays. Across 12 runs it read 300 pages and made 412 changes to record visibility. No page exposed a hidden version and no ID appeared twice in one synchronization. After the writes stopped, one further change set always gave the same result as a fresh snapshot and the client's own list of active videos. The following poll was empty.
+
+### Client results
+
+Each scenario used pacanido 0.5.0, synthetic files and the normal administration and playback APIs. Index runs made zero lookup requests. The share still sees which published videos a library reads.
+
+- **First import.** Two snapshot pages of 100 and exactly four `records/batch` requests of 50. No single video requests and no further record reads through the adoption of all 200 videos. All 200 records had a scoped read proof. In a separate standalone connection only the matching file triggered a single `v1/video` request. The unmatched file kept its placeholder and the connection used no Contribution API operation.
+- **Unattended playback.** The library first synchronized an empty index. A new publication replaced the placeholder on the first scheduled update and kept the local video ID. Playback showed the new title after 900.2 s on the published image and 899.9 s on the local build. The Editor stayed closed throughout. The test left the 15-minute timer unchanged and triggered no manual update. Other cases advanced the worker’s next due time to exercise additional polls.
+- **Observations.** The owner received `own_match`. On a community share a probable match appeared immediately, an opt-in observation counted once, and the next change set made it exact. A threshold change produced 410, a new snapshot and a probable marker on the same local video. The Remote lookup cases checked denied and revoked consent and the effect of an incorrect-match report.
+- **Corrections.** Reassignment moved the file, archival restored a generated placeholder and the merge left both versions on the survivor. An early test read a null video ID while the merge was being applied. The assertion now waits for both files to point to one nonempty ID and verifies the playback document and both versions. Three consecutive isolated runs passed.
+
+**Joint test.** The upstream `tests/share-run.sh` used the published ARM64 image of pacanido 0.5.0 and a local Metashare candidate image. Two placeholders became published videos on the regular schedule. The library also imported the linked studio and person. The web player listed both titles. The two observations from the owner returned `own_match` and added no confirmations. After an Administrator removed the only version of one video, the next scheduled index change restored its placeholder with its favorite and rating intact.
+
+### Index on the capacity data set
+
+The local test host served the API in process with PostgreSQL 18 in Docker, durable writes and 256 MiB of shared memory. The catalog held 100,000 published videos. Of those, 90,007 had at least one matchable version, for 123,992 versions in total. The poll test advanced the share clock by 15 minutes. The playback test used real time. These measurements describe this run and include no public network.
+
+| Operation | Measured result |
+|---|---|
+| Full snapshot | 901 pages, 13.2 MiB in 4.90 s |
+| 100 libraries requesting empty changes together | 103 ms total, median 89.6 ms, 95th percentile 99.7 ms, maximum 101.9 ms |
+| 1,000 commits by 16 workers | 3.02 s to write, 10 change pages in 90 ms, then an empty poll |
+| `hash_index_items` including indexes | 52.5 MiB before the burst and 52.5 MiB afterwards |
+| Rebuild at startup or maintenance | 4.7 s |
+| Threshold change including rebuild | 5.0 s within the 30 s settings budget |
+| Comparison against the visibility query | 7.0 s, every item agreed |
+
+### Suites run on the phase 2 tree
+
+The local run covered all eight extended suites in the [scheduled workflow](../../.github/workflows/nightly.yml). The tested commits have identical application and deployment files. The only change in [`97937a2`](https://github.com/datavisionzero/pacanido-metashare/commit/97937a21e6ff7d0e644a0275df534beb1340aef1) points the test container's health probe at its assigned loopback port. The image's default probe checked port 8080 even when the test server used another port. The corrected probe reported healthy with both pinned clients.
+
+| Check | Local result on 2026-12-20 |
+|---|---|
+| `scripts/check.sh`, web production build and browser type check | Passed formatting, analyzers, 384 Core tests, 186 Server tests, 465 web tests and 31 CI script tests, including two new release script regressions. The build retained the existing Vite chunk-size warning. |
+| `integration` | All 557 tests passed, including visibility, read-only routing, permissions, restore and failures. |
+| `e2e` | All 212 browser tests passed, including the new per-key index usage check and desktop and phone layouts. |
+| `ops` | All 494 checks passed. The one-key setup and the two-key guide both exercised index updates and video fetch through Caddy and an external proxy. |
+| `upgrade` | All 129 checks passed, including failed migration, refused downgrade, rollback and the PostgreSQL 17 to 18 move. |
+| `conformance` | Passed the upstream bearer suite with artwork, sync and video fetch. |
+| `client` | All 13 tests passed with both images built from the pinned sources. The same 13 passed with the published 0.5.0 image and the corrected probe. |
+| `load` | Both cases passed. M6-08 handled 58,786 requests in 180 s, including 12,127 lookup batches. Every invariant held. See MF2-11 above. |
+| `reference-provider` | Passed the optional Bunny Storage test-zone check. |
+| Candidate packaging | The tag selector chose `0.1.0-rc.4` and `rc`. The archive and Compose checksums passed, as did Compose resolution with and without storage in both proxy modes. See the [linked checkout check](#packaging-from-a-linked-checkout). |
+| Candidate image | Another 250 image and installation checks passed on a local build labelled `0.1.0-rc.4`. All 44 PostgreSQL move checks passed again using the rc.3 source at `5f09478` for the backup. The candidate verified the sealed backup, applied two pending migrations and rebuilt the item with its exact version. |
+| Release platform | Built a local `linux/amd64` image and ran it under emulation on ARM64. Its 44 image and CLI checks passed, including all eight commands. A new installation served discovery, a snapshot and 40 matching video documents. After ten archives the next change set removed those videos, all ten fetches returned 404 and the next poll succeeded. |
+
+### Packaging from a linked checkout
+
+A fresh clone under the macOS temporary directory exposed a packaging failure after the normal checkout had passed. When the path contained a symbolic link, Node resolved the script's location but kept the link in the command line. The release tag selector and Compose pin script treated direct execution as an import. Both exited successfully with empty output, even when asked to reject a wrong pin.
+
+[`53160a0`](https://github.com/datavisionzero/pacanido-metashare/commit/53160a00582a4d29c3f522c5076893208fbda513) fixes both entry points. Both regression tests failed on the previous code. All 31 script tests passed on Node 24.0.0, 24.24.0 and 26.15.0. Packaging from a fresh clone through a directory link with a space in its name then passed. The script rejected a mismatched pin and an invalid version. Both checksum entries verified, and the extracted deployment files matched the repository byte for byte.
+
+### Remaining work
+
+The new cases await their scheduled nightly run. No nightly workflow was started manually. Metashare 0.1.0-rc.4 is prepared locally. Its publication and any deployment are separate operations. The next task is MF-3.1, the inventory of callers of both APIs.

@@ -16,6 +16,7 @@ public sealed record LoadedSignalFixture(string? CoverImageId, string? PortraitI
 public static class SignalFixture
 {
     public const string SignalId = "signal";
+    public const string SignalVersionId = "320";
     public const string RelayId = "relay";
     public const string SignalTitle = "Signal study";
     public const string SignalPublishedOn = "2026-02-28";
@@ -83,7 +84,9 @@ public static class SignalFixture
         {
             Assert.Equal(id, published[reference]);
         }
+        ids.ArmVersion(SignalId, SignalVersionId);
         var version = await admin.AddVersionAsync(SignalId, PacanidoFixture.KnownOsHash);
+        Assert.Equal(SignalVersionId, version);
         return new LoadedSignalFixture(cover, portrait, version);
     }
 

@@ -1,6 +1,6 @@
 # Metadata Source API
 
-A Metashare share is a read-only metadata source for [pacanido](https://github.com/datavisionzero/pacanido) libraries and other compatible clients. Libraries send OSHash values of their files and receive the community's published records. Media files and paths never leave the library.
+A Metashare share is a read-only metadata source for [pacanido](https://github.com/datavisionzero/pacanido) libraries and other compatible clients. Libraries can identify files by remote OSHash lookup or, when discovery offers it, by local comparison with the published hash index. Media files and paths never leave the library.
 
 This guide covers what a share supports, its limits, and how to connect pacanido. The protocol itself is defined by pacanido. The [integration guide](integration-guide.md) covers what both APIs share, and its [examples](integration-guide.md#examples) show complete requests and responses.
 
@@ -8,12 +8,12 @@ This guide covers what a share supports, its limits, and how to connect pacanido
 
 | Item | Value |
 |---|---|
-| Protocol | Metadata Source API v1, contract **1.0.0-draft.8** |
-| Reference client | pacanido **0.1.0-rc.29**, commit `daa6daba603aa6730abb2e0ded95e8aec8b38c1e` |
+| Protocol | Metadata Source API v1, contract **1.0.0-draft.9** |
+| Reference client | pacanido **0.5.0**, commit `8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2` |
 | `apiVersion` in discovery | `1` |
-| Contract | [Protocol guide](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.md), [OpenAPI 3.1](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts/sidecar-v1.schema.json), and the [Signal fixture](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/examples/metadata-source/fixture.json) |
+| Contract | [Protocol guide](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/metadata-source-v1.md), [OpenAPI 3.1](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/sidecar-v1.schema.json), and the [Signal fixture](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/examples/metadata-source/fixture.json) |
 
-The files under `vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/` are unmodified copies of the pinned upstream files with their [MIT licence](vendor/pacanido-daa6daba603aa6730abb2e0ded95e8aec8b38c1e/LICENSE). A unit test compares their checksums with the pins in `scripts/fetch-pacanido-refs.sh`. The upstream originals are at [the pinned commit](https://github.com/datavisionzero/pacanido/tree/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/contracts). The nightly conformance suite runs the pinned, unmodified pacanido contract test against a share.
+The files under `vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/` are unmodified copies of the pinned upstream files with their [MIT licence](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/LICENSE). A unit test compares their checksums with the pins in `scripts/fetch-pacanido-refs.sh`. The upstream originals are at [the pinned commit](https://github.com/datavisionzero/pacanido/tree/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts). The nightly conformance suite runs the pinned, unmodified pacanido contract test against a share.
 
 The API is read-only. Contributions from external applications use the separate Contribution API under `contributions/v1/`.
 
@@ -39,15 +39,20 @@ The server never redirects an API request and sets no cookies for it.
 | Browse | `POST v1/catalog` | `catalog` |
 | Search | `POST v1/search` | `search` |
 | Artwork | `GET v1/artwork/{id}` | `artwork` |
+| Hash index | `POST v1/sync` | `sync` with `hashIndex` in `syncCollections` |
+| Single video by ID | `POST v1/video` | `videoFetch` |
 
 ### Discovery
+
+Check the installed share before choosing how to match files. This example shows a share with artwork and the draft 9 index enabled.
 
 ```json
 {
   "apiVersion": "1",
   "name": "Example share",
   "authentication": "bearer",
-  "capabilities": ["hashLookup", "batchLookup", "catalog", "search", "artwork"],
+  "capabilities": ["hashLookup", "batchLookup", "catalog", "search", "artwork", "sync", "videoFetch"],
+  "syncCollections": ["hashIndex"],
   "profiles": ["*"],
   "hashAlgorithms": ["oshash"],
   "maxBatchSize": 100,
@@ -59,7 +64,23 @@ The server never redirects an API request and sets no cookies for it.
 - `artwork` appears only while the administrator has artwork switched on and object storage is configured. It disappears at once when artwork is switched off.
 - `profiles` is `["*"]` while the Standard profile is active, because the share then returns only standard fields. With a custom profile it is the exact profile ID, and `profileRevisions` names the current publisher revision.
 - OSHash is the only hash algorithm.
-- The share does not offer `sync` with the hash index or `videoFetch` yet. Both requests answer 404 until a later release advertises them in discovery. An offline copy of the catalog is never offered.
+- Use index mode only when the share advertises all three parts shown above. A share without them supports Remote lookup.
+
+### Local matching with the hash index
+
+Each Read key can download all the published OSHashes that a lookup would match. A library compares them on its own device. The share learns which published records the library requests. It receives no unknown hash for local matches or misses. A separate, optional [match observation](integration-guide.md#key-permissions) for a known match needs consent and Confirm.
+
+1. Send `{"collection":"hashIndex","limit":100}` to `POST v1/sync`. The two fields are required. The only other accepted member is `cursor`. A request for `videos` or any other collection answers 400. There is no offline catalog copy.
+2. Stage each `snapshot` page. An item holds a video ID and all its visible versions. Each version has a stable ID, `hashes.oshash` and `confidence`. Metashare sends `exact` or `probable`. In draft 9 a missing confidence means exact. A video without visible versions has no item.
+3. While a page has `nextCursor`, pass it back as `cursor`. A final page has a `checkpoint` instead. Publish the entire snapshot and save its checkpoint together. Each run pins its result when it starts. A page omits any version that is no longer visible when read. The next update also repairs omissions if visibility has since returned.
+4. For later polls send the checkpoint as `cursor`. Stage all `changes` pages before applying them. Replace each listed video completely, remove the IDs in `deleted` and save the new checkpoint. Each affected video appears once per run. A confidence change replaces an item. An unchanged index returns two empty arrays and a new checkpoint. Apply the whole update before resolving moved hashes.
+5. On HTTP 410 discard the unfinished run and take a fresh snapshot without a cursor. Keep the last complete local result until its replacement is ready. A token belongs to one share, collection and generation. It lasts up to 30 days from the start of the run. A rebuild, including after a threshold change or restore, can invalidate it sooner. A replacement Read key on the same share can continue the run. On 429 or 503 retry the same page after `Retry-After`.
+
+Read matched videos in groups of up to 50 IDs with [`POST contributions/v1/records/batch`](integration-guide.md#refresh-existing-links-with-read). It accepts a Read key. Follow the returned IDs to read related records in further batches. A hidden or archived ID gives `missing`, and a merged ID gives `merged` with its current ID. To distinguish an archive, request a read proof while the record is published and use it with `records/changes`.
+
+For one live video, send only `{"id":"exvideo000000001"}` to `POST v1/video`. The result is a complete `SyncVideo` document with the same version IDs and hashes as the index at the same instant. Check those pairs again before using it. If they differ, refresh the index. A video with no visible version has `versions: []`. An unknown, withheld, archived or merged-away ID gives the same 404. An extra request member gives 400.
+
+See the [complete index and fetch exchanges](examples/source/05-hash-index.json).
 
 ### Lookups
 
@@ -114,20 +135,23 @@ A missing or invalid key gives 401, missing Read gives 403, exhausted allowance 
 
 | Limit | Value |
 |---|---|
-| Request body of a lookup, batch, browse, or search | 64 KiB, larger requests answer 400 `request_too_large` |
-| Items per batch | 100 (`maxBatchSize`) |
-| Single result and catalog or search page | 2 MiB |
-| Batch response | 8 MiB |
+| Request body of any Source POST | 64 KiB, larger requests answer 400 `request_too_large` |
+| Items per lookup batch | 100 (`maxBatchSize`) |
+| Single lookup, video fetch and catalog or search page | 2 MiB |
+| Lookup batch or index page | 8 MiB |
+| Index cursor or checkpoint lifetime | Up to 30 days |
 | Page size (`limit`) | 1 to 100 |
 | Search query | 200 characters |
 | Cursor | 1024 characters |
 | Daily API requests | 10,000 per member by default, set per role |
 
-A batch whose matches together exceed 8 MiB returns the matches that fit and marks the others `retry`. A page that would exceed 2 MiB ends early and carries a `nextCursor`.
+A batch whose matches together exceed 8 MiB returns the matches that fit and marks the others `retry`. A catalog or search page that would exceed 2 MiB ends early and carries a `nextCursor`.
 
 ### Daily request allowance
 
 Every authenticated request to the Metadata Source API or the Contribution API counts once against the member's daily allowance, whatever its result. Requests without a valid key do not count. All keys of a member share one allowance. It resets at midnight UTC.
+
+A first snapshot of 100,000 indexed videos costs about 1,000 requests at 100 items per page. Each later page costs one request, including an empty update. A 15-minute interval with no changes costs 96 requests per day. Each single video fetch costs one more. A client reading 200 matched videos through the Contribution API can request them in four batches of 50, plus any linked records. Index reads and fetches add requests to the statistics. File comparison happens locally, so neither operation adds a hash check or contributes to the lookup hit rate.
 
 The administrator sets the allowance per role under **Administration → Share settings → API access**. Zero turns API access off for that role: its requests answer 403 `api_access_disabled`. A lowered allowance applies to the next request. The web app is never limited by it.
 
@@ -147,34 +171,33 @@ Error bodies are JSON with a stable `code` and an English `message`. They never 
 
 | Status | Code | Meaning | Retry |
 |---|---|---|---|
-| 400 | `invalid_json`, `invalid_request`, `invalid_cursor`, `request_too_large` | Malformed request, unsupported field, invalid date or cursor, or a body over 64 KiB | No, fix the request |
+| 400 | `invalid_json`, `invalid_request`, `invalid_cursor`, `request_too_large` | Malformed request, unsupported field, invalid date, invalid catalog cursor, wrong field type or size, or a body over 64 KiB | No, fix the request |
 | 401 | `authentication_required`, `invalid_api_key` | No key, or the key is invalid, expired, or revoked | No, use a valid key |
 | 403 | `insufficient_scope` | The key lacks Read | No |
 | 403 | `api_access_disabled` | The member's role has an allowance of zero | No |
 | 403 | `account_inactive`, `account_suspended` | The member cannot use the share now | No |
 | 403 | `acknowledgment_required`, `two_factor_enrollment_required`, `email_verification_required` | The member must first act in the web app: acknowledge a community document that fully restricts access, enroll in two-factor authentication, or verify the email address. A read-only acknowledgment keeps reading allowed | After the member acts |
 | 403 | `share_under_review` | The share was restored from a backup and only Administrators can sign in until one reopens it | After the reopening |
-| 404 | `no_match`, `artwork_not_found` | No match, or no deliverable image | No |
+| 404 | `no_match`, `video_not_found`, `artwork_not_found` | No match, no published video at that ID, or no deliverable image | No |
+| 410 | `cursor_expired` | Unknown, damaged, foreign, expired or superseded index token | Start a new snapshot without a cursor |
 | 429 | `daily_limit_reached` | The daily allowance is used up | After `Retry-After` |
-| 503 | `temporarily_unavailable` | The database is unavailable or busy | After `Retry-After` (5 to 30 seconds) |
+| 503 | `temporarily_unavailable` | The database is unavailable or busy, or the index is awaiting repair | After `Retry-After` (5 to 30 seconds) |
 | 503 | `storage_unavailable` | Image storage cannot be reached (artwork only) | After `Retry-After` |
 
 A temporary failure is never reported as a miss.
 
 ## Connect pacanido
 
-1. In Metashare, open **API access** in the account menu and create a key with the **Read** permission. Copy it once; the share shows it only at creation.
-2. In pacanido, open **Metadata sources → Add source → Connect an API source**. Enter the base URL `https://<your share>/api/` and the key.
-3. Select the libraries and choose **Remote lookup**. Leave automatic import off until you have checked the suggestions.
-4. Set the recheck interval to **weekly**.
+1. In Metashare, open **API access** in the account menu and create a key with the **Read** permission. Copy the secret now. You can only see it once.
+2. In pacanido, open **Metadata sources → Add source → Connect an API source**. Enter the base URL `https://<your share>/api/` and the key. Leave the library selection empty and choose **Connect source**. This avoids starting Remote lookup before binding.
+3. In pacanido Server 0.5.0, choose **Libraries → your library → Settings → Metashare** and select the connection. Choose **Preview binding**. Check the share, account, profile, library and matching mode. When both operations are advertised, the preview selects local index matching with a 15-minute interval.
+4. Choose **Confirm binding**. Leave the server running. Files without a match keep their placeholders. A newly published version can match at the next update, even after the Editor is closed. Probable matches are marked until the index reports them as exact.
 
-**Why a weekly recheck.** pacanido's recheck asks again about files that have no match yet. A video often appears in a share before anyone adds its file version. When a member later adds that first version, your library finds the match at its next recheck. A weekly recheck keeps this delay to at most a week. Without a recheck, the file stays unmatched until you ask again.
+An existing binding in Remote lookup mode keeps its settings. In the source, choose **Verify and refresh**, select **Local hash index** for the library and schedule the **Hash index** collection.
 
-**Large batches.** When many matched videos have large documents, a batch can return some items as `retry`. pacanido retries them up to three times and then reports them as failed. Run **Recheck** on the source until every file is applied; failed files are never marked as unknown.
+**Remote lookup.** If the share or client lacks index mode, select Remote lookup. This sends OSHashes, including unknown ones, to the share. Configure a periodic recheck for unmatched files so a version published later can be found. A scan of 10,000 files takes about 100 full batches. When the allowance runs out, wait for the reset. If an administrator raises the limit sooner, refresh the source.
 
-**Daily allowance.** A full library scan uses one request per batch of up to 100 files. A library with 10,000 files needs about 100 requests. Ask the share's administrator if you need a higher allowance. Once the allowance is used up, pacanido waits until the `Retry-After` time and then continues. If the administrator raises your limit sooner, refresh the source in pacanido.
-
-### What pacanido does and does not do today
+### Earlier Remote lookup clients
 
 Observed with pacanido 0.1.0-rc.29 against a share by the client test suite. These are client behaviours, not share settings. Metashare decision record 0023 tracks them.
 
@@ -192,4 +215,4 @@ pacanido does not:
 - **Keep a video whose file moved to another video on the share.** A new lookup replaces the local video's title and credits with the other video's.
 - **Recognize merged people.** The merged person's old local record stays.
 - **Show a studio with an owner or a category with a parent in the editor's live search.** That search fails with 502. Lookups import them with their owner and parent.
-- **Finish large batches on its own.** See *Large batches* above.
+- **Finish every large batch on its own.** After three attempts a deferred item can be marked failed. Run **Recheck** to process outstanding files.

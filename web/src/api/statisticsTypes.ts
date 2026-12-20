@@ -42,6 +42,7 @@ export interface DashboardDay {
 }
 
 export interface DashboardApiSummary {
+  hashIndexAvailable: boolean;
   requests: number;
   sourceRequests: number;
   contributionRequests: number;

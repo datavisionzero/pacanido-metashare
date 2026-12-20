@@ -165,7 +165,8 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         Assert.True(unclassified.Count == 0, "Add parameter values for these read endpoints to the sweep: " + string.Join(", ", unclassified));
         Assert.Empty(parameters.Keys.Except(gets));
         var sourceRoutes = routes.Where(r => r.Pattern.StartsWith("/api/v1/", StringComparison.Ordinal)).Select(r => r.Pattern).Order(StringComparer.Ordinal);
-        Assert.Equal(["/api/v1/artwork/{id}", "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/lookup", "/api/v1/lookup/batch", "/api/v1/search"], sourceRoutes);
+        Assert.Equal(["/api/v1/artwork/{id}", "/api/v1/capabilities", "/api/v1/catalog", "/api/v1/lookup", "/api/v1/lookup/batch", "/api/v1/search",
+            "/api/v1/sync", "/api/v1/video"], sourceRoutes);
 
         var webUrls = gets.Where(p => p.StartsWith("/api/web/", StringComparison.Ordinal))
             .SelectMany(p => parameters.TryGetValue(p, out var urls) ? urls : [p]).ToList();
@@ -324,6 +325,15 @@ public sealed class M3ContentRestrictionSweepTests(PostgresFixture postgres, Obj
         {
             await MemberClient.Expect(batch, HttpStatusCode.OK);
             sourceTexts.Add(await batch.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+        using (var snapshot = await api.PostAsJsonAsync("v1/sync", IndexApi.Request(100)))
+        {
+            await MemberClient.Expect(snapshot, HttpStatusCode.OK);
+            sourceTexts.Add(await snapshot.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+        foreach (var video in new[] { harbor, pier })
+        {
+            sourceTexts.Add((await IndexApi.FetchAsync(api, video)).ToJsonString());
         }
         // Artwork: the hidden cover and the hidden profile picture answer 404; the visible gallery images are delivered.
         foreach (var url in parameters["/api/v1/artwork/{id}"])

@@ -231,6 +231,7 @@ public sealed class MF1JournalLifecycleTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Case", "MF1-07")]
+    [Trait("Case", "MF2-03")]
     public async Task A_backup_leaves_the_journal_out_and_a_restore_fills_it_under_a_new_generation()
     {
         await using var share = await TestShare.StartAsync(postgres);
@@ -245,6 +246,11 @@ public sealed class MF1JournalLifecycleTests(PostgresFixture postgres)
         var source = await HashIndexScenario.AssertCurrentAsync(share);
         var index = await HashIndexScenario.CurrentAsync(share);
 
+        var key = await world.Admin.CreateApiKeyAsync("Library");
+        using var library = share.NewApiClient(key.Secret);
+        var page = await IndexApi.PageAsync(library, 1);
+        Assert.NotNull(page.NextCursor);
+        var before = await IndexApi.ReadAsync(library);
         using var directory = new BackupDirectory();
         var (path, _) = await share.CreateBackupAsync(directory);
         var manifest = BackupScenario.ReadManifest(path);
@@ -253,7 +259,7 @@ public sealed class MF1JournalLifecycleTests(PostgresFixture postgres)
             manifest.ExcludedTables.Select(t => t.Table).Where(t => t.StartsWith("hash_index_", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
 
         var target = await postgres.CreateDatabaseAsync();
-        var restored = await BackupScenario.RestoreAsync(target, path, share.Clock);
+        var restored = await BackupScenario.RestoreAsync(target, path, share.Clock, "--keep-api-keys");
         Assert.Contains("rebuild_hash_index", restored.ToJsonString());
 
         // The restored share reads the same index under another generation, without history.
@@ -263,5 +269,15 @@ public sealed class MF1JournalLifecycleTests(PostgresFixture postgres)
         Assert.Equal(state.Sequence, state.FloorSequence);
         Assert.Equal(index, await HashIndexScenario.CurrentAsync(copy));
         Assert.Equal(0L, await HashIndexScenario.RowsAsync(copy, "to_seq IS NOT NULL"));
+
+        // The restored key ring and retained Administrator key still work. Only the index generation changed.
+        using var resumed = copy.NewApiClient(key.Secret);
+        await IndexApi.GoneAsync(resumed, page.NextCursor, before.Checkpoint);
+        var after = await IndexApi.ReadAsync(resumed);
+        Assert.Equal(before.Items.Keys, after.Items.Keys);
+        foreach (var (id, versions) in before.Items)
+        {
+            Assert.Equal(versions, after.Items[id]);
+        }
     }
 }

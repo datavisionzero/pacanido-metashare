@@ -50,11 +50,21 @@ function renderPage(
     allowance = usage(10_000, 120),
     profile = standardProfile,
     items = [] as unknown[],
-  }: { allowance?: ApiUsage; profile?: unknown; items?: unknown[] } = {},
+    hashIndexAvailable = false,
+  }: {
+    allowance?: ApiUsage;
+    profile?: unknown;
+    items?: unknown[];
+    hashIndexAvailable?: boolean;
+  } = {},
 ) {
   const calls = mockFetch({
     'GET /api/web/bootstrap': json(200, bootstrap({ session: session(role) })),
-    'GET /api/web/account/api-keys': json(200, { apiBaseUrl: 'https://share.test/api/', items }),
+    'GET /api/web/account/api-keys': json(200, {
+      apiBaseUrl: 'https://share.test/api/',
+      items,
+      hashIndexAvailable,
+    }),
     'GET /api/web/account/api-usage': json(200, allowance),
     'GET /api/web/profile': json(200, profile),
     'POST /api/web/account/api-keys': (call) => {
@@ -129,6 +139,8 @@ describe('API access page', () => {
     }
     // The endpoint list and a discovery example with a placeholder key.
     expect(screen.getByText('GET v1/capabilities')).toBeInTheDocument();
+    expect(screen.queryByText('POST v1/sync')).not.toBeInTheDocument();
+    expect(screen.queryByText('POST v1/video')).not.toBeInTheDocument();
     expect(
       screen.getByText(
         'curl -H "Authorization: Bearer <your API key>" https://share.test/api/v1/capabilities',
@@ -208,25 +220,66 @@ describe('API access page', () => {
       items: [
         {
           ...activeKey,
-          recentUsage: { days: 30, hashChecks: 1234, matches: 1100, misses: 134 },
+          recentUsage: {
+            days: 30,
+            sourceRequests: 42,
+            hashChecks: 1234,
+            matches: 1100,
+            misses: 134,
+          },
         },
         {
           ...activeKey,
           id: 'k3',
           name: 'Office',
-          recentUsage: { days: 30, hashChecks: 0, matches: 0, misses: 0 },
+          recentUsage: { days: 30, sourceRequests: 0, hashChecks: 0, matches: 0, misses: 0 },
         },
       ],
     });
     const table = await screen.findByRole('table', { name: 'Personal API keys' });
     expect(
-      within(table).getByRole('columnheader', { name: 'Lookups, last 30 days' }),
+      within(table).getByRole('columnheader', { name: 'Source API, last 30 days' }),
     ).toBeInTheDocument();
     const living = within(table).getByRole('row', { name: /Living room library/ });
+    expect(within(living).getByText('42 requests')).toBeInTheDocument();
     expect(within(living).getByText('1,234 checks · 89.1% found')).toBeInTheDocument();
     expect(within(living).getByText('1,100 matches, 134 misses')).toBeInTheDocument();
     const office = within(table).getByRole('row', { name: /Office/ });
-    expect(within(office).getByText('No lookups')).toBeInTheDocument();
+    expect(within(office).getByText('No requests')).toBeInTheDocument();
+  });
+
+  it('lists both index operations with Read and explains local matching only when advertised', async () => {
+    renderPage('reader', {
+      hashIndexAvailable: true,
+      items: [
+        {
+          ...activeKey,
+          recentUsage: { days: 30, sourceRequests: 98, hashChecks: 0, matches: 0, misses: 0 },
+        },
+      ],
+    });
+    expect(await screen.findByText('98 requests')).toBeVisible();
+    expect(screen.getByText('No lookups')).toBeVisible();
+    expect(screen.getByText(/Libraries match files locally/)).toBeVisible();
+    expect(screen.getByText('local hash index')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Hash index example' })).toHaveAttribute(
+      'href',
+      '/api-docs/examples/source/05-hash-index.json',
+    );
+    expect(screen.queryByText('weekly')).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByText('Metadata Source API endpoints', { selector: 'summary' }),
+    );
+    for (const path of ['POST v1/sync', 'POST v1/video']) {
+      expect(screen.getByText(path).closest('tr')).toHaveTextContent('Read');
+    }
+    await userEvent.click(screen.getByRole('link', { name: 'Step-by-step guide' }));
+    expect(await screen.findByRole('heading', { name: '4. Sync the hash index' })).toBeVisible();
+    expect(screen.getByText('Preview binding')).toBeVisible();
+    expect(screen.getByText('Confirm binding')).toBeVisible();
+    expect(screen.getByText(/changes every 15 minutes by default/)).toBeVisible();
+    expect(screen.getByRole('row', { name: /410/ })).toHaveTextContent('fresh snapshot');
+    expect(screen.queryByText(/Recheck weekly/)).not.toBeInTheDocument();
   });
 
   it('replaces a key with a new one of the same permissions and keeps the old key until revoked', async () => {
@@ -355,12 +408,35 @@ describe('daily limit settings', () => {
 });
 
 describe('Connect pacanido guide', () => {
+  it('does not recommend sending hashes remotely while discovery is unavailable', async () => {
+    let attempts = 0;
+    mockFetch({
+      'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
+      'GET /api/web/account/api-keys': () =>
+        ++attempts === 1
+          ? json(503, { code: 'temporarily_unavailable', message: 'Try again shortly.' })
+          : json(200, {
+              apiBaseUrl: 'https://share.test/api/',
+              hashIndexAvailable: true,
+              items: [],
+            }),
+      'GET /api/web/profile': json(200, standardProfile),
+    });
+    renderApp('/help/connect-pacanido');
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('Remote lookup')).not.toBeInTheDocument();
+    expect(screen.queryByText('4. Recheck weekly')).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    expect(await screen.findByText('4. Sync the hash index')).toBeVisible();
+  });
+
   it('is listed in Help and walks through key, source, profile, recheck, and errors', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/documents': json(200, { items: [] }),
       'GET /api/web/account/api-keys': json(200, {
         apiBaseUrl: 'https://share.test/api/',
+        hashIndexAvailable: false,
         items: [],
       }),
       'GET /api/web/profile': json(200, standardProfile),

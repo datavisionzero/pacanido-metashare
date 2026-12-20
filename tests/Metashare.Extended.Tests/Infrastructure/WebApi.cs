@@ -52,7 +52,8 @@ public sealed record CapabilitiesDto(
     List<string>? HashAlgorithms,
     int? MaxBatchSize,
     List<string>? Collections = null,
-    Dictionary<string, List<string>>? Filters = null);
+    Dictionary<string, List<string>>? Filters = null,
+    List<string>? SyncCollections = null);
 
 public sealed record ReadinessDto(string Status, string? Setup, string Version);
 

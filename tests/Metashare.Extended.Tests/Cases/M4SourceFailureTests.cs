@@ -18,6 +18,7 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
     [Fact]
     [Trait("Case", "M4-10")]
     [Trait("Case", "M1-08")]
+    [Trait("Case", "MF2-03")]
     public async Task Every_source_path_answers_401_403_400_429_and_503_without_a_miss_or_a_trace_of_unknown_hashes()
     {
         var logs = new LogCapture();
@@ -58,6 +59,8 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
             ("v1/lookup/batch", "{\"items\":{\"id\":0,\"hashes\":{\"oshash\":\"" + Unknown(unknowns) + "\"}}}"),
             ("v1/catalog", "{\"collection\":\"films\",\"limit\":1}"),
             ("v1/search", "{\"collection\":\"videos\",\"limit\":1}"),
+            ("v1/sync", """{"collection":"hashIndex","limit":0}"""),
+            ("v1/video", """{"id":"test","extra":false}"""),
         })
         {
             var (status, text) = await SourceApi.PostRawAsync(api, path, body);
@@ -75,6 +78,8 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
         }
         Assert.Equal(HttpStatusCode.OK, (await SourceApi.LookupAsync(api, known)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await SourceApi.LookupAsync(api, Unknown(unknowns))).Status);
+        Assert.Equal(video, Assert.Single((await IndexApi.PageAsync(api)).Items).Id);
+        Assert.Equal(video, (await IndexApi.FetchAsync(api, video))["video"]!.Str("id"));
         images.Switch.Reachable = true;
 
         // 429 once the daily allowance is used up, on every path including discovery and artwork.
@@ -140,7 +145,7 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
         return hash;
     }
 
-    /// <summary>One request to each source path: discovery, artwork, single and batch lookup, catalog, and search.</summary>
+    /// <summary>Send one request to each Metadata Source operation.</summary>
     private static async Task<List<(string Path, Answer Response)>> SendAllAsync(HttpClient client, string image, string known, string unknown)
     {
         var requests = new (string Path, Func<Task<HttpResponseMessage>> Send)[]
@@ -152,6 +157,8 @@ public sealed class M4SourceFailureTests(IsolatedPostgres postgres, ObjectStorag
                 "{\"items\":[{\"id\":0,\"hashes\":{\"oshash\":\"" + known + "\"}},{\"id\":1,\"hashes\":{\"oshash\":\"" + unknown + "\"}}]}")),
             ("v1/catalog", () => Post(client, "v1/catalog", "{\"collection\":\"videos\",\"limit\":1}")),
             ("v1/search", () => Post(client, "v1/search", "{\"collection\":\"videos\",\"limit\":1,\"query\":\"Signal\"}")),
+            ("v1/sync", () => Post(client, "v1/sync", """{"collection":"hashIndex","limit":1}""")),
+            ("v1/video", () => Post(client, "v1/video", """{"id":"test"}""")),
         };
         var answers = new List<(string, Answer)>();
         foreach (var (path, send) in requests)

@@ -32,6 +32,7 @@ public sealed class PacanidoConformanceTests(PostgresFixture postgres, ObjectSto
 
     [Fact]
     [Trait("Case", "M4-04")]
+    [Trait("Case", "MF2-08")]
     public async Task The_pinned_conformance_suite_passes_against_an_authenticated_share_with_the_Signal_fixture()
     {
         var references = Environment.GetEnvironmentVariable(ReferencesVariable);
@@ -51,15 +52,15 @@ public sealed class PacanidoConformanceTests(PostgresFixture postgres, ObjectSto
         var reader = await share.AddMemberAsync(admin, "reader", "rhea");
         var key = (await reader.CreateApiKeyAsync("Conformance library")).Secret;
 
-        // Discovery as the suite will see it: bearer access, OSHash only, the Standard profile as "*", and no sync.
+        // Discovery as the suite will see it: bearer access, OSHash only, the Standard profile as "*", and the hash index.
         using (var api = share.NewApiClient(key))
         {
             var discovery = (await api.GetFromJsonAsync<JsonObject>("v1/capabilities"))!;
             Assert.Equal("bearer", discovery["authentication"]!.GetValue<string>());
-            Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "artwork"], Strings(discovery["capabilities"]));
+            Assert.Equal(["hashLookup", "batchLookup", "catalog", "search", "artwork", "sync", "videoFetch"], Strings(discovery["capabilities"]));
             Assert.Equal(["oshash"], Strings(discovery["hashAlgorithms"]));
             Assert.Equal(["*"], Strings(discovery["profiles"]));
-            Assert.Null(discovery["syncCollections"]);
+            Assert.Equal(["hashIndex"], Strings(discovery["syncCollections"]));
         }
 
         var port = int.TryParse(Environment.GetEnvironmentVariable(PortVariable), CultureInfo.InvariantCulture, out var chosen) ? chosen : 0;
@@ -72,6 +73,8 @@ public sealed class PacanidoConformanceTests(PostgresFixture postgres, ObjectSto
         Assert.Contains("Metadata source v1 examples passed.", report, StringComparison.Ordinal);
         Assert.Contains("Source conformance passed for bearer", report, StringComparison.Ordinal);
         Assert.Contains("'artwork'", report, StringComparison.Ordinal);
+        Assert.Contains("'sync'", report, StringComparison.Ordinal);
+        Assert.Contains("'videoFetch'", report, StringComparison.Ordinal);
     }
 
     /// <summary>The fixture this share loads is the one the pinned suite compares with.</summary>

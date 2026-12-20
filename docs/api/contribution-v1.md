@@ -539,7 +539,7 @@ Some conflicts found by a validation appear as issues in its 200 body (for examp
 - Administration: members, roles, invitations, settings, requirements, profile editing, branding, storage
 - Content reports on records, fields, images, and member profiles (web app only)
 - API key management, account settings, document acknowledgment, two-factor setup
-- Bulk import, offline catalog copies, webhooks, and a catalog change feed
+- Bulk import, offline catalog copies, webhooks and a general catalog change feed. The [Metadata Source hash index](metadata-source.md#local-matching-with-the-hash-index) covers file matching only. A Read key can retrieve matched records with `records/batch`.
 - Multi-tab draft merging (`merge`, `resolve` in the web app's private API); clients send `resolutions` with a validation or submission instead
 
 ## Release notes

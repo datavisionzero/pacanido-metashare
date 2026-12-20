@@ -103,7 +103,7 @@ scenario_caddy() {
 
   step "Published API documentation over HTTPS without sign-in (decision record 0024)"
   local doc type
-  for doc in integration-guide.md metadata-source.md contribution-v1.md contribution-v1.openapi.json examples/contribution/01-m4-08-workflow.json examples/contribution/11-match-observations.json examples/contribution/12-profile-export.json; do
+  for doc in integration-guide.md metadata-source.md contribution-v1.md contribution-v1.openapi.json examples/source/05-hash-index.json examples/contribution/01-m4-08-workflow.json examples/contribution/11-match-observations.json examples/contribution/12-profile-export.json; do
     [[ -f "$REPO_ROOT/docs/api/$doc" ]] || fail "docs/api/$doc is missing from the checkout"
     case "$doc" in
       *.md) type="text/plain; charset=utf-8" ;;
@@ -280,8 +280,9 @@ verify_share_over_https() { # <username> <password-file> <label>
     "the Administrator has all four permissions and direct publication is on"
   own_call "$label-source" "$key" GET v1/capabilities
   expect_http 200 "the same key reads Metadata Source discovery"
-  expect_json "$label-source" '.capabilities | index("hashLookup") != null and index("batchLookup") != null' \
-    "single and batch lookups are available"
+  expect_json "$label-source" '.syncCollections == ["hashIndex"] and
+    (.capabilities | contains(["hashLookup", "batchLookup", "sync", "videoFetch"]))' \
+    "discovery offers both lookup modes, hash index sync and video fetch"
   verify_own_publication "$label-own" "$key" "$key"
   expect_eq "$(share_sql "SELECT count(*) FROM invitations")" "0" "the one-member share needed no invitation"
 

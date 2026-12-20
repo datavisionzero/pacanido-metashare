@@ -11,6 +11,9 @@ public interface IRecordIdSource
 {
     /// <summary>A new record ID for the proposal item with the temporary reference <paramref name="reference"/>.</summary>
     string NewRecordId(string reference);
+
+    /// <summary>A new standalone version ID within the given video.</summary>
+    string NewVersionId(string videoId) => Secrets.NewId(VersionService.VersionIdLength);
 }
 
 /// <summary>Random, unguessable IDs of <see cref="PublicationService.RecordIdLength"/> characters.</summary>

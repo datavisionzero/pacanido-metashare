@@ -40,6 +40,21 @@ public sealed class LiveCatalogCapability : ISourceCapability
     }
 }
 
+/// <summary>Local matching needs both the hash index and selective video fetch.</summary>
+public sealed class HashIndexCapability : ISourceCapability
+{
+    public int Order => 40;
+
+    public static bool IsRegistered(IEnumerable<ISourceCapability> capabilities) => capabilities.OfType<HashIndexCapability>().Any();
+
+    public void Describe(CapabilitiesBuilder builder, ShareSettingsSnapshot settings)
+    {
+        builder.Capabilities.Add("sync");
+        builder.Capabilities.Add("videoFetch");
+        builder.SyncCollections.Add(SourceRequests.HashIndexCollection);
+    }
+}
+
 /// <summary>
 /// The read-only Metadata Source API operations under <c>/api/v1/</c>. Bodies are read and parsed here, after the key
 /// was authenticated, with a 64 KiB limit and strict JSON, so malformed input yields HTTP 400 without echoing values.
@@ -53,12 +68,14 @@ public sealed class SourceApiModule : IFeatureModule
         services.AddSingleton<ISourceCapability, HashLookupCapability>();
         services.AddSingleton<ISourceCapability, LiveCatalogCapability>();
         services.AddSingleton<ISourceCapability, ArtworkCapability>();
+        services.AddSingleton<ISourceCapability, HashIndexCapability>();
         services.AddScoped<SourceArtworkService>();
         services.AddScoped<UsageTally>();
         services.AddSingleton<UsageRecorder>();
         services.AddScoped<SourceDocumentLoader>();
         services.AddScoped<LookupService>();
         services.AddScoped<SourceCatalogService>();
+        services.AddScoped<SourceIndexService>();
     }
 
     public void MapEndpoints(MetashareRoutes routes)
@@ -77,6 +94,13 @@ public sealed class SourceApiModule : IFeatureModule
             .AddEndpointFilter<ReadSnapshotFilter>();
         routes.SourceApi.MapPost("/search", async (HttpRequest request, RequestActor current, SourceCatalogService catalog, CancellationToken ct) =>
             (await catalog.QueryAsync(current.Require(), "search", await ReadBodyAsync(request, ct), ct)).ToResult());
+
+        // A page and its visibility checks must agree on one PostgreSQL snapshot.
+        var index = routes.SourceApi.MapGroup("").AddEndpointFilter<ReadSnapshotFilter>();
+        index.MapPost("/sync", async (HttpRequest request, RequestActor current, SourceIndexService service, CancellationToken ct) =>
+            (await service.SyncAsync(current.Require(), await ReadBodyAsync(request, ct), ct)).ToResult());
+        index.MapPost("/video", async (HttpRequest request, RequestActor current, SourceIndexService service, CancellationToken ct) =>
+            (await service.VideoAsync(current.Require(), await ReadBodyAsync(request, ct), ct)).ToResult());
     }
 
     /// <summary>
@@ -103,12 +127,32 @@ public sealed class SourceApiModule : IFeatureModule
         }
         try
         {
-            using var document = JsonDocument.Parse(buffer.ToArray(), StrictJson);
+            var bytes = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
+            using var document = JsonDocument.Parse(bytes, StrictJson);
+            ValidateStrings(bytes.Span);
             return document.RootElement.ValueKind == JsonValueKind.Object ? JsonObject.Create(document.RootElement.Clone()) : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             throw new MetashareException(ErrorKind.BadRequest, "invalid_json", "The request body is not valid JSON.");
+        }
+    }
+
+    // JsonDocument defers decoding. Reject malformed UTF-8 and unpaired escapes here, before a lazy property
+    // name or value can throw while handling the request. Ordinary ASCII batches need no additional parsing.
+    private static void ValidateStrings(ReadOnlySpan<byte> bytes)
+    {
+        if (!bytes.Contains((byte)'\\') && System.Text.Ascii.IsValid(bytes))
+        {
+            return;
+        }
+        var reader = new Utf8JsonReader(bytes);
+        while (reader.Read())
+        {
+            if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
+            {
+                _ = reader.GetString();
+            }
         }
     }
 

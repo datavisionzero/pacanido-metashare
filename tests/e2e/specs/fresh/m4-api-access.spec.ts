@@ -440,6 +440,32 @@ test("M4-03 the settings explain each role's daily limit", async ({
   }
 });
 
+test("MF2-12 index reads cost requests and leave the lookup count empty", async ({
+  browser,
+}) => {
+  const reader = await share.page(browser, "reader");
+  await openApiAccess(reader);
+  const name = "Index library";
+  const client = await bearer(await createKey(reader, name, ["Read"]));
+  try {
+    const page = await client.post("/api/v1/sync", {
+      data: { collection: "hashIndex", limit: 100 },
+    });
+    expect(page.status()).toBe(200);
+    const missing = await client.post("/api/v1/video", {
+      data: { id: "absent" },
+    });
+    expect(missing.status()).toBe(404);
+  } finally {
+    await client.dispose();
+  }
+  await reader.reload();
+  const row = keyRow(reader, name);
+  await expect(row).toContainText("2 requests");
+  await expect(row).toContainText("No lookups");
+  await expect(row).not.toContainText("%");
+});
+
 test("M4 Help walks a member through connecting pacanido and links the served documentation", async ({
   browser,
 }) => {
@@ -458,11 +484,10 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(
     reader.getByText(/library on any profile can connect and import them/),
   ).toBeVisible();
-  await expect(
-    reader.getByText(
-      /With a weekly recheck your library finds such a match within a week/,
-    ),
-  ).toBeVisible();
+  await expect(reader.getByText("Preview binding")).toBeVisible();
+  await expect(reader.getByText("Confirm binding")).toBeVisible();
+  await expect(reader.getByText(/changes every 15 minutes by default/)).toBeVisible();
+  await expect(reader.getByRole("row", { name: /410/ })).toContainText("fresh snapshot");
   await expect(reader.getByText("Optional automatic match observations")).toBeVisible();
   await expect(reader.getByText(/Never reuse your editor key/)).toBeVisible();
   await checkLayout(reader, "connect-pacanido", 1360);
@@ -478,6 +503,10 @@ test("M4 Help walks a member through connecting pacanido and links the served do
     .locator("summary", { hasText: "Metadata Source API endpoints" })
     .click();
   await expect(reader.getByText("POST v1/lookup/batch")).toBeVisible();
+  for (const path of ["POST v1/sync", "POST v1/video"]) {
+    await expect(reader.getByRole("row").filter({ hasText: path })).toContainText("Read");
+  }
+  await expect(reader.getByText(/Libraries match files locally/)).toBeVisible();
   await expect(
     reader.getByText(
       `curl -H "Authorization: Bearer <your API key>" ${share.url}/api/v1/capabilities`,
@@ -500,6 +529,7 @@ test("M4 Help walks a member through connecting pacanido and links the served do
     .evaluateAll((links) =>
       links.map((link) => link.getAttribute("href") ?? ""),
     );
+  expect(hrefs).toContain("/api-docs/examples/source/05-hash-index.json");
   expect(hrefs.length).toBeGreaterThanOrEqual(5);
   for (const href of [
     ...hrefs,
