@@ -2,7 +2,7 @@
 
 This guide installs a share with Docker Compose on a VPS or dedicated server, verifies it over HTTPS, and keeps it running through updates, backups, and recovery. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
 
-**Status of this guide** — Covers installation in both proxy modes, object storage with Bunny Storage as the reference provider, unattended setup, verification, safe reruns, the check of an already configured share, the eight commands, updates with failed migrations, backups, restore, rollback, and PostgreSQL major upgrades. The ops suites execute the marked command blocks word for word; see [Verification of this guide](#verification-of-this-guide).
+**Status of this guide** — Covers installation in both proxy modes, object storage with Bunny Storage as the reference provider, unattended setup, verification, a share of your own with one account, safe reruns, the check of an already configured share, the eight commands, updates with failed migrations, backups, restore, rollback, and PostgreSQL major upgrades. The ops suites execute the marked command blocks word for word; see [Verification of this guide](#verification-of-this-guide).
 
 ## Contents
 
@@ -18,6 +18,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server, ve
 - [7. Wait for the right state](#7-wait-for-the-right-state)
 - [8. Complete setup without a browser](#8-complete-setup-without-a-browser)
 - [9. Verify over HTTPS](#9-verify-over-https)
+- [A share of your own](#a-share-of-your-own)
 - [Checking a share that is already configured](#checking-a-share-that-is-already-configured)
 - [Safe reruns](#safe-reruns)
 - [When a step fails](#when-a-step-fails)
@@ -417,6 +418,88 @@ rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 
 The second command prints `apiBaseUrl`, the third creates a Reader invitation and prints its link without the secret token, the fourth prints the object storage state and whether artwork and profile pictures are on, and the last signs out again. If an address shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it. With object storage, `state` must be `available`; `not_configured` means `compose.storage.yaml` is missing from `COMPOSE_FILE`, and `unverified` or `unreachable` means the [connection](#5-object-storage-for-member-images) needs attention.
 
+## A share of your own
+
+A share with one account holds a private catalog, or one whose records are published the moment you write them. It is the installation of steps 1 to 9 and nothing more: no second account, no invitation, no SMTP server, and no separate mode ([decision 0049](decisions/0049-hash-index.md)). Other members can join later. Object storage is needed only for artwork and profile pictures; without it, records are published without images.
+
+**Why it works with one account.** The first account is an Administrator, so its proposals are published at once and its file matches are exact. Two settings carry this, and both are already right after setup. Leave them as they are:
+
+| Setting | Keep | In the web app |
+|---|---|---|
+| `contributions.direct_publication` | on (default) | **Administration → Settings → Catalog and moderation**, "Direct publication" |
+| `matches.minimum_confirmations` | 0 (default) | **Administration → Settings → Catalog and moderation**, "Minimum confirmations" |
+
+**One key per application.** A key shows its secret once. In the web app, create the keys under **Account → API keys**: one for the pacanido Editor with Read, Contribute, Manage submissions and Confirm, and one for the pacanido server with Read, plus Confirm so the library can send [match observations](api/contribution-v1.md#automatic-match-observations). Without a browser, this block signs in, creates both keys through the web app's own API, and writes each secret to a file that only you can read. A key file that already exists is kept, so a rerun creates nothing.
+
+<!-- ops-test: own-share-keys -->
+```sh
+umask 077
+jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
+  | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
+      https://metashare.example.com/api/web/session > session.json &&
+  { [ -s editor-key ] || {
+      curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+        -d '{"name":"pacanido Editor","permissions":["read","contribute","manage_submissions","confirm"]}' \
+        https://metashare.example.com/api/web/account/api-keys | jq -er .secret > editor-key.new &&
+        mv editor-key.new editor-key; }; } &&
+  { [ -s server-key ] || {
+      curl -fsS -b cookies -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+        -d '{"name":"pacanido server","permissions":["read","confirm"]}' \
+        https://metashare.example.com/api/web/account/api-keys | jq -er .secret > server-key.new &&
+        mv server-key.new server-key; }; } &&
+  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+    https://metashare.example.com/api/web/session
+rc=$?; rm -f cookies session.json editor-key.new server-key.new; [ "$rc" -eq 0 ]
+```
+
+Enter the content of `editor-key` in the Editor and the content of `server-key` in the server's source settings, together with the API base URL `https://metashare.example.com/api/`. Delete both files once the applications hold the keys. A lost secret cannot be shown again: revoke the key under **Account → API keys** and create a new one.
+
+**Check both keys.** The block reads only. A validation is a dry run that stores nothing, and its outcome `publish_now` says that a proposal from this key is published at once. The keys reach `curl` through its standard input, never through a command line.
+
+<!-- ops-test: own-share-check -->
+```sh
+bearer() { printf 'header = "Authorization: Bearer %s"\n' "$(cat "$1")"; }
+bearer editor-key | curl -fsS -K - https://metashare.example.com/api/contributions/v1/capabilities \
+    | jq -e 'select(.review.directPublication) | {role: .member.role, permissions: .rights.effectivePermissions}' &&
+  bearer editor-key | curl -fsS -K - -H 'Content-Type: application/json' \
+      -d '{"items":[{"ref":"check","type":"video","action":"create","document":{"title":"Own share check"}}]}' \
+      https://metashare.example.com/api/contributions/v1/proposals/validate \
+    | jq -e 'select(.valid and .outcome == "publish_now") | {valid, outcome}' &&
+  bearer server-key | curl -fsS -K - https://metashare.example.com/api/v1/capabilities | jq -e '{name, capabilities}'
+```
+
+The first line must show the role `administrator` with all four permissions, the second `"outcome":"publish_now"`, and the third the share name with `hashLookup` and `batchLookup`. No output from the first or second command means that direct publication is off or the proposal would wait for review.
+
+**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. A first scan of a library sends one request per 100 files, and reading the matched videos one request per 50 videos, so 10,000 is enough for most libraries. Raise it before a first import of several hundred thousand files, in the web app under **Administration → Settings → API access**, or with this block:
+
+<!-- ops-test: own-share-allowance -->
+```sh
+jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("\n"))}' \
+  | curl -fsS -c cookies -H 'Content-Type: application/json' --data-binary @- \
+      https://metashare.example.com/api/web/session > session.json &&
+  curl -fsS -b cookies -X PATCH -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -H 'Content-Type: application/json' \
+    -d '{"values":{"api.daily_limit.administrator":100000}}' -o /dev/null \
+    https://metashare.example.com/api/web/admin/settings &&
+  curl -fsS -b cookies -X DELETE -H "X-Metashare-CSRF: $(jq -r .csrfToken session.json)" -o /dev/null \
+    https://metashare.example.com/api/web/session
+rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
+```
+
+**What then happens.** The Editor validates and sends a proposal, and the answer is `201` with `outcome: "published"` and the permanent `recordIds`. A direct publication is no submission, so it appears in no submission list and no status feed: the returned IDs are the client's copy. A lookup of the file answers `exact` at once. A further file of the same video goes through `POST contributions/v1/videos/{id}/versions`. The server reads a matched video through `POST contributions/v1/records/batch`, and its observation of your own file answers `own_match` and changes nothing.
+
+### Limits of a one-member share
+
+| Limit | What to do |
+|---|---|
+| An archival, a reactivation or a reassignment sent as a proposal needs a decision by another reviewer and stays pending | Use direct moderation in the web app, on the page of the record or of the archived record: archive, reactivate, remove a file version, or transfer a reserved OSHash, each with a written reason. It needs no second person |
+| An OSHash reserved for an archived video answers `hash_reserved` to the Editor | Open the archived video in the web app and reactivate it, or transfer the hash to the right video there. A reassignment request would stay pending |
+| The Editor's key and the server's key share one daily allowance | Raise `api.daily_limit.administrator` as shown above |
+| A wrong match cannot be reported usefully, because the only reviewer supplied it | Remove the file version through direct moderation and add it to the right video |
+| Every match is exact, because its supplier is an Administrator | Nothing. Probable matches exist only on a community share with a confirmation threshold of 1 or more |
+| Artwork and profile pictures need [object storage](#5-object-storage-for-member-images) | Configure it, or publish without images |
+
+Direct moderation with a key, which would lift the first two limits for the Editor, is planned as a separate topic.
+
 ## Checking a share that is already configured
 
 An agent that finds an existing installation, or comes back to one, checks it before it changes anything. The check reads only and is safe to repeat at any time:
@@ -620,6 +703,8 @@ Then wait with the loop of [step 7](#7-wait-for-the-right-state); `status` exits
 
 The report also names the post-restore steps that ran (`postRestoreSteps`) and the number of stored image files the backup knows (`imageFiles`).
 
+**The hash index after a restore.** The journal behind the hash index for libraries is not part of a backup. The restore fills it from the restored catalog (`rebuild_hash_index` among the post-restore steps) and gives it a new generation, so a library that synchronizes the index starts again with a full snapshot. The same happens after a catalog change made directly in the database: the server notices it and rebuilds the journal at its next start or in its daily maintenance. Never change catalog tables by hand on a running share.
+
 **Images after a restore.** The image files themselves stay in object storage and are not part of the backup. Keep the same bucket and storage credentials in `.env`, then verify the connection again as an Administrator. Stored images are delivered at once, but the restored share shows the connection as not verified until it has checked the connection itself, and switching artwork or profile pictures on waits for that check. Shortly after the server starts, Metashare compares the restored database with the bucket:
 
 - An image the backup knows but the bucket no longer holds, for example because the backup is older than the 30-day deletion delay, is listed for Administrators at `GET /api/web/admin/images/missing` with the records and profile pictures that used it. The records stay readable without it; contributors can upload the image again.
@@ -798,8 +883,8 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 
 | Suite | What it runs |
 |---|---|
-| `ops` scenario `guide` (M6-01, M6-02) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block of steps 2 to 9, comparing accounts, password hashes, settings, and setup state before and after |
+| `ops` scenario `guide` (M6-01, M6-02) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
 | `ops` scenarios `image`, `cli`, `caddy`, `proxy` | The release image, the command surface of the eight commands against the [vision](../Vision.md#command-line-setup-and-recovery) and this guide, restarts and replacements of containers, configured setup codes, forwarded-header trust, the missing access log, and [backup and restore](#backups-and-restore) into a fresh volume |
-| `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier commit, populated through the APIs, backed up with the `backup` block, then: the current build's refusal of that backup, which predates the backup seal, a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), and a successful update with readiness held back until the migrations finish. Then, from a later commit whose backups are sealed, the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 onto the current build (`pg-major-remove`, `pg-major-restore`) |
+| `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier commit, populated through the APIs, backed up with the `backup` block, then: the current build's refusal of that backup, which predates the backup seal, a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), and a successful update with readiness held back until the migrations finish, after which the hash index journal holds the earlier release's file version. Then, from a later commit whose backups are sealed, the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 onto the current build (`pg-major-remove`, `pg-major-restore`) |
 
 Not executed, because they need a public server or have not been run against the published release candidate yet: `git clone --branch <tag>` and `docker compose pull` of the published image from GHCR (`v0.1.0-rc.1` exists since 2026-12-17; the image was pulled on a development machine, but no installation was made from its files), the Bunny Storage dashboard steps (the optional reference provider check exercises the same storage code against a Bunny test zone when its credentials are present), `CADDY_TLS=acme` with a public certificate, trusting a proxy on the host through the edge gateway address (`10.84.84.1`), the `age` pipe, and `docker run … backup verify` on another machine. The exact results are in the [M6 verification record](verification/M6.md).

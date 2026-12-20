@@ -77,6 +77,7 @@ public sealed class CatalogModule : IFeatureModule
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<CatalogQueries>();
+        services.AddScoped<VisibleVersions>();
         services.AddScoped<CatalogReadService>();
         services.AddSingleton<IRecordIdSource, RandomRecordIds>();
         services.AddScoped<PublicationService>();

@@ -37,7 +37,10 @@ internal sealed class SubmissionEventEntityConfiguration : IEntityTypeConfigurat
     }
 }
 
-/// <summary>The kinds of submission events. <c>published</c> is reserved by the contract; nothing emits it yet.</summary>
+/// <summary>
+/// The kinds of submission events. The contract reserves <c>published</c> and nothing emits it: a direct publication
+/// creates no submission, so it has no events and appears in neither the submission list nor the status feed.
+/// </summary>
 public static class SubmissionEventKinds
 {
     public const string Submitted = "submitted";

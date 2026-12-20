@@ -161,7 +161,24 @@ populate_share() { # <label>
     -H 'Content-Type: application/json' -d '{"items":[{"ref":"v","type":"video","action":"create","document":{"title":"Harbor Lights","publishedOn":"2026-03-14"}}]}' \
     "$(share_url /api/contributions/v1/proposals)"
   expect_json "$label-video" '.outcome == "published"' "the Administrator publishes a video through the Contribution API"
+  # One file version with a random OSHash, so the update and the restore have a hash index entry to build (0049).
+  jq -n --arg h "$(random_secret 8)" '{oshash: $h, label: "1080p"}' >"$dir/version.json"
+  capture "$label-version" share_https -H "@$dir/admin-key.header" -H "Idempotency-Key: $(uuidgen 2>/dev/null || random_secret 16)" \
+    -H 'Content-Type: application/json' --data-binary "@$dir/version.json" \
+    "$(share_url "/api/contributions/v1/videos/$(jq -r '.recordIds.v' "$OUT_DIR/$label-video.out")/versions")"
+  expect_json "$label-version" '.outcome == "added"' "the Administrator adds a file version to the video"
+  rm -f "$dir/version.json"
+  : >"$OUT_DIR/$label-version.out"
   expect_catalog "$dir/reader-key.header" "$label-catalog" "the Reader's key reads the video from the Metadata Source API"
+}
+
+# The hash index journal of the current build (decision record 0049): filled from the catalog at the first start after
+# an update or a restore, not stale, with the populated video and its one file version.
+expect_hash_index() { # <description>
+  expect_eq "$(psql_q "SELECT (SELECT stale FROM hash_index_state) || ' ' || count(*) || ' ' || coalesce(sum(jsonb_array_length(versions)), 0) FROM hash_index_items WHERE to_seq IS NULL")" \
+    "false 1 1" "$1"
+  expect_eq "$(psql_q "SELECT count(*) FROM hash_index_items i JOIN hash_associations a ON a.video_id = i.video_id AND a.state = 'live' AND i.versions @> jsonb_build_array(jsonb_build_object('id', a.version_id, 'oshash', a.hash, 'confidence', 'exact')) WHERE i.to_seq IS NULL")" \
+    "1" "the item holds the version's ID and OSHash as an exact match"
 }
 
 expect_catalog() { # <key-header-file> <capture> <description>
@@ -471,6 +488,7 @@ scenario_upgrade() {
   capture up-start dc up -d app
   wait_for_cli_status 0 180 "the new release starts again on the migrated database"
   expect_catalog "$data/reader-key2.header" up-new-catalog "the Reader's key from before the update reads the published video"
+  expect_hash_index "the update filled the hash index journal from the earlier release's catalog"
   web up-new-admin "$data/admin3.jar" POST /api/web/session "$data/admin-signin2.json"
   expect_status up-new-admin 200 "the Administrator signs in with the same password"
   web up-new-reader "$data/reader3.jar" POST /api/web/session "$data/reader-signin.json"
@@ -575,6 +593,7 @@ scenario_pgmajor() {
   web pg-reopen "$data/admin2.jar" POST /api/web/admin/restore-review/reopen "$data/empty.json"
   expect_status pg-reopen 200 "the Administrator reopens the share"
   expect_catalog "$data/reader-key.header" pg-catalog "the Reader's key from before the move still reads the published video"
+  expect_hash_index "the restore filled the hash index journal from the restored catalog"
 
   step "PostgreSQL major: remove the disposable share"
   capture pg-down dc down --volumes --remove-orphans

@@ -2,11 +2,11 @@
 
 Metashare lets a community maintain one video metadata catalog and share it with many independent libraries. A member can identify a video by its file hash, contribute a missing match, or correct a studio credit once for everyone who uses the share. The video files stay with their owners.
 
-Each installation is a **share** with its own name, members, catalog, metadata profile, and API base URL. A community can run a share on a public domain and welcome new contributors. A group of friends can run the same software on a VPS and admit members by invitation only.
+Each installation is a **share** with its own name, members, catalog, metadata profile, and API base URL. A community can run a share on a public domain and welcome new contributors. A group of friends can run the same software on a VPS and admit members by invitation only. One person can run it for a single library as [a share of their own](#a-share-of-your-own).
 
 Each share starts with an empty catalog. Members build it through everyday contributions in the web app or through the Contribution API. The same review process applies from the first record onward. Bulk import is outside the initial scope.
 
-Metashare runs independently of pacanido. Members can curate the entire catalog in the web app without connecting a library. Libraries can read published metadata through pacanido's built-in metadata source client. Video uploads, library scanning, streaming, and playback are outside the product's scope.
+Metashare runs independently of pacanido. Members can curate the entire catalog in the web app without connecting a library. Libraries can read published metadata through pacanido's built-in metadata source client. Metashare is the one place where this metadata is written: a library reads it and plays files, and an editor contributes with a member's key. Video uploads, library scanning, streaming, and playback are outside the product's scope.
 
 ## Guided and unattended setup
 
@@ -17,6 +17,16 @@ On a new installation, the operator can use a guided web wizard or complete setu
 The wizard also offers registration settings, email policy and SMTP configuration, catalog artwork, moderation rules, and daily API request limits per role. Each optional step shows its defaults and can be skipped. Unattended setup offers the same settings, defaults, and validation rules. With the defaults, registration is invitation only, email addresses are optional, and setup works without SMTP.
 
 After setup, administrators can change all share settings in the web app under **Administration**. The usual compatibility checks apply when changing the metadata profile. Completing setup leaves the catalog empty, ready for the first contribution.
+
+### A share of your own
+
+A person who wants private metadata, or records that are published the moment they are written, runs a share with one account. It is an ordinary installation with a single member. No separate mode exists, and other members can join it later.
+
+- **The first account publishes directly.** It is an Administrator. While **Allow direct publication for trusted roles** is on, which is the default, the member's proposals are published at once and create no submission. Every match is exact, because its supplier is an Administrator.
+- **One key per application.** The member creates the keys in the web app: one with Read, Contribute, Manage submissions and Confirm for an editor, and one with Read for a library, plus Confirm when the library sends observations. Both keys count against the member's one [daily allowance](#daily-api-request-limit).
+- **Nothing else is required.** The share needs no second account, invitation or SMTP server. Artwork needs object storage, as on every share.
+
+**Limits of a one-member share.** Archival, reactivation and reassignment that arrive as a request need a [decision by another reviewer](#contributing-and-reviewing) and stay pending. The Administrator carries them out through direct moderation in the web app, which needs no second person: archive a record, reactivate it, remove a file version, or transfer a reserved OSHash, each with a written reason. A wrong match is corrected the same way, because a report would wait for a reviewer who does not exist. The deployment guide states these limits.
 
 ### Deployment by an AI agent
 
@@ -454,7 +464,7 @@ Members choose permissions independently for each named API key and can set an e
 
 | Permission | What the key allows |
 |---|---|
-| Read | Use the Metadata Source API for discovery, single and batch remote lookup, live catalog browsing, search, and approved artwork. Download the published profile and check archive status with proof of a prior published read through the Contribution API. |
+| Read | Use the Metadata Source API for discovery, single and batch remote lookup, the hash index, video fetch, live catalog browsing, search, and approved artwork. Download the published profile and check archive status with proof of a prior published read through the Contribution API. |
 | Confirm | Send automatic match observations, confirm OSHash matches, optionally supply missing technical details with consent, and report incorrect matches. |
 | Contribute | Submit new catalog records and proposed edits, add OSHashes and file versions, request reassignment of reserved OSHashes, and request archival or reactivation of catalog records. |
 | Manage submissions | Manage the owner's drafts, follow their submissions, read and reply to feedback, and withdraw their submissions. Sending a revised proposal also requires **Contribute**. |
@@ -465,7 +475,7 @@ The usual publication rules apply to the owner's contributions. Reviewing other 
 
 ### Daily API request limit
 
-Administrators set one daily request limit for each role. Each member has an individual counter shared across all their API keys, applications, and both the Metadata Source API and the Contribution API. Every authenticated request counts once, including discovery, artwork, unsuccessful lookups, and retries. A batch counts as one request regardless of how many OSHashes it contains.
+Administrators set one daily request limit for each role. Each member has an individual counter shared across all their API keys, applications, and both the Metadata Source API and the Contribution API. Every authenticated request counts once, including discovery, artwork, unsuccessful lookups, and retries. A batch counts as one request regardless of how many OSHashes it contains. Each page of the hash index and each video fetch counts as one request and never as a hash check.
 
 Metashare checks and increments the counter atomically against the member's current role limit. Changing roles or replacing a key preserves the day's usage. Once the limit is reached, further requests return HTTP 429 with `Retry-After` indicating the time until the next reset at midnight UTC. There are no separate quotas per key, endpoint, hash, application, or shorter time interval, and no individual overrides.
 
@@ -796,6 +806,8 @@ Metashare implements the [pacanido Metadata Source API v1](https://github.com/da
 | Discovery | `GET v1/capabilities` | Verify access and see the share name, supported profiles, supported operations, and `"hashAlgorithms": ["oshash"]`. |
 | Remote lookup | `POST v1/lookup` | Send one OSHash and receive the matching version, its published metadata, and the current confidence level (`exact` or `probable`). |
 | Batch remote lookup | `POST v1/lookup/batch` | Check multiple OSHashes in one request and receive one response with a result for each submitted item. |
+| Hash index | `POST v1/sync` | Download every OSHash that a lookup would match, then only what changed, and match files without sending a hash. |
+| Video fetch | `POST v1/video` | Read one published video with all its visible versions by its ID. |
 | Live catalog access | `POST v1/catalog`, `POST v1/search` | Browse and search published records directly on the share from a compatible editor. |
 | Artwork | `GET v1/artwork/{id}` | Retrieve an approved image when artwork is enabled. |
 
@@ -803,11 +815,22 @@ The Metadata Source API is read-only and requires **Read** on every operation, i
 
 **Supported profiles.** While the built-in Standard profile is active, discovery declares `"profiles": ["*"]`. The share then returns only standard fields, which work with every library profile. While a custom profile is active, discovery declares exactly that profile's ID. Documents with custom fields, codes, or external IDs carry the same ID as `profileId`.
 
-**File identification always uses Remote Lookup.** Metashare checks the submitted OSHashes on the server. Clients send no file names, paths, video bytes, or library IDs. Metashare offers no collection synchronization, downloadable hash index, or offline catalog copy. Discovery omits `sync`, `syncCollections`, and `videoFetch`.
+**Two ways to identify files.** A library either asks the share about each file or matches its files against the share's hash index. Discovery advertises `hashLookup`, `batchLookup`, `sync` with `"syncCollections": ["hashIndex"]`, and `videoFetch`.
 
-This limits the features on offer and leaves reading unrestricted. Every member with **Read** can page through the complete published catalog, including all versions and their OSHashes, within the daily allowance. A community catalog is meant to be readable by its members.
+- **Remote Lookup.** The client sends OSHashes and Metashare answers on the server. Clients send no file names, paths, video bytes, or library IDs. An editor uses it to check the files a member is working on.
+- **Hash index.** The client synchronizes the collection `hashIndex`, matches its files locally, and reads each matched video by ID. It sends no OSHash of an unmatched file to the share, and it notices a new or moved file version at its next synchronization.
 
-**Lookups leave no hash history.** Metashare uses unknown OSHashes only to answer the current request and then discards them. This applies to single and batch lookups, including failed requests. Logs, caches, and statistics must never retain unknown hashes or track how often a particular unknown hash appears, even anonymously. Administrators cannot enable this tracking. Daily request counters, key usage timestamps, and aggregate hit rates contain no lookup hashes. A member can still explicitly contribute a new match through the web app or Contribution API.
+**The index holds exactly what a lookup would reveal.** An index item is a video ID with every file version that a lookup matches at that moment: the version's stable ID, its OSHash, and its confidence. A blocked OSHash, an OSHash reserved for an archived video, a version of a withheld video, and a video without a version have no entry. One rule decides this for lookups, video documents, record reads, and the index, so they never disagree. A page never shows a version that a lookup already hides, also when the hiding happened after the synchronization started.
+
+**Snapshots and changes.** A first synchronization reads a snapshot of the index as it was when the synchronization started, however long the paging takes. Each later synchronization reads only what changed since the library's checkpoint. A video whose versions or confidence changed appears with its new item, and a video that left the index appears as a deletion. An OSHash that moves from one video to another changes both videos in the same change set, and each change set names a video once. Cursors and checkpoints are opaque. They are not bound to a key, so a library continues after a key rotation. A token stays valid while the changes after it are kept, which is **30 days**. An expired or unknown token returns HTTP 410, and the client starts again with a snapshot. A changed confirmation threshold and a restore from a backup expire every token, because either can change every item.
+
+**No offline catalog copy.** `hashIndex` is the only collection that can be synchronized. A request for `videos` or another collection returns HTTP 400. A library reads metadata live: the videos it matched in groups of up to 50 through `POST contributions/v1/records/batch`, or one video through `POST v1/video`. A video fetch returns the complete live catalog document and HTTP 404 for an unknown, archived, withheld, or merged video. Its versions always equal the video's index item.
+
+**Contract revision.** The confidence of an index version is part of Metadata Source **1.0.0-draft.9**. A version without the field is exact. Until Metashare pins a pacanido release with that draft and passes its client and conformance tests against both operations, discovery omits `sync`, `syncCollections`, and `videoFetch`, and both routes return HTTP 404.
+
+**Reading is open to members.** Every member with **Read** can download all published OSHashes in a few requests through the index. They could already do so by paging through the complete published catalog, within the daily allowance. A community catalog is meant to be readable by its members. In return, a library that matches locally no longer tells the share which files it holds.
+
+**Lookups leave no hash history.** Metashare uses unknown OSHashes only to answer the current request and then discards them. This applies to single and batch lookups, including failed requests. The hash index holds published OSHashes only, and its requests carry none. Logs, caches, and statistics must never retain unknown hashes or track how often a particular unknown hash appears, even anonymously. Administrators cannot enable this tracking. Daily request counters, key usage timestamps, and aggregate hit rates contain no lookup hashes. A member can still explicitly contribute a new match through the web app or Contribution API.
 
 **Single and batch results.** Discovery advertises `hashLookup` and `batchLookup` with `maxBatchSize` set to **100**. A batch accepts 1–100 items within 64 KiB, each with one OSHash and a unique request-local integer ID from 0 to 99. Duplicate IDs or an invalid request structure yield HTTP 400. Repeating a hash with different IDs is valid. Clients split larger lists across requests.
 
@@ -830,33 +853,33 @@ Return one result per submitted ID. Clients correlate by ID, regardless of order
 
 Validate the published representation against pacanido's schema and size limits before committing a change. Every record must fit on a page by itself, every match must fit in a single lookup, and each published artwork file must fit within 16 MiB. When a shared record such as a person or studio changes, check all affected video documents as well. Identify any offending record or image during validation so the contributor can correct it.
 
-Live catalog videos carry all published versions with their stable IDs. A lookup carries only the matched version's submitted hash and optional label. Metashare omits version IDs from lookup results and omits per-version file size, resolution, and duration from all Metadata Source API v1 responses because the corresponding schemas do not define these fields.
+Live catalog videos and fetched videos carry all visible versions with their stable IDs. A lookup carries only the matched version's submitted hash and optional label. Metashare omits version IDs from lookup results and omits per-version file size, resolution, and duration from all Metadata Source API v1 responses because the corresponding schemas do not define these fields.
 
 Live catalog search can find a record by an alternative name or title and return its primary name or title and stable ID. The current pacanido schema has no dedicated fields for these lists. Importing alternatives requires support in both the shared contract and the pacanido client. Until then, omit alternative lists from Metadata Source API responses and leave profile-specific fields available for their intended use.
 
-**Videos without a file version** appear in live catalog and search results with an empty `versions` array, supported since pacanido 0.1.0-rc.28. Adding the first version updates the same video ID. Hash lookup always requires a matching file version.
+**Videos without a file version** appear in live catalog and search results with an empty `versions` array, supported since pacanido 0.1.0-rc.28. Adding the first version updates the same video ID. Hash lookup always requires a matching file version, and a video without one has no entry in the hash index.
 
-With Remote Lookup alone, pacanido asks about each file once and again only on the administrator's request or on a weekly or monthly recheck. A library therefore notices a newly added version at its next recheck. The connection guide recommends the weekly recheck and explains this delay.
+A library that synchronizes the hash index notices a newly added version at its next synchronization. With Remote Lookup alone, pacanido asks about each file once and again only on the administrator's request or on a weekly or monthly recheck, so a new version arrives at the next recheck. The connection guide recommends the hash index once the share advertises it, and until then the weekly recheck, and explains the delay.
 
 The nightly integration tests must pass the [pacanido conformance suite](https://github.com/datavisionzero/pacanido/blob/daa6daba603aa6730abb2e0ded95e8aec8b38c1e/tests/metadata-source-contract.py) against a test share populated with the matching fixtures. The suite compares a fixture video field by field, so responses omit empty optional fields instead of sending null or empty values. An end-to-end test starts when a Contributor links a known OSHash to a video. A Reader connects a pacanido library using only the base URL and a personal key. With the matching profile selected, pacanido finds the video and offers its published metadata for import. Verify the ordinary catalog ordering with and without a release date filter. The earlier release, *Signal study*, precedes *Relay notes* without special handling for test data.
 
-**Standalone live results.** In a fresh pacanido library without a local catalog copy, open a studio with an owner and a child category through separate live searches. Check that the editor can display the owner and parent category. In 0.1.0-rc.29 these dependencies may be unavailable outside a complete video document. Where resolution fails, pacanido needs to retrieve the related record by exact ID and verify its type and ID. This client work leaves Metashare's Remote Lookup policy unchanged.
+**Standalone live results.** In a fresh pacanido library without a local catalog copy, open a studio with an owner and a child category through separate live searches. Check that the editor can display the owner and parent category. In 0.1.0-rc.29 these dependencies may be unavailable outside a complete video document. Where resolution fails, pacanido needs to retrieve the related record by exact ID and verify its type and ID. This client work changes nothing in Metashare.
 
 ### Keeping imported metadata current
 
-**Client support.** In pacanido 0.1.0-rc.29, scheduled remote rechecks cover files without a match. Refreshing already imported records as described below requires additional pacanido client work. Metashare exposes the current published data on demand. It never schedules a library scan or asks a member to upload a library inventory.
+Metashare is the one place where catalog metadata is written. A library keeps no edits of its own. It adopts the complete published record and replaces it when the share publishes a change, so there is no local state to protect and no conflict to resolve. Metashare exposes the current published data on demand. It never schedules a library scan or asks a member to upload a library inventory.
 
-Pacanido should periodically recheck the OSHashes of previously imported files through batch remote lookup. Metashare returns the latest published metadata for each match, including changes to credits, linked records, and available artwork. Pending edits stay private. IDs stay stable across lookups and live catalog queries. A missing match or a match pointing to a different source video must leave the existing local record intact.
+**New, moved, and removed matches.** The hash index tells a library which of its files have a match. A new file version arrives with the next change set. When an OSHash moves to another video, the library moves the file with it. When an OSHash leaves the index, the library releases the file. A probable match is applied like an exact one and marked until the index reports it as exact.
 
-For a manually linked record without a file, a compatible client can search the source collection by its stored record ID and verify the returned ID. A title or name match alone never authorizes an update. A changed ID requires review unless the client can verify a confirmed merge. The current source contract has no explicit merge signal. Clients must preserve the local record in ambiguous cases, on failures, and while access is unavailable.
+**Known records.** For the records it already uses, a library sends the revision and change token it last saw to `POST contributions/v1/records/changes`, up to 50 records per request, and reads the changed ones through `POST contributions/v1/records/batch`. Both need only **Read**. Pending edits stay private. IDs stay stable across lookups, the index, and live catalog queries. A merged record answers with the ID of the record it was merged into, so the library follows the merge. A record that was archived, withheld, or deleted answers `missing`, or `archived` under the rule below.
 
 **Targeted archive status.** With effective Read, a library can prove a previous authorized batch read of the same published ID and snapshot to receive only its archived status through Contribution changes. Require the same share, member and key. Preserve the existing Contribute rule. Withheld or deleted records always remain unavailable. See [read proofs](docs/api/contribution-v1.md#read-proofs-and-studio-artwork).
 
-**Pacanido decides which local records to update.** After a record has been imported from this share, pacanido should automatically apply later published changes to that same record while it remains locally unedited and eligible under the library's ownership and lock rules. Each record is evaluated separately. A local metadata edit protects the whole affected record. Updates previously applied from the same source leave it eligible for future updates. A lookup never authorizes a local deletion.
+**Correcting metadata.** A correction is a contribution to the share: an edit, a new file version, or a report of an incorrect match. Nothing is corrected in the library. On a community share a Contributor's new video is visible to libraries after review, and on [a share of your own](#a-share-of-your-own) at once.
 
-When the share publishes a change to a locally edited record, pacanido should show an update notice in the library. The user can compare the published changes with the local record and choose which changes to apply. Until the user confirms, the entire local record stays unchanged.
+**While the share is unreachable**, a library keeps its last copy and continues to play. Corrections wait until access returns.
 
-For example, a Reader imports two videos and edits the title of one locally. The community corrects the credits on both. At the next scheduled remote lookup, the untouched video receives the corrected credits automatically. For the edited video, pacanido shows an update notice. The Reader can accept the new credits and keep the local title.
+**Client support.** pacanido adopts this model in steps. The [compatibility section](docs/Implementation-Plan.md#pacanido-compatibility) names what each pinned client does, and the [Metashare-first task list](docs/Metashare-First-Plan.md) tracks the remaining work in this repository.
 
 ### Profile compatibility across installations
 

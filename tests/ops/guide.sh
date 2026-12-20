@@ -327,11 +327,14 @@ guide_install() {
     fail "check output: $(head -c 600 "$OUT_DIR/guide-$mode-check.out")"
   fi
 
+  guide_own_share "$mode"
+
   step "Guide ($mode): rerun every step of the guide"
   local before="$WORK/guide-$mode-state-before" after="$WORK/guide-$mode-state-after"
   database_state >"$before"
   local block expected
-  for block in configure protected-files storage-keys start wait setup-code admin-password setup-stdin setup-files verify verify-urls check-configured; do
+  for block in configure protected-files storage-keys start wait setup-code admin-password setup-stdin setup-files verify verify-urls check-configured \
+    own-share-keys own-share-check own-share-allowance; do
     expected=0
     case "$block" in setup-code | setup-stdin | setup-files) expected=3 ;; esac
     guide_run "guide-$mode-rerun-$block" "$block" 240
@@ -348,6 +351,7 @@ guide_install() {
     fail "the database state changed during the rerun: $(diff "$before" "$after" | grep -c '^[<>]') differing lines"
   fi
   expect_eq "$(grep -c '^member|' "$after")" "1" "exactly one account exists: the first Administrator"
+  expect_eq "$(share_sql "SELECT count(*) FROM api_keys")" "2" "the rerun created no further key"
 
   # Last, because it enrolls 2FA and changes the password that the guide's verification blocks use.
   if [[ "$mode" == caddy ]]; then
@@ -359,6 +363,114 @@ guide_install() {
   docker rm -f "$PROJECT-s3" >/dev/null 2>&1
   capture "guide-$mode-down" dc down --volumes --remove-orphans
   expect_rc 0 "docker compose down --volumes removes the disposable share"
+}
+
+# One value from the share's database.
+share_sql() { dc exec -T postgres psql -U metashare -d metashare -tA -c "$1" </dev/null; }
+
+# own_call <capture-name> <key-file> <method> <path under /api/> [body-file] [operation-key]: a request with a member
+# key. The key reaches curl through standard input. The body goes to $OUT_DIR/<capture-name>.out, the status to
+# OWN_STATUS.
+own_call() {
+  local name=$1 key=$2 method=$3 path=$4 body=${5:-} operation=${6:-} args=()
+  [[ -z "$body" ]] || args+=(-H 'Content-Type: application/json' --data-binary "@$body")
+  [[ -z "$operation" ]] || args+=(-H "Idempotency-Key: $operation")
+  LAST_CAPTURE=$name
+  OWN_STATUS=$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$key")" \
+    | share_https -K - -X "$method" -o "$OUT_DIR/$name.out" -w '%{http_code}' ${args[@]+"${args[@]}"} \
+      "$(share_url "/api/$path")" 2>"$OUT_DIR/$name.err") || OWN_STATUS="no answer"
+  RC=$OWN_STATUS
+}
+
+expect_http() { # expect_http <expected> <description>
+  if [[ "$OWN_STATUS" == "$1" ]]; then pass "$2 (HTTP $OWN_STATUS)"; else fail "$2: expected HTTP $1, got $OWN_STATUS"; fi
+}
+
+# The guide's section "A share of your own" (MF1-08, MF1-09): its three blocks, then the path they prepare. The
+# Editor's key alone publishes a video with a file and adds a second file. The server's key identifies the file, reads
+# the record back, and sends its observation. One account takes part. Hashes are random and never printed.
+guide_own_share() { # <mode>
+  local mode=$1 p="guide-$1-own" editor="$CURRENT_SHARE/editor-key" server="$CURRENT_SHARE/server-key" body="$WORK/guide-$1-own-body.json"
+  step "Guide ($mode): a share of your own"
+  guide_run "$p-keys" own-share-keys
+  expect_rc 0 "block 'own-share-keys' creates one key for the Editor and one for the server"
+  expect_eq "$(file_mode "$editor") $(file_mode "$server")" "600 600" "both key files are readable by their owner only"
+  assert_no_secret "$editor" "the block prints no Editor key" "$OUT_DIR/$p-keys.out" "$OUT_DIR/$p-keys.err"
+  assert_no_secret "$server" "the block prints no server key" "$OUT_DIR/$p-keys.out" "$OUT_DIR/$p-keys.err"
+  if [[ -e "$CURRENT_SHARE/cookies" || -e "$CURRENT_SHARE/session.json" ]]; then fail "own-share-keys left the session files behind"; fi
+  expect_eq "$(share_sql "SELECT string_agg(name, ',' ORDER BY name) FROM api_keys WHERE revoked_at IS NULL")" \
+    "pacanido Editor,pacanido server" "the share holds exactly the two keys"
+
+  guide_run "$p-check" own-share-check
+  expect_rc 0 "block 'own-share-check' reads both discovery documents and validates a proposal"
+  if jq -se '
+      (.[0] | .role == "administrator" and (.permissions | sort) == ["confirm", "contribute", "manage_submissions", "read"])
+      and (.[1] | .valid and .outcome == "publish_now")
+      and (.[2] | (.capabilities | index("hashLookup") != null and index("batchLookup") != null))' \
+    "$OUT_DIR/$p-check.out" >/dev/null 2>&1; then
+    pass "the Editor's key belongs to the Administrator with four permissions, a proposal would be published at once, and the server's key reads discovery"
+  else
+    fail "own-share-check output: $(head -c 600 "$OUT_DIR/$p-check.out")"
+  fi
+  expect_eq "$(share_sql "SELECT count(*) FROM records")" "0" "the check stored nothing"
+
+  guide_run "$p-allowance" own-share-allowance
+  expect_rc 0 "block 'own-share-allowance' raises the Administrator's daily allowance"
+  expect_eq "$(share_sql "SELECT value FROM share_settings WHERE key = 'api.daily_limit.administrator'")" "100000" \
+    "the setting holds the new allowance"
+  expect_eq "$(share_sql "SELECT count(*) FROM share_settings WHERE (key = 'contributions.direct_publication' AND value::text <> 'true') OR (key = 'matches.minimum_confirmations' AND value::text <> '0')")" \
+    "0" "direct publication is on and no confirmation is required, as after setup"
+
+  local first second unknown video version
+  first=$(random_secret 8) second=$(random_secret 8) unknown=$(random_secret 8)
+  jq -n --arg h "$first" '{items: [{ref: "new-video", type: "video", action: "create",
+    document: {title: "Harbor Lights", publishedOn: "2026-03-14"}, versions: [{oshash: $h, label: "1080p"}]}]}' >"$body"
+  local operation
+  operation=$(random_secret 16)
+  own_call "$p-publish" "$editor" POST contributions/v1/proposals "$body" "$operation"
+  expect_http 201 "the Editor's key publishes a new video with one file"
+  expect_json "$p-publish" '.outcome == "published" and .submissionId == null and (.recordIds["new-video"] | type == "string")' \
+    "the answer is a publication with the permanent record ID and no submission"
+  video=$(jq -r '.recordIds["new-video"]' "$OUT_DIR/$p-publish.out")
+  own_call "$p-publish-again" "$editor" POST contributions/v1/proposals "$body" "$operation"
+  expect_eq "$(jq -r '.recordIds["new-video"]' "$OUT_DIR/$p-publish-again.out")" "$video" "a retry with the same Idempotency-Key answers with the same record"
+  own_call "$p-submissions" "$editor" GET contributions/v1/submissions
+  expect_http 200 "the Editor's key lists its submissions"
+  expect_json "$p-submissions" '.items | length == 0' "a direct publication is no submission"
+  expect_eq "$(share_sql "SELECT (SELECT count(*) FROM submissions) + (SELECT count(*) FROM submission_events)")" "0" \
+    "no submission and no feed entry exist"
+
+  jq -n --arg h "$first" '{hashes: {oshash: $h}}' >"$body"
+  own_call "$p-lookup" "$server" POST v1/lookup "$body"
+  expect_http 200 "the server's key identifies the file"
+  expect_json "$p-lookup" '.confidence == "exact"' "the match is exact"
+  jq -n --arg a "$first" --arg b "$unknown" '{items: [{id: 1, hashes: {oshash: $a}}, {id: 2, hashes: {oshash: $b}}]}' >"$body"
+  own_call "$p-batch" "$server" POST v1/lookup/batch "$body"
+  expect_http 200 "the server's key identifies a batch"
+  expect_json "$p-batch" '(.results | map(select(.id == 1))[0].match.confidence == "exact") and (.results | map(select(.id == 2))[0].status == "missing")' \
+    "the known file is an exact match and the unknown file is missing"
+
+  jq -n --arg h "$second" '{oshash: $h, label: "4K"}' >"$body"
+  own_call "$p-version" "$editor" POST "contributions/v1/videos/$video/versions" "$body" "$(random_secret 16)"
+  expect_http 201 "the Editor's key adds a second file to the video"
+  expect_json "$p-version" '.outcome == "added" and (.version.id | type == "string")' "the second file is added at once"
+  version=$(jq -r '.version.id' "$OUT_DIR/$p-version.out")
+
+  jq -n --arg v "$video" '{items: [$v]}' >"$body"
+  own_call "$p-read" "$server" POST contributions/v1/records/batch "$body"
+  expect_http 200 "the server's key reads the matched video in a batch"
+  expect_json "$p-read" '.items[0] | .status == "published" and .document.title == "Harbor Lights" and (.versions | length == 2 and all(.confidence == "exact"))' \
+    "the record is published with both files as exact matches"
+
+  jq -n --arg v "$video" --arg i "$version" --arg h "$second" '{items: [{videoId: $v, versionId: $i, oshash: $h}]}' >"$body"
+  own_call "$p-observation" "$server" POST contributions/v1/match-observations "$body" "$(random_secret 16)"
+  expect_http 200 "the server's key sends its observation"
+  expect_json "$p-observation" '.items[0].status == "own_match"' "the observation of the member's own file answers own_match"
+  expect_eq "$(share_sql "SELECT (SELECT count(*) FROM members) || ' ' || (SELECT count(*) FROM hash_confirmations)")" "1 0" \
+    "one account took part, and the observation counted nothing"
+  expect_eq "$(share_sql "SELECT (SELECT stale FROM hash_index_state) || ' ' || count(*) || ' ' || coalesce(sum(jsonb_array_length(versions)), 0) FROM hash_index_items WHERE to_seq IS NULL")" \
+    "false 1 2" "the hash index journal holds the video with both files and is not stale"
+  rm -f "$body"
 }
 
 # Creates the operator's storage inputs: throwaway keys in owner-only files, a bucket name, endpoint, and region.

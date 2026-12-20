@@ -176,7 +176,7 @@ public sealed class M3BackupRestoreTests(PostgresFixture postgres)
         var sessionsInBackup = BackupScenario.ReadManifest(path).ExcludedTables.Single(e => e.Table == "sessions").Rows;
         Assert.True(sessionsInBackup >= 4);
         Assert.Equal(sessionsInBackup, restored["sessionsEnded"]!.GetValue<long>());
-        Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
+        Assert.Equal(["end_sessions", "revoke_api_keys", "enter_review", "audit", "images", "rebuild_hash_index"], restored["postRestoreSteps"]!.AsArray().Select(s => s!.GetValue<string>()));
         Assert.Equal(before, await BackupScenario.DigestAsync(target));
         string[] strandTables = ["profile_revisions", "profile_drafts", "record_external_ids", "hash_confirmations", "hash_reports", "hash_blocks",
             "record_archivals", "request_claims", "record_merges", "record_revisions", "record_links", "video_versions",

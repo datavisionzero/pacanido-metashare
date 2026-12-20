@@ -144,6 +144,9 @@ public static class BackupTables
     public static readonly IReadOnlyDictionary<string, string> Excluded = new SortedDictionary<string, string>(StringComparer.Ordinal)
     {
         ["api_operation_receipts"] = "Contribution API retry receipts that expire after 24 hours and hold only identifiers; a restored share starts without them, so a retry after the restore checks the current state.",
+        ["hash_index_items"] = "The hash index journal, derived from the catalog. A restore rebuilds it under a new generation, so every cursor and checkpoint issued before expires.",
+        ["hash_index_pending"] = "The videos an open transaction touched. A row never outlives its transaction.",
+        ["hash_index_state"] = "The generation and sequence of the hash index journal. A restored share starts a new generation.",
         ["submission_events"] = "The journal behind Contribution API status checkpoints. A restore invalidates every checkpoint, so clients list their submissions again and need no restored journal.",
         ["schema_migrations"] = "The manifest lists the applied migrations with their checksums; a restore rebuilds the table by applying them.",
         ["sessions"] = "Every restored session must end, so no session verifier leaves the server.",

@@ -28,7 +28,7 @@ public sealed record SourcePayload(byte[] Utf8)
 /// No collection is indexed by a submitted value, so no lookup exception names one, and <see cref="LookupBoundary"/>
 /// strips the messages of any unexpected exception before it can be logged.
 /// </summary>
-public sealed class LookupService(MetashareDbContext db, CatalogQueries queries, UsageTally tally, SourceDocumentLoader loader)
+public sealed class LookupService(VisibleVersions visible, UsageTally tally, SourceDocumentLoader loader)
 {
     public const int RetryAfterSeconds = 5;
 
@@ -165,32 +165,21 @@ public sealed class LookupService(MetashareDbContext db, CatalogQueries queries,
         {
             return new Dictionary<string, JsonObject>();
         }
-        // Only live associations of published videos match: a blocked hash and a hash reserved for an archived video miss.
-        var rows = await db.Set<HashAssociationEntity>().AsNoTracking()
-            .Where(a => a.Algorithm == OsHash.Algorithm && a.State == AssociationStates.Live && hashes.Contains(a.Hash))
-            .Where(a => !db.Set<HashModeration.HashBlockEntity>().Any(b => b.Algorithm == a.Algorithm && b.Hash == a.Hash && b.LiftedAt == null))
-            .Join(db.Set<VideoVersionEntity>().Where(v => v.State == VersionStates.Published),
-                a => new { a.VideoId, a.VersionId }, v => new { v.VideoId, VersionId = v.Id }, (a, v) => new { a, v })
-            .Join(db.Set<RecordEntity>().Where(r => r.State == RecordStates.Published && r.Type == "video"),
-                av => av.a.VideoId, r => r.Id, (av, r) => new { av.a, av.v, r })
-            .ToListAsync(cancellationToken);
-        if (rows.Count == 0)
+        // The shared rule decides what a lookup reveals: a blocked hash, a hash reserved for an archived video, and a
+        // withheld video miss like an unknown hash. Hidden values and hidden artwork leave the match document.
+        var matches = await visible.OfHashesAsync(hashes, cancellationToken);
+        if (matches.Count == 0)
         {
             return new Dictionary<string, JsonObject>();
         }
-        // A withheld video misses like an unknown one; hidden values and hidden artwork leave the match document.
         var view = await loader.ViewAsync(cancellationToken);
-        rows = [.. rows.Where(r => !view.Restrictions.IsWithheld(r.r.Id))];
-        var videos = rows.Select(r => r.r).DistinctBy(r => r.Id).ToList();
-        var complete = await loader.CompleteVideosAsync(view, videos, versions: null, cancellationToken);
-        var minimum = await queries.MinimumConfirmationsAsync(cancellationToken);
-        var counts = await queries.ConfirmationCountsAsync([.. rows.Select(r => r.a.Id)], cancellationToken);
+        var complete = await loader.CompleteVideosAsync(view, [.. matches.Select(m => m.Video).DistinctBy(r => r.Id)], cancellationToken);
         // A live hash is unique, so TryAdd never skips a row; unlike ToDictionary it cannot name a hash in an exception.
         var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var row in rows)
+        foreach (var match in matches)
         {
-            var live = new LiveVersion(row.v, row.a, counts.GetValueOrDefault(row.a.Id));
-            found.TryAdd(row.a.Hash, SourceDocuments.MatchOf(complete[row.r.Id], CatalogQueries.Published(live), CatalogQueries.ConfidenceOf(live, minimum)));
+            var live = match.Version.Live;
+            found.TryAdd(live.Association.Hash, SourceDocuments.MatchOf(complete[match.Video.Id], CatalogQueries.Published(live), match.Version.Confidence));
         }
         return found;
     }
@@ -250,7 +239,7 @@ public sealed class SourceCatalogService(MetashareDbContext db, CatalogQueries q
         var page = rows.Take(query.Limit).ToList();
         var view = await loader.ViewAsync(cancellationToken);
         var built = query.Type == RecordType.Video
-            ? await loader.CompleteVideosAsync(view, page, versions: null, cancellationToken)
+            ? await loader.CompleteVideosAsync(view, page, cancellationToken)
             : await loader.NamedItemsAsync(view, page, cancellationToken);
 
         var items = new JsonArray();

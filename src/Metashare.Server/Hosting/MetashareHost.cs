@@ -101,7 +101,9 @@ public static class MetashareHost
         services.AddDbContext<MetashareDbContext>((sp, db) => db
             .UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>())
             .UseSnakeCaseNamingConvention()
-            .AddInterceptors(SubmissionEventInterceptorInstance));
+            .AddInterceptors(SubmissionEventInterceptorInstance, sp.GetRequiredService<Features.HashIndex.HashIndexInterceptor>()));
+        // Recomputes the hash index items a transaction touched right before it commits (decision record 0049).
+        services.AddSingleton<Features.HashIndex.HashIndexInterceptor>();
         services.AddSingleton<MigrationRunner>();
         services.AddDataProtection()
             .SetApplicationName("metashare")
