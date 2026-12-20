@@ -10,8 +10,7 @@
 //   node scripts/ci/pin-compose.mjs --check VERSION FILE        exit 1 unless the pinned tag is exactly VERSION
 //   node scripts/ci/pin-compose.mjs --pin IMAGE:VERSION FILE    rewrite FILE in place with that pin
 
-import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 
 const MARKER = '# metashare-image-pin';
 const PIN = /\$\{METASHARE_IMAGE:-([^}\s]+)\}/;
@@ -82,6 +81,10 @@ function main(argv) {
   return 2;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+// Early Node 24 releases need the fallback. Only argv can still contain directory symlinks.
+if (
+  import.meta.main ??
+  (existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
+) {
   process.exitCode = main(process.argv.slice(2));
 }
