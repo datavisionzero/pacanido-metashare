@@ -75,6 +75,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
     private static async Task<PacanidoInstance> StartAsync(string image, string version)
     {
         var port = NextPort();
+        var address = $"http://127.0.0.1:{port}";
         var media = Directory.CreateTempSubdirectory("metashare-client-media-").FullName;
         // The container runs as 1000:1000 and only reads the media folder.
         SetMode(media, 0b111_101_101);
@@ -84,6 +85,8 @@ public sealed class PacanidoInstance : IAsyncDisposable
         var (code, output) = await DockerAsync(
             ["run", "--detach", "--name", name, "--network", "host", "--label", "metashare.test=client",
              "--label", "metashare.test.run=" + (string.IsNullOrEmpty(run) ? "manual" : run),
+             // The image probes port 8080. With host networking that could be an unrelated service.
+             "--health-cmd", $"python3 -I -c \"import urllib.request; urllib.request.urlopen('{address}/api/discovery', timeout=4)\"",
              "--tmpfs", "/data:mode=1777", "--volume", $"{media}:/media:ro",
              "--env", "PACANIDO_ADMIN_PASSWORD", "--env", "PACANIDO_PLUGIN_PATHS=", "--env", "PACANIDO_SAFE_MODE=0",
              // .NET connects through dual-mode IPv6 sockets, which the loopback bridge of OrbStack and Docker Desktop
@@ -91,10 +94,10 @@ public sealed class PacanidoInstance : IAsyncDisposable
              "--env", "DOTNET_SYSTEM_NET_DISABLEIPV6=1",
              "--entrypoint", "sh", image, "-c",
              "printf '%s\\n' \"$PACANIDO_ADMIN_PASSWORD\" | dotnet Pacanido.dll create-admin operator >/dev/null"
-                + $" && exec dotnet Pacanido.dll --urls http://127.0.0.1:{port}"],
+                + $" && exec dotnet Pacanido.dll --urls {address}"],
             environment: new() { ["PACANIDO_ADMIN_PASSWORD"] = password });
         Assert.True(code == 0, $"pacanido did not start: {output}");
-        var instance = new PacanidoInstance(name, new Uri($"http://127.0.0.1:{port}/"), media, password) { IsBaseline = version == Version };
+        var instance = new PacanidoInstance(name, new Uri(address), media, password) { IsBaseline = version == Version };
         try
         {
             await instance.WaitUntilReadyAsync();
