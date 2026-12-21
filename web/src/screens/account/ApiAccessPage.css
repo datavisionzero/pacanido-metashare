@@ -66,6 +66,12 @@
   height: var(--icon-size);
 }
 
+.api-connections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-6);
+}
+
 .api-key-actions {
   display: inline-flex;
   gap: var(--space-1);

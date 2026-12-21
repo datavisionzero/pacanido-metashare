@@ -239,8 +239,8 @@ guide_install() {
   fi
 
   step "Guide ($mode), step 6: start"
-  guide_run "guide-$mode-start" start
-  expect_rc 0 "block 'start' pulls the images and starts the share"
+  guide_run "guide-$mode-start" start-local
+  expect_rc 0 "block 'start-local' starts the share from the checkout image"
   guide_attach_storage
 
   step "Guide ($mode), step 7: wait for the right state"
@@ -327,13 +327,24 @@ guide_install() {
     fail "check output: $(head -c 600 "$OUT_DIR/guide-$mode-check.out")"
   fi
 
+  # MF4-02. Catch fallback HTML, redirects and stale copies in the installed public documentation.
+  local guide
+  for guide in integration-guide metadata-source contribution-v1; do
+    capture "guide-$mode-$guide" share_https "$(share_url "/api-docs/$guide.md")"
+    expect_rc 0 "fetch $guide over HTTPS"
+    if cmp -s "$REPO_ROOT/docs/api/$guide.md" "$OUT_DIR/guide-$mode-$guide.out"; then
+      pass "the served $guide matches this checkout"
+    else
+      fail "the served $guide differs from docs/api/$guide.md"
+    fi
+  done
   guide_own_share "$mode"
 
   step "Guide ($mode): rerun every step of the guide"
   local before="$WORK/guide-$mode-state-before" after="$WORK/guide-$mode-state-after"
   database_state >"$before"
   local block expected
-  for block in configure protected-files storage-keys start wait setup-code admin-password setup-stdin setup-files verify verify-urls check-configured \
+  for block in configure protected-files storage-keys start-local start wait setup-code admin-password setup-stdin setup-files verify verify-urls check-configured \
     own-share-keys own-share-check own-share-allowance; do
     expected=0
     case "$block" in setup-code | setup-stdin | setup-files) expected=3 ;; esac
@@ -390,7 +401,7 @@ expect_http() { # expect_http <expected> <description>
 
 # The guide's section "A share of your own" (MF1-08, MF1-09): its three blocks, then the path they prepare. The
 # Editor's key alone publishes a video with a file and adds a second file. The server's key identifies the file, reads
-# the record back, and sends its observation. One account takes part. Hashes are random and never printed.
+# the record back, and cannot send observations with Read alone. One account takes part. Hashes are never printed.
 guide_own_share() { # <mode>
   local mode=$1 p="guide-$1-own" editor="$CURRENT_SHARE/editor-key" server="$CURRENT_SHARE/server-key"
   step "Guide ($mode): a share of your own"
@@ -404,16 +415,20 @@ guide_own_share() { # <mode>
     "pacanido Editor,pacanido server" "the share holds exactly the two keys"
 
   guide_run "$p-check" own-share-check
-  expect_rc 0 "block 'own-share-check' reads both discovery documents and validates a proposal"
+  expect_rc 0 "block 'own-share-check' checks the two identities, both APIs and a proposed publication"
+  assert_no_secret "$editor" "the checks print no Editor key" "$OUT_DIR/$p-check.out" "$OUT_DIR/$p-check.err"
+  assert_no_secret "$server" "the checks print no server key" "$OUT_DIR/$p-check.out" "$OUT_DIR/$p-check.err"
   if jq -se '
-      (.[0] | .role == "administrator" and (.permissions | sort) == ["confirm", "contribute", "manage_submissions", "read"])
+      length == 3 and
+      (.[0] | .role == "administrator" and .contractVersion == "1.0.0-draft.4" and .serverPermissions == ["read"] and
+        (.permissions | sort) == ["confirm", "contribute", "manage_submissions", "read"])
       and (.[1] | .valid and .outcome == "publish_now")
-      and (.[2] | .syncCollections == ["hashIndex"] and
+      and (.[2] | .apiVersion == "1" and .syncCollections == ["hashIndex"] and
         (.capabilities | contains(["hashLookup", "batchLookup", "sync", "videoFetch"])))' \
     "$OUT_DIR/$p-check.out" >/dev/null 2>&1; then
     pass "the Editor's key belongs to the Administrator with four permissions, a proposal would be published at once, and the server's key reads discovery"
   else
-    fail "own-share-check output: $(head -c 600 "$OUT_DIR/$p-check.out")"
+    fail "unexpected API versions, permissions, publication outcome or matching capabilities"
   fi
   expect_eq "$(share_sql "SELECT count(*) FROM records")" "0" "the check stored nothing"
 
@@ -424,13 +439,13 @@ guide_own_share() { # <mode>
   expect_eq "$(share_sql "SELECT count(*) FROM share_settings WHERE (key = 'contributions.direct_publication' AND value::text <> 'true') OR (key = 'matches.minimum_confirmations' AND value::text <> '0')")" \
     "0" "direct publication is on and no confirmation is required, as after setup"
 
-  verify_own_publication "$p" "$editor" "$server"
+  verify_own_publication "$p" "$editor" "$server" read
 }
 
 # MF1-08 uses a single key on the minimal installation. The deployment guide exercises the same calls with
 # a separate key per application. Neither path sends session cookies after the member has created the keys.
-verify_own_publication() { # <capture-prefix> <editor-key-file> <server-key-file>
-  local p=$1 editor=$2 server=$3 first second video version body
+verify_own_publication() { # <capture-prefix> <editor-key-file> <server-key-file> <read|confirm>
+  local p=$1 editor=$2 server=$3 permission=$4 first second video version body
   first=$(random_secret 8) second=$(random_secret 8)
   body=$(jq -cn --arg h "$first" '{items: [{ref: "new-video", type: "video", action: "create",
     document: {title: "Harbor Lights", publishedOn: "2026-03-14"}, versions: [{oshash: $h, label: "1080p"}]}]}')
@@ -501,8 +516,13 @@ verify_own_publication() { # <capture-prefix> <editor-key-file> <server-key-file
 
   body=$(jq -cn --arg v "$video" --arg i "$version" --arg h "$second" '{items: [{videoId: $v, versionId: $i, oshash: $h}]}')
   own_call "$p-observation" "$server" POST contributions/v1/match-observations "$body" "$(random_secret 16)"
-  expect_http 200 "the server's key sends its observation"
-  expect_json "$p-observation" '.items[0].status == "own_match"' "the observation of the member's own file answers own_match"
+  if [[ "$permission" == confirm ]]; then
+    expect_http 200 "the server's key sends its observation"
+    expect_json "$p-observation" '.items[0].status == "own_match"' "the observation of the member's own file answers own_match"
+  else
+    expect_http 403 "a Read-only server key cannot send observations"
+    expect_json "$p-observation" '.code == "insufficient_scope"' "an observation requires Confirm"
+  fi
   expect_eq "$(share_sql "SELECT (SELECT count(*) FROM members) || ' ' || (SELECT count(*) FROM hash_confirmations)")" "1 0" \
     "one account took part, and the observation counted nothing"
   expect_eq "$(share_sql "SELECT (SELECT stale FROM hash_index_state) || ' ' || count(*) || ' ' || coalesce(sum(jsonb_array_length(versions)), 0) FROM hash_index_items WHERE to_seq IS NULL")" \

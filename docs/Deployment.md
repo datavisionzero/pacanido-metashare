@@ -1,11 +1,40 @@
 # Deploying pacanido Metashare
 
-This guide installs a share with Docker Compose on a VPS or dedicated server, verifies it over HTTPS, and keeps it running through updates, backups, and recovery. An operator or an AI agent with shell access can follow it without a browser or interactive prompts. Every command reads secrets from protected files or standard input and reports machine-readable status with meaningful exit codes.
+Install an empty share with Docker Compose and either bundled Caddy or an existing reverse proxy. This guide covers the web wizard, unattended setup and recovery. For a community start at [Prerequisites](#prerequisites). For an existing installation see [Updates](#updates) and check [client compatibility](api/integration-guide.md#client-limitations) before changing versions.
 
-**Status of this guide** — Covers installation in both proxy modes, object storage with Bunny Storage as the reference provider, unattended setup, verification, a share of your own with one account, safe reruns, the check of an already configured share, the eight commands, updates with failed migrations, backups, restore, rollback, and PostgreSQL major upgrades. The ops suites execute the marked command blocks word for word; see [Verification of this guide](#verification-of-this-guide).
+## A share of your own
+
+For a private library, run one ordinary share with only the first Administrator account. Keep registration invitation-only and issue no invitations. You need no second account or SMTP server. You can invite members later. The share still needs an HTTPS address that the server container and the Mac can resolve and trust. See [the design decision](decisions/0049-hash-index.md).
+
+1. Check the [prerequisites](#prerequisites) and [client versions](api/integration-guide.md#client-limitations). For local matching with a bound library, use the checkout and compatible clients. Follow [steps 1–4](#1-get-the-deployment-files). Skip [step 5](#5-object-storage-for-member-images) unless you want artwork or profile pictures.
+2. [Start the share](#6-start) and wait for `awaiting_setup`. [Retrieve the setup code](#get-the-setup-code). Either open the HTTPS address in your browser and finish the wizard or complete [step 8](#8-complete-setup-without-a-browser) in the shell. Keep the setup defaults below. Save the Administrator credentials securely.
+3. Run only the first block of [step 9](#9-verify-over-https). It should report `setup: complete`. Skip the invitation check. The catalog starts empty.
+4. [Install the clients](api/integration-guide.md#install-the-clients). Create [two keys](#connect-the-editor-and-server) using the browser **or** the shell. [Bind the server](api/integration-guide.md#bind-the-server), then [contribute a file from the Editor](api/integration-guide.md#editor-workflow). For the walkthrough use the two sample clips on this empty share.
+5. Check the new title in the web catalog and **Rescan** in the Editor. Add the other encoding as a version of that title. Leave the server running. At the next successful index update the player should show the published video with both versions, even with the Editor closed.
+
+**Why it works with one account.** The first account is an Administrator. With the setup defaults, ordinary catalog edits publish immediately and file matches are exact. Keep these settings for a one-member share.
+
+| Setting | Keep | In the web app |
+|---|---|---|
+| `contributions.direct_publication` | on (default) | **Administration → Share settings → Catalog and moderation**, "Direct publication" |
+| `matches.minimum_confirmations` | 0 (default) | **Administration → Share settings → Catalog and moderation**, "Minimum confirmations" |
+
+### Limits of a one-member share
+
+| Limit | What to do |
+|---|---|
+| An archival, a reactivation or a reassignment sent as a proposal needs a decision by another reviewer and stays pending | Use direct moderation in the web app, on the published or archived record. Archive, reactivate, remove a version or transfer a reserved OSHash with a written reason |
+| An OSHash reserved for an archived video answers `hash_reserved` to the Editor | Open the archived video in the web app and reactivate it, or transfer the hash to the right video there. A reassignment request would stay pending |
+| The Editor's key and the server's key share one daily allowance | Check usage and [raise the daily allowance](#large-libraries) if needed |
+| A report on your own incorrect version would have no independent reviewer | Remove the file version through direct moderation and add it to the right video |
+| Every match is exact, because its supplier is an Administrator | No confirmation is needed. A second key belonging to the same member cannot add independent evidence |
+| Artwork and profile pictures need [object storage](#5-object-storage-for-member-images) | Configure it, or publish without images |
+
+Direct moderation with a key, which would lift the first two limits for the Editor, is planned as a separate topic.
 
 ## Contents
 
+- [A share of your own](#a-share-of-your-own) and [its limits](#limits-of-a-one-member-share)
 - [What gets installed](#what-gets-installed)
 - [Prerequisites](#prerequisites)
 - [Inputs to prepare](#inputs-to-prepare)
@@ -18,7 +47,7 @@ This guide installs a share with Docker Compose on a VPS or dedicated server, ve
 - [7. Wait for the right state](#7-wait-for-the-right-state)
 - [8. Complete setup without a browser](#8-complete-setup-without-a-browser)
 - [9. Verify over HTTPS](#9-verify-over-https)
-- [A share of your own](#a-share-of-your-own)
+- [Connect the Editor and server](#connect-the-editor-and-server)
 - [Checking a share that is already configured](#checking-a-share-that-is-already-configured)
 - [Safe reruns](#safe-reruns)
 - [When a step fails](#when-a-step-fails)
@@ -31,14 +60,13 @@ This guide installs a share with Docker Compose on a VPS or dedicated server, ve
 - [Moving to a new PostgreSQL major version or a new server](#moving-to-a-new-postgresql-major-version-or-a-new-server)
 - [Building the image locally from a tag](#building-the-image-locally-from-a-tag)
 - [Trying it locally without a domain](#trying-it-locally-without-a-domain)
-- [Not available yet](#not-available-yet)
 - [Verification of this guide](#verification-of-this-guide)
 
 ## What gets installed
 
 | Service | Image | Role |
 |---|---|---|
-| `app` | `ghcr.io/datavisionzero/pacanido-metashare:<version>` | The server, the web app, and the `metashare` command line. Runs as the non-root user 1654 with a read-only root file system |
+| `app` | `ghcr.io/datavisionzero/pacanido-metashare:<version>` or a local build | The server, the web app, and the `metashare` command line. Runs as the non-root user 1654 with a read-only root file system |
 | `postgres` | `postgres:18-alpine` | The database, on the named volume `pgdata`. **PostgreSQL 18** is pinned. It is attached only to an internal network and publishes no port. It may use up to 256 MB of memory for `/dev/shm`, which parallel queries need ([decision 0036](decisions/0036-findings-of-the-first-nightly-run.md)) |
 | `caddy` | `caddy:2.11-alpine` | Bundled proxy mode only. Terminates HTTPS with an automatic certificate, forwards to `app`, writes no access log |
 
@@ -57,12 +85,12 @@ The share always runs at the root of a domain or subdomain, such as `https://met
 
 ## Prerequisites
 
-- A Linux server with Docker Engine and the Docker Compose plugin (`docker compose version` must work). The ops suites run with Docker 29 and Compose 5 on 64-bit ARM and x86. Released images are built for `linux/amd64`; on another architecture [build the image locally](#building-the-image-locally-from-a-tag). Capacity figures follow with the load scenario.
+- A Linux server with Docker Engine and the Docker Compose plugin (`docker compose version` must work). The ops suites run with Docker 29 and Compose 5 on 64-bit ARM and x86. Released images are built for `linux/amd64`. On another architecture [build the image locally](#building-the-image-locally-from-a-tag).
 - A domain or subdomain whose DNS A record (and AAAA record, if the server has IPv6) points at the server. Set the records before the first start, because Caddy requests the certificate immediately.
 - Bundled proxy mode: TCP ports 80 and 443 and UDP port 443 reachable from the internet and not used by another service.
 - Existing proxy mode: a reverse proxy on the same server, or one that reaches it over a private network, that terminates HTTPS.
-- `openssl` to generate secrets and `jq` to read and write JSON. Both are in the package repositories of every common distribution.
-- Shell access as a user who may run `docker`, and `sudo` for one command that prepares the backup directory.
+- Git to fetch the source, `curl` to check HTTPS, `openssl` to generate secrets and `jq` to read and write JSON.
+- Shell access as a user who may run `docker`, and `sudo` to prepare the installation and backup directories.
 
 ## Inputs to prepare
 
@@ -74,7 +102,7 @@ Collect these before you start. An agent receives them from the operator; nothin
 | Proxy mode | bundled Caddy | `.env`: `COMPOSE_FILE` |
 | Share name | `My Share` | Setup |
 | Administrator user name | `admin` | Setup |
-| Release to install | `0.1.0-rc.4` | Step 1 and [Updates](#updates) |
+| Image to install | `metashare:local` from this checkout or a published release | Step 1 and [Updates](#updates) |
 | Optional object storage: endpoint, region, bucket | `https://storage.example.com`, `example-region`, `metashare-images` | `.env`, see [step 5](#5-object-storage-for-member-images) |
 | Optional object storage keys, as two files | `/path/to/s3-access-key`, `/path/to/s3-secret-key` | Protected files |
 
@@ -84,18 +112,34 @@ The commands below use exactly these example values. Replace them with your own 
 
 ## 1. Get the deployment files
 
-Check the [published Metashare releases](https://github.com/datavisionzero/pacanido-metashare/releases) first. The examples on the development branch use the next candidate, `0.1.0-rc.4`. Until its image and archive are published, use the [rc.3 deployment guide](https://github.com/datavisionzero/pacanido-metashare/blob/v0.1.0-rc.3/docs/Deployment.md) with its matching files for an existing release. That version offers Remote lookup only.
+Choose one source for a **new** installation. Use a fresh directory, here `/opt/metashare`. Keep it separate from the source checkout. If you have an existing share, follow [Updates](#updates) instead.
 
-Copy the `deploy/` directory of the release you install to a permanent location, for example `/opt/metashare`. The Compose files of each release pin the image to that release's exact version. The [release instructions](Releases.md) describe how to choose a release and where its pinned deployment files are published; from a Git checkout of the release tag:
+### From this checkout
+
+This branch targets 0.1.0-rc.4. You can use its hash index and Contribution draft 4 before the candidate is published. With a clean checkout of this version, run the second block from the repository root. To fetch the development branch first, use a fresh directory.
 
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.4 https://github.com/datavisionzero/pacanido-metashare.git /tmp/metashare-src
-sudo install -d -m 0755 -o "$USER" /opt/metashare
-cp -R /tmp/metashare-src/deploy/. /opt/metashare/
-cd /opt/metashare
+git clone --depth 1 https://github.com/datavisionzero/pacanido-metashare.git metashare-src &&
+  cd metashare-src
 ```
 
-Replace `v0.1.0-rc.4` with the release tag you install. Run every later command in this directory, so Docker Compose finds `.env` and the Compose files.
+```sh
+test ! -e /opt/metashare &&
+  docker build --tag metashare:local . &&
+  sudo install -d -m 0755 -o "$USER" /opt/metashare &&
+  cp deploy/Caddyfile deploy/compose.yaml deploy/compose.*.yaml deploy/example.env /opt/metashare/ &&
+  cd /opt/metashare
+```
+
+The default build reports `0.1.0-dev`. Keep `METASHARE_IMAGE=metashare:local` in step 2 and use the local start command in step 6. Record the source revision with `git rev-parse HEAD` in the checkout for later updates.
+
+### From a published release
+
+Download `metashare-deploy-<version>.tar.gz` and `SHA256SUMS` from the [release you choose](https://github.com/datavisionzero/pacanido-metashare/releases). [Verify the checksum](Releases.md#selecting-a-version-operators) and extract the archive. Its `metashare-<version>/` directory contains the Compose files, `Caddyfile` and `example.env`. The Compose file pins the release image.
+
+Use the deployment guide from the matching Git tag. For example, [Metashare 0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/blob/v0.1.0-rc.3/docs/Deployment.md) uses Remote lookup and Contribution draft 3.
+
+Run the remaining commands in the installation directory so Compose finds `.env` and the Compose files.
 
 ## 2. Configure
 
@@ -104,7 +148,11 @@ Replace `v0.1.0-rc.4` with the release tag you install. Run every later command 
 [ -e .env ] || cp example.env .env
 ```
 
-The command never overwrites an existing `.env`, so it is safe to repeat. Edit `.env` with the values of your [inputs](#inputs-to-prepare). It holds no secrets. The most important settings:
+Edit `.env` with your [inputs](#inputs-to-prepare). It holds no secrets. Set `METASHARE_PUBLIC_URL` and `METASHARE_DOMAIN` to your own address. **For the checkout build add the following line** so Compose uses the image you just built. For a published release leave this override unset.
+
+```dotenv
+METASHARE_IMAGE=metashare:local
+```
 
 | Input | Example | Meaning |
 |---|---|---|
@@ -268,6 +316,15 @@ Compose stops with a message naming the variable when one of the three values is
 
 ## 6. Start
 
+**Local image.** Use this block for the checkout build. Compose will fetch missing dependencies.
+
+<!-- ops-test: start-local -->
+```sh
+docker compose up -d
+```
+
+**Published image.** For a released version, pull the pinned images and start them.
+
 <!-- ops-test: start -->
 ```sh
 docker compose pull && docker compose up -d
@@ -292,7 +349,7 @@ done
 [ "$rc" -eq 0 ] || [ "$rc" -eq 6 ]
 ```
 
-The block asks every 5 seconds while the server is starting (exit 4), for at most 10 minutes. It exits 0 when the share is ready or awaiting setup. It exits nonzero when the application container restarts, for example after a failed migration, when `status` reports anything else, or when the share is still starting after 10 minutes. The last JSON line shows the state:
+The block asks every 5 seconds while the server is starting (exit 4), for at most 10 minutes. It exits 0 when the share is ready or awaiting setup. It exits nonzero when the application container restarts, for example after a failed migration, when `status` reports anything else, or when the share is still starting after 10 minutes. The last JSON line shows the state. The examples below use the candidate version. A default checkout build reports `0.1.0-dev`.
 
 | Exit code | `state` in JSON | Meaning | Next step |
 |---|---|---|---|
@@ -402,7 +459,9 @@ docker compose exec -T app metashare status &&
 
 `/readyz` reports `"setup":"complete"` and the bootstrap document the share name. Then sign in at the public address as the Administrator.
 
-**Check the public URLs and the object storage.** In the web app, create an invitation under **Administration** and open **API access** in the account menu: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same checks go through the web app's own API (private, used here for verification only):
+**Private library.** Stop here and [connect the Editor and server](#connect-the-editor-and-server). The following optional check creates a real invitation.
+
+**Community only. Check the public URLs and the object storage.** In the web app, create an invitation under **Administration** and open **API access** in the account menu: the invitation link must start with `https://metashare.example.com/join#` and the API base URL must be `https://metashare.example.com/api/`. Without a browser, the same checks go through the web app's own API (private, used here for verification only):
 
 <!-- ops-test: verify-urls -->
 ```sh
@@ -421,18 +480,22 @@ rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 
 The second command prints `apiBaseUrl`, the third creates a Reader invitation and prints its link without the secret token, the fourth prints the object storage state and whether artwork and profile pictures are on, and the last signs out again. If an address shows `http://` or another host, correct `METASHARE_PUBLIC_URL` and run `docker compose up -d`. The invitation is a real one: revoke it under **Administration** or let it expire if you do not use it. With object storage, `state` must be `available`; `not_configured` means `compose.storage.yaml` is missing from `COMPOSE_FILE`, and `unverified` or `unreachable` means the [connection](#5-object-storage-for-member-images) needs attention.
 
-## A share of your own
+## Connect the Editor and server
 
-For a private catalog, install a regular share with one account ([decision 0049](decisions/0049-hash-index.md)). Follow steps 1 to 9. You can skip the invitation check in step 9 and go straight to the key checks below. You need neither a second account nor SMTP. Object storage is optional and enables artwork and profile pictures. Other members can join later.
+Use the [compatible client builds](api/integration-guide.md#client-limitations). Server 0.5.0 supports the [standalone index](api/metadata-source.md#standalone-connection) but cannot bind a library or send observations to a draft 4 share. For a new installation first [build the clients and create a library](api/integration-guide.md#install-the-clients).
 
-**Why it works with one account.** The first account is an Administrator. With the setup defaults, ordinary catalog edits publish immediately and file matches are exact. Keep these settings for a one-member share.
+### Create keys in the browser
 
-| Setting | Keep | In the web app |
-|---|---|---|
-| `contributions.direct_publication` | on (default) | **Administration → Share settings → Catalog and moderation**, "Direct publication" |
-| `matches.minimum_confirmations` | 0 (default) | **Administration → Share settings → Catalog and moderation**, "Minimum confirmations" |
+Sign in as the first Administrator, open **API access** from the account menu and choose **Create key** for each application. Copy the secret into that client while it is visible. Copy the API base URL ending in `/api/` for both. Then skip the shell blocks and [check the connections](#check-the-connections).
 
-**One key per application.** A key shows its secret once. Open **API access** from the account menu and choose **Create key** for each application. Give the pacanido Editor Read, Contribute, Manage submissions and Confirm. Give the pacanido server Read and add Confirm for [match observations](api/contribution-v1.md#automatic-match-observations). Without a browser, this block signs in, creates both keys through the web app's own API, and writes each secret to a file that only you can read. A rerun keeps each nonempty key file. The examples assume the username and password file from step 8.
+| Application | Permissions |
+|---|---|
+| pacanido Editor | **Read**, **Contribute**, **Manage submissions** and **Confirm** for match reports |
+| pacanido Server | **Read**. Add **Confirm** only for optional [match observations](api/contribution-v1.md#automatic-match-observations). Each library and source also needs a separate opt-in. |
+
+### Create and verify keys without a browser
+
+This alternative assumes the Administrator username and password file from step 8. It uses the web app's own API, writes each secret to a file readable only by you and keeps existing nonempty key files on a rerun. The server key uses Read alone. If you intend to enable observations, change its permissions to `["read","confirm"]` before running this block. You still need to opt in on the server.
 
 <!-- ops-test: own-share-keys -->
 ```sh
@@ -447,7 +510,7 @@ jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("
         mv editor-key.new editor-key; }; } &&
   { [ -s server-key ] || {
       jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -H @- -H 'Content-Type: application/json' \
-        -d '{"name":"pacanido server","permissions":["read","confirm"]}' \
+        -d '{"name":"pacanido server","permissions":["read"]}' \
         https://metashare.example.com/api/web/account/api-keys | jq -er .secret > server-key.new &&
         mv server-key.new server-key; }; } &&
   jq -er '"X-Metashare-CSRF: " + .csrfToken' session.json | curl -fsS -b cookies -X DELETE -H @- -o /dev/null \
@@ -455,29 +518,44 @@ jq -n --rawfile p admin-password '{username: "admin", password: ($p | rtrimstr("
 rc=$?; rm -f cookies session.json editor-key.new server-key.new; [ "$rc" -eq 0 ]
 ```
 
-**Check both keys.** The block reads only. A validation is a dry run that stores nothing, and its outcome `publish_now` says that a proposal from this key is published at once. The keys reach `curl` through its standard input, never through a command line.
+**Check both keys.** The block reads only. Validation creates no proposal. The outcome `publish_now` means this member can publish the example immediately. Each check counts against the daily allowance. The keys reach `curl` through its standard input, never through a command line.
 
 <!-- ops-test: own-share-check -->
 ```sh
 bearer() { printf 'header = "Authorization: Bearer %s"\n' "$(cat "$1")"; }
-bearer editor-key | curl -fsS -K - https://metashare.example.com/api/contributions/v1/capabilities \
-    | jq -e 'select(.review.directPublication) | {role: .member.role, permissions: .rights.effectivePermissions}' &&
+editor=$(bearer editor-key | curl -fsS -K - https://metashare.example.com/api/contributions/v1/capabilities) &&
+  server=$(bearer server-key | curl -fsS -K - https://metashare.example.com/api/contributions/v1/capabilities) &&
+  printf '%s\n' "$editor" "$server" | jq -es '
+    .[0] as $e | .[1] as $s |
+    select($e.shareId == $s.shareId and $e.memberId == $s.memberId and
+      $e.contractVersion == "1.0.0-draft.4" and $s.contractVersion == $e.contractVersion and
+      $e.member.role == "administrator" and $e.review.directPublication and
+      ($e.rights.effectivePermissions | contains(["read","contribute","manage_submissions","confirm"])) and
+      ($s.rights.effectivePermissions | contains(["read"]))) |
+    {contractVersion: $e.contractVersion, role: $e.member.role,
+      permissions: $e.rights.effectivePermissions, serverPermissions: $s.rights.effectivePermissions}' &&
   bearer editor-key | curl -fsS -K - -H 'Content-Type: application/json' \
       -d '{"items":[{"ref":"check","type":"video","action":"create","document":{"title":"Own share check"}}]}' \
       https://metashare.example.com/api/contributions/v1/proposals/validate \
     | jq -e 'select(.valid and .outcome == "publish_now") | {valid, outcome}' &&
-  bearer server-key | curl -fsS -K - https://metashare.example.com/api/v1/capabilities | jq -e '{name, capabilities, syncCollections}'
+  bearer server-key | curl -fsS -K - https://metashare.example.com/api/v1/capabilities | jq -e '
+    select(.apiVersion == "1" and .syncCollections == ["hashIndex"] and
+      (.capabilities | contains(["hashLookup","batchLookup","sync","videoFetch"]))) |
+    {name, apiVersion, capabilities, syncCollections}'
 ```
 
-The first line must show the role `administrator` with all four permissions, the second `"outcome":"publish_now"`, and the third the share name with `hashLookup`, `batchLookup`, `sync`, `videoFetch` and `"syncCollections":["hashIndex"]`. No output from the first or second command means that direct publication is off or the proposal would wait for review.
+On a fresh installation the block prints three JSON results and exits zero. It checks both keys against the same share and Administrator, the Contribution draft and permissions, `publish_now` and Metadata Source support for lookup, index sync and video fetch. A failure can indicate a mismatched client contract, a missing permission, a consumed daily allowance or a policy that requires review. The check creates no records. Resolve failures before entering the keys.
 
-After checking both keys, enter the content of `editor-key` in the Editor and the content of `server-key` in the server’s source settings, together with the API base URL `https://metashare.example.com/api/`. Once both connections work, delete the files. If you lose a secret, revoke that key under **API access** and create a new one.
+Enter `editor-key` in the Editor and `server-key` in the server's source settings, using their contents as secrets. Use the same HTTPS API base URL, for example `https://metashare.example.com/api/`. Once both connections work, delete the key files. If you lose a secret, revoke that key in **API access** and create a replacement.
 
-**Check both clients first.** This checkout uses Contribution API draft 4. Use [compatible server and Editor builds](Implementation-Plan.md#pacanido-compatibility). Server 0.5.0 can use the standalone Metadata Source index, but its binding and observation clients reject draft 4.
+### Check the connections
 
-**Bind the server library.** In pacanido Server, connect the source with no libraries selected. Open **Libraries → your library → Settings → Metashare** and select that source. Choose **Preview binding**. Check the share, account, profile and **Local hash index**, then choose **Confirm binding**. The server matches files locally and checks for new versions every 15 minutes by default. You can close the Editor after publication. An earlier Remote lookup binding keeps its settings until you [switch modes](api/metadata-source.md#connect-pacanido).
+1. [Bind the library](api/integration-guide.md#bind-the-server). Check the share, account, profile and **Local hash index** before confirming. The server matches files locally and checks for new versions every 15 minutes by default. An existing Remote lookup connection keeps its settings until you [switch modes](api/metadata-source.md#connect-pacanido).
+2. [Assign a folder in the Editor](api/integration-guide.md#editor-workflow) only when you agree to send its OSHashes, including unmatched ones. Look up a file, search the catalog, and add its version to the right video or propose a new one. Check the [result in the player](api/integration-guide.md#check-the-result). Follow the [outage steps](api/integration-guide.md#if-the-share-is-unreachable) if either client loses contact.
 
-**Raise the daily allowance for a large library.** Every request of both keys counts against the one allowance of your account, 10,000 requests per UTC day by default. Each index page covers up to 100 videos. A first snapshot of 100,000 indexed videos costs about 1,000 requests. A batch read fetches up to 50 matched videos or other records per request. Each empty index update costs one request. A Remote lookup batch checks up to 100 files per request. Allow for retries and observations as well. Before importing several hundred thousand files, you can increase **Daily limit for Administrators** under **Administration → Share settings → API access**. The optional block below sets it to 100,000.
+### Large libraries
+
+Both keys count against the one allowance of your account, 10,000 requests per UTC day by default. Each index page covers up to 100 videos. A first snapshot of 100,000 indexed videos costs about 1,000 requests. A batch read fetches up to 50 matched videos or other records per request. Each empty index update costs one request. A Remote lookup batch checks up to 100 files per request. Allow for retries and observations as well. Before importing several hundred thousand files, you can increase **Daily limit for Administrators** under **Administration → Share settings → API access**. The optional block below sets it to 100,000.
 
 <!-- ops-test: own-share-allowance -->
 ```sh
@@ -494,19 +572,6 @@ rc=$?; rm -f cookies session.json; [ "$rc" -eq 0 ]
 ```
 
 **What to expect from the API.** When the Editor submits a valid new video with a file, the share returns `201` with `outcome: "published"` and the permanent `recordIds`. Keep those IDs. A direct publication creates no submission and never appears in the submission list or status feed. A lookup of the file returns `exact` immediately. Add another file to the same video through `POST contributions/v1/videos/{id}/versions`. The server key can read the matched video through `POST contributions/v1/records/batch`. An observation of your own file returns `own_match` and adds no confirmation.
-
-### Limits of a one-member share
-
-| Limit | What to do |
-|---|---|
-| An archival, a reactivation or a reassignment sent as a proposal needs a decision by another reviewer and stays pending | Use direct moderation in the web app, on the page of the record or of the archived record: archive, reactivate, remove a file version, or transfer a reserved OSHash, each with a written reason. It needs no second person |
-| An OSHash reserved for an archived video answers `hash_reserved` to the Editor | Open the archived video in the web app and reactivate it, or transfer the hash to the right video there. A reassignment request would stay pending |
-| The Editor's key and the server's key share one daily allowance | Raise `api.daily_limit.administrator` as shown above |
-| A wrong match cannot be reported usefully, because the only reviewer supplied it | Remove the file version through direct moderation and add it to the right video |
-| Every match is exact, because its supplier is an Administrator | Nothing. Probable matches exist only on a community share with a confirmation threshold of 1 or more |
-| Artwork and profile pictures need [object storage](#5-object-storage-for-member-images) | Configure it, or publish without images |
-
-Direct moderation with a key, which would lift the first two limits for the Editor, is planned as a separate topic.
 
 ## Checking a share that is already configured
 
@@ -834,12 +899,15 @@ The fresh volume needs no `--replace-existing`. `--keep-api-keys` keeps members'
 
 ## Building the image locally from a tag
 
+Choose a [published version](https://github.com/datavisionzero/pacanido-metashare/releases) and follow that version's guide. For example, to build rc.3 with Remote lookup and Contribution draft 3, run the following commands in a new directory. For local matching use the [checkout build](#from-this-checkout) until a compatible release is available.
+
 ```sh
-git clone --depth 1 --branch v0.1.0-rc.4 https://github.com/datavisionzero/pacanido-metashare.git metashare-src
-docker build -t metashare:0.1.0-rc.4 --build-arg METASHARE_VERSION=0.1.0-rc.4 metashare-src
+version=0.1.0-rc.3 &&
+  git clone --depth 1 --branch "v$version" https://github.com/datavisionzero/pacanido-metashare.git metashare-src &&
+  docker build -t "metashare:$version" --build-arg "METASHARE_VERSION=$version" metashare-src
 ```
 
-Then set `METASHARE_IMAGE=metashare:0.1.0-rc.4` in `.env` and run `docker compose up -d`. `metashare version` reports the version given as `METASHARE_VERSION`. The build needs only Docker. It builds the web app and the server inside the build and restores dependencies from the lock files. The default target is the release image. The `testhost` target is a test image with a private fixture host and must never serve a real share. With a locally built image, `docker compose pull` cannot fetch the application image; pull the other images with `docker compose pull postgres caddy`.
+Set `METASHARE_IMAGE` in `.env` to the built tag, here `metashare:0.1.0-rc.3`. Use the deployment files from that same tag. The default Docker target builds the web app and server from their lock files. Keep the `testhost` fixture image out of real installations.
 
 ## Trying it locally without a domain
 
@@ -864,13 +932,7 @@ for i in $(seq 60); do docker compose cp caddy:/data/caddy/pki/authorities/local
 [ -s root.crt ] && curl -fsS --cacert root.crt --resolve metashare.test:18443:127.0.0.1 https://metashare.test:18443/healthz
 ```
 
-Before testing a build that has no published image yet, build it from the checkout (`docker build -t metashare:local .`) and set `METASHARE_IMAGE=metashare:local`. Remove the trial with `docker compose down --volumes`.
-
-## Not available yet
-
-| Feature | State in this version |
-|---|---|
-| Prebuilt image on GHCR | Published by the release workflow from the first release tag. Until then, build locally |
+This checks HTTPS from the host only. To connect actual clients, the Mac and the server container must each resolve the configured host, reach it and trust its certificate. The loopback binding above is for a host-side trial. For the full walkthrough use a reachable address and trusted certificate. Remove only a disposable trial with `docker compose down --volumes`. This deletes its database.
 
 ## Verification of this guide
 
@@ -891,7 +953,7 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 
 | Suite | What it runs |
 |---|---|
-| `ops` scenario `guide` (M6-01, M6-02, MF1-08, MF1-09, MF2-12) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a snapshot, a change set, a complete video fetch, a batch read and an observation through the server's key. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
+| `ops` scenario `guide` (M6-01, M6-02, MF1-08, MF1-09, MF2-12, MF4-02) | Steps 2 to 9 in **both proxy modes** at a domain root: bundled Caddy with Caddy's internal authority (`env-local`, `trust-local-ca`), and an existing proxy (`env-proxy`, a throwaway nginx on the edge network with a certificate from a throwaway authority). Both with object storage (`env-storage`, `storage-keys`) and private PostgreSQL. Option A first in one mode and Option B first in the other. Then [Checking a share that is already configured](#checking-a-share-that-is-already-configured), and [A share of your own](#a-share-of-your-own) (`own-share-keys`, `own-share-check`, `own-share-allowance`) followed by the path the section describes: a publication and a second file through the Editor's key, lookups, a snapshot, a change set, a complete video fetch, a batch read and a refused observation with the Read-only server key. The suite also compares each served API guide with the source file and checks the local startup command. Then [emergency recovery](#emergency-administrator-recovery) with and without `--reset-2fa`, and a rerun of every block, comparing accounts, password hashes, settings, setup state, and the number of keys before and after |
 | `ops` scenarios `caddy` and `proxy` (MF1-08 and MF2-12) | [A share of your own](#a-share-of-your-own) immediately after unattended setup, with one account, one key and the default settings. Both installations complete the workflow before the first invitation, without SMTP or object storage. The test compares the version IDs and OSHashes of the changed index item with the fetched video over HTTPS. |
 | `ops` scenarios `image`, `cli`, `caddy`, `proxy` | The release image, the command surface of the eight commands against the [vision](../Vision.md#command-line-setup-and-recovery) and this guide, restarts and replacements of containers, configured setup codes, forwarded-header trust, the missing access log, and [backup and restore](#backups-and-restore) into a fresh volume |
 | `upgrade` (M6-04) | A share installed with an image and the deployment files of an earlier commit, populated through the APIs, backed up with the `backup` block, then: the current build's refusal of that backup, which predates the backup seal, a failed [update](#updates) (`env-update`, `update`) stopped by a conflicting database object, the refused in-place downgrade, the [rollback](#rollback-to-an-earlier-release) (`env-rollback`, `rollback`), and a successful update with readiness held back until the migrations finish, after which the hash index journal holds the earlier release's file version. Then, from a later commit whose backups are sealed, the [PostgreSQL major move](#moving-to-a-new-postgresql-major-version-or-a-new-server) from 17 to 18 onto the current build (`pg-major-remove`, `pg-major-restore`) |

@@ -197,14 +197,48 @@ public sealed class PacanidoInstance : IAsyncDisposable
     /// </summary>
     public string AddMediaFile(string relativePath, int seed)
     {
+        var bytes = new byte[160 * 1024];
+        new Random(seed).NextBytes(bytes);
+        return WriteMediaFile(relativePath, bytes);
+    }
+
+    /// <summary>Use the pinned server image's FFmpeg to generate a short clip for a real playback request.</summary>
+    public async Task<string> AddPlayableFileAsync(string relativePath)
+    {
+        var (code, _) = await DockerAsync(["exec", Container, "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=640x360:rate=24", "-t", "3", "-c:v", "libx264", "-preset", "ultrafast", "-y", "/tmp/clip.mp4"]);
+        Assert.Equal(0, code);
+        var clip = Path.Combine(MediaDirectory, "clip.tmp");
+        var (copy, _) = await DockerAsync(["cp", $"{Container}:/tmp/clip.mp4", clip]);
+        Assert.Equal(0, copy);
+        var bytes = await File.ReadAllBytesAsync(clip);
+        File.Delete(clip);
+        return WriteMediaFile(relativePath, bytes);
+    }
+
+    private string WriteMediaFile(string relativePath, byte[] bytes)
+    {
         var path = Path.Combine(MediaDirectory, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         SetMode(Path.GetDirectoryName(path)!, 0b111_101_101);
-        var bytes = new byte[160 * 1024];
-        new Random(seed).NextBytes(bytes);
         File.WriteAllBytes(path, bytes);
         SetMode(path, 0b110_100_100);
         return OsHash(bytes);
+    }
+
+    /// <summary>Exercise Direct Play without including the stream ticket in test output.</summary>
+    public async Task AssertPlaysAsync(string library, string video, string relativePath)
+    {
+        var root = $"api/media/libraries/{library}";
+        var versions = await CallAsync(HttpMethod.Get, $"{root}/videos/{video}/versions");
+        var file = Assert.Single(versions!.AsArray())!["id"]!.GetValue<string>();
+        var playback = await CallAsync(HttpMethod.Post, $"{root}/files/{file}/play");
+        using var request = new HttpRequestMessage(HttpMethod.Get, playback!["url"]!.GetValue<string>());
+        request.Headers.Range = new RangeHeaderValue(0, 1023);
+        using var response = await _http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
+        var clip = await File.ReadAllBytesAsync(Path.Combine(MediaDirectory, relativePath));
+        Assert.Equal(clip[..1024], await response.Content.ReadAsByteArrayAsync());
     }
 
     /// <summary>OSHash: the file size plus the little-endian 64-bit words of the first and last 64 KiB, as 16 hex digits.</summary>

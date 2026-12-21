@@ -38,6 +38,7 @@ import {
 } from './apiDocs';
 import { ApiUsagePanel } from './ApiUsagePanel';
 import { ConnectionProfile } from './ConnectionProfile';
+import { EditorConnectionSteps } from './EditorConnectionSteps';
 import { CreateApiKeyDialog } from './CreateApiKeyDialog';
 import {
   KEY_BOUNDARY,
@@ -251,37 +252,54 @@ export function ApiAccessPage() {
           <CopyField
             label="API base URL"
             value={apiBaseUrl}
-            hint="Applications append their paths to this address."
+            hint="Use this address in both applications. Create a separate key for each."
           />
         )}
         <ConnectionProfile />
-        <ol className="steps">
-          <li>
-            In pacanido, open <strong>Metadata sources → Add source → Connect an API source</strong>
-            .
-          </li>
-          <li>Paste the API base URL.</li>
-          <li>
-            Create a separate key for this source and paste its secret. Choose <strong>Read</strong>{' '}
-            to identify files. Add <strong>Confirm</strong> only if you enable automatic
-            observations.
-          </li>
-          {index ? (
-            <li>
-              Use a server that supports Contribution API draft 4. Leave the library selection empty
-              and choose <strong>Connect source</strong>. In
-              <strong> Libraries → your library → Settings → Metashare</strong>, preview the
-              binding. Check the profile and <strong>local hash index</strong> before you confirm.
-              The server checks for new matches every 15 minutes by default. Unmatched hashes stay
-              local.
-            </li>
-          ) : index === false ? (
-            <li>
-              <strong>Remote lookup</strong> sends OSHashes to the share, including those of
-              unmatched files. Recheck those files after new versions are published.
-            </li>
-          ) : null}
-        </ol>
+        {apiBaseUrl && (
+          <div className="api-connections">
+            <section className="stack" aria-labelledby="connect-server-heading">
+              <h3 id="connect-server-heading">pacanido Server</h3>
+              <ol className="steps">
+                <li>
+                  Create a key with <strong>Read</strong>. Add <strong>Confirm</strong> only for
+                  optional match observations.
+                </li>
+                <li>
+                  Open <strong>Metadata sources → Add source → Connect an API source</strong>. Paste
+                  the base URL into <strong>API endpoint</strong> and the secret into{' '}
+                  <strong>API key</strong>.
+                </li>
+                {index ? (
+                  <li>
+                    Use a server that supports Contribution API draft 4. Leave libraries unselected
+                    and choose <strong>Connect source</strong>. Open{' '}
+                    <strong>Libraries → your library → Settings → Metashare</strong>. Choose{' '}
+                    <strong>Preview binding</strong> and check the profile and{' '}
+                    <strong>Local hash index</strong>. Confirming replaces the library’s
+                    descriptions with published metadata.
+                  </li>
+                ) : (
+                  <li>
+                    <strong>Remote lookup</strong> sends OSHashes, including unmatched ones. If you
+                    agree, select the library and choose <strong>Connect source</strong>. Recheck
+                    unmatched files after publication.
+                  </li>
+                )}
+              </ol>
+            </section>
+            <section className="stack" aria-labelledby="connect-editor-heading">
+              <h3 id="connect-editor-heading">pacanido Editor</h3>
+              <EditorConnectionSteps />
+            </section>
+          </div>
+        )}
+        {index && (
+          <p className="text-secondary">
+            The server checks for new matches locally every 15 minutes by default. Unmatched hashes
+            stay on the server. A proposal awaiting review can match only after publication.
+          </p>
+        )}
       </section>
 
       <section className="section" aria-labelledby="recommended-heading">

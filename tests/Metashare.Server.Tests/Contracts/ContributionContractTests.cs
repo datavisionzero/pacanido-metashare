@@ -55,6 +55,35 @@ public sealed partial class ContributionContractTests
         }
     }
 
+    [Theory]
+    [InlineData("/proposals")]
+    [InlineData("/match-observations")]
+    [Trait("Case", "MF4-01")]
+    public void The_guide_demonstrates_valid_proposal_and_observation_requests(string path)
+    {
+        var guide = File.ReadAllText(Path.Combine(RepoRoot.Value, "docs", "api", "contribution-v1.md")).ReplaceLineEndings("\n");
+        var requests = guide.Split("```http\n", StringSplitOptions.None).Skip(1)
+            .Where(block => block.StartsWith($"POST {BasePath}{path} HTTP/1.1\n", StringComparison.Ordinal))
+            .Select(block => block.Split("\n```", 2)[0])
+            .ToArray();
+        Assert.NotEmpty(requests);
+        var operation = Contract.Value["paths"]![path]!["post"]!;
+        var schema = BuildSchema(Resolve(operation["requestBody"]!)["content"]!["application/json"]!["schema"]!);
+        foreach (var request in requests)
+        {
+            var parts = request.Split("\n\n", 2);
+            var headers = parts[0].Split('\n').Skip(1).Select(line => line.Split(':', 2))
+                .ToDictionary(pair => pair[0], pair => pair[1].Trim(), StringComparer.OrdinalIgnoreCase);
+            Assert.Equal("share.example", headers["Host"]);
+            Assert.True(headers.TryGetValue("Authorization", out var authorization)
+                && authorization.StartsWith("Bearer mshr_EXAMPLE_", StringComparison.Ordinal),
+                $"The guide request for {path} must use a placeholder bearer key.");
+            Assert.Matches(OperationIdPattern(), headers["Idempotency-Key"]);
+            Assert.Equal("application/json", headers["Content-Type"]);
+            AssertValid(schema, JsonNode.Parse(parts[1])!, $"guide request for {path}");
+        }
+    }
+
     [Fact]
     public void Draft_four_retires_library_comparison_and_keeps_both_known_record_reads()
     {

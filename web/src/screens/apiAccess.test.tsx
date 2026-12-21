@@ -159,6 +159,32 @@ describe('API access page', () => {
     );
   });
 
+  it.each([true, false])(
+    'separates the server and Editor keys and explains remote folder lookup with index=%s',
+    async (hashIndexAvailable) => {
+      renderPage('contributor', { hashIndexAvailable });
+      const server = await screen.findByRole('region', { name: 'pacanido Server' });
+      expect(server).toHaveTextContent('Create a key with Read');
+      expect(server).toHaveTextContent('Confirm only for optional match observations');
+      expect(server).toHaveTextContent('base URL into API endpoint and the secret into API key');
+      expect(server).not.toHaveTextContent('Contribute');
+      expect(server).toHaveTextContent(hashIndexAvailable ? 'Local hash index' : 'Remote lookup');
+      if (hashIndexAvailable) {
+        expect(server).toHaveTextContent(/Preview binding.*replaces the library’s descriptions/);
+      }
+      const editor = screen.getByRole('region', { name: 'pacanido Editor' });
+      expect(editor).toHaveTextContent('Read, Contribute and Manage submissions');
+      expect(editor).toHaveTextContent('Contribution API draft 4');
+      expect(editor).toHaveTextContent('Confirm to report incorrect matches');
+      expect(editor).toHaveTextContent('API root');
+      expect(editor).toHaveTextContent('Member key');
+      expect(editor).toHaveTextContent('Verify and Connect');
+      expect(editor).toHaveTextContent(
+        /sends OSHashes for lookup, including unmatched ones.*Assign Share/,
+      );
+    },
+  );
+
   it('recommends permissions per application and marks those the role cannot use', async () => {
     renderPage('reader');
     const table = await screen.findByRole('table', { name: 'Recommended key permissions' });
@@ -174,7 +200,10 @@ describe('API access page', () => {
     await user.click(await screen.findByRole('button', { name: 'Create key' }));
     const dialog = await screen.findByRole('dialog', { name: 'Create an API key' });
     for (const [label, description] of [
-      ['Read', /browse and search the catalog, and load approved artwork/],
+      [
+        'Read',
+        /published hash index.*browse and search the catalog.*published records and approved artwork/,
+      ],
       ['Confirm', /Confirm OSHash matches.*report incorrect matches/],
       ['Contribute', /Submit new records and proposed edits, add OSHashes and file versions/],
       ['Manage submissions', /Sending a revised proposal also needs Contribute/],
@@ -261,7 +290,7 @@ describe('API access page', () => {
     expect(await screen.findByText('98 requests')).toBeVisible();
     expect(screen.getByText('No lookups')).toBeVisible();
     expect(screen.getByText(/Libraries match files locally/)).toBeVisible();
-    expect(screen.getByText('local hash index')).toBeVisible();
+    expect(screen.getByText('Local hash index')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Hash index example' })).toHaveAttribute(
       'href',
       '/api-docs/examples/source/05-hash-index.json',
@@ -430,7 +459,7 @@ describe('Connect pacanido guide', () => {
     expect(screen.queryByText('4. Check unmatched files')).not.toBeInTheDocument();
     await userEvent.click(retry);
     expect(await screen.findByText('4. Sync the hash index')).toBeVisible();
-    expect(screen.getByText('Enable observations')).toBeVisible();
+    expect(screen.getByText('Enable observations…')).toBeVisible();
     expect(screen.getByText('Report incorrect match')).toBeVisible();
   });
 
@@ -453,22 +482,43 @@ describe('Connect pacanido guide', () => {
       await screen.findByRole('heading', { name: 'Connect pacanido', level: 1 }),
     ).toBeInTheDocument();
     expect(await screen.findByDisplayValue('https://share.test/api/')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '1. Create a key with Read' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '1. Create a server key with Read' }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'API access' })[0]).toHaveAttribute(
       'href',
       '/account/api-access',
     );
     expect(screen.getByText(/Metadata sources → Add source → Connect an API source/)).toBeVisible();
-    expect(screen.getByText(/A newer revision from the share installs directly/)).toBeVisible();
+    expect(screen.getByText('System → Profiles')).toBeVisible();
     expect(await screen.findByText(/library on any profile can connect/)).toBeVisible();
     expect(screen.getByRole('row', { name: /429/ })).toHaveTextContent('midnight UTC');
     expect(screen.getByRole('heading', { name: '4. Check unmatched files' })).toBeVisible();
     expect(screen.getByText(/Remote lookup sends each file’s OSHash/)).toBeVisible();
+    expect(screen.getByText('Overview → Check unmatched files again')).toBeVisible();
+    expect(screen.getByText(/Recheck unmatched files on the server/)).toBeVisible();
+    expect(screen.queryByText(/next successful index update/)).not.toBeInTheDocument();
     expect(screen.getByText('Connect source')).toBeVisible();
     expect(screen.queryByText('Confirm binding')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'integration guide' })).toHaveAttribute(
       'href',
       '/api-docs/integration-guide.md',
     );
+  });
+
+  it('distinguishes publication from review and explains recovery for both clients', async () => {
+    renderPage('contributor', { hashIndexAvailable: true });
+    await userEvent.click(await screen.findByRole('link', { name: 'Step-by-step guide' }));
+    const contribution = await screen.findByRole('region', { name: 'Contribute a video' });
+    expect(contribution).toHaveTextContent('Add Version…');
+    expect(contribution).toHaveTextContent('Propose New Video…');
+    expect(contribution).toHaveTextContent('Publish Now or Submit for Review');
+    expect(contribution).toHaveTextContent('manual review has no deadline');
+    expect(contribution).toHaveTextContent('Feedback & Drafts');
+    expect(contribution).toHaveTextContent('next successful index update');
+    const recovery = screen.getByRole('region', { name: 'If the connection fails' });
+    expect(recovery).toHaveTextContent('Local playback continues');
+    expect(recovery).toHaveTextContent('Send Approved Request');
+    expect(recovery).toHaveTextContent(/check the share first.*Retry Original Request.*23 hours/);
   });
 });

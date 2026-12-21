@@ -116,6 +116,59 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     }
 
     [Fact]
+    [Trait("Case", "MF4-01")]
+    public async Task A_community_video_waits_for_review_plays_during_an_outage_and_catches_up_on_retry()
+    {
+        await using var client = await ClientShare.StartAsync(postgres);
+        await using var server = await PacanidoInstance.StartAsync();
+        var (_, key) = await client.ReaderKeyAsync();
+        const string clip = "films/valley.mp4";
+        var hash = await server.AddPlayableFileAsync(clip);
+        var library = await PrepareAsync(server, 1);
+        await BindAsync(server, client, key, library, 1);
+
+        using var member = await client.Share.AddMemberAsync(client.Admin, "contributor", "carla");
+        using var editor = new ContributionClient(client.Share,
+            (await member.CreateApiKeyAsync("Editor", "read", "contribute", "manage_submissions")).Secret);
+        var proposal = ApiItems.Proposal(ApiItems.Create("clip", "video", new { title = "First light" }, new { oshash = hash }));
+        var preview = (await editor.PostAsync("proposals/validate", proposal, null)).Expect(HttpStatusCode.OK).Json;
+        Assert.Equal("submit_for_review", preview.Str("outcome"));
+        proposal["previewToken"] = preview.Str("previewToken");
+        var submitted = (await editor.PostAsync("proposals", proposal)).Expect(HttpStatusCode.Created).Json;
+        Assert.Equal("submitted", submitted.Str("outcome"));
+        Assert.Equal(0, Assert.Single(await NextSyncAsync(server, client)).Items);
+        var placeholder = await WaitForVideoAsync(server, library, "valley", null);
+        await server.AssertPlaysAsync(library, placeholder, clip);
+
+        var approval = await client.Admin.ApproveAsync(Guid.Parse(submitted.Str("submissionId")), 1);
+        var video = approval.RecordIds!["clip"];
+        Assert.Equal(1, Assert.Single(await NextSyncAsync(server, client)).Items);
+        Assert.Equal(placeholder, await WaitForVideoAsync(server, library, "First light", "exact"));
+        await PacanidoInstance.WaitAsync(async () => (await server.SqlAsync(
+            "SELECT 1 FROM shareRecords WHERE kind='videos' AND state='current' AND readProof IS NOT NULL")).Count == 1,
+            "the library to adopt the approved record");
+
+        // Bring the check forward once. Leave the actual network retry and the local playback path untouched.
+        client.Disconnected = true;
+        await server.SqlAsync("UPDATE metashare SET due=0 WHERE due IS NOT NULL");
+        await PacanidoInstance.WaitAsync(async () =>
+        {
+            var status = await server.CallAsync(HttpMethod.Get, $"admin/libraries/{library}/metashare");
+            return status!["error"]?.GetValue<string>() == "source_unavailable"
+                && status["bound"]!.GetValue<bool>() && status["nextCheck"] is not null;
+        }, "a scheduled retry after losing the share");
+        await client.Admin.PublishDirectlyAsync(M2Scenario.Edit(video, "video", 1, new { title = "First light in the valley" }));
+        Assert.Equal(placeholder, await WaitForVideoAsync(server, library, "First light", "exact"));
+        await server.AssertPlaysAsync(library, placeholder, clip);
+
+        var before = client.Requests.Count;
+        client.Disconnected = false;
+        Assert.Equal(placeholder, await WaitForVideoAsync(server, library, "First light in the valley", "exact"));
+        Assert.Contains(client.Requests.Skip(before), r => r.Path == "/api/contributions/v1/records/changes" && r.Status == 200 && r.Proofs == 1);
+        Assert.DoesNotContain(client.Requests, r => r.IsLookup);
+    }
+
+    [Fact]
     public async Task A_standalone_index_connection_fetches_only_the_matched_video_without_accessing_contributions()
     {
         await using var client = await ClientShare.StartAsync(postgres);
