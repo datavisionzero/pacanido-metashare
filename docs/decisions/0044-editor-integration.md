@@ -1,6 +1,6 @@
 # 0044 Editor integration
 
-**Status** — Accepted
+**Status** — Accepted. [0051](0051-retire-record-resolution.md) retires only the identity resolution operation.
 
 **Date** — 2026-12-17
 

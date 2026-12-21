@@ -107,7 +107,7 @@ By default a new video requires only a title and every other record requires onl
 
 **Shared edits.** When editing a linked person, studio, classification, or source, show how many published videos use it and offer a list before submission and during review. A change to a shared record applies everywhere it is used. Contributors can change just one video's link without editing the shared record. Subsequent reads of affected videos reflect the latest published fields and artwork of linked records.
 
-**Complete video responses.** Include every referenced record once in its collection, including the owner of a linked studio and the parent of a linked category. Only direct credits and direct studio, category, genre, and tag links enter `credits` and `associatedIds`. To support review in pacanido 0.1.0-rc.29, allow at most 300 entries across these two lists per video. Check this limit before publication and never silently omit links.
+**Complete video responses.** Include every referenced record once in its collection, including the owner of a linked studio and the parent of a linked category. Only direct credits and direct studio, category, genre, and tag links enter `credits` and `associatedIds`. Allow at most 300 entries across these two lists per video. Check this limit before publication and never silently omit links.
 
 ### Field validation and duplicate prevention
 
@@ -590,7 +590,7 @@ Saving a draft never submits or publishes changes, replaces a pending revision, 
 
 **Concurrent edits to the same draft.** Contributors can open their draft in several tabs or on multiple devices. Both the web app and the Contribution API check each save against the draft version the editor started from or last saved successfully. A stale save cannot overwrite a newer draft. The API reports the conflict to the client. The web editor pauses autosave, alerts the contributor, and keeps unsaved changes in the open editor.
 
-The editor compares local edits and the latest server draft against their common draft version. It automatically combines independent changes and applies identical changes once, using the same field and collection rules as for catalog changes. The contributor resolves any remaining conflicts. Autosave resumes as soon as the merge is conflict-free and checks the server version again on save.
+The web editor compares unsaved changes in this tab and the latest private draft on the share against their common draft version. It automatically combines independent changes and applies identical changes once, using the same field and collection rules as for catalog changes. The contributor resolves any remaining conflicts. Autosave resumes as soon as the merge is conflict-free and checks the server version again on save.
 
 **Drafts and intervening catalog changes.** When a contributor resumes a draft, Metashare compares the draft and the latest published record against the values the contributor started from. It automatically combines changes to different fields and accepts identical changes to the same field once. For example, a draft title correction keeps a publication date another contributor has since corrected. Only the remaining differences from the latest published record count as the author's proposed changes. Resuming a draft leaves its retention deadline unchanged.
 
@@ -843,7 +843,7 @@ The Metadata Source API is read-only and requires **Read** on every operation, i
 
 Return one result per submitted ID. Clients correlate by ID, regardless of order, and retry only temporary failures. Respect pacanido's 2 MiB single-result and 8 MiB batch response limits. If complete matches would exceed the batch budget, reserve room for all statuses, return the matches that fit, and mark deferred items `retry`. Never report a failure as a miss.
 
-**Large batch limitation in pacanido 0.1.0-rc.29.** The client stops retrying an item after three attempts and cannot reliably finish a batch of large matches within that budget. Keep Metashare's 100-item capability. Pacanido needs to split deferred items into smaller groups so size-related retries can complete. Document the limitation until client support is available. Test with 100 matches whose documents approach the 2 MiB single-result limit through many linked records, and verify that completed results survive and deferred items never become `missing`.
+**Large batches.** Test 100 matches with enough linked records to approach the 2 MiB limit per document. Keep complete items within 8 MiB and return `retry` for the rest. Follow up in smaller groups and verify that every match is returned exactly once across the completed results. A deferred match must never become `missing`.
 
 **Live browsing and search.** Advertise `catalog` and `search` for `people`, `studios`, `categories`, `genres`, `tags`, `sources`, and `videos`. Both accept page sizes of 1–100. Search accepts a nonempty query of up to 200 characters. Support exact record ID searches within a collection. For `v1/catalog`, order videos by release date ascending with undated videos last, then by title and stable ID. Order other collections by name and stable ID. Rank `v1/search` results by relevance with stable IDs breaking ties. The web app can sort independently. Return complete records within the 2 MiB page limit. A shorter page can still have a `nextCursor`. Bind each opaque cursor to the original collection, operation, query, and filters. Reject mismatched cursors and omit the cursor on the last page.
 
@@ -859,15 +859,17 @@ Live catalog search can find a record by an alternative name or title and return
 
 **Videos without a file version** appear in live catalog and search results with an empty `versions` array, supported since pacanido 0.1.0-rc.28. Adding the first version updates the same video ID. Hash lookup always requires a matching file version, and a video without one has no entry in the hash index.
 
-A library that synchronizes the hash index notices a newly added version at its next synchronization. With Remote Lookup alone, pacanido asks about each file once and again only on the administrator's request or on a weekly or monthly recheck, so a new version arrives at the next recheck. The connection guide recommends the hash index once the share advertises it, and until then the weekly recheck, and explains the delay.
+Recommend the local hash index when discovery advertises it. A newly published version can match at the next synchronization, every 15 minutes by default. Remote lookup is a fallback that sends hashes of unmatched files to the share. Tell members how to check those files again when a version becomes available.
 
-The nightly integration tests must pass the [pacanido conformance suite](https://github.com/datavisionzero/pacanido/blob/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/tests/metadata-source-contract.py) against a test share populated with the matching fixtures. The suite compares a fixture video field by field, so responses omit empty optional fields instead of sending null or empty values. An end-to-end test starts when a Contributor links a known OSHash to a video. A Reader connects a pacanido library using only the base URL and a personal key. With the matching profile selected, pacanido finds the video and offers its published metadata for import. Verify the ordinary catalog ordering with and without a release date filter. The earlier release, *Signal study*, precedes *Relay notes* without special handling for test data.
+Run the [pinned conformance suite](https://github.com/datavisionzero/pacanido/blob/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/tests/metadata-source-contract.py) against a test share populated with the matching fixtures. Omit empty optional fields in the fixture document. Verify the ordinary catalog ordering with and without a release date filter. The earlier release, *Signal study*, precedes *Relay notes* without special handling for test data.
 
-**Standalone live results.** In a fresh pacanido library without a local catalog copy, open a studio with an owner and a child category through separate live searches. Check that the editor can display the owner and parent category. In 0.1.0-rc.29 these dependencies may be unavailable outside a complete video document. Where resolution fails, pacanido needs to retrieve the related record by exact ID and verify its type and ID. This client work changes nothing in Metashare.
+In the end-to-end client test, bind a library using the base URL and a Reader's personal key. Check that the library installs the published profile, matches files locally and reads 200 matches in four batches. Add a version after the first snapshot and verify playback at the next scheduled sync with the Editor closed. Verify that profile upgrades and corrections arrive for known records even when their hashes stay the same.
+
+**Standalone live results.** For a studio with an owner and a category with a parent, preserve the linked IDs. A client can request the linked record by exact ID and verify the collection and ID. A complete video response includes the referenced records.
 
 ### Keeping imported metadata current
 
-Metashare is the one place where catalog metadata is written. A library keeps no edits of its own. It adopts the complete published record and replaces it when the share publishes a change, so there is no local state to protect and no conflict to resolve. Metashare exposes the current published data on demand. It never schedules a library scan or asks a member to upload a library inventory.
+Members make catalog changes on Metashare, through the web app or the Contribution API. A bound library keeps no edits of its own. It adopts each complete published record and replaces it when a change is available. The library initiates every check. Metashare never schedules a library scan or asks a member to upload a library inventory.
 
 **New, moved, and removed matches.** The hash index tells a library which of its files have a match. A new file version arrives with the next change set. When an OSHash moves to another video, the library moves the file with it. When an OSHash leaves the index, the library releases the file. A probable match is applied like an exact one and marked until the index reports it as exact.
 
@@ -879,7 +881,7 @@ Metashare is the one place where catalog metadata is written. A library keeps no
 
 **While the share is unreachable**, a library keeps its last copy and continues to play. Corrections wait until access returns.
 
-**Client support.** pacanido adopts this model in steps. The [compatibility section](docs/Implementation-Plan.md#pacanido-compatibility) names what each pinned client does, and the [Metashare-first task list](docs/Metashare-First-Plan.md) tracks the remaining work in this repository.
+**Client support.** The [compatibility section](docs/Implementation-Plan.md#pacanido-compatibility) distinguishes the released Metadata Source reference from the client revisions that accept the current Contribution contract.
 
 ### Profile compatibility across installations
 
@@ -889,9 +891,9 @@ Pacanido supports `publisherRevision` in profile files from 0.1.0-rc.27. Metasha
 
 ## Contribution API for external applications
 
-The Contribution API uses `contributions/v1/` under the same API base URL. It has its own discovery operation and versioned contract. A pacanido Metadata Source connection continues to work independently. External editors must implement the contribution workflow explicitly. Connecting a source, looking up files, importing metadata and saving local edits never submit a contribution by themselves.
+The Contribution API uses `contributions/v1/` under the same API base URL. It has its own discovery operation and versioned contract. A pacanido Metadata Source connection continues to work independently. External editors must implement the contribution workflow explicitly. Connecting a source, looking up files and reading metadata never submit a contribution by themselves.
 
-**Draft status.** The contract starts as **1.0.0-draft.1**, following the convention of pacanido's source protocol. The path stays `contributions/v1/`, and discovery reports the draft version. Incompatible changes are allowed between drafts and are announced in the integration guide and release notes. The contract becomes 1.0.0 once pacanido or the pacanido Editor has completed a contribution against a share, from submission through a correction in the web app to the published result. From then on, incompatible changes need a new major path.
+**Contract status.** Discovery reports **1.0.0-draft.4**. Incompatible changes between drafts are announced in the integration guide and release notes. The [accepted M4-08 workflow](docs/decisions/0048-contribution-api-before-1-0-0.md#release-condition) satisfies the condition for eventual promotion to 1.0.0. [Decision 0051](docs/decisions/0051-retire-record-resolution.md) removes library comparison before that promotion. From 1.0.0 on, incompatible changes require a new major path.
 
 **Connect and check permissions.** A client can check its effective permissions, the active profile and revision, supported actions, required fields and relationships, review policy, upload limits, and the member's remaining capacity for unpublished work before editing. Discovery reflects the member's role, key permissions, and current account restrictions. If a document acknowledgment blocks an operation, the error directs the member to the web app. Clients must handle changes to permissions and requirements during editing.
 

@@ -8,7 +8,7 @@ using Metashare.Extended.Tests.Infrastructure;
 namespace Metashare.Extended.Tests.Cases;
 
 /// <summary>
-/// M4-12, server side: a full batch of 100 matches whose complete documents approach the 2 MiB single-result limit
+/// M4-07 covers a full batch of 100 matches whose complete documents approach the 2 MiB single-result limit
 /// through many linked people. Each response stays within 8 MiB, keeps the matches it completed, and marks the rest
 /// <c>retry</c>; smaller follow-up groups finish every item, and no item ever becomes a miss.
 /// </summary>
@@ -18,7 +18,6 @@ public sealed class M4BatchBudgetTests(PostgresFixture postgres)
     private const int Videos = 100;
 
     [Fact]
-    [Trait("Case", "M4-12")]
     [Trait("Case", "M4-07")]
     public async Task A_batch_of_large_matches_stays_within_8_MiB_and_defers_the_rest_for_retry()
     {

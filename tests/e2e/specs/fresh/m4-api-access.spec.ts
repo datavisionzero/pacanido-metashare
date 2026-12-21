@@ -484,11 +484,15 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(
     reader.getByText(/library on any profile can connect and import them/),
   ).toBeVisible();
+  await expect(reader.getByText(/supports Contribution API draft 4/)).toBeVisible();
+  await expect(reader.getByText(/Update the server before binding/)).toBeVisible();
   await expect(reader.getByText("Preview binding")).toBeVisible();
   await expect(reader.getByText("Confirm binding")).toBeVisible();
   await expect(reader.getByText(/changes every 15 minutes by default/)).toBeVisible();
   await expect(reader.getByRole("row", { name: /410/ })).toContainText("fresh snapshot");
   await expect(reader.getByText("Optional automatic match observations")).toBeVisible();
+  await expect(reader.getByText("Enable observations")).toBeVisible();
+  await expect(reader.getByText("Report incorrect match")).toBeVisible();
   await expect(reader.getByText(/Never reuse your editor key/)).toBeVisible();
   await checkLayout(reader, "connect-pacanido", 1360);
   await checkLayout(reader, "connect-pacanido", 390);
@@ -520,6 +524,7 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   expect(guide.url()).toBe(`${share.url}/api-docs/integration-guide.md`);
   await expect(guide.locator("body")).toContainText("# Integration guide");
   await expect(guide.locator("body")).toContainText("X-RateLimit-Reset");
+  await expect(guide.locator("body")).toContainText("1.0.0-draft.4");
   await guide.close();
 
   // Every documentation link of the page is served, without sign-in, with a readable content type.

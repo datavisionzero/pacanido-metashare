@@ -1,8 +1,8 @@
 # Contribution API v1 draft
 
-The Contribution API lets an external editor, such as pacanido or the pacanido Editor, submit catalog work for a member of a Metashare share and follow it through review. The member can continue the same work in the web app at any time. The [OpenAPI 3.1 contract](contribution-v1.openapi.json) defines every operation, schema, and example. This guide explains what a schema cannot: authentication, limits, retries, revisions, partial updates, errors, restrictions, privacy, and status paging. The [worked examples](examples/contribution/) show complete request and response pairs.
+The Contribution API lets an external editor, such as the pacanido Editor, submit catalog work for a member of a Metashare share and follow it through review. The member can continue the same work in the web app at any time. The [OpenAPI 3.1 contract](contribution-v1.openapi.json) defines every operation, schema, and example. This guide explains what a schema cannot: authentication, limits, retries, revisions, partial updates, errors, restrictions, privacy, and status paging. The [worked examples](examples/contribution/) show complete request and response pairs.
 
-**Status.** This is contract **1.0.0-draft.3**, the candidate for 1.0.0. Discovery reports it in `contractVersion`. Incompatible changes are still allowed until 1.0.0 is published. Each one is announced under [release notes](#release-notes) and in the Metashare release notes. The workflow that 1.0.0 waited for, a contribution from submission through a correction in the web app to the published result ([acceptance case M4-08](../Acceptance-Criteria.md#m4-external-applications)), has run with the test client, which the maintainer accepted as sufficient ([decision record 0048](../decisions/0048-contribution-api-before-1-0-0.md)). From 1.0.0 on, the [compatibility rules](#compatibility) apply, and an incompatible change needs a new major path such as `contributions/v2/`.
+**Status.** Discovery reports **1.0.0-draft.4** in `contractVersion`. This draft removes the library comparison operation. Check the [release notes](#release-notes) before upgrading. Incompatible changes between drafts are announced here and in the Metashare release notes. The [compatibility rules](#compatibility) apply to stable 1.x versions. A breaking change after 1.0.0 requires a new major path.
 
 ## Contents
 
@@ -62,11 +62,11 @@ Examples use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never
 
 ## Compatibility
 
-Every share that reports this contract version offers every operation of this guide. There are no optional operations. A share that reports `1.0.0-draft.1` or `1.0.0-draft.2` predates this contract: ask the operator to update it, and do not send it requests from this guide.
+Every share that reports this contract version offers every operation in this guide. A client using only these operations can also use draft 3. Check draft versions explicitly. Ask the operator to update a share on draft 1 or 2. Treat a future draft as unverified until its changes have been reviewed.
 
 **What discovery tells a client.**
 
-- `contractVersion` says what the share understands. Within `v1` it only grows: a share that reports 1.2.0 offers everything 1.0.0 and 1.1.0 define. Compare versions, never the exact string. A new minor version adds something a client can use. A new patch version only clarifies.
+- `contractVersion` identifies the contract. From 1.0.0 on, a share on 1.2.0 offers everything 1.0.0 and 1.1.0 define. Compare stable versions numerically. A new minor version adds features and a patch version clarifies the contract.
 - `rights.actions` and the booleans `recordReadProof`, `studioLogoArtwork`, and `profile.exportAvailable` are always present. They say what **this key may do now**, which depends on its permissions, the member's role, and the share's settings. None of them depends on today's remaining requests: the allowance shows in `dailyRequests`, in the allowance headers, and in a 429. They never signal whether the share supports an operation.
 
 **What can change within `v1`.** Later versions only add: operations, optional request members, response members, enumeration values, and error codes. Nothing documented here is removed, renamed, or given another meaning.
@@ -99,7 +99,7 @@ Two responses are fixed formats and stay closed. An unavailable row of `POST /re
 | Contract | pacanido's Metadata Source protocol | This guide and its OpenAPI document |
 | Purpose | Read-only lookup, browsing, search, artwork | Published profile export and the member's own contributions |
 
-Lookup, import and local edits never submit anything by themselves. Automatic match observations require separate, revocable opt-in and a dedicated write. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
+Connecting a library, looking up a file and refreshing a record never submit a proposal. Automatic match observations require separate, revocable opt-in and a dedicated write. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
 
 ## Authentication and key permissions
 
@@ -122,7 +122,7 @@ Each operation lists its permissions in the contract as `x-metashare-permissions
 | `getCapabilities` | `GET /capabilities` | any |
 | `getProfileExport` | `GET /profile/export` | Read |
 | `searchRecords` | `GET /records` | any |
-| `resolveRecords`, `batchRecords`, `checkRecords` | `POST /records/resolve`, `/records/batch`, `/records/changes` | any |
+| `batchRecords`, `checkRecords` | `POST /records/batch`, `POST /records/changes` | any |
 | `getRecord` | `GET /records/{recordId}` | any |
 | `getArchivedRecord` | `GET /archived-records/{recordId}` | Contribute |
 | `validateProposal` | `POST /proposals/validate` | Contribute |
@@ -242,7 +242,6 @@ On `hash_conflict` a visible holder has `match.videoId`, `match.versionId`, and 
 
 Each operation takes a JSON object with `items` of length 1–50, up to 1 MiB per body. Each accepts any effective key permission like `getRecord`, including during read-only access. One POST costs one request and needs no operation key. One result per input position, including repeats, preserves order without sending local identifiers. Invalid inputs reject the whole request with 400 `invalid_request`, oversized bodies with 413. Send only selected data. Use Metadata Source for OSHash lookups. [Mixed examples](examples/contribution/09-editor-batches.json).
 
-- `POST /records/resolve` accepts a `type` and one or more of `id`, `externalId: {system, value}` (exact, case and whitespace significant), `names` (1–5 primary or alternative names or titles, 1–255 characters each). Optional video hints are `studioId` and `publishedOn`, person hint `birthDate`. Dates use YYYY-MM-DD. A published ID including a merge redirect or a visible exact system/value match yields `matched` only when all supplied identifiers resolve to that one record. Other matches are `candidates` for member review, even a unique name plus date. Names use exact catalog normalization against primary and alternative spellings. Reasons identify the matching evidence. Up to ten visible results, identity matches first, then supporting evidence and stable ID. A `truncated` list is incomplete. No visible hit gives `missing`. Pending, archived and withheld records never appear.
 - `POST /records/batch` takes an array of permanent IDs. A `published` or `merged` result includes the requested `id`, current `currentId`, type, revision, filtered document with direct links, live `versions` for videos (possibly empty) and opaque `changeToken`. Use the single-record read for editing context such as locks. Unavailable records give only `id` and `status: missing`.
 - `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, automatic observations, manual checks, withdrawals and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
 - On changes, only a directly addressed, retained archive can yield `archived`. Effective Contribute still suffices without proof. A Read key can also receive this status under the rules below. The entire result is `{"id":"exstudio00000001","status":"archived"}`. Archive details still require the existing Contribute workflow. Deleted, withheld, unknown and inaccessible targets, including redirects without a visible published target, give just `id` and `status: missing`. Neither status authorizes local deletion.
@@ -546,6 +545,7 @@ Some conflicts found by a validation appear as issues in its 200 body (for examp
 
 | Contract | Metashare | Changes |
 |---|---|---|
+| 1.0.0-draft.4 | Unreleased | **Incompatible.** Removed `POST /records/resolve` (404). Use `GET /records` to find links for the member to choose. Use `POST /records/batch` and `POST /records/changes` for known IDs. The identities, proof and profile download are unchanged. Upgrade the server and Editor to builds accepting draft 4 before switching shares. |
 | 1.0.0-draft.3 | 0.1.0-rc.3 | **Incompatible.** Removes `POST /proposals/preview`, `/drafts/{draftId}/preview`, and `/submissions/{submissionId}/preview`, which flagged a conflicting OSHash as a claim; use the `/validate` routes, which return the same preview without a claim. Removes `claim` from validation issues and `x-metashare-flags-claims`. The discovery action `preview_proposal` is now `validate_proposal`. `profile.exportAvailable` no longer turns false when the daily allowance is used up; the download answers 429. `GET /match-reports` is paged with `limit` (default 50) and `cursor` instead of returning up to 500 reports. `DELETE /drafts/{draftId}` without `version` and `GET /submissions` with an unknown `status` are 400 `invalid_request`. An image upload's operation ID now covers its `purpose`. **Compatible.** Every operation is part of every share; `recordReadProof`, `studioLogoArtwork`, and `profile.exportAvailable` are always present. States the [compatibility rules](#compatibility) and opens the response schemas of the bounded reads and observations for later additions. Documents 422 on the validation routes and 404 `not_found`. A status feed checkpoint ages from the start of its run. The error `documentation` link leads to the guide on the share itself. |
 | 1.0.0-draft.2 | With 0.1.0-rc.3 | Added the published profile export with Read, read proofs on batch reads, and published studio logos. |
 | 1.0.0-draft.2 | 0.1.0-rc.2 | Adds optional automatic match observations, safe validation, caller and share identities, bounded resolution, reads and snapshot comparison. Legacy previews retain claim behavior. |

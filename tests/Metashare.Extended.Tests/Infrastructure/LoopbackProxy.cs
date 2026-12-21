@@ -86,8 +86,7 @@ public sealed class LoopbackProxy : IAsyncDisposable
         }
         var responseBody = await response.Content.ReadAsByteArrayAsync(context.RequestAborted);
         await context.Response.Body.WriteAsync(responseBody, context.RequestAborted);
-        observer(new ProxyExchange(context.Request.Method, context.Request.Path.Value!, (int)response.StatusCode,
-            requestBody, responseBody, response.Headers.RetryAfter?.Delta));
+        observer(new ProxyExchange(context.Request.Path.Value!, (int)response.StatusCode, requestBody, responseBody));
     }
 
     public async ValueTask DisposeAsync()
@@ -99,4 +98,4 @@ public sealed class LoopbackProxy : IAsyncDisposable
 }
 
 /// <summary>One request through the <see cref="LoopbackProxy"/> with the share's answer.</summary>
-public sealed record ProxyExchange(string Method, string Path, int Status, byte[] RequestBody, byte[] ResponseBody, TimeSpan? RetryAfter);
+public sealed record ProxyExchange(string Path, int Status, byte[] RequestBody, byte[] ResponseBody);

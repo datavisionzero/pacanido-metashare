@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "pacanido Metashare Contribution API",
-    "version": "1.0.0-draft.3",
+    "version": "1.0.0-draft.4",
     "summary": "Submit and follow catalog contributions from external editors.",
-    "description": "The Contribution API lets external editors such as pacanido and the pacanido Editor submit catalog work for a member and follow it through review. It is separate from the read-only Metadata Source API (`/api/v1/`) and has its own discovery. This contract is draft 3, the candidate for 1.0.0: incompatible changes are still allowed until 1.0.0 is published and are announced in the [integration guide](contribution-v1.md#release-notes). Every share that reports this contract version offers every operation of this document.\n\n**Compatibility.** Within `v1`, later versions only add: operations, optional request members, response members, enumeration values, and error codes. The schemas describe what this version sends. A client ignores response members it does not know, treats an unknown enumeration value as the documented fallback of the [integration guide](contribution-v1.md#compatibility), and never compares whole response objects. The server refuses unknown request members with 400 `invalid_request`, so a client sends a member only when discovery reports a contract version that defines it.\n\nRead the [integration guide](contribution-v1.md) for authentication, the daily limit, operation IDs, revisions, partial updates, errors, restrictions, privacy, and status paging. The machine-readable extension `x-metashare-permissions` lists the key permissions of each operation (`all` of them, or `any` one), `x-metashare-minimum-role` the lowest role, and `x-metashare-write` whether the operation is a write.",
+    "description": "The Contribution API lets external editors such as the pacanido Editor submit catalog work for a member and follow it through review. It is separate from the read-only Metadata Source API (`/api/v1/`) and has its own discovery. This contract is draft 4. Incompatible changes between drafts are announced in the [integration guide](contribution-v1.md#release-notes). Every share that reports this contract version offers every operation of this document.\n\n**Compatibility.** From 1.0.0 on, later 1.x versions may add operations, optional request members, response members, enumeration values, and error codes. The schemas describe what this version sends. A client ignores response members it does not know, treats an unknown enumeration value as the documented fallback of the [integration guide](contribution-v1.md#compatibility), and never compares whole response objects. The server refuses unknown request members with 400 `invalid_request`, so a client sends a member only when discovery reports a contract version that defines it.\n\nRead the [integration guide](contribution-v1.md) for authentication, the daily limit, operation IDs, revisions, partial updates, errors, restrictions, privacy, and status paging. The machine-readable extension `x-metashare-permissions` lists the key permissions of each operation (`all` of them, or `any` one), `x-metashare-minimum-role` the lowest role, and `x-metashare-write` whether the operation is a write.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -5504,163 +5504,6 @@
         }
       }
     },
-    "/records/resolve": {
-      "post": {
-        "operationId": "resolveRecords",
-        "summary": "Resolve published identities and suggest candidates",
-        "description": "Resolve published identities and suggest candidates. Send 1 to 50 items, one result per input in order. See the [editor guide](contribution-v1.md#editor-batches).\n\n**Key permissions:** any one of Read, Confirm, Contribute, Manage submissions. **Minimum role:** Reader. The key's permissions are intersected with the member's current role on every request.\n\n**Write:** no.\n\n**Vision:** [Contribution API for external applications](../../Vision.md#contribution-api-for-external-applications), [Contributing and reviewing](../../Vision.md#contributing-and-reviewing).",
-        "tags": [
-          "Records"
-        ],
-        "x-metashare-permissions": {
-          "any": [
-            "read",
-            "confirm",
-            "contribute",
-            "manage_submissions"
-          ]
-        },
-        "x-metashare-minimum-role": "reader",
-        "x-metashare-write": false,
-        "responses": {
-          "200": {
-            "description": "Ordered results.",
-            "headers": {
-              "X-RateLimit-Limit": {
-                "$ref": "#/components/headers/X-RateLimit-Limit"
-              },
-              "X-RateLimit-Remaining": {
-                "$ref": "#/components/headers/X-RateLimit-Remaining"
-              },
-              "X-RateLimit-Reset": {
-                "$ref": "#/components/headers/X-RateLimit-Reset"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ResolveResult"
-                      },
-                      "minItems": 1,
-                      "maxItems": 50
-                    }
-                  },
-                  "required": [
-                    "items"
-                  ]
-                },
-                "example": {
-                  "items": [
-                    {
-                      "status": "candidates",
-                      "truncated": false,
-                      "candidates": [
-                        {
-                          "id": "exvideo000000001",
-                          "name": "Harbor",
-                          "revision": 2,
-                          "reasons": [
-                            "name",
-                            "published_on"
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "status": "missing",
-                      "truncated": false,
-                      "candidates": []
-                    },
-                    {
-                      "status": "matched",
-                      "truncated": false,
-                      "candidates": [
-                        {
-                          "id": "exvideo000000001",
-                          "name": "Harbor",
-                          "revision": 2,
-                          "reasons": [
-                            "id"
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "items": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/ResolveInput"
-                    },
-                    "minItems": 1,
-                    "maxItems": 50
-                  }
-                },
-                "required": [
-                  "items"
-                ],
-                "additionalProperties": false
-              },
-              "example": {
-                "items": [
-                  {
-                    "type": "video",
-                    "names": [
-                      "Harbor"
-                    ],
-                    "publishedOn": "2026-03-14"
-                  },
-                  {
-                    "type": "person",
-                    "names": [
-                      "Example"
-                    ]
-                  },
-                  {
-                    "type": "video",
-                    "id": "exvideo000000001"
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
     "/records/batch": {
       "post": {
         "operationId": "batchRecords",
@@ -10739,7 +10582,7 @@
           },
           "contractVersion": {
             "type": "string",
-            "const": "1.0.0-draft.3"
+            "const": "1.0.0-draft.4"
           },
           "name": {
             "type": "string"
@@ -11275,249 +11118,6 @@
         ],
         "description": "A stored revision of an own submission and what changed since the previous revision."
       },
-      "ResolveInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/RecordType"
-          },
-          "id": {
-            "$ref": "#/components/schemas/RecordId"
-          },
-          "externalId": {
-            "type": "object",
-            "properties": {
-              "system": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 100
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 36
-              }
-            },
-            "required": [
-              "system",
-              "value"
-            ],
-            "additionalProperties": false
-          },
-          "names": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            },
-            "minItems": 1,
-            "maxItems": 5
-          },
-          "studioId": {
-            "$ref": "#/components/schemas/RecordId"
-          },
-          "publishedOn": {
-            "type": "string",
-            "format": "date"
-          },
-          "birthDate": {
-            "type": "string",
-            "format": "date"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "additionalProperties": false,
-        "anyOf": [
-          {
-            "required": [
-              "id"
-            ]
-          },
-          {
-            "required": [
-              "externalId"
-            ]
-          },
-          {
-            "required": [
-              "names"
-            ]
-          }
-        ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "const": "person"
-                }
-              }
-            },
-            "else": {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "birthDate"
-                    ]
-                  }
-                ]
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "const": "video"
-                }
-              }
-            },
-            "else": {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "publishedOn"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "studioId"
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "Candidate": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/RecordId"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "reasons": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "id",
-                "merged_id",
-                "external_id",
-                "name",
-                "alternative_name",
-                "studio",
-                "published_on",
-                "birth_date"
-              ]
-            },
-            "minItems": 1,
-            "maxItems": 7
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "revision",
-          "reasons"
-        ]
-      },
-      "ResolveResult": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "matched",
-              "candidates",
-              "missing"
-            ]
-          },
-          "candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Candidate"
-            },
-            "minItems": 0,
-            "maxItems": 10
-          },
-          "truncated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "status",
-          "candidates",
-          "truncated"
-        ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "matched"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "candidates": {
-                  "minItems": 1,
-                  "maxItems": 1
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "missing"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "candidates": {
-                  "minItems": 0,
-                  "maxItems": 0
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "candidates"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "candidates": {
-                  "minItems": 1,
-                  "maxItems": 10
-                }
-              }
-            }
-          }
-        ]
-      },
       "KnownRecord": {
         "type": "object",
         "properties": {
@@ -11991,7 +11591,7 @@
       "Contributor": {
         "value": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.3",
+          "contractVersion": "1.0.0-draft.4",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {
@@ -13043,7 +12643,7 @@
       "ReadOnlyRestriction": {
         "value": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.3",
+          "contractVersion": "1.0.0-draft.4",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {

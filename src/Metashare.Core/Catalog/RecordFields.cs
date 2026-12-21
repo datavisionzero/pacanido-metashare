@@ -88,7 +88,7 @@ public static class CatalogLimits
     public const int CustomStringMaxLength = 255;
     public const int ExternalIdMaxLength = 36;
 
-    /// <summary>Direct credits plus direct studio, category, genre, and tag links per video, the review limit of pacanido 0.1.0-rc.29.</summary>
+    /// <summary>Direct credits plus direct studio, category, genre, and tag links per video.</summary>
     public const int MaxVideoAssociations = 300;
 
     /// <summary>Social links per person or studio.</summary>

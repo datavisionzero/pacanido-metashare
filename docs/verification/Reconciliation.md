@@ -339,7 +339,7 @@ Resolved by the closure rounds: the hidden review queue cap and the no-reviewer 
 | `docs/verification/M6.md` (final pass) | The M6-09 row and review section with both closure rounds; the final gate placeholder for `3fd618b` with the interim runs | this pass's record commit |
 | `docs/verification/M3.md`, `M5.md` (final pass) | See [the milestone records](#milestone-records-corrected) | this pass's record commit |
 
-Checked and found correct: the connection guides recommend the weekly recheck and explain why a first version reaches a library late (Help → Connect pacanido step 4, [metadata-source.md](../api/metadata-source.md#connect-pacanido), [integration guide](../api/integration-guide.md#client-limitations), and the API access page); client limitations are in the same places; the six required API examples exist and `ApiDocumentationTests` enforces them; every README command exists and matches the CLI help; `Releases.md` matches the three workflows; [the decision index](../decisions/README.md) has a row for every record from 0001 to 0032, and each status cell matches its record.
+Checked and found correct: the connection guides recommend the weekly recheck and explain why a first version reaches a library late (Help → Connect pacanido step 4, [metadata-source.md](../api/metadata-source.md#connect-pacanido), [integration guide](https://github.com/datavisionzero/pacanido-metashare/blob/51e51aa2c8b5280a89190a99986b875f77934dad/docs/api/integration-guide.md#client-limitations), and the API access page); client limitations are in the same places; the six required API examples exist and `ApiDocumentationTests` enforces them; every README command exists and matches the CLI help; `Releases.md` matches the three workflows; [the decision index](../decisions/README.md) has a row for every record from 0001 to 0032, and each status cell matches its record.
 
 ### Milestone records corrected
 
@@ -374,7 +374,7 @@ Each open point appears here once. The verification records point here instead o
 ### (b) pacanido dependencies and client limitations
 
 
-Pinned client: pacanido 0.1.0-rc.29 (`daa6dab`), contract 1.0.0-draft.8. The share works without a pacanido checkout. Operators and members find these limitations in Help → Connect pacanido, [metadata-source.md](../api/metadata-source.md#connect-pacanido), and the [integration guide](../api/integration-guide.md#client-limitations); the evidence is in the [M4 client observations](M4.md#client-observations).
+Pinned client: pacanido 0.1.0-rc.29 (`daa6dab`), contract 1.0.0-draft.8. The share works without a pacanido checkout. Operators and members find these limitations in Help → Connect pacanido, [metadata-source.md](../api/metadata-source.md#connect-pacanido), and the [integration guide](https://github.com/datavisionzero/pacanido-metashare/blob/51e51aa2c8b5280a89190a99986b875f77934dad/docs/api/integration-guide.md#client-limitations); the evidence is in the [M4 client observations](M4.md#client-observations).
 
 1. **Live search (M4-11):** a result for a studio with an owner or a category with a parent fails the whole request with 502 `invalid_source` in the client. The share returns `ownerPersonId`, `parentId`, and the related record.
 2. **Large batches (M4-12):** the client makes three attempts and never sends smaller groups, so a library with many large matches needs manual reruns. The share keeps completed items and marks the rest `retry`.

@@ -18,7 +18,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     {
         const int count = 200;
         await using var client = await ClientShare.StartAsync(postgres);
-        await using var server = await PacanidoInstance.StartCurrentAsync();
+        await using var server = await PacanidoInstance.StartAsync();
         var (_, key) = await client.ReaderKeyAsync();
         foreach (var group in Enumerable.Range(1, count).Chunk(20))
         {
@@ -32,7 +32,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
         }
         var library = await PrepareAsync(server, count);
         var source = await BindAsync(server, client, key, library, count);
-        var matches = await server.WaitForMatchesAsync(source, count, m => m.Values.All(v => v.State == "applied"), TimeSpan.FromMinutes(6));
+        var matches = await server.WaitForMatchesAsync(source, count, m => m.Values.All(v => v == "applied"), TimeSpan.FromMinutes(6));
         Assert.Equal(count, matches.Count);
         await PacanidoInstance.WaitAsync(async () =>
         {
@@ -48,7 +48,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
             videos.Select(v => v!.Str("title")).Order(StringComparer.Ordinal));
         Assert.All(videos, v => AssertPublished(v!, "exact"));
         var requests = client.Requests;
-        Assert.Equal([100, 100], requests.Where(r => r.IsSync && r.Count("snapshot") == 1).Select(r => r.Items));
+        Assert.Equal([100, 100], requests.Where(r => r.SyncMode == "snapshot").Select(r => r.Items));
         Assert.DoesNotContain(requests, r => r.IsLookup);
         var batches = requests.Where(r => r.Path.StartsWith("/api/contributions/v1/records/", StringComparison.Ordinal)).ToArray();
         Assert.All(batches, r => Assert.Equal("/api/contributions/v1/records/batch", r.Path));
@@ -60,10 +60,66 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     }
 
     [Fact]
+    [Trait("Case", "MF3-02")]
+    public async Task A_bound_library_downloads_the_profile_and_follows_published_corrections_with_a_read_proof()
+    {
+        await using var client = await ClientShare.StartAsync(postgres);
+        await using var server = await PacanidoInstance.StartAsync();
+        var (_, key) = await client.ReaderKeyAsync();
+        var definition = ProfileScenario.FilmDefinition();
+        var profile = await client.Admin.PublishProfileAsync(definition, name: "Film archive");
+        definition["codes"]!["people.genderId"]!["3"] = new JsonObject { ["meaning"] = "Nonbinary" };
+        await client.Admin.PublishProfileAsync(definition);
+        definition["externalIds"]!["studios.externalId1"] = "wikidata";
+        await client.Admin.PublishProfileAsync(definition);
+
+        var video = (await client.Admin.PublishDirectlyAsync(CatalogScenario.NewVideo("Harbor")))["new-1"];
+        await client.Admin.AddVersionAsync(video, server.AddMediaFile("films/feature.mp4", 911));
+        var library = await PrepareAsync(server, 1);
+        await BindAsync(server, client, key, library, 1);
+        var id = await WaitForVideoAsync(server, library, "Harbor", "exact");
+        var path = $"api/media/libraries/{library}/profile";
+        var installed = (await server.CallAsync(HttpMethod.Get, path))!;
+        Assert.Equal(profile.Str("id"), installed.Str("profileId"));
+        Assert.Equal(3, installed["publisherRevision"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(definition, installed["definition"]));
+        const string export = "/api/contributions/v1/profile/export";
+        Assert.Contains(client.Requests, r => r.Path == export && r.Status == 200);
+
+        // Bring a binding pass forward. An unchanged snapshot needs no download.
+        var unchanged = await CompareAsync();
+        Assert.DoesNotContain(unchanged, r => r.Path == "/api/contributions/v1/records/batch");
+
+        // A catalog correction has no hash index delta. The binding worker must fetch the new document.
+        definition["labels"]!["people.customString1"] = "Screen name";
+        await client.Admin.PublishProfileAsync(definition);
+        await client.Admin.PublishDirectlyAsync(M2Scenario.Edit(video, "video", 1, new { title = "Harbor lights" }));
+        var pass = await CompareAsync();
+        Assert.Equal(id, await WaitForVideoAsync(server, library, "Harbor lights", "exact"));
+        Assert.Contains(pass, r => r.Path == export && r.Status == 200);
+        Assert.Contains(pass, r => r.Path == "/api/contributions/v1/records/batch" && r.Status == 200 && r.Items == 1);
+        Assert.DoesNotContain(client.Requests, r => r.IsLookup || r.Path == "/api/v1/video");
+        var upgraded = await server.CallAsync(HttpMethod.Get, path);
+        Assert.Equal(4, upgraded!["publisherRevision"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(definition, upgraded["definition"]));
+
+        async Task<SourceRequest[]> CompareAsync()
+        {
+            var before = client.Requests.Count;
+            await server.SqlAsync("UPDATE metashare SET due=0 WHERE due IS NOT NULL");
+            await PacanidoInstance.WaitAsync(async () =>
+                client.Requests.Skip(before).Any(r => r.Path == "/api/contributions/v1/records/changes" && r.Status == 200 && r.Proofs == 1)
+                && (await server.SqlAsync("SELECT 1 FROM metashare WHERE due>0 AND error IS NULL")).Count == 1,
+                "the binding worker to compare a known record with its proof");
+            return [.. client.Requests.Skip(before)];
+        }
+    }
+
+    [Fact]
     public async Task A_standalone_index_connection_fetches_only_the_matched_video_without_accessing_contributions()
     {
         await using var client = await ClientShare.StartAsync(postgres);
-        await using var server = await PacanidoInstance.StartCurrentAsync();
+        await using var server = await PacanidoInstance.StartAsync();
         var (_, key) = await client.ReaderKeyAsync();
         var video = (await client.Admin.PublishDirectlyAsync(CatalogScenario.NewVideo("High tide")))["new-1"];
         await client.Admin.AddVersionAsync(video, server.AddMediaFile("films/shore.mp4", 8901));
@@ -74,8 +130,8 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
         var cache = $"admin/libraries/{library}/metadata-sources/{source}/cache/hashIndex";
         await server.CallAsync(HttpMethod.Put, cache, new { intervalMinutes = 15 });
         await WaitForIndexAsync(server);
-        var matches = await server.WaitForMatchesAsync(source, 2, rows => rows["shore.mp4"].State == "applied");
-        Assert.Equal("none", matches["other.mp4"].State);
+        var matches = await server.WaitForMatchesAsync(source, 2, rows => rows["shore.mp4"] == "applied");
+        Assert.Equal("none", matches["other.mp4"]);
         await WaitForVideoAsync(server, library, "High tide", "exact");
         await WaitForVideoAsync(server, library, "other", null);
         Assert.Equal(1, Assert.Single(client.Requests, r => r.IsSync).Items);
@@ -87,7 +143,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     public async Task An_index_observation_confirms_a_probable_match_and_a_threshold_change_causes_a_fresh_snapshot()
     {
         await using var client = await ClientShare.StartAsync(postgres);
-        await using var server = await PacanidoInstance.StartCurrentAsync();
+        await using var server = await PacanidoInstance.StartAsync();
         await client.Admin.SetMinimumConfirmationsAsync(1);
         using var supplier = await client.Share.AddMemberAsync(client.Admin, "contributor", "carla");
         using var reader = await client.Share.AddMemberAsync(client.Admin, "reader", "rhea");
@@ -102,14 +158,14 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
         await EnableAsync(server, route, client.Endpoint);
         await ExpectResultAsync(server, route, "counted");
         var delta = await NextSyncAsync(server, client);
-        Assert.Equal(1, Assert.Single(delta).Count("changes"));
+        Assert.Equal("changes", Assert.Single(delta).SyncMode);
         Assert.Equal(1, delta[0].Items);
         Assert.Equal(initial, await WaitForVideoAsync(server, library, "Lowland signal", "exact"));
 
         await client.Admin.SetMinimumConfirmationsAsync(2);
         var retry = await NextSyncAsync(server, client);
         Assert.Equal([410, 200], retry.Select(r => r.Status));
-        Assert.Equal(1, retry[1].Count("snapshot"));
+        Assert.Equal("snapshot", retry[1].SyncMode);
         Assert.Equal(initial, await WaitForVideoAsync(server, library, "Lowland signal", "probable"));
         Assert.DoesNotContain(client.Requests, r => r.IsLookup);
     }
@@ -118,13 +174,13 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     public async Task A_new_publication_reaches_playback_on_the_default_schedule_with_no_Editor_or_manual_recheck()
     {
         await using var client = await ClientShare.StartAsync(postgres);
-        await using var server = await PacanidoInstance.StartCurrentAsync();
+        await using var server = await PacanidoInstance.StartAsync();
         var key = (await client.Admin.CreateApiKeyAsync("Own server", "read", "confirm")).Secret;
         var hash = server.AddMediaFile("films/valley.mp4", 9082);
         var library = await PrepareAsync(server, 1);
         var source = await BindAsync(server, client, key, library, 1);
         var first = Assert.Single(client.Requests, r => r.IsSync);
-        Assert.Equal(1, first.Count("snapshot"));
+        Assert.Equal("snapshot", first.SyncMode);
         Assert.Equal(0, first.Items);
         var placeholder = await WaitForVideoAsync(server, library, "valley", null);
         var id = (await client.Admin.PublishDirectlyAsync(CatalogScenario.NewVideo("Lowland signal")))["new-1"];
@@ -136,7 +192,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
             "the scheduled index change set", TimeSpan.FromMinutes(16));
         Assert.Equal(placeholder, await WaitForVideoAsync(server, library, "Lowland signal", "exact"));
         var next = Assert.Single(client.Requests.Where(r => r.IsSync).Skip(1));
-        Assert.Equal(1, next.Count("changes"));
+        Assert.Equal("changes", next.SyncMode);
         Assert.Equal(1, next.Items);
         output.WriteLine($"Publication to playback on the first scheduled update: {elapsed.Elapsed.TotalSeconds:F1} s.");
         var route = Route(library, source);
@@ -149,7 +205,7 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
     public async Task The_next_index_publications_move_a_file_restore_an_archived_placeholder_and_follow_a_merge()
     {
         await using var client = await ClientShare.StartAsync(postgres);
-        await using var server = await PacanidoInstance.StartCurrentAsync();
+        await using var server = await PacanidoInstance.StartAsync();
         var (reader, key) = await client.ReaderKeyAsync();
         var ids = await client.Admin.PublishDirectlyAsync(
             M2Scenario.Create("a", "video", new { title = "Granite quarry" }),

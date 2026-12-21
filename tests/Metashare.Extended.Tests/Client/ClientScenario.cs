@@ -1,13 +1,11 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Text.Json.Nodes;
 using Metashare.Extended.Tests.Infrastructure;
 
 namespace Metashare.Extended.Tests.Client;
 
 /// <summary>
-/// The client tests run one at a time: each starts a share and one or two pacanido containers, and the large-batch test
-/// alone moves several hundred megabytes of JSON through the loopback proxy.
+/// Run client tests serially. Each uses a share and one or more pacanido containers on the host network.
 /// </summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class ClientCollection
@@ -15,19 +13,12 @@ public sealed class ClientCollection
     public const string Name = "pacanido client";
 }
 
-/// <summary>
-/// What the share answered to one API request from the client, as the loopback proxy saw it. It keeps the
-/// operation, status, sizes, and the item statuses of a batch, and never a hash or a document.
-/// </summary>
-public sealed record SourceRequest(string Path, int Status, int ResponseBytes, int Items, IReadOnlyDictionary<string, int> Statuses, TimeSpan? RetryAfter)
+/// <summary>Count pages and batches without retaining request bodies, hashes, proofs or documents.</summary>
+public sealed record SourceRequest(string Path, int Status, int Items, int Proofs, string? SyncMode)
 {
-    public bool IsLookup => Path.EndsWith("/v1/lookup", StringComparison.Ordinal) || IsBatch;
+    public bool IsLookup => Path is "/api/v1/lookup" or "/api/v1/lookup/batch";
 
     public bool IsSync => Path == "/api/v1/sync";
-
-    public bool IsBatch => Path.EndsWith("/v1/lookup/batch", StringComparison.Ordinal);
-
-    public int Count(string status) => Statuses.GetValueOrDefault(status);
 }
 
 /// <summary>
@@ -48,7 +39,7 @@ public sealed class ClientShare : IAsyncDisposable
 
     public MemberClient Admin { get; }
 
-    public LoopbackProxy Proxy { get; private set; } = null!;
+    private LoopbackProxy Proxy { get; set; } = null!;
 
     /// <summary>The share's API base URL as the client enters it.</summary>
     public string Endpoint => new Uri(Proxy.Address, "api/").ToString();
@@ -66,9 +57,9 @@ public sealed class ClientShare : IAsyncDisposable
     }
 
     /// <summary>A Reader with a personal key that has Read only, as the connection guide recommends for a library.</summary>
-    public async Task<(MemberClient Reader, string Key)> ReaderKeyAsync(string username = "rhea")
+    public async Task<(MemberClient Reader, string Key)> ReaderKeyAsync()
     {
-        var reader = await Share.AddMemberAsync(Admin, "reader", username);
+        var reader = await Share.AddMemberAsync(Admin, "reader", "rhea");
         return (reader, (await reader.CreateApiKeyAsync("pacanido library")).Secret);
     }
 
@@ -86,60 +77,41 @@ public sealed class ClientShare : IAsyncDisposable
             return;
         }
         var items = 0;
-        var statuses = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (exchange.Path == "/api/contributions/v1/records/batch")
+        var proofs = 0;
+        string? mode = null;
+        if (exchange.Path is "/api/contributions/v1/records/batch" or "/api/contributions/v1/records/changes")
         {
-            items = JsonNode.Parse(exchange.RequestBody)?["items"]?.AsArray().Count ?? 0;
+            var records = JsonNode.Parse(exchange.RequestBody)!["items"]!.AsArray();
+            items = records.Count;
+            proofs = records.OfType<JsonObject>().Count(record => record["readProof"] is not null);
         }
         else if (exchange.Path == "/api/v1/sync" && exchange.Status == 200)
         {
             var page = JsonNode.Parse(exchange.ResponseBody)!;
             items = page["items"]!.AsArray().Count + page["deleted"]!.AsArray().Count;
-            statuses[page.Str("mode")] = 1;
+            mode = page.Str("mode");
         }
-        else if (exchange.Path.EndsWith("/v1/lookup/batch", StringComparison.Ordinal))
-        {
-            items = JsonNode.Parse(exchange.RequestBody)?["items"]?.AsArray().Count ?? 0;
-            if (exchange.Status == 200)
-            {
-                foreach (var result in JsonNode.Parse(exchange.ResponseBody)!["results"]!.AsArray())
-                {
-                    var status = result!["status"]!.GetValue<string>();
-                    statuses[status] = statuses.GetValueOrDefault(status) + 1;
-                }
-            }
-        }
-        _requests.Enqueue(new SourceRequest(exchange.Path, exchange.Status, exchange.ResponseBody.Length, items, statuses, exchange.RetryAfter));
+        _requests.Enqueue(new SourceRequest(exchange.Path, exchange.Status, items, proofs, mode));
     }
 }
 
-/// <summary>The administrator and playback endpoints of the pinned clients.</summary>
+/// <summary>The administrator and playback endpoints of the pinned server.</summary>
 public static class PacanidoAdmin
 {
-    /// <summary>Adds a library for the media subfolder <paramref name="folder"/>, optionally on a profile.</summary>
-    public static async Task<string> AddLibraryAsync(this PacanidoInstance pacanido, string folder, string? profileId = null)
+    public static async Task<string> AddLibraryAsync(this PacanidoInstance pacanido, string folder)
     {
         Directory.CreateDirectory(Path.Combine(pacanido.MediaDirectory, folder));
-        var created = await pacanido.CallAsync(HttpMethod.Post, "admin/libraries", new { name = folder, folders = new[] { "/media/" + folder }, profileId });
-        return created!["id"]!.GetValue<string>();
+        var created = await pacanido.CallAsync(HttpMethod.Post, "admin/libraries", new { name = folder, folders = new[] { "/media/" + folder } });
+        return created!.Str("id");
     }
 
-    /// <summary>
-    /// Metadata sources → Add source → Connect an API source: the base URL and the personal key, with a matching mode for
-    /// the libraries. Returns pacanido's answer: the new source's <c>id</c>, or the error for an expected failure.
-    /// </summary>
+    /// <summary>Connect an API source using a personal key and the matching mode for the selected libraries.</summary>
     public static async Task<JsonNode> AddSourceAsync(this PacanidoInstance pacanido, ClientShare share, string key, string[] libraries,
-        HttpStatusCode? expect = null, string matchMode = "remote")
+        string matchMode = "remote")
     {
-        // An unauthenticated probe: the share answers 401 and counts nothing.
         await pacanido.WaitUntilReachableAsync(share.Endpoint + "v1/capabilities");
-        var settings = System.Text.Json.JsonSerializer.SerializeToNode(
-            new { endpoint = share.Endpoint, apiKey = key, name = "Metashare", libraries, matchMode })!.AsObject();
-        if (pacanido.IsBaseline)
-        {
-            settings["autoApply"] = true;
-        }
-        return (await pacanido.CallAsync(HttpMethod.Post, "admin/metadata-sources", settings, expect))!;
+        return (await pacanido.CallAsync(HttpMethod.Post, "admin/metadata-sources",
+            new { endpoint = share.Endpoint, apiKey = key, name = "Metashare", libraries, matchMode }))!;
     }
 
     public static async Task GrantPlaybackAsync(this PacanidoInstance server, string library)
@@ -149,31 +121,21 @@ public static class PacanidoAdmin
         await server.CallAsync(HttpMethod.Put, $"admin/libraries/{library}/grants/user/{user}", new { enabled = true });
     }
 
-    /// <summary>Imports a profile file as an administrator does under System → Profiles.</summary>
-    public static async Task<JsonObject> ImportProfileAsync(this PacanidoInstance pacanido, JsonObject file, HttpStatusCode? expect = null) =>
-        (await pacanido.CallAsync(HttpMethod.Post, "admin/profiles", file, expect))!.AsObject();
-
-    /// <summary>The source as <c>GET /admin/plugins</c> describes it: stats, retryAt, status, recent errors.</summary>
-    public static async Task<JsonObject> SourceAsync(this PacanidoInstance pacanido, string source) =>
-        (await pacanido.CallAsync(HttpMethod.Get, "admin/plugins"))!["plugins"]!.AsArray()
-            .Single(p => p!["id"]!.GetValue<string>() == source)!.AsObject();
-
     /// <summary>
-    /// The source's match outcome per media file (relative path): state and error. pacanido has no HTTP view of a single
-    /// file's <c>applied</c> or <c>none</c> state, so this reads its <c>pluginMatches</c> table.
+    /// pacanido exposes a file's applied or unmatched state only in the pluginMatches table.
     /// </summary>
-    public static async Task<Dictionary<string, (string State, string? Error)>> MatchesAsync(this PacanidoInstance pacanido, string source)
+    private static async Task<Dictionary<string, string>> MatchesAsync(this PacanidoInstance pacanido, string source)
     {
         var rows = await pacanido.SqlAsync(
-            "SELECT f.rel, m.state, m.error FROM pluginMatches m JOIN files f ON f.id = m.file WHERE m.plugin = ?", source);
-        return rows.ToDictionary(r => r![0]!.GetValue<string>(), r => (r![1]!.GetValue<string>(), r[2]?.GetValue<string>()));
+            "SELECT f.rel, m.state FROM pluginMatches m JOIN files f ON f.id = m.file WHERE m.plugin = ?", source);
+        return rows.ToDictionary(r => r![0]!.GetValue<string>(), r => r![1]!.GetValue<string>());
     }
 
     /// <summary>Waits until the source has an outcome for <paramref name="files"/> files.</summary>
-    public static async Task<Dictionary<string, (string State, string? Error)>> WaitForMatchesAsync(
-        this PacanidoInstance pacanido, string source, int files, Func<Dictionary<string, (string State, string? Error)>, bool>? until = null, TimeSpan? timeout = null)
+    public static async Task<Dictionary<string, string>> WaitForMatchesAsync(
+        this PacanidoInstance pacanido, string source, int files, Func<Dictionary<string, string>, bool>? until = null, TimeSpan? timeout = null)
     {
-        Dictionary<string, (string State, string? Error)> matches = [];
+        Dictionary<string, string> matches = [];
         await PacanidoInstance.WaitAsync(async () =>
         {
             matches = await pacanido.MatchesAsync(source);
@@ -186,37 +148,8 @@ public static class PacanidoAdmin
     public static async Task<Dictionary<string, JsonObject>> FilesAsync(this PacanidoInstance pacanido, string library) =>
         (await pacanido.CallAsync(HttpMethod.Get, $"admin/libraries/{library}/files?limit=200"))!["items"]!.AsArray()
             .ToDictionary(f => f!["relativePath"]!.GetValue<string>(), f => f!.AsObject());
-
-    /// <summary>The library video of a media file, named by its path relative to the library folder.</summary>
-    public static async Task<JsonObject> VideoOfAsync(this PacanidoInstance pacanido, string library, string file)
-    {
-        var video = (await pacanido.FilesAsync(library))[file]["videoId"]?.GetValue<string>();
-        Assert.True(video is not null, $"{file} has no video.");
-        return await pacanido.VideoAsync(library, video);
-    }
-
-    public static async Task<JsonObject> VideoAsync(this PacanidoInstance pacanido, string library, string video) =>
-        (await pacanido.CallAsync(HttpMethod.Get, $"admin/libraries/{library}/videos/{video}"))!.AsObject();
-
-    /// <summary>A local record with its owner, parent, and credits, as the record page shows it.</summary>
-    public static async Task<JsonObject> RecordAsync(this PacanidoInstance pacanido, string library, string kind, string id) =>
-        (await pacanido.CallAsync(HttpMethod.Get, $"admin/libraries/{library}/records/{kind}/{id}"))!.AsObject();
-
-    /// <summary>The library's local records of one kind.</summary>
-    public static async Task<JsonArray> RecordsAsync(this PacanidoInstance pacanido, string library, string kind) =>
-        (await pacanido.CallAsync(HttpMethod.Get, $"admin/libraries/{library}/records/{kind}?limit=200"))!["items"]!.AsArray();
-
-    /// <summary>The names of a video's associations of one kind, with the role for credits.</summary>
-    public static List<string> Linked(JsonObject video, string kind) =>
-        [.. video["associations"]!.AsArray()
-            .Where(a => a!["kind"]!.GetValue<string>() == kind)
-            .Select(a => a!["role"]?.GetValue<string>() is { } role ? $"{a["name"]!.GetValue<string>()} ({role})" : a["name"]!.GetValue<string>())
-            .Order(StringComparer.Ordinal)];
-
-    public static string Title(JsonObject video) => video["fields"]!["title"]!.GetValue<string>();
 }
 
-/// <summary>Exercise the same consent and reporting workflow in remote and index modes.</summary>
 internal static class ObservationScenario
 {
     internal static string Route(string library, string source) => $"admin/libraries/{library}/references/{source}/match-observations";

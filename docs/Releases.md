@@ -2,11 +2,17 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
-## Metadata Source changes in 0.1.0-rc.4
+## Contribution API changes in 0.1.0-rc.4
 
 The next candidate is prepared for `linux/amd64` with the image pin `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.4`. Check [published releases](https://github.com/datavisionzero/pacanido-metashare/releases) before selecting it. Preparing a candidate does not publish an image.
 
-- **New client baseline.** [pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) provides [Metadata Source 1.0.0-draft.9](api/metadata-source.md). The discovery version stays `1`. The Contribution API stays on draft 3. Back up pacanido separately before upgrading it. Its new server schema and playback APIs have their own [upgrade notes](https://github.com/datavisionzero/pacanido/blob/v0.5.0/docs/releases/v0.5.0.md).
+**Update the clients first.** [Contribution draft 4](api/contribution-v1.md#release-notes) removes the Editor’s old library comparison. The [compatible server and Editor builds](Implementation-Plan.md#pacanido-compatibility) can connect to rc.3 while you update the clients. Server 0.5.0 can use the standalone index. It cannot bind a library or send observations to a draft 4 share. Keep installations that need these features on rc.3 until both clients support draft 4.
+
+**For external editors.** `POST /records/resolve` returns 404. Search with `GET /records` and let the member pick the record. Read known IDs with `POST /records/batch` and `POST /records/changes`.
+
+## Metadata Source changes in 0.1.0-rc.4
+
+- **Metadata Source baseline.** [pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) provides [Metadata Source 1.0.0-draft.9](api/metadata-source.md). The discovery version stays `1`. Back up pacanido separately before upgrading it. Its new server schema and playback APIs have their own [upgrade notes](https://github.com/datavisionzero/pacanido/blob/v0.5.0/docs/releases/v0.5.0.md).
 - **Local matching.** A Read key can now download every published, matchable OSHash with `POST v1/sync` for `hashIndex`. Each version has a stable ID and confidence. Clients can fetch one complete live video with `POST v1/video`. A bound library reads up to 50 matched videos per request through `records/batch`. It keeps unknown hashes local. It reveals which records it reads. Match observations still require separate consent and Confirm.
 - **Existing connections.** Remote lookup still works. [Bind the library or switch an existing connection](api/metadata-source.md#connect-pacanido) to use local matching. The default 15-minute interval costs at least 96 index requests a day per library. Each page and each single fetch counts as a request. Neither adds to the lookup hit rate.
 - **Database and recovery.** [Back up and verify](Deployment.md#updates) before upgrading from rc.3. PostgreSQL stays on major version 18. Startup applies `202612200100_hash_index_journal.sql` and `202612201832_hash_index_stale_writes.sql`, then builds the journal from visible versions before serving requests. Allow time and disk space for the initial build and 30 days of history. A restore or a change to the confirmation threshold invalidates saved positions. HTTP 410 tells libraries to take a new snapshot. To roll back, restore the previous backup with the previous image.

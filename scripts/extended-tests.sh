@@ -11,7 +11,7 @@
 #   scripts/extended-tests.sh upgrade              updates from an earlier commit, failed migrations, rollback, and
 #                                                  the PostgreSQL major move
 #   scripts/extended-tests.sh conformance          the pinned pacanido conformance suite against a test share
-#   scripts/extended-tests.sh client               pinned pacanido clients for remote reads, index sync and observations
+#   scripts/extended-tests.sh client               pinned pacanido server for bindings, index sync and observations
 #   scripts/extended-tests.sh load                 capacity scenario with 100,000 videos and a measurement report (M6-08),
 #                                                  and index rebuild and synchronization on that data set (MF1-05 and MF2-11)
 #   scripts/extended-tests.sh reference-provider   opt-in: basic S3 operations against the Bunny Storage test zone
@@ -124,35 +124,29 @@ suite_conformance() {
 }
 # --- end of conformance suite ---
 
-# --- client suite: real pacanido clients against test shares (decisions 0023 and 0045) ---
-# Builds pacanido 0.1.0-rc.29 and 0.5.0 from pinned commits (scripts/build-pacanido-client.sh), then runs the tests of
-# Suite=client. Each test starts a share, exposes it on a loopback port, and starts a fresh pacanido container on the host
-# network with synthetic media. pacanido instances use loopback ports from METASHARE_TEST_CLIENT_PORT (default 5540) up
-# to 19 above it; give a second run on the same machine another range. Each run labels its containers and tags both images with its own run ID.
-# Keep tags supplied by the caller and both tags when METASHARE_TEST_KEEP_PACANIDO_IMAGE=1.
+# --- client suite: the pinned pacanido server against test shares ---
+# Build the compatible server at the pinned commit, then drive a fresh container per case on the host network
+# with synthetic media. Give concurrent runs separate ranges of 20 ports starting at METASHARE_TEST_CLIENT_PORT
+# (default 5540). Keep a caller-supplied tag or set METASHARE_TEST_KEEP_PACANIDO_IMAGE=1 to keep the run tag.
 suite_client() (
-  local image sender run
+  local image run
   run="$(date +%s)-$$-$RANDOM"
-  image="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:daa6daba603a-run-$run}"
-  sender="${METASHARE_TEST_SENDER_IMAGE:-metashare-test-pacanido:8ce9300a5d61-run-$run}"
-  if [[ "$image" == "$sender" ]]; then
-    echo "The baseline and sender need different image tags." >&2
-    exit 2
-  fi
+  image="$(METASHARE_TEST_CLIENT_RUN="$run" scripts/build-pacanido-client.sh)"
   cleanup_client_run() {
     local leftover
+    if [[ "${METASHARE_TEST_KEEP_CLIENT:-0}" == "1" ]]; then
+      echo "Kept test clients with Docker label metashare.test.run=$run for database inspection." >&2
+      return
+    fi
     for leftover in $(docker ps --all --quiet --filter label=metashare.test=client --filter "label=metashare.test.run=$run"); do
       docker rm --force --volumes "$leftover" >/dev/null
     done
-    if [[ "${METASHARE_TEST_KEEP_PACANIDO_IMAGE:-0}" != "1" ]]; then
-      if [[ -z "${METASHARE_TEST_PACANIDO_IMAGE:-}" ]]; then docker image rm "$image" >/dev/null 2>&1 || true; fi
-      if [[ -z "${METASHARE_TEST_SENDER_IMAGE:-}" ]]; then docker image rm "$sender" >/dev/null 2>&1 || true; fi
+    if [[ "${METASHARE_TEST_KEEP_PACANIDO_IMAGE:-0}" != "1" && -z "${METASHARE_TEST_PACANIDO_IMAGE:-}" ]]; then
+      docker image rm "$image" >/dev/null 2>&1 || true
     fi
   }
   trap cleanup_client_run EXIT
-  METASHARE_TEST_PACANIDO_IMAGE="$image" scripts/build-pacanido-client.sh baseline >/dev/null
-  METASHARE_TEST_PACANIDO_IMAGE="$sender" scripts/build-pacanido-client.sh sender >/dev/null
-  METASHARE_TEST_PACANIDO_IMAGE="$image" METASHARE_TEST_SENDER_IMAGE="$sender" METASHARE_TEST_CLIENT_RUN="$run" \
+  METASHARE_TEST_PACANIDO_IMAGE="$image" METASHARE_TEST_CLIENT_RUN="$run" \
     run_filtered_tests client "Suite=client" "$@"
 )
 # --- end of client suite ---

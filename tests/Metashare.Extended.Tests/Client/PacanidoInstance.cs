@@ -12,7 +12,7 @@ using System.Text.Json.Nodes;
 namespace Metashare.Extended.Tests.Client;
 
 /// <summary>
-/// A disposable installation of the real pinned pacanido client (earlier baseline or current server), built unmodified from the pinned commit
+/// A disposable installation of the real pinned pacanido server, built unmodified from the pinned commit
 /// by <c>scripts/build-pacanido-client.sh</c>. It runs in a container on the host network, so it reaches the share's
 /// loopback proxy with plain HTTP, which pacanido accepts only on loopback. Its data lives in a tmpfs of the container
 /// and its media folder is a temporary host directory with synthetic files, mounted read-only. The harness drives it
@@ -22,16 +22,16 @@ namespace Metashare.Extended.Tests.Client;
 public sealed class PacanidoInstance : IAsyncDisposable
 {
     /// <summary>The image tag of the pinned client, as <c>scripts/build-pacanido-client.sh</c> prints it.</summary>
-    public const string ImageVariable = "METASHARE_TEST_PACANIDO_IMAGE";
+    private const string ImageVariable = "METASHARE_TEST_PACANIDO_IMAGE";
 
     /// <summary>The first loopback port of the range the client suite uses for pacanido instances and the share's proxy.</summary>
-    public const string PortVariable = "METASHARE_TEST_CLIENT_PORT";
+    private const string PortVariable = "METASHARE_TEST_CLIENT_PORT";
 
     /// <summary>The run ID that <c>scripts/extended-tests.sh client</c> sets, so its cleanup removes only its own containers.</summary>
-    public const string RunVariable = "METASHARE_TEST_CLIENT_RUN";
+    private const string RunVariable = "METASHARE_TEST_CLIENT_RUN";
 
-    public const string Version = "0.1.0-rc.29";
-    public const string Commit = "daa6daba603aa6730abb2e0ded95e8aec8b38c1e";
+    // This is the assembly version. The build script pins the compatible revision separately.
+    private const string Version = "0.5.0";
 
     private static int _nextPort = -1;
 
@@ -42,38 +42,24 @@ public sealed class PacanidoInstance : IAsyncDisposable
     private PacanidoInstance(string container, Uri address, string media, string password)
     {
         Container = container;
-        Address = address;
         MediaDirectory = media;
         _password = password;
         _http = new HttpClient { BaseAddress = address, Timeout = TimeSpan.FromSeconds(60) };
     }
 
-    public bool IsBaseline { get; private init; }
-
-    public string Container { get; }
-
-    public Uri Address { get; }
+    private string Container { get; }
 
     /// <summary>The host directory mounted read-only as <c>/media</c>.</summary>
     public string MediaDirectory { get; }
-
-    private static string Image(string variable)
-    {
-        var image = Environment.GetEnvironmentVariable(variable);
-        Assert.False(string.IsNullOrEmpty(image), $"Set {variable}, or run scripts/extended-tests.sh client.");
-        return image;
-    }
 
     /// <summary>
     /// Starts a fresh installation with an empty data directory and an administrator, checks that it reports the pinned
     /// version, and signs in.
     /// </summary>
-    public static Task<PacanidoInstance> StartAsync() => StartAsync(Image(ImageVariable), Version);
-
-    public static Task<PacanidoInstance> StartCurrentAsync() => StartAsync(Image("METASHARE_TEST_SENDER_IMAGE"), "0.5.0");
-
-    private static async Task<PacanidoInstance> StartAsync(string image, string version)
+    public static async Task<PacanidoInstance> StartAsync()
     {
+        var image = Environment.GetEnvironmentVariable(ImageVariable);
+        Assert.False(string.IsNullOrEmpty(image), $"Set {ImageVariable}, or run scripts/extended-tests.sh client.");
         var port = NextPort();
         var address = $"http://127.0.0.1:{port}";
         var media = Directory.CreateTempSubdirectory("metashare-client-media-").FullName;
@@ -97,11 +83,11 @@ public sealed class PacanidoInstance : IAsyncDisposable
                 + $" && exec dotnet Pacanido.dll --urls {address}"],
             environment: new() { ["PACANIDO_ADMIN_PASSWORD"] = password });
         Assert.True(code == 0, $"pacanido did not start: {output}");
-        var instance = new PacanidoInstance(name, new Uri(address), media, password) { IsBaseline = version == Version };
+        var instance = new PacanidoInstance(name, new Uri(address), media, password);
         try
         {
             await instance.WaitUntilReadyAsync();
-            Assert.Equal(version, await instance.ServerVersionAsync());
+            Assert.Equal(Version, await instance.ServerVersionAsync());
             var login = await instance.CallAsync(HttpMethod.Post, "api/login", new { username = "operator", password });
             instance._token = login!["token"]!.GetValue<string>();
             return instance;
@@ -114,24 +100,19 @@ public sealed class PacanidoInstance : IAsyncDisposable
     }
 
     /// <summary>The pacanido version the running server reports.</summary>
-    public async Task<string> ServerVersionAsync() => (await CallAsync(HttpMethod.Get, "api/discovery"))!["version"]!.GetValue<string>();
+    private async Task<string> ServerVersionAsync() => (await CallAsync(HttpMethod.Get, "api/discovery"))!["version"]!.GetValue<string>();
 
-    /// <summary>Calls pacanido's HTTP API. Fails unless the status is <paramref name="expect"/> or, without it, a success.</summary>
-    public async Task<JsonNode?> CallAsync(HttpMethod method, string path, object? body = null, HttpStatusCode? expect = null, string? ifMatch = null)
+    /// <summary>Require success without including a private response body in the test report.</summary>
+    public async Task<JsonNode?> CallAsync(HttpMethod method, string path, object? body = null)
     {
-        var (status, text) = await SendAsync(method, path, body, ifMatch);
-        Assert.True(expect is null ? (int)status < 300 : status == expect,
-            $"pacanido {method} {path} answered {(int)status}: {Shorten(text)}");
+        var (status, text) = await SendAsync(method, path, body);
+        Assert.True((int)status is >= 200 and < 300, $"pacanido {method} {path} answered {(int)status}.");
         return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
     }
 
-    public async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null, string? ifMatch = null)
+    public async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpMethod method, string path, object? body = null)
     {
         using var request = new HttpRequestMessage(method, path.TrimStart('/'));
-        if (ifMatch is not null)
-        {
-            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
-        }
         if (_token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
@@ -205,23 +186,21 @@ public sealed class PacanidoInstance : IAsyncDisposable
     }
 
     /// <summary>The container log, for the test output when a step fails. It holds no secret of the harness.</summary>
-    public async Task<string> LogsAsync()
+    private async Task<string> LogsAsync()
     {
         var (_, output) = await DockerAsync(["logs", "--tail", "200", Container]);
         return output.Replace(_password, "[password]", StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Writes a synthetic media file of <paramref name="size"/> bytes (at least 128 KiB, which OSHash needs) filled with
-    /// deterministic pseudo-random bytes from <paramref name="seed"/>, and returns its OSHash. It is not a playable video;
-    /// pacanido records an analysis error and still computes the OSHash, which is all Remote Lookup uses.
+    /// Creates a deterministic file large enough for OSHash. pacanido can match it even when video analysis fails.
     /// </summary>
-    public string AddMediaFile(string relativePath, int seed, int size = 160 * 1024)
+    public string AddMediaFile(string relativePath, int seed)
     {
         var path = Path.Combine(MediaDirectory, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         SetMode(Path.GetDirectoryName(path)!, 0b111_101_101);
-        var bytes = new byte[size];
+        var bytes = new byte[160 * 1024];
         new Random(seed).NextBytes(bytes);
         File.WriteAllBytes(path, bytes);
         SetMode(path, 0b110_100_100);
@@ -229,7 +208,7 @@ public sealed class PacanidoInstance : IAsyncDisposable
     }
 
     /// <summary>OSHash: the file size plus the little-endian 64-bit words of the first and last 64 KiB, as 16 hex digits.</summary>
-    public static string OsHash(byte[] bytes)
+    private static string OsHash(byte[] bytes)
     {
         const int block = 65536;
         Assert.True(bytes.Length >= 2 * block, "OSHash needs at least 128 KiB.");
