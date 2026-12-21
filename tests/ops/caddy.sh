@@ -283,7 +283,7 @@ verify_share_over_https() { # <username> <password-file> <label>
   expect_json "$label-source" '.syncCollections == ["hashIndex"] and
     (.capabilities | contains(["hashLookup", "batchLookup", "sync", "videoFetch"]))' \
     "discovery offers both lookup modes, hash index sync and video fetch"
-  verify_own_publication "$label-own" "$key" "$key"
+  verify_own_publication "$label-own" "$key" "$key" confirm
   expect_eq "$(share_sql "SELECT count(*) FROM invitations")" "0" "the one-member share needed no invitation"
 
   step "Public URLs ($label)"

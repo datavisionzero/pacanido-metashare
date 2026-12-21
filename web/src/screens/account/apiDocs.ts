@@ -16,7 +16,8 @@ export interface ApiDocLink {
 export const INTEGRATION_GUIDE: ApiDocLink = {
   label: 'Integration guide',
   href: `${API_DOCS_BASE}integration-guide.md`,
-  description: 'Both APIs in brief: keys, permissions per action, limits, examples, and versions.',
+  description:
+    'Install Server and Editor, connect both and follow a video from publication to playback.',
 };
 
 export const INDEX_EXAMPLE: ApiDocLink = {
@@ -40,7 +41,7 @@ export const API_DOCS: readonly ApiDocLink[] = [
   {
     label: 'Contribution API',
     href: `${API_DOCS_BASE}contribution-v1.md`,
-    description: 'Submitting and following catalog work from an external editor.',
+    description: 'Read profiles and records, add versions and follow proposals through review.',
   },
   {
     label: 'Contribution API contract (OpenAPI 3.1)',

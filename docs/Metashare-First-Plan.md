@@ -4,7 +4,7 @@ This is Metashare's task list for the [Metashare-first plan](https://gitlab.com/
 
 **The vision still wins.** MF-1.1 changed [Vision.md](../Vision.md#connecting-a-library) on 2026-12-20. Decisions [0049](decisions/0049-hash-index.md) and [0050](decisions/0050-filtered-index-pages.md) record the index design. Correct this list if it disagrees with the vision or the accepted decisions.
 
-**State on 2026-12-21.** Phases 1 to 3 have passed locally. The [inventory](verification/Metashare-First.md#caller-inventory) covers all 45 phase 2 operations. [Contribution draft 4](decisions/0051-retire-record-resolution.md) retires library comparison. The next task is MF-4.1 in [phase 4](#phase-4--documentation).
+**State on 2026-12-21.** All four phases have passed locally. The [inventory](verification/Metashare-First.md#caller-inventory) covers all 45 phase 2 operations. [Contribution draft 4](decisions/0051-retire-record-resolution.md) retires library comparison. The [phase 4 record](verification/Metashare-First.md#phase-4) covers installation, contribution, playback and recovery with the [pinned clients](Implementation-Plan.md#pacanido-compatibility). Scheduled nightly coverage is pending. [Direct moderation through the API](#outside-this-plan) remains a separate topic.
 
 Use **Pending**, **Active**, **Blocked** or **Passed** in the status column. A row passes when its check has run on the integrated checkout. Task IDs start with `MF-` so they cannot be confused with the acceptance cases `M1-01` to `M7-09`. The [testing rules](../AGENTS.md#verification-and-handoff) apply unchanged: extended tests run locally with Docker alone and in CI only in the nightly workflow.
 
@@ -160,9 +160,9 @@ Done when a new reader can set up all three products from the documents alone.
 
 | ID | Task | Status |
 | --- | --- | --- |
-| MF-4.1 | Rewrite `docs/api/metadata-source.md`, `docs/api/contribution-v1.md` and `docs/api/integration-guide.md` around the two clients: a server that syncs the index, fetches matched videos and follows known records, and an Editor that looks up, proposes and adds versions. State the review latency on a community share and what a client does while a share is unreachable. | Pending |
-| MF-4.2 | Update the README status, `docs/Deployment.md` with the own-share section as the first path for a private library, and the connection instructions on the API access page. | Pending |
-| MF-4.3 | Reconcile the changed vision sections in `docs/verification/Reconciliation.md`, close the progress row and name the pinned server and Editor revisions that the documents describe. | Pending |
+| MF-4.1 | Rewrite `docs/api/metadata-source.md`, `docs/api/contribution-v1.md` and `docs/api/integration-guide.md` around the two clients: a server that syncs the index, fetches matched videos and follows known records, and an Editor that looks up, proposes and adds versions. State the review latency on a community share and what a client does while a share is unreachable. | Passed |
+| MF-4.2 | Update the README status, `docs/Deployment.md` with the own-share section as the first path for a private library, and the connection instructions on the API access page. | Passed |
+| MF-4.3 | Reconcile the changed vision sections in `docs/verification/Reconciliation.md`, close the progress row and name the pinned server and Editor revisions that the documents describe. | Passed |
 
 ## Outside this plan
 

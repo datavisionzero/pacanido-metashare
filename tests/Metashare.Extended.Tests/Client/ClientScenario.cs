@@ -28,6 +28,7 @@ public sealed record SourceRequest(string Path, int Status, int Items, int Proof
 public sealed class ClientShare : IAsyncDisposable
 {
     private readonly ConcurrentQueue<SourceRequest> _requests = new();
+    private bool _disconnected;
 
     private ClientShare(TestShare share, MemberClient admin)
     {
@@ -47,12 +48,19 @@ public sealed class ClientShare : IAsyncDisposable
     /// <summary>The API requests the client made so far, in order.</summary>
     public IReadOnlyList<SourceRequest> Requests => [.. _requests];
 
+    /// <summary>Interrupt the server's connection while members can still use the share from elsewhere.</summary>
+    public bool Disconnected
+    {
+        get => Volatile.Read(ref _disconnected);
+        set => Volatile.Write(ref _disconnected, value);
+    }
+
     public static async Task<ClientShare> StartAsync(PostgresFixture postgres)
     {
         var share = await TestShare.StartAsync(postgres);
         var admin = await share.CompleteSetupAsync();
         var client = new ClientShare(share, admin);
-        client.Proxy = await LoopbackProxy.StartAsync(share, PacanidoInstance.NextPort(), client.Observe);
+        client.Proxy = await LoopbackProxy.StartAsync(share, PacanidoInstance.NextPort(), client.Observe, () => client.Disconnected);
         return client;
     }
 

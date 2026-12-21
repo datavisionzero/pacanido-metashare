@@ -16,7 +16,7 @@ export const PERMISSIONS: readonly PermissionInfo[] = [
     id: 'read',
     label: 'Read',
     description:
-      'Look up files by OSHash, one at a time or in batches, browse and search the catalog, and load approved artwork.',
+      'Download the profile and published hash index, look up files by OSHash, browse and search the catalog, and read published records and approved artwork.',
     minRole: 'reader',
   },
   {

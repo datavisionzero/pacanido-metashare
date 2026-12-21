@@ -1,19 +1,81 @@
 # Contribution API v1 draft
 
-The Contribution API lets an external editor, such as the pacanido Editor, submit catalog work for a member of a Metashare share and follow it through review. The member can continue the same work in the web app at any time. The [OpenAPI 3.1 contract](contribution-v1.openapi.json) defines every operation, schema, and example. This guide explains what a schema cannot: authentication, limits, retries, revisions, partial updates, errors, restrictions, privacy, and status paging. The [worked examples](examples/contribution/) show complete request and response pairs.
+**pacanido Server** reads a published profile, fetches the records its library matched and checks them for corrections. **pacanido Editor** proposes records, adds file versions and follows the member's work through review. Both use the same [OpenAPI 3.1 contract](contribution-v1.openapi.json). [Install and connect the clients](integration-guide.md#install-the-clients) or follow the [worked examples](integration-guide.md#examples).
 
-**Status.** Discovery reports **1.0.0-draft.4** in `contractVersion`. This draft removes the library comparison operation. Check the [release notes](#release-notes) before upgrading. Incompatible changes between drafts are announced here and in the Metashare release notes. The [compatibility rules](#compatibility) apply to stable 1.x versions. A breaking change after 1.0.0 requires a new major path.
+Discovery reports **1.0.0-draft.4** in `contractVersion`. Update [both clients](integration-guide.md#client-limitations) before the share. This draft removes the library comparison operation. Check the [release notes](#release-notes) for the replacement. Drafts can change incompatibly. See [compatibility](#compatibility) for stable 1.x.
 
-## Contents
+## Getting started
 
-- [Getting started](#getting-started)
+Paths below are relative to `https://<share>/api/contributions/v1` unless they start with `/api/`. Issue a [separate key](integration-guide.md#connect) per application. On each connection call `GET /capabilities`. Check the contract, effective permissions and allowed actions, active profile, record requirements, upload limits, review policy and remaining capacity. Keep local mappings and pending requests separate for each pair of `shareId` and `memberId`. Recheck the destination before sending any private work.
+
+- [Server workflow](#server-workflow) · [profile](#published-profile-export) · [batch reads](#bounded-record-reads) · [proofs](#read-proofs-and-studio-artwork) · [observations](#automatic-match-observations)
+- [Editor workflow](#editor-workflow) · [validation](#validation) · [proposals](#proposals) · [file versions](#file-versions-and-matches) · [feedback](#following-submissions)
+- [Connection failures](#when-the-share-is-unreachable) · [permissions by operation](#authentication-and-key-permissions) · [safe retries](#operation-ids-and-safe-retries) · [reference](#reference)
+
+## Server workflow
+
+A bound library needs **Read**. It discovers the share on both APIs, syncs only the [Metadata Source hash index](metadata-source.md#local-matching-with-the-hash-index) and compares files locally. The index covers version assignments and confidence. This API supplies published records and changes to their descriptions.
+
+1. For a binding preview, check `profile.exportAvailable` and [download the published profile](#published-profile-export). Check it again before confirming. Revisions of the same profile can install automatically. A different profile requires a new review.
+2. Collect distinct matched video IDs. Send `{"items":["exvideo000000001"]}` to `POST /records/batch`, up to 50 IDs at a time. Ask for [read proofs](#read-proofs-and-studio-artwork) with `Prefer: include-read-proof` when offered. Check the returned version IDs and OSHashes against the index before applying a match. Fetch linked records separately. Reuse the initial batch for the import.
+3. Save the published ID, revision, `changeToken` and any `readProof` together. Send these in `POST /records/changes` for known records, including linked people and studios, even if a sync reported no changed hashes. Refresh changed documents in batches. A merge points to `currentId`. Check the survivor directly. See [the comparison rules](#bounded-record-reads) for `archived` and `missing`.
+4. Only with **Confirm** and explicit consent for this library and source may the server send [match observations](#automatic-match-observations). They are off by default. A member's own file adds no evidence. Reading and matching require no writes.
+
+The [pinned server](integration-guide.md#client-limitations) checks the index immediately and every 15 minutes by default. It checks linked records on a separate schedule. The pause between complete comparisons is at least 15 minutes and grows for large libraries to budget about 2,400 comparison requests per day without changes. Both clients share the member's [daily allowance](#daily-request-limit).
+
+## Editor workflow
+
+A Contributor or higher normally gives the Editor **Read**, **Contribute** and **Manage submissions**. Add **Confirm** for match reports. The [Editor steps](integration-guide.md#editor-workflow) show what the member sees.
+
+1. Look up selected files through `POST /api/v1/lookup/batch`. This sends OSHashes, even for files the share cannot identify. File names, paths and video bytes stay local. For a missing match, show the proposed search text for review, then use `POST /api/v1/search`. Use `GET /records?type=studio&q=Northwind` for link candidates and `GET /records/{id}` for editing context and revision.
+2. **Existing video.** A title can be published without a version. With the member's approval send `POST /videos/{id}/versions` with the OSHash, chosen technical fields and a fresh `Idempotency-Key` header. A free hash gives 201 `added` immediately, even under a record lock. A repeat on the same video gives 200 `exists` and adds no confirmation. Check [conflicts, reservations and reports](#file-versions-and-matches) before deciding what to do next.
+3. **New video.** Prepare a [proposal](#proposals) with the version. Send the JSON below to `POST /proposals/validate` without an operation ID. Inspect `valid`, the comparison, errors, warnings, optional improvements, potential duplicates and `outcome`. A validation never places a claim. A conflicting write can. Show the outgoing data to the member before submitting.
+4. **Publish or submit.** After approval by the member, send `POST /proposals` with a fresh operation ID and the same items. Include the optional `previewToken` to require the comparison to remain current. A write always rechecks permissions, requirements and the latest data. This example uses a synthetic hash and a placeholder key.
+
+```http
+POST /api/contributions/v1/proposals HTTP/1.1
+Host: share.example
+Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
+Content-Type: application/json
+Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000a1
+
+{"items":[
+  {"ref":"new-video","type":"video","action":"create",
+   "versions":[{"oshash":"0000000000000001","label":"1080p"}],
+   "document":{"title":"Harbor Lights","studioIds":["new-studio"],
+               "credits":[{"personId":"new-person","role":"Actor"}]}},
+  {"ref":"new-studio","type":"studio","action":"create","document":{"name":"Northwind Pictures"}},
+  {"ref":"new-person","type":"person","action":"create","document":{"name":"Rowan Example"}}
+]}
+```
+
+### Publication and community review
+
+| Validation | Write response | What the Editor and server can see |
+|---|---|---|
+| `publish_now` | 201 `published`, permanent `recordIds` | On a share of your own the first Administrator can publish ordinary work immediately with direct publication enabled. The Editor keeps the receipt in **Queue**. There is no submission or feed event. The file can match at once. |
+| `submit_for_review` | 201 `submitted`, `submissionId` and `revision` | The proposal and all its versions wait for approval. Follow **Feedback & Drafts** or **My contributions**. Lookups and the index expose only published versions. A new unmatched file stays a playable placeholder. |
+
+Manual review on a community share has no fixed deadline. The share may enable `timed_approval` for eligible work. Use the actual response and [follow the submission](#following-submissions) for comments, correction deadlines and decisions. Send corrections to `POST /submissions/{id}/revisions` using the current revision. On approval, map each temporary ref to the published `recordId`. [Proposing a studio once](integration-guide.md#propose-a-studio-once) shows how to reuse an ID safely.
+
+After publication the next successful index update can match the file with the Editor closed. A title correction travels through the separate record check. Neither polling interval sets a deadline for review. On a one-member share use the web app for direct archival, reactivation, removal of a version and transfer of a reserved hash. A key cannot decide its owner's submission.
+
+## When the share is unreachable
+
+- **Server.** Keep the last metadata and index. Local playback continues. Retry temporary failures without treating lost contact as a missing record. On lost Read access or a changed share, member or profile ID, pause and [review the binding](integration-guide.md#bind-the-server) again.
+- **Editor.** Local file tools remain available. Defer catalog decisions until lookup works again. Check the share before resending an uncertain write. In **Catalog & Queue… → Queue** use **Send Approved Request** for unsent work or **Retry Original Request** for the same operation and payload. The pinned Editor stops retries after 23 hours from the first attempt, inside the [24-hour receipt window](#operation-ids-and-safe-retries).
+- **Both.** Respect `Retry-After` for temporary errors and the daily reset for 429. Recheck discovery before resuming under a replacement key.
+
+## Reference
+
 - [Compatibility](#compatibility)
 - [Separation from the Metadata Source API](#separation-from-the-metadata-source-api)
 - [Authentication and key permissions](#authentication-and-key-permissions)
 - [Published profile export](#published-profile-export)
+- [Bounded record reads](#bounded-record-reads) and [read proofs](#read-proofs-and-studio-artwork)
+- [Automatic match observations](#automatic-match-observations)
 - [Daily request limit](#daily-request-limit)
 - [Operation IDs and safe retries](#operation-ids-and-safe-retries)
-- [Automatic match observations](#automatic-match-observations)
 - [Editor batches and validation](#editor-batches)
 - [Proposals](#proposals)
 - [Partial updates: absent, null, and empty](#partial-updates-absent-null-and-empty)
@@ -30,35 +92,6 @@ The Contribution API lets an external editor, such as the pacanido Editor, submi
 - [Privacy](#privacy)
 - [Not part of this API](#not-part-of-this-api)
 - [Release notes](#release-notes)
-
-## Getting started
-
-Every path in this guide is relative to `https://<share>/api/contributions/v1`. The member creates a personal API key on the **API access** page of the web app and selects the permissions the client needs.
-
-1. **Discover.** `GET /capabilities` returns the contract version, the member's effective rights, the active profile, the fields each record type needs on this share, the review policy, upload limits, and how much unpublished work the member may still hold.
-2. **Prepare.** `GET /records?type=studio&q=Northwind` finds records to link. `GET /records/{id}` returns the current editable record and the `revision` to edit from.
-3. **Validate** (optional). `POST /proposals/validate` shows the comparison, every validation problem, warnings, optional improvements (`improvements`, such as adding a first OSHash or a cover, kept apart from the share's requirements), potential duplicates, and whether the work will publish directly or enter review.
-4. **Submit.** `POST /proposals` with an `Idempotency-Key` header. The answer is either `published` with permanent record IDs or `submitted` with a submission ID.
-5. **Follow.** `GET /submissions` once, then `GET /submission-changes?checkpoint=…` from time to time for comments, requests for changes, deadlines, and decisions.
-6. **Correct.** `POST /submissions/{id}/revisions` sends only what changes. Corrections the member made in the web app survive.
-
-```http
-POST /api/contributions/v1/proposals HTTP/1.1
-Host: share.example
-Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
-Content-Type: application/json
-Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000a1
-
-{"items":[
-  {"ref":"new-video","type":"video","action":"create",
-   "document":{"title":"Harbor Lights","studioIds":["new-studio"],
-               "credits":[{"personId":"new-person","role":"Actor"}]}},
-  {"ref":"new-studio","type":"studio","action":"create","document":{"name":"Northwind Pictures"}},
-  {"ref":"new-person","type":"person","action":"create","document":{"name":"Rowan Example"}}
-]}
-```
-
-Examples use placeholder keys such as `mshr_EXAMPLE_KEY_DO_NOT_USE`, which never match the real key format.
 
 ## Compatibility
 
@@ -97,7 +130,7 @@ Two responses are fixed formats and stay closed. An unavailable row of `POST /re
 | Base path | `/api/v1/` | `/api/contributions/v1/` |
 | Discovery | `GET /api/v1/capabilities` | `GET /api/contributions/v1/capabilities` |
 | Contract | pacanido's Metadata Source protocol | This guide and its OpenAPI document |
-| Purpose | Read-only lookup, browsing, search, artwork | Published profile export and the member's own contributions |
+| Purpose | Read-only index sync, video fetch, lookup, browsing, search, artwork | Published profiles, record reads and comparisons, match observations and member contributions |
 
 Connecting a library, looking up a file and refreshing a record never submit a proposal. Automatic match observations require separate, revocable opt-in and a dedicated write. Both APIs accept the same personal keys and share one [daily request limit](#daily-request-limit).
 
@@ -165,6 +198,51 @@ Only Contribution discovery supplies `shareId`. Each download reads one publishe
 
 No drafts, share-specific requirements or member data enter the file. The GET leaves the profile and catalog unchanged. Normal key usage and quota accounting apply on each request. Handle 401, 403 (including `insufficient_scope`), 429 and 503 under the [usual error rules](#errors).
 
+## Bounded record reads
+
+Each operation takes a JSON object with `items` of length 1–50, up to 1 MiB per body. Each accepts any effective key permission like `getRecord`, including during read-only access. One POST costs one request and needs no operation key. One result per input position, including repeats, preserves order without sending local identifiers. Invalid inputs reject the whole request with 400 `invalid_request`, oversized bodies with 413. Send only selected data. Use Metadata Source for OSHash lookups. [Mixed examples](examples/contribution/09-editor-batches.json).
+
+- `POST /records/batch` takes an array of permanent IDs. A `published` or `merged` result includes the requested `id`, current `currentId`, type, revision, filtered document with direct links, live `versions` for videos (possibly empty) and opaque `changeToken`. Use the single-record read for editing context such as locks. Unavailable records give only `id` and `status: missing`.
+- `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, automatic observations, manual checks, withdrawals and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
+- On changes, only a directly addressed, retained archive can yield `archived`. Effective Contribute still suffices without proof. A Read key can also receive this status under the rules below. The entire result is `{"id":"exstudio00000001","status":"archived"}`. Archive details still require the existing Contribute workflow. Deleted, withheld, unknown and inaccessible targets, including redirects without a visible published target, give just `id` and `status: missing`. Neither status authorizes local deletion.
+
+### Read proofs and studio artwork
+
+Check the top-level booleans `recordReadProof` and `studioLogoArtwork` in `GET /capabilities` with the server's own key on every refresh. Each says whether this key may use the extension now. Both require effective Read. Neither adds a Metadata Source capability. [Worked examples](examples/contribution/13-read-proof.json).
+
+- `recordReadProof` enables the request header `Prefer: include-read-proof` on `POST /records/batch`. Send it to obtain an optional opaque `readProof` string (unpadded base64url, at most 512 characters) on directly `published` batch results. Store it privately with the exact `id`, `revision` and `changeToken` from that result. Send those four fields together in each `/records/changes` item. Proofs vary between reads of identical data and are outside the change token, which is why they come only on request. After a merge, batch the verified current ID directly.
+- A proof authenticates that past snapshot for the same share, member and API key across restarts. An intervening edit before archival does not invalidate the original tuple. A missing, altered, transferred or mismatched proof or omitted token leaves an archive `missing` for Read alone. Invalid request types, nonpositive revisions and malformed change tokens still fail the batch with 400. Published comparisons, including after reactivation, work independently of proof. Reacquire the tuple from batch on refresh. Never log proofs or put them in URLs.
+- When `recordReadProof` turns true for a connection, batch its existing links once to acquire proofs, even if changes reports unchanged. Keep the tuple with the corresponding remote snapshot. If a link is already unavailable, retain it and wait for a visible result before retrying. On key replacement acquire fresh proofs. Never transfer them to another connection. While the flag is false, omit the request field and skip proof acquisition. Preserve local data.
+- `studioLogoArtwork` requires configured storage and enabled artwork. With Source `artwork`, fetch a studio's visible `document.logoImageId` through [Source artwork](metadata-source.md#studio-logos). Replacing, removing or hiding the logo changes the studio's snapshot token. Check studios separately from their videos. While the flag is false, skip the download.
+
+## Automatic match observations
+
+After one revocable opt-in per library and source, the pacanido server can report files present on disk, even without the Mac editor. Use the source's own bearer key with Read for lookup and Confirm for reporting. Never borrow the editor key. Check `GET /api/contributions/v1/capabilities` for the expected `shareId`, `memberId` and the entry in `rights.actions` with `action: "observe_matches"` and `allowed: true`. If it is denied, keep reading normally and skip observations. Stop sending when disabled. Lookup and import alone never write. Never automate `/confirmations`.
+
+For either `probable` or `exact`, check the local file and its OSHash. Lookup has no version ID. Use `POST /api/contributions/v1/records/batch` with `{"items":["exvideo000000001"]}` and take the version's `id` only from an exact `oshash` match in that same published video. Skip stale mappings. Send only these three fields, never paths, filenames, local IDs, media or technical details.
+
+```http
+POST /api/contributions/v1/match-observations HTTP/1.1
+Host: share.example
+Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
+Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000b1
+Content-Type: application/json
+
+{"items":[{"videoId":"exvideo000000001","versionId":"exver00001","oshash":"0000000000000001"}]}
+```
+
+HTTP 200 returns `{"items":[{"status":"counted"}]}`. [Worked example](examples/contribution/11-match-observations.json). Send 1–50 items. Each attempt costs one request. Malformed batches (including extra fields) fail together with 400 `invalid_request`. Normal write errors and retry rules apply. Results contain only a status per input, in order, including repeats.
+
+| Status | Meaning |
+|---|---|
+| `counted` | First independent observation for this account and association. |
+| `already_counted` | A manual confirmation or observation already counts across keys, clients, copies and libraries. |
+| `own_match` | The caller supplied the match. |
+| `disputed` | This member reported or claimed a conflict on this association, even if dismissed, or moderation removed their evidence. Do not retry on subsequent scans. |
+| `unavailable` | Unknown, withheld, archived, blocked, stale or mismatched association. |
+
+The existing `confirmations` total counts independent members with either kind of evidence. On batch reads, `automaticObservations` is the subset from file presence alone (absent at zero). Single record reads can flag `observedByYou` or an open `disputedByYou`. A later manual check replaces automatic evidence without a second count. A file observation says nothing about a human check. It affects confidence and the snapshot token just like a confirmation. Reassignment starts over. A deliberate report with explanation and optional correct video (or a conflicting claim) withdraws only that member's evidence immediately. The match stays published pending review. Dismissal does not restore evidence. A fresh manual check may count again after dismissal. Replays return the original status without applying it again.
+
 ## Daily request limit
 
 Each member has one counter per UTC day, shared by all their keys, applications, and both APIs. The limit comes from the member's current role (10,000 by default for every role). Web sessions never count and stay usable when the allowance is exhausted.
@@ -182,7 +260,7 @@ Each member has one counter per UTC day, shared by all their keys, applications,
 - **Disabled.** A role limit of 0 returns **403** `api_access_disabled` for every request.
 - **Changes.** A changed limit applies at once to the existing counter. Changing roles or replacing a key keeps the day's usage.
 
-The Metadata Source API uses the same three headers, because the allowance is shared ([decision record 0023](../decisions/0023-metadata-source-completion-and-quotas.md)).
+The [Metadata Source API](metadata-source.md#daily-request-allowance) uses the same headers and allowance.
 
 ## Operation IDs and safe retries
 
@@ -199,33 +277,6 @@ For **24 hours** after the first successful attempt, Metashare recognizes the co
 
 The payload digest is the SHA-256 of the canonical JSON body (members sorted, insignificant whitespace removed), or of the raw bytes together with the `purpose` for image uploads. The receipt keeps only the member, operation ID, operation, digest, status, resource IDs, and time. It never keeps request bodies, images, or hashes.
 
-## Automatic match observations
-
-After one revocable opt-in per library and source, the pacanido server can report files present on disk, even without the Mac editor. Use the source's own Bearer key with Read for lookup and Confirm for reporting. Never borrow the editor key. Check `GET /api/contributions/v1/capabilities` for the expected `shareId`, `memberId` and the entry in `rights.actions` with `action: "observe_matches"` and `allowed: true`. If it is denied, keep reading normally and skip observations. Stop sending when disabled. Lookup and import alone never write. Never automate `/confirmations`.
-
-For either `probable` or `exact`, check the local file and its OSHash. Lookup has no version ID. Use `POST /api/contributions/v1/records/batch` with `{"items":["exvideo000000001"]}` and take the version's `id` only from an exact `oshash` match in that same published video. Skip stale mappings. Send only these three fields, never paths, filenames, local IDs, media or technical details.
-
-```http
-POST /api/contributions/v1/match-observations
-Authorization: Bearer mshr_EXAMPLE_KEY_DO_NOT_USE
-Idempotency-Key: 6d0e1f22-0000-4000-8000-0000000000b1
-Content-Type: application/json
-
-{"items":[{"videoId":"exvideo000000001","versionId":"exver00001","oshash":"0123456789abcdef"}]}
-```
-
-HTTP 200 returns `{"items":[{"status":"counted"}]}`. [Worked example](examples/contribution/11-match-observations.json). Send 1–50 items. Each attempt costs one request. Malformed batches (including extra fields) fail together with 400 `invalid_request`. Normal write errors and retry rules apply. Results contain only a status per input, in order, including repeats.
-
-| Status | Meaning |
-|---|---|
-| `counted` | First independent observation for this account and association. |
-| `already_counted` | A manual confirmation or observation already counts across keys, clients, copies and libraries. |
-| `own_match` | The caller supplied the match. |
-| `disputed` | This member reported or claimed a conflict on this association, even if dismissed, or moderation removed their evidence. Do not retry on subsequent scans. |
-| `unavailable` | Unknown, withheld, archived, blocked, stale or mismatched association. |
-
-The existing `confirmations` total counts independent members with either kind of evidence. On batch reads, `automaticObservations` is the subset from file presence alone (absent at zero). Single record reads can flag `observedByYou` or an open `disputedByYou`. A later manual check replaces automatic evidence without a second count. A file observation says nothing about a human check. It affects confidence and the snapshot token just like a confirmation. Reassignment starts over. A deliberate report with explanation and optional correct video (or a conflicting claim) withdraws only that member's evidence immediately. The match stays published pending review. Dismissal does not restore evidence. A fresh manual check may count again after dismissal. Replays return the original status without applying it again.
-
 ## Editor batches
 
 Discovery carries two top-level UUIDs, `shareId` and `memberId`. Scope local mappings and pending work by `(shareId, memberId)`. These opaque values survive renames, address changes, key rotation and database moves. A migration assigns them once to existing installations and members. A database restore preserves the identities present in that backup. A new account gets a new identity. Only the authenticated account's identifier is returned. Verify the destination and credentials separately before sending private work.
@@ -236,24 +287,7 @@ See the [conflict example](examples/contribution/10-validation.json). `POST /pro
 
 Validation changes nothing. Repetition never creates or refreshes a claim, report, notification, operation receipt, draft, lock, or submission. Every attempt consumes the usual request allowance. Content problems are issues in the 200 body. A request that cannot be evaluated at all, such as one without `items`, `version`, or `revision`, is 400 or 422 like the write.
 
-On `hash_conflict` a visible holder has `match.videoId`, `match.versionId`, and `match.nextStep: report_match`. A withheld holder has no match details. With explicit member consent, use the Confirm-scoped report endpoint with an explanation and an operation ID. Only the writes make a claim: submitting, revising, and adding a version flag a conflicting OSHash for reviewers under [decision record 0032](../decisions/0032-conflicting-hash-claims-and-decision-history.md), and a refused write with a flagged claim keeps its receipt.
-
-### Bounded record reads
-
-Each operation takes a JSON object with `items` of length 1–50, up to 1 MiB per body. Each accepts any effective key permission like `getRecord`, including during read-only access. One POST costs one request and needs no operation key. One result per input position, including repeats, preserves order without sending local identifiers. Invalid inputs reject the whole request with 400 `invalid_request`, oversized bodies with 413. Send only selected data. Use Metadata Source for OSHash lookups. [Mixed examples](examples/contribution/09-editor-batches.json).
-
-- `POST /records/batch` takes an array of permanent IDs. A `published` or `merged` result includes the requested `id`, current `currentId`, type, revision, filtered document with direct links, live `versions` for videos (possibly empty) and opaque `changeToken`. Use the single-record read for editing context such as locks. Unavailable records give only `id` and `status: missing`.
-- `POST /records/changes` takes objects with `id`, positive last-seen `revision` and optional `changeToken`. A visible redirect gives `merged` and the current ID even if revisions coincide. Otherwise `changed` or `unchanged` compares the revision alone (`comparison: revision`) or both revision and token (`comparison: snapshot`). The token covers exactly the batch document, identity, revision and live versions including confirmation counts and confidence. Standalone version additions, automatic observations, manual checks, withdrawals and visibility changes can leave the revision unchanged. Start with a batch read and store its token alongside that snapshot. Refresh changed or merged rows before advancing local state. Link membership is included, linked records' metadata and reverse links are independent. Check known linked IDs separately. Neither a lock nor a profile change alone is covered. Use discovery to refresh profile rules.
-- On changes, only a directly addressed, retained archive can yield `archived`. Effective Contribute still suffices without proof. A Read key can also receive this status under the rules below. The entire result is `{"id":"exstudio00000001","status":"archived"}`. Archive details still require the existing Contribute workflow. Deleted, withheld, unknown and inaccessible targets, including redirects without a visible published target, give just `id` and `status: missing`. Neither status authorizes local deletion.
-
-### Read proofs and studio artwork
-
-Check the top-level booleans `recordReadProof` and `studioLogoArtwork` in `GET /capabilities` with the server's own key on every refresh. Each says whether this key may use the extension now. Both require effective Read. Neither adds a Metadata Source capability. [Worked examples](examples/contribution/13-read-proof.json).
-
-- `recordReadProof` enables the request header `Prefer: include-read-proof` on `POST /records/batch`. Send it to obtain an optional opaque `readProof` string (unpadded base64url, at most 512 characters) on directly `published` batch results. Store it privately with the exact `id`, `revision` and `changeToken` from that result. Send those four fields together in each `/records/changes` item. Proofs vary between reads of identical data and are outside the change token, which is why they come only on request. After a merge, batch the verified current ID directly.
-- A proof authenticates that past snapshot for the same share, member and API key across restarts. An intervening edit before archival does not invalidate the original tuple. A missing, altered, transferred or mismatched proof or omitted token leaves an archive `missing` for Read alone. Invalid request types, nonpositive revisions and malformed change tokens still fail the batch with 400. Published comparisons, including after reactivation, work independently of proof. Reacquire the tuple from batch on refresh. Never log proofs or put them in URLs.
-- When `recordReadProof` turns true for a connection, batch its existing links once to acquire proofs, even if changes reports unchanged. Keep the tuple with the corresponding remote snapshot. If a link is already unavailable, retain it and wait for a visible result before retrying. On key replacement acquire fresh proofs. Never transfer them to another connection. While the flag is false, omit the request field and skip proof acquisition. Preserve local data.
-- `studioLogoArtwork` requires configured storage and enabled artwork. With Source `artwork`, fetch a studio's visible `document.logoImageId` through [Source artwork](metadata-source.md#studio-logos). Replacing, removing or hiding the logo changes the studio's snapshot token. Check studios separately from their videos. While the flag is false, skip the download.
+On `hash_conflict` a visible holder has `match.videoId`, `match.versionId`, and `match.nextStep: report_match`. A withheld holder has no match details. With explicit member consent, use the Confirm-scoped report endpoint with an explanation and an operation ID. Submitting, revising and adding a version flag a conflicting OSHash for reviewers as a [claim](#file-versions-and-matches). A refused write with a flagged claim keeps its receipt.
 
 ## Proposals
 
@@ -280,7 +314,7 @@ Field names follow the pacanido sidecar where it has them. The fields a share of
 - `published` with `recordIds` when the member may publish directly and nothing requires review. This answer has no `submissionId`, and the status feed never mentions it ([Following submissions](#following-submissions)), or
 - `submitted` with `submissionId`, `revision`, and the `review` route (`timed_approval` or `manual_decision`, with the reason).
 
-**Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A flagged duplicate always needs a decision by a Moderator or Administrator other than the author, so it never publishes directly, not even for a trusted role; with the share's explicit allowance it can take the automatic approval timer. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
+**Duplicates.** New records are compared with published records, pending submissions, and the archive. A flagged record needs an `explanation` (at most 2,000 characters) for every published or archived match before the proposal can enter review. A Trusted Contributor cannot publish a flagged duplicate directly. With direct publication enabled, a Moderator or Administrator can decide an explained duplicate when publishing their own otherwise eligible work. In the queue, a flagged duplicate requires manual review unless the share explicitly allows timed approval for duplicates. A match with another member's pending submission is reported only as `pending_submission` with the next step `retry_after_review`. An archived match carries `request_reactivation`; see [archival](#archival-reactivation-and-reassignment).
 
 **Limits.** At most 100 records per proposal, 20 open submissions per member (an Administrator may change this), 50 drafts, and 1 GB of optimized images (1 GB = 1,073,741,824 bytes, as in the web app) in the member's uploads, drafts, and open submissions. Discovery reports the remaining capacity. A refusal is **409** `limit_reached` with `details.limit`, `maximum`, and `usage` and a message that says how to free capacity. Directly published edits and standalone file versions never count as open submissions. Request bodies may be at most 1 MiB (`request_too_large`).
 
@@ -372,10 +406,34 @@ Errors: 413 `image_too_large`, 422 `unsupported_image_type` or `image_processing
 
 ## File versions and matches
 
-- **Add a version.** `POST /videos/{id}/versions` with an `oshash` (16 lowercase hexadecimal digits; Metashare never converts case) and optional label, `fileSize`, `width` with `height`, and `durationSeconds`. A new hash goes live at once without review, even while the video is locked. A hash already on this video returns 200 `exists` with `nextStep: confirm_match`; a repeated addition is never a confirmation. A hash on another video is `hash_conflict`: the published match stays, and Metashare flags the member's claim for reviewers as the member's open report on that match with `kind: claim` (one per member and match, so repeating the claim updates it). `details.videoId` and `details.versionId` name the match that holds the hash, `details.reportId` the flagged claim, and `details.nextStep` is `report_match`. When the other video is hidden from members, `details` carries only `reportId`. A retry with the same operation ID replays the conflict without a second claim. A blocked hash `hash_blocked`, a hash reserved for an archived video `hash_reserved` with `nextStep: request_reassignment`, and a full video `version_limit_reached` (100 versions).
-- **Confirm a match.** `POST …/versions/{versionId}/confirmations` only after the member checked the file. `consent` holds one flag per technical detail (`fileSize`, `resolution`, `durationSeconds`). The client must ask the member and may send a value only when its flag is true (`consent_required` otherwise). Each value is published at once only while the field is still empty; `filledFields` says which. The supplier cannot confirm their own match (403 `own_match`). Each member counts once across all clients and keys.
-- **Report an incorrect match.** `POST …/versions/{versionId}/reports` with an explanation and optionally a suggested published video. Repeating it updates the member's open report, and a report replaces the member's open claim on the same match (`kind` becomes `report`). Reports and claims withdraw the caller’s evidence and leave the match available. A Moderator or Administrator decides in the web app, and `GET /match-reports` shows the outcome and reason. The list is paged like `/submissions`: at most `limit` (1 to 100, default 50) reports, the most recently changed first, and `?cursor=<next>` while `next` is present. A report that changes during a run moves to the front and appears in the next run.
-- **Versions in proposals.** A new video, an edit, or a reactivation can carry `versions`; they publish together with the proposal. Deleting the last valid version of a video always needs a manual decision and archives the video; the validation marks it with `consequence: archive_last_version_lost`. A version whose OSHash belongs to another published video is the same explicit claim as in **Add a version** once the proposal is submitted or revised: the write flags it for reviewers as the member's open claim on that match (one per member and match, so submitting again updates it), and the published match stays. [Validation](#validation) reports the conflict without a claim. A refused submission is 409 `hash_conflict` with `details.reportId` and, unless the other video is hidden from members, `videoId`, `versionId`, and `nextStep: report_match`, plus `refs` and one entry per conflicting version in `details.claims`; the claim is kept with the operation's receipt, so a retry replays the conflict without a second claim. Nothing else of the refused submission is kept.
+### Add a version
+
+For an existing video use `POST /videos/{videoId}/versions` with **Contribute**. Send an `oshash` of 16 lowercase hexadecimal digits. Metashare does not convert case. Optional fields are `label`, `fileSize`, `width` with `height`, and `durationSeconds`. A missing lookup alone cannot tell the Editor whether a hash is available. See the [worked example](examples/contribution/07-matches.json).
+
+| Result | Meaning and next step |
+|---|---|
+| 201 `added` | The version is published immediately, even while the video is locked for a metadata edit. Check the match. |
+| 200 `exists` | This video already has the hash. `nextStep: confirm_match` offers a separate confirmation. Repeating an addition never confirms the match. |
+| 409 `hash_conflict` | Another video holds the hash. The existing match stays in place. Check the [flagged claim](#conflicting-claims) before reporting a mistake. |
+| 409 `hash_reserved` | An archived video holds the hash. `details.nextStep` is `request_reassignment`. See [reassignment](#archival-reactivation-and-reassignment). |
+| 409 `hash_blocked` | A moderator blocked this OSHash as a collision. Stop adding it. |
+| 409 `version_limit_reached` | This video already has 100 versions. |
+
+### Conflicting claims
+
+A conflicting addition creates or updates the member's open claim on that match (`kind: claim`). Reviewers see one claim per member and match. `details.reportId` identifies it. For a visible match, `details` also includes `videoId`, `versionId` and `nextStep: report_match`. A hidden match reveals none of those three fields. A retry with the same operation ID replays the conflict without a second claim.
+
+A new video, an edit or a reactivation can include `versions`. They publish together with the proposal. [Validation](#validation) flags conflicts without creating claims. Submitting or revising a proposal that claims another published video's hash returns 409 `hash_conflict`. In addition to the fields above, `details.refs` names the affected items and `details.claims` gives one entry per conflicting version. The share keeps the claims and operation receipt. It discards the refused proposal.
+
+Removing the last valid version always needs a manual decision and archives the video. Validation warns of `consequence: archive_last_version_lost`.
+
+### Confirm or report a match
+
+Both actions require **Confirm**. Use the published video and version IDs from the [batch read](#bounded-record-reads).
+
+- **Confirm.** After the member checks the file, send `POST /videos/{videoId}/versions/{versionId}/confirmations`. Ask for consent separately for `fileSize`, `resolution` and `durationSeconds`. Supply all three flags in `consent`. Sending a value without its flag set to true gives `consent_required`. Only empty fields can be filled. `filledFields` lists those published at once. The supplier cannot confirm their own match (403 `own_match`). Each member counts once across clients and keys.
+- **Report.** Send `POST /videos/{videoId}/versions/{versionId}/reports` with an explanation and optionally a suggested published video. A repeat updates the open report. An open claim by this member becomes a report (`kind: report`). Both claims and reports withdraw the caller's evidence and leave the match available for a Moderator or Administrator to decide in the web app.
+- **Follow up.** `GET /match-reports` shows the decision and reason. Use `limit` from 1 to 100 (default 50) and pass `?cursor=<next>` while `next` is present. The most recently changed report comes first. A report that changes during paging moves to the front and appears in the next run.
 
 ## Archival, reactivation, and reassignment
 
@@ -498,7 +556,7 @@ An unexpected failure is 500 `internal_error` without details. Retry it later wi
 | `submission_not_reusable` | 409 | Only rejected, withdrawn, or closed submissions can be copied into a draft. |
 | `name_taken` | 409 | A published or archived record already has this unique name. Link it, edit it, or request reactivation. |
 | `external_id_taken` | 409 | Another record or pending proposal holds this external ID. |
-| `hash_conflict` | 409 | The OSHash belongs to another video. The claim was flagged for reviewers; `details` names the video, the version, and the claim (for a proposal also `refs` and `claims`). Report the match if it is wrong. |
+| `hash_conflict` | 409 | Another video holds the OSHash. [Check the flagged claim](#conflicting-claims). Only a visible match reveals the video and version IDs. |
 | `hash_reserved` | 409 | The OSHash is reserved for an archived video. Request reassignment. |
 | `hash_blocked` | 409 | A moderator blocked the OSHash as a known collision. |
 | `version_limit_reached` | 409 | The video would exceed 100 file versions. |
@@ -534,7 +592,7 @@ Some conflicts found by a validation appear as issues in its 200 body (for examp
 ## Not part of this API
 
 - Review decisions, Request Changes, Require Manual Review, presence, and the review queue
-- Moderation: hash report decisions, blocks, cleanup after misuse, direct archival and reactivation, archived corrections, merges, content restrictions
+- Moderation: hash report decisions, blocks, cleanup after misuse, direct archival, reactivation, version removal and reservation transfer, archived corrections, merges, content restrictions
 - Administration: members, roles, invitations, settings, requirements, profile editing, branding, storage
 - Content reports on records, fields, images, and member profiles (web app only)
 - API key management, account settings, document acknowledgment, two-factor setup

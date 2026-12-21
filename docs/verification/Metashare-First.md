@@ -1,6 +1,6 @@
 # Metashare-first verification record
 
-Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended), [MF3 acceptance cases](../Acceptance-Criteria.md#mf3-metashare-first-removal) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
+Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended), [MF3 acceptance cases](../Acceptance-Criteria.md#mf3-metashare-first-removal), [MF4 acceptance cases](../Acceptance-Criteria.md#mf4-metashare-first-documentation) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
 
 [Phase 1](https://github.com/datavisionzero/pacanido-metashare/pull/6) was built and tested locally on 2026-12-20. The tested implementation is [`bb108ea`](https://github.com/datavisionzero/pacanido-metashare/commit/bb108eac9622bb7bcd4e78f45d215cd6e4b03c83). The first implementation was `f48e144`. Two additional PostgreSQL tests exposed races during a rebuild. A third test showed how an unchanged match could be lost after a filtered page. The results below include the fixes.
 
@@ -329,4 +329,54 @@ The local Release test host used .NET 10.0.16 and PostgreSQL 18.7 in Docker with
 
 A shallow clone of the pushed branch at [`c18d150`](https://github.com/datavisionzero/pacanido-metashare/commit/c18d1501c5787c08cabf259cbe2f574581606a9e) started without a cache or sibling checkout. All seven upstream checksums matched. The four vendored content files matched the downloaded originals and the license was present. A clean install of both npm projects, the fast checks, browser type check and production build passed. The local deployment archive and Compose file passed their checksums and matched the checkout after extraction.
 
-The unmodified conformance suite passed again. Running `scripts/extended-tests.sh client -- --filter "Case=MF3-02"` fetched `61fe62a` directly from upstream and passed the binding, profile upgrade and correction check. Git reported a clean checkout after the run. The server and Editor changes are on their respective main branches. No release, live deployment or manual nightly run was made. Scheduled coverage is pending. The next Metashare task is [MF-4.1](../Metashare-First-Plan.md#phase-4--documentation).
+The unmodified conformance suite passed again. Running `scripts/extended-tests.sh client -- --filter "Case=MF3-02"` fetched `61fe62a` directly from upstream and passed the binding, profile upgrade and correction check. Git reported a clean checkout after the run. The server and Editor changes are on their respective main branches. No release, live deployment or manual nightly run was made. Scheduled coverage is pending. [Phase 4](#phase-4) follows this handoff.
+
+## Phase 4
+
+The [installation](../Deployment.md#a-share-of-your-own) and [integration guide](../api/integration-guide.md) describe this checkout, [pacanido Server `61fe62a`](https://github.com/datavisionzero/pacanido/commit/61fe62a3e1e6559f618f80734e89da8d0debde40) and [pacanido Editor `b4c1a6c`](https://gitlab.com/pacanido/pacanido-editor/-/commit/b4c1a6caf4f0df8f0ab86689831d91639c33d390). Both clients are development builds. Released Server 0.5.0 at `8ce9300` remains the Metadata Source draft 9 reference and can use a standalone index. A bound library on Contribution draft 4 needs the newer server. Metashare rc.4 is a candidate in preparation.
+
+### Cases on the phase 4 tree
+
+| Case | Commit | Evidence | Local | Nightly | Remaining work |
+|---|---|---|---|---|---|
+| MF4-01 | Phase 4 tree | `ApiDocumentationTests` and `ContributionContractTests` check the three guides, all 18 examples and both inline requests. `MF2IndexClientTests.A_community_video_waits_for_review_plays_during_an_outage_and_catches_up_on_retry` exercises Server `61fe62a`. [Both client builds](#checking-the-two-clients-together) ran against the same disposable share. | Passed 2026-12-21 | Pending | Scheduled run. The Mac check is optional. |
+| MF4-02 | Phase 4 tree | `tests/ops/guide.sh` executed both installation paths and compared all three guides over HTTPS with the source files. `apiAccess.test.tsx` and `m4-api-access.spec.ts` cover separate keys, local matching, Remote lookup, failed discovery and [the connection screens](#from-a-fresh-share-to-playback). | Passed 2026-12-21 | Pending | Scheduled run |
+| MF4-03 | Phase 4 tree | Compared the [changed vision sections](Reconciliation.md#reconciliation-by-vision-section) with the routes, UI, client sources and tests. `The_installation_commands_use_the_documented_clients_and_the_tested_server` checks the [compatibility section](../Implementation-Plan.md#pacanido-compatibility), README, guide and server build script. | Passed 2026-12-21 | Not nightly (review and fast) | None |
+
+### From a fresh share to playback
+
+- **Installation files.** Ran the second [checkout block](../Deployment.md#from-this-checkout) with a disposable path and tag and a user-owned target directory. The image reported `0.1.0-dev`. All six deployment files matched the checkout. Repeating the block stopped before replacing an existing installation. Separately, both checksums of the published rc.3 assets matched. Its archive contained all six files, and the standalone Compose file matched the archived one and pinned rc.3.
+- **Private library.** `scripts/extended-tests.sh ops -- guide` runs the marked commands in the [deployment guide](../Deployment.md#verification-of-this-guide) for Caddy and an external proxy. The two personal keys belonged to the same Administrator. The Editor key published a video and attached a second version. The server key had only Read. It read both versions and received 403 `insufficient_scope` when it attempted an observation. Repeating the commands created no additional account or key. Separate Caddy and proxy cases ran without SMTP or image storage and checked that a member cannot confirm their own match.
+- **Community.** `scripts/extended-tests.sh client -- --filter "Case=MF4-01"` used one Contributor key and an independent Reader's server key. A pending proposal left the index empty and the placeholder playable. Approval gave the same player entry an exact match. The local proxy then dropped the server's connections. A web correction succeeded while the server retained the previous title. During review and again during the outage, Direct Play returned HTTP 206 and the requested 1,024 bytes matched the local MP4. After reconnection the scheduled retry read the change with a proof and updated the title on the same entry. There were no remote lookups. The test brings the initial checks forward and leaves the retry timer unchanged.
+- **Connection screens.** `scripts/extended-tests.sh e2e -- m4-api-access.spec` passed all seven tests. Reviewed API access and Help at 1360 and 390 px. The client steps appear side by side or stacked. The four mobile links reach their sections below the sticky header. The unit tests cover both matching modes, consent, permissions and queue recovery. When the connection details fail to load, Help offers a retry and withholds the Remote lookup instructions.
+
+### Checking the two clients together
+
+The required tests use Docker and the public API for the Editor steps. These additional local checks used macOS, Xcode, FFmpeg and authorized access to the Editor repository. They add no client checkout, service account or Mac requirement to the Metashare suites.
+
+1. Ran the [client installation commands](../api/integration-guide.md#install-the-clients) from fresh clones at the two documented commits. The Docker image served the console and player on loopback. Created the administrator, library and viewing grant through the server's HTTP interface. Both sample encodings appeared as playable placeholders after the scanner's settling interval. `Scripts/build.sh` produced the signed Editor application. Checked its controls against the pinned source.
+2. Ran `swift test` in the pinned Editor and its [two-stage integration check](https://gitlab.com/pacanido/pacanido-editor/-/blob/b4c1a6caf4f0df8f0ab86689831d91639c33d390/Scripts/metashare-integration.py) with this checkout as `--metashare`. All 56 tests passed. The two-stage check published an initial video, retried a lost response for a second encoding, queued work for review and picked up a correction and feedback after reopening. A separate local run bound Server `61fe62a` to the same test share. Both encodings appeared under the corrected title. Range requests returned each original file's first 1,024 bytes.
+3. Followed the documented order on a separate empty share with only the first Administrator. A temporary Swift test called the pinned Editor's own scanner, lookup, proposal, validation, search and version code. The server had Read alone. The Editor had Read, Contribute and Manage submissions. Both files in the server's `samples/library` started as placeholders. After binding, the Editor published `signal-320.mp4`, found the new title and added `signal-480.webm`. Both lookups were exact. The Editor exited. With no change to the server's clock or schedule, the player showed one video with two versions 902 seconds after binding, measured at five-second intervals. Both range responses matched the source files.
+
+The additional checks used loopback and disposable accounts. They exercised the native client code and HTTP interfaces. They did not involve an interactive Mac session, a public installation or study participants.
+
+### Suites run on the phase 4 tree
+
+Ran locally on 2026-12-21. Each extended suite uses `scripts/extended-tests.sh` followed by the name in the first column. The [README](../../README.md#extended-tests) lists the prerequisites and focused commands.
+
+| Check | Result |
+|---|---|
+| `scripts/check.sh` | Locked restore, build, format, analyzers, lint and type checking passed. All 384 Core, 190 Server, 468 web and 31 CI script tests passed. |
+| `npm --prefix web run build` and `npm --prefix tests/e2e run typecheck` | Both passed. The 28 files in `web/dist/api-docs` matched `docs/api` byte for byte. Vite retained the warning about a chunk over 500 kB. |
+| `integration` | All 557 PostgreSQL integration tests passed. |
+| `e2e` | All 212 browser tests passed. The seven API access cases passed again after the final wording changes. |
+| `ops` | All 512 checks passed. The 259 guide checks passed again against the final copies of the three guides. Both proxies served the same bytes as the checkout. |
+| `upgrade` | All 129 checks passed with the default sources and again with `OPS_SEALED_FROM=5f094783725acf4f8b095d84440e3f8ab024d948`. The latter moved an rc.3 backup from PostgreSQL 17 to 18, compared 64 tables, reused the Reader key and verified the rebuilt index. |
+| `conformance` | The unmodified Metadata Source draft 9 suite from pacanido 0.5.0 passed against an authenticated fixture share. |
+| `client` | All ten tests passed. The first 200 matches took four batches of 50 with no single fetches or lookups. A publication reached the player after 899.9 seconds on the first scheduled update. MF4-01 passed again with a playback check during review as well as during the outage. |
+| `load` | Both cases passed on 100,000 published videos. Over 180 seconds, 100 browsing sessions, 10 lookup clients and 20 contributors made 56,922 requests, including 10,663 batches of 100 hashes. All publication, match, lock, allowance and privacy checks held. The stale journal rebuilt in 5.3 s. A threshold change took 5.6 s including the rebuild, within the 30 s budget. Every journal item agreed with the visibility query. The 901-page snapshot took 7.77 s. |
+| `reference-provider` | The optional check against the Bunny Storage test zone passed. |
+
+`scripts/ci/package-deploy.sh 0.1.0-rc.4 ghcr.io/datavisionzero/pacanido-metashare dist` resolved all four Compose combinations to the correct image. Both checksums verified and the extracted deployment files matched the checkout. This was a local packaging check.
+
+No release, live deployment or manual nightly run was made. Scheduled verification of the extended tests is pending. All four phases are complete. [Direct moderation through the Contribution API](../Metashare-First-Plan.md#outside-this-plan) needs its own decision, change to the vision, key permission and contract.

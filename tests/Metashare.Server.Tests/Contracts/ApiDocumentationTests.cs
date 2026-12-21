@@ -20,8 +20,8 @@ public sealed partial class ApiDocumentationTests
 
     private static readonly EvaluationOptions Strict = new() { OutputFormat = OutputFormat.List };
 
-    /// <summary>Guides checked for links: the integration guide and the Metadata Source guide.</summary>
-    private static readonly string[] Guides = ["integration-guide.md", "metadata-source.md"];
+    /// <summary>All first-party guides published under /api-docs/.</summary>
+    private static readonly string[] Guides = ["integration-guide.md", "metadata-source.md", "contribution-v1.md"];
 
     /// <summary>The examples the vision requires, by the file the integration guide names for each.</summary>
     private static readonly string[] RequiredExamples =
@@ -201,6 +201,7 @@ public sealed partial class ApiDocumentationTests
     }
 
     [Fact]
+    [Trait("Case", "MF4-01")]
     public void Guides_link_only_to_files_and_headings_that_exist()
     {
         foreach (var guide in Guides)
@@ -217,7 +218,8 @@ public sealed partial class ApiDocumentationTests
                 var file = hash < 0 ? target : target[..hash];
                 var anchor = hash < 0 ? null : target[(hash + 1)..];
                 var path = file.Length == 0 ? Path.Combine(ApiDocs, guide) : Path.GetFullPath(Path.Combine(ApiDocs, file));
-                Assert.True(path.StartsWith(ApiDocs, StringComparison.Ordinal),
+                Assert.True(path.StartsWith(ApiDocs + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && Path.GetExtension(path) is ".md" or ".json",
                     $"{guide} links to {target}, which a share does not serve under /api-docs/.");
                 Assert.True(File.Exists(path), $"{guide} links to {target}, which does not exist.");
                 if (anchor is not null && path.EndsWith(".md", StringComparison.Ordinal))
@@ -225,6 +227,32 @@ public sealed partial class ApiDocumentationTests
                     Assert.True(Headings(File.ReadAllText(path)).Contains(anchor), $"{guide} links to the missing heading {target}.");
                 }
             }
+        }
+    }
+
+    [Fact]
+    [Trait("Case", "MF4-03")]
+    public void The_installation_commands_use_the_documented_clients_and_the_tested_server()
+    {
+        var guide = File.ReadAllText(Path.Combine(ApiDocs, "integration-guide.md"));
+        var readme = File.ReadAllText(Path.Combine(RepoRoot.Value, "README.md"));
+        var plan = File.ReadAllText(Path.Combine(RepoRoot.Value, "docs", "Implementation-Plan.md")).ReplaceLineEndings("\n");
+        var compatibility = plan.Split("### Pacanido compatibility\n", 2)[1].Split("\n## ", 2)[0];
+        var build = File.ReadAllLines(Path.Combine(RepoRoot.Value, "scripts", "build-pacanido-client.sh"));
+        var server = Assert.Single(build, line => line.StartsWith("COMMIT=", StringComparison.Ordinal)).Split('"')[1];
+        Check("pacanido", "https://github.com/datavisionzero/pacanido/commit/", server);
+        const string editorUrl = "https://gitlab.com/pacanido/pacanido-editor/-/commit/";
+        var links = MarkdownLink().Matches(compatibility).Select(m => m.Groups[1].Value);
+        var editor = Assert.Single(links, link => link.StartsWith(editorUrl, StringComparison.Ordinal))[editorUrl.Length..];
+        Check("pacanido-editor", editorUrl, editor);
+
+        void Check(string directory, string url, string revision)
+        {
+            Assert.Matches("^[0-9a-f]{40}$", revision);
+            Assert.Contains(url + revision, compatibility, StringComparison.Ordinal);
+            Assert.Contains(url + revision, readme, StringComparison.Ordinal);
+            Assert.Contains(url + revision, guide, StringComparison.Ordinal);
+            Assert.Contains($"git -C {directory} checkout --detach {revision}", guide, StringComparison.Ordinal);
         }
     }
 
@@ -254,7 +282,7 @@ public sealed partial class ApiDocumentationTests
     }
 
     [Fact]
-    public void The_integration_guide_names_every_required_example_and_every_source_example()
+    public void The_integration_guide_names_every_required_example_and_every_published_example()
     {
         var guide = File.ReadAllText(Path.Combine(ApiDocs, "integration-guide.md"));
         var linked = MarkdownLink().Matches(guide).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
@@ -263,9 +291,9 @@ public sealed partial class ApiDocumentationTests
             Assert.Contains(example, linked);
             Assert.True(File.Exists(Path.Combine(ApiDocs, example)), $"{example} does not exist.");
         }
-        foreach (var file in SourceExampleFiles())
+        foreach (var file in Directory.GetFiles(Path.Combine(ApiDocs, "examples"), "*.json", SearchOption.AllDirectories))
         {
-            Assert.Contains($"examples/source/{Path.GetFileName(file)}", linked);
+            Assert.Contains(Path.GetRelativePath(ApiDocs, file).Replace(Path.DirectorySeparatorChar, '/'), linked);
         }
         foreach (var header in new[] { "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After" })
         {
@@ -319,7 +347,7 @@ public sealed partial class ApiDocumentationTests
             {
                 var value = bearer.Groups[1].Value;
                 Assert.True(value.StartsWith("mshr_EXAMPLE_", StringComparison.Ordinal) || value.StartsWith('<'),
-                    $"{name} sends the bearer value {value}, which is not a placeholder.");
+                    $"{name} must use a placeholder bearer key.");
             }
             foreach (Match hash in HexHash().Matches(text))
             {

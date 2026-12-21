@@ -34,14 +34,23 @@ public sealed class LoopbackProxy : IAsyncDisposable
     public Uri Address { get; }
 
     /// <summary>Starts the proxy on <paramref name="port"/>, or on a free port when it is 0.</summary>
-    public static async Task<LoopbackProxy> StartAsync(TestShare share, int port, Action<ProxyExchange>? observer = null)
+    public static async Task<LoopbackProxy> StartAsync(TestShare share, int port, Action<ProxyExchange>? observer = null,
+        Func<bool>? disconnected = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
         var app = builder.Build();
         var client = new HttpClient(share.Factory.Server.CreateHandler()) { BaseAddress = TestShare.BaseAddress };
-        app.Run(context => ForwardAsync(client, context, observer));
+        app.Run(context =>
+        {
+            if (disconnected?.Invoke() == true)
+            {
+                context.Abort();
+                return Task.CompletedTask;
+            }
+            return ForwardAsync(client, context, observer);
+        });
         await app.StartAsync();
         var bound = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         return new LoopbackProxy(app, client, new Uri(bound.EndsWith('/') ? bound : bound + "/"));

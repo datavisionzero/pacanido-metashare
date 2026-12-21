@@ -1,24 +1,36 @@
 # pacanido Metashare
 
-Metashare is a self-hosted community catalog for video metadata. Members contribute and review records in a web app or submit changes from external editors. A pacanido library can identify files by OSHash and retrieve published metadata. Video files stay with their owners.
+Run a catalog for your own video library or for a community. Edit metadata in the Metashare web app or in pacanido Editor. pacanido Server matches files and keeps the published descriptions up to date for playback. Video files and paths stay on your devices.
 
-**Project status.** Milestones M1 to M7 of the [implementation plan](docs/Implementation-Plan.md#progress) are on `main`. The [first release review](docs/verification/Reconciliation.md) covered 566 requirements and recorded the [limits accepted for that candidate](docs/decisions/0033-maintainer-decisions-for-the-first-release-candidate.md). [Metashare 0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.3) includes [Contribution API draft 3](docs/Releases.md#contribution-api-changes-in-010-rc3) with read proofs and the published profile download. It supports Remote lookup. The next candidate adds local matching.
+## Start here
 
-The first nightly run on GitHub, started by hand on 2026-12-17, passed six suites and failed e2e and load; both causes are fixed ([decision 0036](docs/decisions/0036-findings-of-the-first-nightly-run.md)). A second run failed upgrade, e2e, and load for new reasons, which the same record fixes. The third run, on 2026-12-17, passed every suite ([run 50026300799](https://github.com/datavisionzero/pacanido-metashare/actions/runs/50026300799)).
+1. **For a private library**, [install a share of your own](docs/Deployment.md#a-share-of-your-own) with Docker Compose. The first Administrator can publish directly. Keep registration invitation-only. You can start without another member, SMTP or image storage. For a community, follow the [same installation](docs/Deployment.md#prerequisites) and choose your membership and review settings during setup. If you already have a member account, start at step 2.
+2. [Install the two clients](docs/api/integration-guide.md#install-the-clients) and create [one key per application](docs/api/integration-guide.md#connect) in **API access**. Use **Read** for the server. Give the Editor **Read**, **Contribute** and **Manage submissions**. Add **Confirm** to report wrong matches or to enable optional observations on the server.
+3. [Bind a library](docs/api/integration-guide.md#bind-the-server), then [look up and contribute a video](docs/api/integration-guide.md#editor-workflow). The walkthrough uses two encodings of one sample video on an empty private share. You can follow it with your own files.
 
-**Metashare-first, phase 3.** This checkout uses [Contribution API draft 4](docs/api/contribution-v1.md#release-notes). Check [client compatibility](docs/Implementation-Plan.md#pacanido-compatibility) before upgrading. A bound library needs a server that accepts draft 4. [pacanido Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) supports the standalone hash index but rejects draft 4 for bindings and observations.
+**What leaves your device.** In local index mode every Read key can download all published OSHashes. The server compares files locally and requests matched records by ID. Assigning a folder in the Editor sends hashes for lookup, including unmatched ones. Check suggested text before searching or publishing.
 
-Use a dedicated Read key. A bound library matches files locally, checks the index every 15 minutes by default and requests matched records in groups of up to 50. Any member with Read can download the whole index. See the [connection guide](docs/api/metadata-source.md#connect-pacanido), [verification record](docs/verification/Metashare-First.md#phase-3) and [upgrade notes](docs/Releases.md#contribution-api-changes-in-010-rc4).
+**When the player updates.** A community proposal can wait for review without a deadline. The placeholder stays playable. After publication the server's next successful index check can identify the file with the Editor closed. The default interval is 15 minutes. A separate check follows corrections to known records. See [connection failures and retries](docs/api/integration-guide.md#if-the-share-is-unreachable).
 
-What runs today from this checkout:
-- **Installation and operation.** Build the image and install a fresh share with Docker Compose, behind the bundled Caddy or an external reverse proxy, following the [deployment guide](docs/Deployment.md). Set it up in the web wizard or unattended with `metashare setup init`; both offer the same settings. The eight [commands](#command-line) check readiness, set up, recover an Administrator, and create, verify, and restore backups. Updates apply pending database migrations at start, and a failed migration stops the application with one log line that names it.
+## Project status
+
+The [seven implementation milestones](docs/Implementation-Plan.md#progress) and [Metashare-first phases 1–4](docs/Metashare-First-Plan.md) have local verification records. This checkout targets **0.1.0-rc.4**, with Metadata Source `1.0.0-draft.9` and Contribution `1.0.0-draft.4`. Use the [checkout build](docs/Deployment.md#1-get-the-deployment-files) until that candidate is published.
+
+| Installation | Compatible clients |
+|---|---|
+| This checkout, full binding and contributions | [Server `61fe62a`](https://github.com/datavisionzero/pacanido/commit/61fe62a3e1e6559f618f80734e89da8d0debde40) and [Editor `b4c1a6c`](https://gitlab.com/pacanido/pacanido-editor/-/commit/b4c1a6caf4f0df8f0ab86689831d91639c33d390), both development builds. Building the Editor requires GitLab project access. Upgrade the clients before the share. |
+| This checkout, [standalone index](docs/api/metadata-source.md#standalone-connection) | [Server 0.5.0](https://github.com/datavisionzero/pacanido/releases/tag/v0.5.0) can match and fetch videos. Its binding and observation clients reject Contribution draft 4. |
+| [Published Metashare 0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.3) | Keep this [release and its guide](https://github.com/datavisionzero/pacanido-metashare/blob/v0.1.0-rc.3/docs/Deployment.md) for clients that require draft 3. It offers Remote lookup only. |
+
+Read the [upgrade notes](docs/Releases.md#contribution-api-changes-in-010-rc4), [phase 4 evidence](docs/verification/Metashare-First.md#phase-4) and [vision reconciliation](docs/verification/Reconciliation.md). Direct moderation requires the web app, including on a [one-member share](docs/Deployment.md#limits-of-a-one-member-share).
+
+## Features
+
+- **Installation and operation.** Build the image and install a fresh share with Docker Compose, behind the bundled Caddy or an external reverse proxy, following the [deployment guide](docs/Deployment.md). Set it up in the web wizard or unattended with `metashare setup init`. Both offer the same settings. The eight [commands](#command-line) check readiness, set up, recover an Administrator, and create, verify, and restore backups. Updates apply pending database migrations at start, and a failed migration stops the application with one log line that names it.
 - **Members and administration.** Registration or invitations, email verification, community documents, two-factor authentication, password recovery, personal API keys, roles, suspension, deletion, share settings, the metadata profile editor, storage and artwork, announcements, private messages from Administrators, notifications, the dashboard, and the audit log. Sign-in, recovery, and rapid web writes, lookups, and uploads are throttled.
 - **The catalog.** Multi-record proposals with autosave, conflict resolution, preview, and review with direct, timed, or manual publication. File versions by OSHash with confirmations, hash moderation, artwork in S3-compatible storage, archival, reactivation, restoration, merges, and content reports. Search with filters and saved searches, and identification of a local file by an OSHash computed in the browser.
-- **The APIs.** pacanido reads published metadata through the read-only Metadata Source API (hash index sync, single video fetch, single and batch lookup, browsing, search and artwork) under a daily allowance per member. External applications use the Contribution API, contract 1.0.0-draft.4. The share serves both guides at `/api-docs/`.
-- **A share of your own.** One account publishes directly and needs no second member, invitation, or SMTP server. The [deployment guide](docs/Deployment.md#a-share-of-your-own) creates one key for the pacanido Editor and one for the pacanido server and names the limits of a one-member share.
+- **The APIs.** pacanido reads published metadata through the read-only Metadata Source API (hash index sync, single video fetch, single and batch lookup, browsing, search and artwork) under a daily allowance per member. External applications use the Contribution API, contract 1.0.0-draft.4. Each installation serves the integration guide, both API guides, contracts and examples under `/api-docs/`.
 - **Tests.** The [fast checks](#fast-checks) and every [extended suite](#extended-tests), including the capacity scenario with 100,000 videos, run on a development machine with Docker alone.
-
-The [reconciliation](docs/verification/Reconciliation.md) maps every vision requirement to its code and tests. It lists what is still missing or only partly built, with examples, the behaviour of the pinned pacanido client, the product decisions awaiting a maintainer, and the steps needed before the first release. The [verification records](docs/verification/README.md) hold the evidence for each acceptance case.
 
 ## Development handoff
 
@@ -34,8 +46,9 @@ The [reconciliation](docs/verification/Reconciliation.md) maps every vision requ
 | [Reconciliation](docs/verification/Reconciliation.md) | Every vision requirement mapped to code, tests, and status, with the open points in one list |
 | [Deployment guide](docs/Deployment.md) and [releases](docs/Releases.md) | Installing, updating, and recovering a share, [a share of your own](docs/Deployment.md#a-share-of-your-own), and how releases are published |
 | [Metashare-first tasks](docs/Metashare-First-Plan.md) | Metashare's tasks for the Metashare-first architecture, by phase, with their status |
+| [Integration guide](docs/api/integration-guide.md) | Set up Server and Editor, publish a video with two versions and check playback |
 | [Metadata Source API guide](docs/api/metadata-source.md) | Bind a library, choose a match mode and estimate the daily allowance |
-| [Contribution API guide](docs/api/contribution-v1.md) | Integration guide for external editors, with the [OpenAPI contract](docs/api/contribution-v1.openapi.json) 1.0.0-draft.4 and [worked examples](docs/api/examples/contribution/) |
+| [Contribution API guide](docs/api/contribution-v1.md) | Published record updates, match observations and contributions, with the [OpenAPI contract](docs/api/contribution-v1.openapi.json) 1.0.0-draft.4 and [worked examples](docs/api/integration-guide.md#examples) |
 
 ### Starting an implementation session
 
@@ -97,7 +110,7 @@ A pacanido source needs **Read** for local matching, fetching videos and Remote 
 
 Check [Read proofs and studio artwork](docs/api/contribution-v1.md#read-proofs-and-studio-artwork) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ReadExtensionTests|FullyQualifiedName~M4EditorTests|FullyQualifiedName~M4SourceApiTests"`. This uses isolated PostgreSQL databases and private RustFS buckets. The [request example](docs/api/examples/contribution/13-read-proof.json) includes the batch preference required to receive proofs.
 
-Check the [published profile download](docs/api/contribution-v1.md#published-profile-export) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ProfileExportTests"`. Run `scripts/extended-tests.sh client -- --filter "FullyQualifiedName~M4ClientProfileTests"` to import the downloaded file with the pinned pacanido client.
+Check the [published profile download](docs/api/contribution-v1.md#published-profile-export) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ProfileExportTests"`. Run `scripts/extended-tests.sh client -- --filter "Case=MF3-02"` to import the downloaded file with the pinned pacanido client.
 
 Check the [corrections of contract draft 3](docs/verification/M4.md#contract-draft-3-before-100) with `scripts/extended-tests.sh integration -- --filter "FullyQualifiedName~M4ContributionDraft3Tests"`.
 
@@ -119,7 +132,13 @@ For local debugging, `METASHARE_TEST_KEEP_CLIENT=1` keeps the pacanido container
 
 Each test uses a loopback proxy and a pacanido container on the host network. pacanido accepts plain HTTP only on loopback. Reserve 20 ports starting at `METASHARE_TEST_CLIENT_PORT` (default 5540). Give concurrent runs separate ranges. The container uses IPv4 for compatibility with the host bridge on macOS, a tmpfs for data and a read-only mount of generated files. Run only the observation cases with `scripts/extended-tests.sh client -- --filter "FullyQualifiedName~M4ClientObservationTests"`.
 
-Run `scripts/extended-tests.sh client -- --filter "Case=MF2-10"` for the index cases. Allow at least 15 minutes. One test publishes a version after the initial snapshot and leaves the server’s real schedule untouched until playback updates. The other cases exercise a first import of 200 matches, standalone access, a profile download and upgrade, proof comparisons, a published correction, confidence changes, a new generation, reassignment, archival and merge. See the [client results](docs/verification/Metashare-First.md#phase-3).
+Run `scripts/extended-tests.sh client -- --filter "Case=MF2-10"` for the index cases. Allow at least 15 minutes. One test publishes a version after the initial snapshot and leaves the server’s real schedule untouched until playback updates. The other cases exercise a first import of 200 matches, standalone access, a profile download and upgrade, proof comparisons, a published correction, confidence changes, a new generation, reassignment, archival and merge. See the [client results](docs/verification/Metashare-First.md#phase-4).
+
+Repeat the [phase 4 walkthrough checks](docs/verification/Metashare-First.md#phase-4) locally.
+
+- `scripts/extended-tests.sh client -- --filter "Case=MF4-01"` submits through the Contribution API, checks that the index waits for review, interrupts the server's connection, streams a range from a generated MP4 and waits for automatic recovery. FFmpeg runs inside the pinned server container.
+- `scripts/extended-tests.sh ops -- guide` checks setup, the two keys, first publication, second version and server reads in both proxy modes.
+- `scripts/extended-tests.sh e2e -- m4-api-access.spec` checks API access and Help at desktop and phone widths. The [fast checks](#fast-checks) cover guide links, contract examples, client revisions and permission advice.
 
 The email delivery tests start a Mailpit container on free local ports that Docker assigns, so parallel test classes and several runs on one machine do not collide.
 

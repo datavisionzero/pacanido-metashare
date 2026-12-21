@@ -166,7 +166,7 @@ test("M4-02 a Reader sees what each permission allows and can create keys with R
     dialog.getByRole("checkbox", { name: /^Confirm/ }),
   ).not.toBeChecked();
   await expect(dialog).toContainText(
-    "browse and search the catalog, and load approved artwork",
+    "Download the profile and published hash index",
   );
   await expect(dialog).toContainText(
     "Confirm OSHash matches, send automatic file observations when enabled, add missing technical details with your consent, and report incorrect matches",
@@ -466,7 +466,7 @@ test("MF2-12 index reads cost requests and leave the lookup count empty", async 
   await expect(row).not.toContainText("%");
 });
 
-test("M4 Help walks a member through connecting pacanido and links the served documentation", async ({
+test("MF4-02 M4 Help walks a member through both pacanido clients and links the served documentation", async ({
   browser,
 }) => {
   const reader = await share.page(browser, "reader");
@@ -475,7 +475,7 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(
     reader.getByRole("heading", { name: "Connect pacanido", level: 1 }),
   ).toBeVisible();
-  await expect(reader.getByRole("textbox", { name: "Server URL" })).toHaveValue(
+  await expect(reader.getByRole("textbox", { name: "API base URL" })).toHaveValue(
     `${share.url}/api/`,
   );
   await expect(
@@ -484,18 +484,39 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(
     reader.getByText(/library on any profile can connect and import them/),
   ).toBeVisible();
-  await expect(reader.getByText(/supports Contribution API draft 4/)).toBeVisible();
+  for (const section of ["3. Bind the library", "Connect pacanido Editor"]) {
+    await expect(
+      reader.getByRole("region", { name: section, exact: true }),
+    ).toContainText("supports Contribution API draft 4");
+  }
   await expect(reader.getByText(/Update the server before binding/)).toBeVisible();
   await expect(reader.getByText("Preview binding")).toBeVisible();
   await expect(reader.getByText("Confirm binding")).toBeVisible();
   await expect(reader.getByText(/changes every 15 minutes by default/)).toBeVisible();
   await expect(reader.getByRole("row", { name: /410/ })).toContainText("fresh snapshot");
   await expect(reader.getByText("Optional automatic match observations")).toBeVisible();
-  await expect(reader.getByText("Enable observations")).toBeVisible();
-  await expect(reader.getByText("Report incorrect match")).toBeVisible();
-  await expect(reader.getByText(/Never reuse your editor key/)).toBeVisible();
+  await expect(reader.getByText("Enable observations…", { exact: true })).toBeVisible();
+  await expect(reader.getByText("Report incorrect match", { exact: true })).toBeVisible();
+  await expect(reader.getByText("Connect Share…")).toBeVisible();
+  await expect(reader.getByText("Add Version…")).toBeVisible();
+  await expect(reader.getByText("Propose New Video…")).toBeVisible();
+  await expect(reader.getByText(/manual review has no deadline/)).toBeVisible();
+  await expect(reader.getByText(/Local playback continues/)).toBeVisible();
+  await expect(reader.getByText("Retry Original Request")).toBeVisible();
   await checkLayout(reader, "connect-pacanido", 1360);
   await checkLayout(reader, "connect-pacanido", 390);
+  const shortcuts = reader.getByRole("navigation", { name: "Connection guide" });
+  for (const [link, title] of [
+    ["Editor", "Connect pacanido Editor"],
+    ["Contribute", "Contribute a video"],
+    ["Troubleshooting", "If the connection fails"],
+    ["Server", "1. Create a server key with Read"],
+  ] as const) {
+    await shortcuts.getByRole("link", { name: link, exact: true }).click();
+    const heading = reader.getByRole("heading", { name: title, exact: true });
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(64);
+  }
   await reader.setViewportSize({ width: 1360, height: 900 });
 
   // The API access page links the guide back and opens the served documentation.
@@ -503,6 +524,18 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(
     reader.getByRole("link", { name: "Step-by-step guide" }),
   ).toHaveAttribute("href", "/help/connect-pacanido");
+  const server = reader.getByRole("region", { name: "pacanido Server" });
+  const editor = reader.getByRole("region", { name: "pacanido Editor" });
+  await expect(server).toContainText("Create a key with Read");
+  await expect(server).toContainText("Local hash index");
+  await expect(server).toContainText("replaces the library’s descriptions");
+  await expect(editor).toContainText("Read, Contribute and Manage submissions");
+  await expect(editor).toContainText("Verify and Connect");
+  await expect(editor).toContainText("sends OSHashes for lookup, including unmatched ones");
+  await expect(editor.getByText("Assign Share")).toBeVisible();
+  await checkLayout(reader, "api-connections", 1360);
+  await checkLayout(reader, "api-connections", 390);
+  await reader.setViewportSize({ width: 1360, height: 900 });
   await reader
     .locator("summary", { hasText: "Metadata Source API endpoints" })
     .click();
@@ -525,6 +558,8 @@ test("M4 Help walks a member through connecting pacanido and links the served do
   await expect(guide.locator("body")).toContainText("# Integration guide");
   await expect(guide.locator("body")).toContainText("X-RateLimit-Reset");
   await expect(guide.locator("body")).toContainText("1.0.0-draft.4");
+  await expect(guide.locator("body")).toContainText("## Bind the server");
+  await expect(guide.locator("body")).toContainText("## Editor workflow");
   await guide.close();
 
   // Every documentation link of the page is served, without sign-in, with a readable content type.

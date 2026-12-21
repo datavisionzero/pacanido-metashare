@@ -30,7 +30,7 @@ export const TASK_GUIDES: readonly TaskGuide[] = [
   {
     to: '/help/connect-pacanido',
     title: 'Connect pacanido',
-    summary: 'Use this share as a metadata source for your library.',
+    summary: 'Connect Server and Editor, identify files and contribute a video.',
   },
 ];
 
