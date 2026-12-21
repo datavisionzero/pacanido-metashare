@@ -67,7 +67,8 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
           ) : (
             <li>
               Select the libraries and choose <strong>Remote lookup</strong>. This sends OSHashes to
-              the share, including the hashes of files it may not recognize.
+              the share, including the hashes of files it may not recognize. If you agree, choose{' '}
+              <strong>Connect source</strong>.
             </li>
           )}
         </ol>
@@ -79,7 +80,7 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
             <h2 id="guide-profile-heading">3. Bind the library</h2>
             <ol className="steps">
               <li>
-                In pacanido Server 0.5.0, open{' '}
+                In a server build that supports Contribution API draft 4, open{' '}
                 <strong>Libraries → your library → Settings → Metashare</strong>.
               </li>
               <li>
@@ -88,9 +89,13 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
               </li>
               <li>
                 Choose <strong>Confirm binding</strong>. The server installs the share’s profile and
-                follows published changes. Published records replace local metadata.
+                follows published changes. Make corrections on the share or in the Editor.
               </li>
             </ol>
+            <p className="text-secondary">
+              Server 0.5.0 can use the local hash index on its own. Update the server before binding
+              a library or enabling observations on this share.
+            </p>
           </>
         ) : (
           <>
@@ -104,10 +109,10 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
         <ConnectionProfile />
       </section>
 
-      <section className="section" aria-labelledby="guide-recheck-heading">
+      <section className="section" aria-labelledby="guide-sync-heading">
         {index ? (
           <>
-            <h2 id="guide-recheck-heading">4. Sync the hash index</h2>
+            <h2 id="guide-sync-heading">4. Sync the hash index</h2>
             <p className="text-secondary">
               Leave pacanido running. It compares files locally on the first sync and checks for
               changes every 15 minutes by default. A file keeps its placeholder until it matches.
@@ -126,11 +131,11 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
           </>
         ) : (
           <>
-            <h2 id="guide-recheck-heading">4. Recheck weekly</h2>
+            <h2 id="guide-sync-heading">4. Check unmatched files</h2>
             <p className="text-secondary">
-              pacanido’s recheck asks again about files that have no match yet. A video often
-              appears here before anyone adds its file version. With a weekly recheck your library
-              finds such a match within a week.
+              Remote lookup sends each file’s OSHash to the share. If a version is published later,
+              run a recheck for unmatched files. To keep unmatched hashes on your server, wait for
+              the local hash index to become available.
             </p>
           </>
         )}
@@ -139,47 +144,18 @@ function ConnectionSteps({ url, index }: { url: string; index: boolean }) {
       <section className="section" aria-labelledby="guide-observations-heading">
         <h2 id="guide-observations-heading">Optional automatic match observations</h2>
         <p>
-          On supported servers, enable this separately for each library and source in pacanido. You
-          can turn it off at any time. Even with the editor closed, the server can send the OSHash
-          and the share’s video and version IDs for a file it finds, including probable matches. No
-          file details are included.
+          On a server that supports draft 4, choose <strong>Enable observations</strong> under{' '}
+          <strong>Metashare match observations</strong> for each library and source you want to use.
+          You can turn it off at any time. The server sends the OSHash and the share’s video and
+          version IDs for matches, including probable ones. File names and paths stay local.
         </p>
         <p>
           Each member counts once toward confidence. An observation means the file exists. You can
-          still check it yourself. If it is wrong, choose <strong>Report incorrect match</strong>
-          and explain why. Future scans will respect your report.
+          still check it yourself. If the match is wrong, open the version’s menu on this share,
+          choose <strong>Report incorrect match</strong> and explain why. Further scans cannot
+          restore your withdrawn observation.
         </p>
       </section>
-
-      {!index && (
-        <section className="section" aria-labelledby="guide-limits-heading">
-          <h2 id="guide-limits-heading">Earlier clients using Remote lookup</h2>
-          <p>These limits apply to pacanido 0.1.0-rc.29.</p>
-          <ul className="steps">
-            <li>
-              It does not refresh videos it already imported. To get corrections, look the video up
-              again in pacanido.
-            </li>
-            <li>
-              <strong>Lock a video you edited locally before you look it up again.</strong> Without
-              the lock, the new lookup overwrites your edits.
-            </li>
-            <li>
-              If the share moved a file to another video, a new lookup replaces your local video
-              with that video.
-            </li>
-            <li>It does not recognize merged people. The old person stays in your library.</li>
-            <li>
-              Its live search fails for a studio with an owner or a category with a parent. Lookups
-              import them correctly.
-            </li>
-            <li>
-              Large lookups can stop after three attempts. Run Recheck until every file is applied.
-              Failed files are never marked unknown.
-            </li>
-          </ul>
-        </section>
-      )}
 
       <section className="section" aria-labelledby="guide-trouble-heading">
         <h2 id="guide-trouble-heading">If the connection fails</h2>

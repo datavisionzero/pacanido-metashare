@@ -93,7 +93,6 @@ public sealed class ContributionApiModule : IFeatureModule
         services.AddScoped<ApiProposals>();
         services.AddScoped<ContributionRecords>();
         services.AddScoped<EditorRecords>();
-        services.AddScoped<RecordResolver>();
         services.AddScoped<ContributionApiViews>();
         services.AddScoped<SubmissionFeed>();
         services.AddScoped<OperationReceipts>();
@@ -146,9 +145,6 @@ public sealed class ContributionApiModule : IFeatureModule
             });
         }).WithMetadata(ContributionOperation.All("getArchivedRecord", Contribute));
 
-        reads.MapPost("/records/resolve", async (HttpContext http, RequestActor current, RecordResolver resolver) =>
-            await resolver.ResolveAsync(current.Require(), await EditorInputs.ReadAsync<ResolveInput>(http), http.RequestAborted))
-            .WithMetadata(ContributionOperation.Any("resolveRecords", any), new ExemptFromWriteChecksAttribute());
         reads.MapPost("/records/batch", async (HttpContext http, RequestActor current, EditorRecords records) =>
             await records.BatchAsync(current.Require(), await EditorInputs.ReadAsync<string>(http),
                 http.Request.Headers.GetCommaSeparatedValues("Prefer").Contains("include-read-proof", StringComparer.OrdinalIgnoreCase), http.RequestAborted))

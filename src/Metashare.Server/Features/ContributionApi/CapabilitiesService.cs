@@ -35,7 +35,7 @@ public sealed class CapabilitiesService(
     ObjectStorageConfiguration storage,
     DailyApiAllowance allowance)
 {
-    public const string ContractVersion = "1.0.0-draft.3";
+    public const string ContractVersion = "1.0.0-draft.4";
 
     private static readonly (string Action, ApiKeyScope Scopes, Role MinimumRole, bool Writes)[] Actions =
     [

@@ -7,14 +7,14 @@ namespace Metashare.Server.Tests.Contracts;
 
 /// <summary>
 /// M4-01: the Contribution API contract (<c>docs/api/contribution-v1.openapi.json</c>) is valid OpenAPI 3.1 at version
-/// 1.0.0-draft.3, every operation documents its key permissions, examples, and failure responses, and every inline
+/// 1.0.0-draft.4, every operation documents its key permissions, examples, and failure responses, and every inline
 /// example and every worked example in <c>docs/api/examples/contribution/</c> validates against its schema. The
 /// OpenAPI 3.1 document schema is the official one (https://spec.openapis.org/oas/3.1/schema/2022-10-07), vendored
 /// next to this file so the check needs no network.
 /// </summary>
 public sealed partial class ContributionContractTests
 {
-    private const string ContractVersion = "1.0.0-draft.3";
+    private const string ContractVersion = "1.0.0-draft.4";
     private const string BasePath = "/api/contributions/v1";
     private static readonly string[] Permissions = ["read", "confirm", "contribute", "manage_submissions"];
     private static readonly string[] Roles = ["reader", "contributor", "trusted_contributor", "moderator", "administrator"];
@@ -47,6 +47,29 @@ public sealed partial class ContributionContractTests
         Assert.Equal(BasePath, contract["servers"]!.AsArray().Single()!["url"]!.GetValue<string>());
         var discovery = Components["schemas"]!["Capabilities"]!["properties"]!;
         Assert.Equal(ContractVersion, discovery["contractVersion"]!["const"]!.GetValue<string>());
+        foreach (var guide in new[] { "contribution-v1.md", "integration-guide.md" })
+        {
+            var introduction = File.ReadLines(Path.Combine(RepoRoot.Value, "docs", "api", guide))
+                .TakeWhile(line => !line.StartsWith("## ", StringComparison.Ordinal));
+            Assert.Contains(introduction, line => line.Contains(ContractVersion, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Draft_four_retires_library_comparison_and_keeps_both_known_record_reads()
+    {
+        var paths = Contract.Value["paths"]!.AsObject();
+        Assert.False(paths.ContainsKey("/records/resolve"));
+        foreach (var name in new[] { "ResolveInput", "ResolveResult", "Candidate" })
+        {
+            Assert.False(Components["schemas"]!.AsObject().ContainsKey(name));
+        }
+        foreach (var path in new[] { "/records/batch", "/records/changes" })
+        {
+            var operation = paths[path]!["post"]!;
+            Assert.False(operation["x-metashare-write"]!.GetValue<bool>());
+            Assert.Equal(Permissions, operation["x-metashare-permissions"]!["any"]!.AsArray().Select(p => p!.GetValue<string>()));
+        }
     }
 
     [Fact]

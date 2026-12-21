@@ -95,7 +95,6 @@ public sealed class M4ReadExtensionTests(PostgresFixture postgres, ObjectStorage
 
     [Fact]
     [Trait("Case", "M4-02")]
-    [Trait("Case", "M4-13")]
     public async Task Proof_never_exposes_withheld_or_deleted_records_and_reactivation_restores_normal_comparisons()
     {
         await using var share = await TestShare.StartAsync(postgres);

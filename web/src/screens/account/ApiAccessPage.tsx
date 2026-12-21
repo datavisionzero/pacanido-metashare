@@ -268,7 +268,8 @@ export function ApiAccessPage() {
           </li>
           {index ? (
             <li>
-              Leave the library selection empty and choose <strong>Connect source</strong>. In
+              Use a server that supports Contribution API draft 4. Leave the library selection empty
+              and choose <strong>Connect source</strong>. In
               <strong> Libraries → your library → Settings → Metashare</strong>, preview the
               binding. Check the profile and <strong>local hash index</strong> before you confirm.
               The server checks for new matches every 15 minutes by default. Unmatched hashes stay
@@ -276,8 +277,8 @@ export function ApiAccessPage() {
             </li>
           ) : index === false ? (
             <li>
-              Choose <strong>Remote lookup</strong> and a <strong>weekly</strong> recheck, so files
-              whose version is added later are found within a week.
+              <strong>Remote lookup</strong> sends OSHashes to the share, including those of
+              unmatched files. Recheck those files after new versions are published.
             </li>
           ) : null}
         </ol>

@@ -1,6 +1,6 @@
 # Metashare-first verification record
 
-Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
+Evidence for the [MF1 acceptance cases](../Acceptance-Criteria.md#mf1-metashare-first-first-loop), [MF2 acceptance cases](../Acceptance-Criteria.md#mf2-metashare-first-fast-and-unattended), [MF3 acceptance cases](../Acceptance-Criteria.md#mf3-metashare-first-removal) and the [Metashare-first task list](../Metashare-First-Plan.md). The [guide](README.md) explains the columns and values.
 
 [Phase 1](https://github.com/datavisionzero/pacanido-metashare/pull/6) was built and tested locally on 2026-12-20. The tested implementation is [`bb108ea`](https://github.com/datavisionzero/pacanido-metashare/commit/bb108eac9622bb7bcd4e78f45d215cd6e4b03c83). The first implementation was `f48e144`. Two additional PostgreSQL tests exposed races during a rebuild. A third test showed how an unchanged match could be lost after a filtered page. The results below include the fixes.
 
@@ -172,4 +172,155 @@ A fresh clone under the macOS temporary directory exposed a packaging failure af
 
 ### Remaining work
 
-The new cases await their scheduled nightly run. No nightly workflow was started manually. Metashare 0.1.0-rc.4 is prepared locally. Its publication and any deployment are separate operations. The next task is MF-3.1, the inventory of callers of both APIs.
+The new cases await their scheduled nightly run. No nightly workflow was started manually. Metashare 0.1.0-rc.4 is prepared locally. Its publication and any deployment are separate operations. The [caller inventory](#caller-inventory) follows in phase 3.
+
+## Phase 3
+
+### Caller inventory
+
+On 2026-12-21 the comparison started with [Metashare after phase 2](https://github.com/datavisionzero/pacanido-metashare/tree/51e51aa2c8b5280a89190a99986b875f77934dad). Each row below is one method and path in the two OpenAPI files at that commit, relative to the API base URL. The artwork extension describes the same artwork operation. There were 8 Metadata Source and 37 Contribution operations.
+
+The server column follows the [server tasks](https://github.com/datavisionzero/pacanido/blob/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/metashare-first-server.md) and names files under [src/Pacanido](https://github.com/datavisionzero/pacanido/tree/8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/src/Pacanido) in 0.5.0. The Editor column follows the [Editor tasks](https://gitlab.com/pacanido/pacanido-editor/-/blob/5a9dc32d153fc4566ebe25437db653b4072842e5/metashare-first-editor.md) and names files under [App](https://gitlab.com/pacanido/pacanido-editor/-/tree/5a9dc32d153fc4566ebe25437db653b4072842e5/App). A dash means no call from a product workflow. Metashare's web app calls **none** of these operations. Its session requests go to `/api/web/`. The matches in `screens/account/apiDocs.ts` and `ApiAccessPage.tsx` display paths and a curl example.
+
+| Method and path | Server | Editor | Decision |
+|---|---|---|---|
+| `GET v1/capabilities` | MetadataSource.cs:49 | ShareSource.swift:14 | Keep |
+| `POST v1/lookup` | SourceLookup.cs:60, single lookup fallback | — | Keep |
+| `POST v1/lookup/batch` | SourceLookup.cs:93 | ShareSource.swift:77–78 | Keep |
+| `POST v1/catalog` | PluginAdmin.cs:232 → SourceCatalog.cs:47,67 | ShareSource.swift:27–36, empty query | Keep |
+| `POST v1/search` | PluginAdmin.cs:232 → SourceCatalog.cs:47,67 | ShareSource.swift:27–36, search text | Keep |
+| `GET v1/artwork/{id}` | SourceCatalog.cs:88, MetashareGraph.cs:117 | — | Keep |
+| `POST v1/sync` | SourcePages.cs:110 | — | Keep |
+| `POST v1/video` | SourceMatching.cs:162, standalone index | — | Keep |
+| `GET contributions/v1/capabilities` | Metashare.cs:175,262 and ObservationApi.cs:11 | ContributionClient.swift:140 | Keep |
+| `GET contributions/v1/profile/export` | MetashareSettings.cs:67–78 → Metashare.cs:254 | — | Keep |
+| `GET contributions/v1/records` | — | — | Keep for linked record search with a key lacking Read |
+| `GET contributions/v1/records/{recordId}` | — | ShareCatalogEditor.swift:259, Local/ShareDesk.swift:239 | Keep |
+| `GET contributions/v1/archived-records/{recordId}` | — | — | Keep for a permitted reactivation's base revision |
+| `POST contributions/v1/proposals` | — | ContributionClient.swift:174 | Keep |
+| `GET contributions/v1/drafts` | — | ShareFeedback.swift:153 | Keep |
+| `POST contributions/v1/drafts` | — | Local/LocalContribution.swift:72 → ShareFeedback.swift:360,220 | Keep |
+| `GET contributions/v1/drafts/{draftId}` | — | ShareFeedback.swift:166 | Keep |
+| `PATCH contributions/v1/drafts/{draftId}` | — | ShareFeedback.swift:224–226 | Keep |
+| `DELETE contributions/v1/drafts/{draftId}` | — | ShareFeedback.swift:230–231 | Keep |
+| `POST contributions/v1/drafts/{draftId}/submit` | — | Local/LocalShare.swift:304 → ShareFeedback.swift:342 | Keep |
+| `GET contributions/v1/submissions` | — | ShareFeedback.swift:43–44, initial list | Keep |
+| `GET contributions/v1/submissions/{submissionId}` | — | ContributionClient.swift:189 | Keep |
+| `GET contributions/v1/submissions/{submissionId}/revisions/{revision}` | — | ShareFeedback.swift:175 | Keep |
+| `GET contributions/v1/submission-changes` | — | ShareFeedback.swift:43–44, subsequent pages | Keep |
+| `POST contributions/v1/submissions/{submissionId}/revisions` | — | ShareFeedback.swift:278–280 | Keep |
+| `POST contributions/v1/submissions/{submissionId}/withdraw` | — | ShareFeedback.swift:244 | Keep |
+| `POST contributions/v1/submissions/{submissionId}/copy-to-draft` | — | ShareFeedback.swift:248 | Keep |
+| `GET contributions/v1/submissions/{submissionId}/comments` | — | ContributionClient.swift:208 | Keep |
+| `POST contributions/v1/submissions/{submissionId}/comments` | — | ShareFeedback.swift:239 | Keep |
+| `POST contributions/v1/images` | — | Local/LocalShare.swift:276 → ShareMediaArtwork.swift:224 | Keep |
+| `GET contributions/v1/images/{imageId}` | — | — | Keep for full optimized previews during review |
+| `DELETE contributions/v1/images/{imageId}` | — | — | Keep for abandoning an unattached private upload |
+| `GET contributions/v1/images/{imageId}/thumbnail` | — | — | Keep for private thumbnails. ShareMediaArtwork.swift:249–252 defines a helper with no caller |
+| `POST contributions/v1/videos/{videoId}/versions` | — | Local/LocalShare.swift:302 → ShareMedia.swift:73 | Keep |
+| `POST contributions/v1/videos/{videoId}/versions/{versionId}/confirmations` | — | — | Keep for manual verification and consent to supply technical details |
+| `POST contributions/v1/videos/{videoId}/versions/{versionId}/reports` | — | ShareMedia.swift:61 | Keep |
+| `GET contributions/v1/match-reports` | — | Local/ShareDesk.swift:97 → ContributionClient.swift:223 | Keep |
+| `GET contributions/v1/match-reports/{reportId}` | — | — | Keep for checking the member's own receipt by ID |
+| `POST contributions/v1/proposals/validate` | — | ContributionClient.swift:165 | Keep |
+| `POST contributions/v1/drafts/{draftId}/validate` | — | ShareQueue.swift:70 | Keep |
+| `POST contributions/v1/submissions/{submissionId}/validate` | — | ShareFeedback.swift:264 | Keep |
+| `POST contributions/v1/records/resolve` | — | — | Remove |
+| `POST contributions/v1/records/batch` | MetashareWorker.cs:75, ObservationApi.cs:30 | ContributionClient.swift:245 | Keep |
+| `POST contributions/v1/records/changes` | MetashareWorker.cs:75 → Metashare.cs:263 | — | Keep |
+| `POST contributions/v1/match-observations` | ObservationApi.cs:51 | — | Keep |
+
+### How to reproduce the inventory
+
+Run these searches with `server`, `editor` and `share` pointing to the three repositories. The pins are commits, so a newer working copy does not change the result. Inspect the matching functions and follow the callers. In particular, `SourceCatalog.Preview` selects its route from the query, `ShareRead` builds the batch and changes routes, and the Editor builds draft and submission paths in `ShareFeedback.swift:160–162`. Its `write` helper sends several different HTTP methods. An allowlist, test fixture or method definition alone does not count as a caller.
+
+```sh
+p=8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2
+e=5a9dc32d153fc4566ebe25437db653b4072842e5
+m=51e51aa2c8b5280a89190a99986b875f77934dad
+git -C "$server" grep -nE 'v1/|ShareRead\(|\.Preview\(host|"catalog" : "search"|shareId|memberId|readProof' "$p" -- src/Pacanido
+git -C "$editor" grep -nE 'request\(|write\(|route\(|appending\(path:|\.savePrivate\(|\.optimizedThumbnail\(|shareId|memberId' "$e" -- App
+git -C "$share" grep -nE 'api/web/|contributions/v1|v1/(lookup|search|catalog|sync|artwork|video|capabilities)' "$m" -- web/src
+git -C "$editor" grep -n 'records/resolve' 47c4600f951320a124a36810bcf84c093a119c97 -- App
+git -C "$editor" grep -n 'records/resolve' "$e" -- App
+git -C "$server" grep -nE 'records/resolve|ShareRead\(' "$p" -- src/Pacanido
+```
+
+The previous Editor returned `App/ShareComparisonAPI.swift:136`. [The removal of library comparisons](https://gitlab.com/pacanido/pacanido-editor/-/commit/92b928fdd99a91bc079b833ae71bea343db160a8) deleted that call. The current Editor has no match. The server sends only `batch` and `changes` to the record path. Eight operations have two dashes. Seven support independent external workflows. [Decision 0051](../decisions/0051-retire-record-resolution.md) records why only the comparison operation left the contract.
+
+Both clients still use `shareId` and `memberId`. In the Editor, `ContributionClient.swift:145` validates them, `ShareQueue.swift:9–23` scopes pending work and `ShareFeedback.swift:140–141` rechecks the account. In the server, `Metashare.cs:179–202` and `ObservationApi.cs:16` validate the destination and member. The worker stores a read proof with its scope, checks known snapshots and fetches changes. Removing the identifiers or proofs would affect active workflows.
+
+Repeating the searches on the [draft 4 client commits](../Implementation-Plan.md#pacanido-compatibility) returned the same 35 matching lines in the server and 74 in the Editor after ignoring commit prefixes and line numbers. The client updates change the accepted versions only. The inventory agrees with both OpenAPI documents at `51e51aa` and has 45 distinct method and path pairs. Six have callers in both products, seven in the server alone and 24 in the Editor alone. All eight Metadata Source operations and 36 of the 37 Contribution operations remain. Comparing the retained operations and schemas with the previous contract found only the new draft number. The deleted schemas were `ResolveInput`, `ResolveResult` and `Candidate`.
+
+### Cases on the phase 3 tree
+
+| Case | Commit | Evidence | Local | Nightly | Remaining work |
+|---|---|---|---|---|---|
+| MF3-01 | `51e51aa` | [Caller inventory](#caller-inventory) of both phase 2 contracts. Repeated the searches on the compatible client builds. | Passed 2026-12-21 | Pending | The caller review is manual. Route and schema checks run automatically. |
+| MF3-02 | Phase 3 tree | `ContributionContractTests`, `M4ContributionDiscoveryTests`, `M4EditorTests`, `M6PermissionSweepTests` and the [client checks](#transition-from-draft-3-to-draft-4). | Passed 2026-12-21 | Pending | Scheduled run |
+| MF3-03 | Phase 3 tree | `MF2IndexClientTests`, `M4ClientObservationTests`, `apiAccess.test.tsx` and `m4-api-access.spec.ts`. Checked [current guidance](#connection-guidance) in both matching modes. | Passed 2026-12-21 | Pending | Scheduled run |
+
+### Transition from draft 3 to draft 4
+
+The [server](https://github.com/datavisionzero/pacanido/pull/23) at `61fe62a` and the [Editor](https://gitlab.com/pacanido/pacanido-editor/-/commit/b4c1a6caf4f0df8f0ab86689831d91639c33d390) at `b4c1a6c` are source builds. The earlier implementations failed the new draft 4 tests. Both updated clients accept drafts 3 and 4 and stable 1.x versions and reject draft 5. The released server 0.5.0 still passed the standalone index case, which needs only the Metadata Source API. It does not negotiate draft 4.
+
+For each pairing below, start a fresh share, create a Read key and connect the API source without selecting a library. All four source connections succeeded. Open **Preview binding** on a new library to see the difference.
+
+| Server | Metashare rc.3, draft 3 | Phase 3 share, draft 4 |
+|---|---|---|
+| Released image `ghcr.io/datavisionzero/pacanido:0.5.0` | HTTP 200, Remote lookup | HTTP 409, `read_unavailable` |
+| Local build of `61fe62a` | HTTP 200, Remote lookup | HTTP 200, Local hash index |
+
+This confirms the [client-first upgrade order](../Implementation-Plan.md#pacanido-compatibility). The standalone index remains an option for a released server.
+
+The [server's two-product test](https://github.com/datavisionzero/pacanido/blob/61fe62a3e1e6559f618f80734e89da8d0debde40/tests/share-run.py) passed against both shares. With rc.3, the library used Remote lookup. On the draft 4 share, two placeholders acquired their published metadata at the first scheduled index update. The web player showed the records and an explicit opt-in produced two `own_match` results. Removing the last version of one video on the share archived it. A read without proof reported `missing`, while a prior read proof identified the archival. At the second scheduled update the file returned to a placeholder with its favorite and four-star rating intact. Both 15-minute intervals ran on the server's normal clock.
+
+The server's unit and image checks passed on GitHub. Its [merge into main](https://github.com/datavisionzero/pacanido/commit/fcf3d920ab8ee2e1deb18999586adc32f061f36d) has the same tree as the pin. The Metadata Source documents, sidecar schema and conformance suite are unchanged from 0.5.0. The Editor merge has the same tree as `eaff1ea`. Neither client was released.
+
+- **Share.** Discovery, OpenAPI, examples and the served guide agree on `1.0.0-draft.4`. Independent validation with `python3 -m openapi_spec_validator docs/api/contribution-v1.openapi.json` also passed. With or without a key, a request to the retired path returned 404 without a quota header or counter change. The two retained batch reads still check permissions, visibility and input limits. A 50-item read cost one request and a 51-item read failed.
+- **Server.** All 391 .NET tests passed. The Python migration, catalog extension, discovery, metadata source and release script checks and OpenAPI checks passed. All four groups of `sh tests/acceptance.sh IMAGE` passed locally. The first file identity check timed out waiting for a replacement. Repeating the unmodified files group in a fresh directory confirmed that moving the file preserved its ID, replacing it assigned a new one and cleanup kept the replacement. The browser group included restoration behind a reverse proxy. The .NET, Swift, Kotlin and TypeScript SDK examples passed.
+- **Editor.** [The two-stage share test](https://gitlab.com/pacanido/pacanido-editor/-/blob/b4c1a6caf4f0df8f0ab86689831d91639c33d390/verification.md#disposable-metashare) passed against rc.3 (`5f09478`) and the draft 4 share (OpenAPI blob `0dc8eb4`). The first pass published a video, added a version and submitted work. While the Editor was closed, the web client corrected the title, approved a studio and added a comment. The second pass found the correction, resolved the studio and replied. Strict lint on the changed Swift files, 55 Swift tests, the release build, signature verification, ZIP integrity and the empty app launch passed. The regular Swift run skips the disposable test run separately above. The locked Mac prevented Xcode from enabling automation for two additional UI tests. Neither started.
+- **Binding.** The server installed a custom profile directly at revision 3. Comparing an unchanged record with a read proof required no document download. After a profile update and a title correction, it installed revision 4 and fetched one changed record. The playback ID stayed the same. No lookup or single video request reached the share.
+
+### Connection guidance
+
+The API access page and Help use the index when available, explain the 15-minute default and distinguish a standalone source from binding and optional observations. With the index unavailable, Help explains when Remote lookup sends unmatched hashes. A failed capabilities request offers a retry without suggesting a matching mode. All 20 unit tests for API access and the seven browser cases in `m4-api-access.spec.ts` passed, including the guide at 1360 and 390 px.
+
+The phase 3 search returned no lines.
+
+```sh
+grep -rniE 'weekly recheck|update notice|locally edited' Vision.md docs/api
+```
+
+### Suites run on the phase 3 tree
+
+The following checks ran locally on 2026-12-21. The extended commands use `scripts/extended-tests.sh` with the suite name in the first column. No nightly workflow was started manually.
+
+| Check | Result |
+|---|---|
+| `scripts/check.sh`, `npm --prefix web run build` and `npm --prefix tests/e2e run typecheck` | Formatting and analyzers passed. All 384 Core, 187 Server, 465 web and 31 CI script tests passed. Vite retained the warning for the vendor chunk over 500 kB. |
+| `integration` | All 557 tests passed, including anonymous and authenticated calls to the retired path and the permission sweep of all 36 current Contribution operations. |
+| `e2e` | All 212 browser tests passed. |
+| `ops` | All 494 checks passed. Caddy served OpenAPI 3.1 with the new draft number. The external proxy, backup, restore and both installation paths passed. |
+| `upgrade` | All 129 checks passed with the default sources and again with `OPS_SEALED_FROM=5f094783725acf4f8b095d84440e3f8ab024d948`. The latter used the sealed backup from rc.3 for the PostgreSQL 17 to 18 move. The comparison covered 64 tables. The Reader’s key still worked and the restored catalog repopulated the hash index. |
+| `conformance` | The unmodified Metadata Source draft 9 suite from pacanido 0.5.0 passed against an authenticated share. |
+| `client` | All nine tests passed using the [pinned server](../Implementation-Plan.md#pacanido-compatibility). The first 200 matches took four batches of 50, zero single fetches and zero lookups. A later publication reached playback at the first scheduled update after 899.9 seconds. |
+| `load` | Both cases passed. With 100,000 published videos, 100 browsing sessions, 10 lookup clients and 20 contributors, M6-08 served 67,549 requests in 180 s, including 16,018 lookup batches. Every invariant held. |
+| `reference-provider` | The optional Bunny Storage test-zone check passed. |
+
+The six index and binding cases cover a standalone match, a first import of 200 records, a profile upgrade and correction, a scheduled publication, a probable match promoted by a community observation and a threshold reset, plus reassignment, archival and merge. The three observation cases cover denied and revoked consent and a report that prevents an automatic observation from being counted again.
+
+The client suite now builds one unmodified server from a pinned commit. Separate runs have distinct tags and port ranges. A tag with a different revision and a tag without a revision were both rejected without rebuilding either. A matching image was reused. The debug flag preserved a container for database inspection and the test host removed its synthetic media. The retained container and its run tag were removed after the check.
+
+### Index measurements on the phase 3 tree
+
+The local Release test host used .NET 10.0.16 and PostgreSQL 18.7 in Docker with durable writes. The catalog contained 100,000 published videos, 90,007 with a file and 123,992 versions. The two real-time client scenarios were between scheduled updates during measurement.
+
+| Operation | Measured result |
+|---|---|
+| Full snapshot | 901 pages, 13.2 MiB in 6.37 s |
+| 100 libraries requesting empty changes after the default interval | 88 ms overall, 83.5 ms at the 95th percentile |
+| 1,000 commits from 16 writers | 2.32 s, followed by 10 pages of changes in 69 ms |
+| Journal including indexes after the burst | 52.5 MiB |
+| Threshold change including rebuild | 5.0 s within the 30 s settings budget |
+| Comparison against the visibility query | 7.7 s, every item agreed |

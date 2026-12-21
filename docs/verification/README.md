@@ -11,7 +11,7 @@ Each milestone has one file with the evidence for its [acceptance cases](../Acce
 | M5 Community experience | [M5.md](M5.md) |
 | M6 Operations and releases | [M6.md](M6.md) |
 | M7 Follow-up from the first release candidate | [M7.md](M7.md) |
-| MF1 and MF2 Metashare-first, by phase of the [task list](../Metashare-First-Plan.md) | [Metashare-First.md](Metashare-First.md) |
+| MF1, MF2 and MF3 Metashare-first, by phase of the [task list](../Metashare-First-Plan.md) | [Metashare-First.md](Metashare-First.md) |
 
 The [reconciliation](Reconciliation.md) maps every vision requirement to its code, tests, and status, and keeps the open points of the records M1 to M6 in one list (M6-09).
 

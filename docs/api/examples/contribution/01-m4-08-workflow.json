@@ -21,7 +21,7 @@
         },
         "body": {
           "apiVersion": "1",
-          "contractVersion": "1.0.0-draft.3",
+          "contractVersion": "1.0.0-draft.4",
           "name": "Example Share",
           "authentication": "bearer",
           "member": {

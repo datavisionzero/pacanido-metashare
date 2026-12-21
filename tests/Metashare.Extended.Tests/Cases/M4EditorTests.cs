@@ -98,79 +98,41 @@ public sealed class M4EditorTests(PostgresFixture postgres)
     }
 
     [Fact]
-    [Trait("Case", "M4-01")]
-    public async Task Only_visible_consistent_identifiers_resolve_and_names_rank_by_visible_evidence()
+    [Trait("Case", "MF3-02")]
+    public async Task The_retired_comparison_route_returns_not_found_without_consuming_the_allowance()
     {
         await using var share = await TestShare.StartAsync(postgres);
         var world = await M2World.CreateAsync(share);
-        await world.Admin.PublishProfileAsync(ProfileScenario.FilmDefinition());
-        var ids = await world.Admin.PublishDirectlyAsync(
-            M2Scenario.Create("a", "person", new { name = "Mira", alternativeNames = new[] { "River" }, birthDate = "1991-04-04", externalId1 = "00Ab" }),
-            M2Scenario.Create("b", "person", new { name = "Ellis" }),
-            M2Scenario.Create("s", "studio", new { name = "Western" }),
-            M2Scenario.Create("v", "video", new { title = "Summer", alternativeTitles = new[] { "Été" }, studioIds = new[] { "s" }, publishedOn = "2024-03-02" }));
-        using var client = new ContributionClient(share, (await world.Reader.CreateApiKeyAsync("Editor", "read")).Secret);
-        var externalId = new { system = "imdb", value = "00Ab" };
-        var hits = await ReadAsync(client, "resolve",
-            new { type = "person", externalId },
-            new { type = "person", names = new[] { "river", "Another" }, birthDate = "1991-04-04" },
-            new { type = "video", names = new[] { "ete" }, studioId = ids["s"], publishedOn = "2024-03-02" },
-            new { type = "person", id = ids["b"], externalId },
-            new { type = "person", externalId = new { system = "imdb", value = "00ab" } },
-            new { type = "person", externalId = new { system = "wikidata", value = "00Ab" } },
-            new { type = "person", externalId = new { system = "imdb", value = "Ab" } },
-            new { type = "studio", id = ids["s"] }, new { type = "studio", names = new[] { "Western" } });
-        Assert.Equal(["matched", "candidates", "candidates", "candidates", "missing", "missing", "missing", "matched", "candidates"],
-            hits.Select(i => i!.Str("status")));
-        Assert.Equal(ids["a"], hits[0]!["candidates"]![0]!.Str("id"));
-        Assert.Equal(["alternative_name", "birth_date"], hits[1]!["candidates"]![0]!["reasons"]!.AsArray().Select(r => r!.GetValue<string>()));
-        Assert.Equal(["alternative_name", "studio", "published_on"], hits[2]!["candidates"]![0]!["reasons"]!.AsArray().Select(r => r!.GetValue<string>()));
-        Assert.Equal(2, hits[3]!["candidates"]!.AsArray().Count);
-
-        foreach (var field in new[] { "externalId1", "alternativeNames", "birthDate" })
-        {
-            await world.Admin.DecideAsync((await world.Reader.ReportFieldAsync(ids["a"], field)).Str("subjectKey"), "hide");
-        }
-        hits = await ReadAsync(client, "resolve", new { type = "person", externalId }, new { type = "person", names = new[] { "River" } },
-            new { type = "person", names = new[] { "Mira" }, birthDate = "1991-04-04" });
-        Assert.Equal(["missing", "missing", "candidates"], hits.Select(i => i!.Str("status")));
-        Assert.DoesNotContain("birth_date", hits.ToJsonString(), StringComparison.Ordinal);
-        (await client.PostAsync("proposals/validate", new { }, null)).Expect(HttpStatusCode.Forbidden, "insufficient_scope");
-        (await client.PostAsync("records/resolve", new { items = new[] { new { type = "video", oshash = "invalid" } } }, null)).Expect(HttpStatusCode.BadRequest);
-        (await client.PostAsync("records/batch", new { items = Enumerable.Repeat(ids["v"], 51) }, null)).Expect(HttpStatusCode.BadRequest);
-        (await client.PostAsync("records/changes", new { items = Array.Empty<object>() }, null)).Expect(HttpStatusCode.BadRequest);
-    }
-    [Fact]
-    [Trait("Case", "M4-03")]
-    public async Task A_full_batch_counts_once_and_visible_evidence_ranks_before_the_candidate_cutoff()
-    {
-        await using var share = await TestShare.StartAsync(postgres);
-        var world = await M2World.CreateAsync(share);
-        using var client = new ContributionClient(share, (await world.Reader.CreateApiKeyAsync("Editor", "read")).Secret);
-        // A common title shared by more records than a single resolution may return.
-        await M2Scenario.ExecuteAsync(share.Database, """
-            WITH seeded AS (
-                INSERT INTO records (id, type, state, revision, document, sort_key, created_at, updated_at)
-                SELECT 'exvideo' || lpad(i::text, 9, '0'), 'video', 'published', 1,
-                    jsonb_build_object('title', 'Sea', 'publishedOn', CASE WHEN i = 12 THEN '2020-05-01' ELSE '2019-04-04' END),
-                    'sea', now(), now() FROM generate_series(1,12) AS i RETURNING id
-            )
-            INSERT INTO record_names (record_id, position, record_type, name, name_key, match_key)
-            SELECT id, 0, 'video', 'Sea', 'sea', 'sea' FROM seeded
-            """);
+        using var member = new ContributionClient(share, (await world.Reader.CreateApiKeyAsync("Editor", "read")).Secret);
+        using var anonymous = new ContributionClient(share.NewApiClient(null));
         var before = await M4ContributionFailureTests.UsedAsync(share);
-        var request = new { type = "video", names = new[] { "Sea" }, publishedOn = "2020-05-01" };
-        var results = await ReadAsync(client, "resolve", [.. Enumerable.Repeat<object>(request, 50)]);
-        Assert.Equal(50, results.Count);
-        Assert.All(results, row =>
+        foreach (var client in new[] { anonymous, member })
         {
-            Assert.True(row!["truncated"]!.GetValue<bool>());
-            Assert.Equal(10, row["candidates"]!.AsArray().Count);
-            Assert.Equal("exvideo000000012", row["candidates"]![0]!.Str("id"));
-        });
+            var response = (await client.PostAsync("records/resolve", new { }, null)).Expect(HttpStatusCode.NotFound, "not_found");
+            Assert.Null(response.Header("X-RateLimit-Remaining"));
+        }
+        Assert.Equal(before, await M4ContributionFailureTests.UsedAsync(share));
+    }
+
+    [Fact]
+    [Trait("Case", "M4-01")]
+    [Trait("Case", "M4-03")]
+    public async Task A_full_record_batch_counts_once_and_reads_still_enforce_their_limits()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        using var client = new ContributionClient(share, (await world.Reader.CreateApiKeyAsync("Editor", "read")).Secret);
+        var id = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Sea" })))["v"];
+        (await client.PostAsync("proposals/validate", new { }, null)).Expect(HttpStatusCode.Forbidden, "insufficient_scope");
+        (await client.PostAsync("records/batch", new { items = Enumerable.Repeat(id, 51) }, null)).Expect(HttpStatusCode.BadRequest);
+        (await client.PostAsync("records/changes", new { items = Array.Empty<object>() }, null)).Expect(HttpStatusCode.BadRequest);
+        var before = await M4ContributionFailureTests.UsedAsync(share);
+        var results = await ReadAsync(client, "batch", [.. Enumerable.Repeat<object>(id, 50)]);
+        Assert.Equal(50, results.Count);
+        Assert.All(results, row => Assert.Equal("published", row!.Str("status")));
         Assert.Equal(before + 1, await M4ContributionFailureTests.UsedAsync(share));
         await M4ContributionFailureTests.SetLimitAsync(world.Admin, "reader", before + 1);
-        (await client.PostAsync("records/batch", new { items = new[] { "exvideo000000012" } }, null))
+        (await client.PostAsync("records/batch", new { items = new[] { id } }, null))
             .Expect(HttpStatusCode.TooManyRequests, "daily_limit_reached");
     }
 
@@ -213,7 +175,8 @@ public sealed class M4EditorTests(PostgresFixture postgres)
         var patch = new { revision = 1, items = new[] { ApiItems.Patch("studio-a", new { name = "Northwind Studio" }) } };
         (await client.PostAsync($"submissions/{studio}/revisions", patch)).Expect(HttpStatusCode.OK);
         await NextAsync(studio, "pending");
-        Assert.Equal("missing", (await ReadAsync(client, "resolve", new { type = "studio", names = new[] { "Northwind Studio" } }))[0]!.Str("status"));
+        var pending = (await client.GetAsync("records?type=studio&q=Northwind")).Expect(HttpStatusCode.OK).Json;
+        Assert.Empty(pending["items"]!.AsArray());
         await world.Admin.ApproveAsync(studio, 2);
         var final = await NextAsync(studio, "approved");
         var id = final.Str("recordId");
@@ -299,6 +262,6 @@ public sealed class M4EditorTests(PostgresFixture postgres)
         Assert.NotNull(redirected[1]!["readProof"]);
         await world.Admin.DecideAsync((await world.Reader.ReportRecordAsync(survivorId)).Str("subjectKey"), "hide");
         Assert.Equal("missing", (await ReadAsync(editor, "changes", known))[0]!.Str("status"));
-        Assert.Equal("missing", (await ReadAsync(editor, "resolve", new { id = retiredId, type = "tag" }))[0]!.Str("status"));
+        Assert.Equal("missing", (await ReadAsync(editor, "batch", retiredId))[0]!.Str("status"));
     }
 }

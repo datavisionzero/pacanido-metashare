@@ -3,7 +3,7 @@ using static Metashare.Extended.Tests.Client.ObservationScenario;
 
 namespace Metashare.Extended.Tests.Client;
 
-/// <summary>Drive pacanido Server 0.5.0 through its admin API. Only the server worker sends observations.</summary>
+/// <summary>Drive the pinned server through its admin API. Only the server worker sends observations.</summary>
 [Trait("Suite", "client")]
 [Collection(ClientCollection.Name)]
 public sealed class M4ClientObservationTests(PostgresFixture postgres)
@@ -20,7 +20,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         using var member = await client.Share.AddMemberAsync(client.Admin, "reader", "rhea");
         var key = await member.CreateApiKeyAsync("Source", canConfirm ? ["read", "confirm"] : ["read"]);
         var video = (await client.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Harbor" })))["v"];
-        await using var sender = await PacanidoInstance.StartCurrentAsync();
+        await using var sender = await PacanidoInstance.StartAsync();
         var library = await sender.AddLibraryAsync("films");
         var source = (await sender.AddSourceAsync(client, key.Secret, [library])).Str("id");
         var route = Route(library, source);
@@ -40,7 +40,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         await client.Admin.AddVersionAsync(video, hash);
         await ScanNewFileAsync(sender, library);
         var matches = await sender.WaitForMatchesAsync(source, 1);
-        Assert.Equal("applied", matches["feature.mp4"].State);
+        Assert.Equal("applied", matches["feature.mp4"]);
         await sender.GrantPlaybackAsync(library);
         var videoId = (await sender.FilesAsync(library))["feature.mp4"].Str("videoId");
         var detail = await sender.CallAsync(HttpMethod.Get, $"api/media/libraries/{library}/videos/{videoId}");
@@ -66,7 +66,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         var key = (await first.CreateApiKeyAsync("Library", "read", "confirm")).Secret;
         using var api = new ContributionClient(client.Share, key);
         var video = (await client.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video", new { title = "Harbor" })))["v"];
-        await using var sender = await PacanidoInstance.StartCurrentAsync();
+        await using var sender = await PacanidoInstance.StartAsync();
         var hash = sender.AddMediaFile("films/feature.mp4", 310);
         var version = await supplier.AddVersionAsync(video, hash);
         await supplier.AddVersionAsync(video, sender.AddMediaFile("films/removed.mp4", 311));
@@ -77,7 +77,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
         var route = Route(library, source);
         await sender.SettleAsync(3);
         var matches = await sender.WaitForMatchesAsync(source, 3);
-        Assert.All(matches.Values, m => Assert.Equal("applied", m.State));
+        Assert.All(matches.Values, m => Assert.Equal("applied", m));
         Assert.DoesNotContain(client.Requests, r => r.Path.Contains("/contributions/", StringComparison.Ordinal));
         Assert.False((await sender.CallAsync(HttpMethod.Get, route))!["enabled"]!.GetValue<bool>());
         await CheckAsync(0, "probable");
@@ -109,7 +109,7 @@ public sealed class M4ClientObservationTests(PostgresFixture postgres)
 
         async Task FreshScanAsync(MemberClient member, string expected)
         {
-            await using var fresh = await PacanidoInstance.StartCurrentAsync();
+            await using var fresh = await PacanidoInstance.StartAsync();
             var folder = await fresh.AddLibraryAsync("copies");
             var secret = (await member.CreateApiKeyAsync("Source " + expected, "read", "confirm")).Secret;
             var id = (await fresh.AddSourceAsync(client, secret, [folder])).Str("id");

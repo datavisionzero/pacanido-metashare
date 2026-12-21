@@ -119,7 +119,7 @@ public static class RecordValidator
 
         if (type == RecordType.Video)
         {
-            // pacanido 0.1.0-rc.29 reviews at most 300 direct credits and associations per video. Never omit links silently.
+            // Check the combined limit before publication so a source document never silently drops a link.
             var links = new[] { "credits", "studioIds", "categoryIds", "genreIds", "tagIds" }.Sum(f => normalized[f] is JsonArray a ? a.Count : 0);
             if (links > CatalogLimits.MaxVideoAssociations)
             {

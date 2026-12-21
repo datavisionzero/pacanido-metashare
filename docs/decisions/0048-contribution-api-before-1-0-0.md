@@ -1,6 +1,6 @@
 # 0048 Contribution API contract before 1.0.0
 
-**Status** — Accepted. The maintainer decided all points on 2026-12-18, including the [release condition](#release-condition).
+**Status** — Accepted. [0051](0051-retire-record-resolution.md) supersedes the direct transition from draft 3 to 1.0.0. The maintainer decided all points on 2026-12-18, including the [release condition](#release-condition).
 
 **Date** — 2026-12-18
 

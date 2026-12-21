@@ -266,7 +266,7 @@ describe('API access page', () => {
       'href',
       '/api-docs/examples/source/05-hash-index.json',
     );
-    expect(screen.queryByText('weekly')).not.toBeInTheDocument();
+    expect(screen.getByText(/Use a server that supports Contribution API draft 4/)).toBeVisible();
     await userEvent.click(
       screen.getByText('Metadata Source API endpoints', { selector: 'summary' }),
     );
@@ -279,7 +279,9 @@ describe('API access page', () => {
     expect(screen.getByText('Confirm binding')).toBeVisible();
     expect(screen.getByText(/changes every 15 minutes by default/)).toBeVisible();
     expect(screen.getByRole('row', { name: /410/ })).toHaveTextContent('fresh snapshot');
-    expect(screen.queryByText(/Recheck weekly/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Update the server before binding/)).toBeVisible();
+    expect(screen.getByText(/Make corrections on the share or in the Editor/)).toBeVisible();
+    expect(screen.queryByText('4. Check unmatched files')).not.toBeInTheDocument();
   });
 
   it('replaces a key with a new one of the same permissions and keeps the old key until revoked', async () => {
@@ -425,12 +427,14 @@ describe('Connect pacanido guide', () => {
     renderApp('/help/connect-pacanido');
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.queryByText('Remote lookup')).not.toBeInTheDocument();
-    expect(screen.queryByText('4. Recheck weekly')).not.toBeInTheDocument();
+    expect(screen.queryByText('4. Check unmatched files')).not.toBeInTheDocument();
     await userEvent.click(retry);
     expect(await screen.findByText('4. Sync the hash index')).toBeVisible();
+    expect(screen.getByText('Enable observations')).toBeVisible();
+    expect(screen.getByText('Report incorrect match')).toBeVisible();
   });
 
-  it('is listed in Help and walks through key, source, profile, recheck, and errors', async () => {
+  it('explains the privacy cost of remote lookup when the index is unavailable', async () => {
     mockFetch({
       'GET /api/web/bootstrap': json(200, bootstrap({ session: session('reader') })),
       'GET /api/web/documents': json(200, { items: [] }),
@@ -458,9 +462,10 @@ describe('Connect pacanido guide', () => {
     expect(screen.getByText(/A newer revision from the share installs directly/)).toBeVisible();
     expect(await screen.findByText(/library on any profile can connect/)).toBeVisible();
     expect(screen.getByRole('row', { name: /429/ })).toHaveTextContent('midnight UTC');
-    expect(
-      screen.getByText(/Lock a video you edited locally before you look it up again/),
-    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: '4. Check unmatched files' })).toBeVisible();
+    expect(screen.getByText(/Remote lookup sends each file’s OSHash/)).toBeVisible();
+    expect(screen.getByText('Connect source')).toBeVisible();
+    expect(screen.queryByText('Confirm binding')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'integration guide' })).toHaveAttribute(
       'href',
       '/api-docs/integration-guide.md',

@@ -1,30 +1,28 @@
 #!/usr/bin/env bash
-# Builds the pinned pacanido Metadata Source baseline or index and observation client as a local Docker image for the client
-# interoperability suite. Fetches exactly the pinned commit from the public repository into the git-ignored
-# .cache/pacanido-src/<commit>/, checks that the checkout is that commit with no local change, and builds pacanido's own
-# Dockerfile unmodified. No sibling checkout is needed and nothing of pacanido is copied into this repository.
-# Prints the image tag on success; build output goes to stderr. An existing image with that tag is reused.
+# Builds the draft 4 client for local interoperability tests (decision 0051).
+# Fetch the pinned commit into .cache/pacanido-src/<commit>/ and verify the checkout
+# before building pacanido's unmodified Dockerfile. No sibling checkout is needed.
+# The released Metadata Source reference stays in fetch-pacanido-refs.sh.
+# Print the image tag on success and send build output to stderr.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-case "${1:-baseline}" in
-  baseline)
-    COMMIT="daa6daba603aa6730abb2e0ded95e8aec8b38c1e"
-    VERSION="0.1.0-rc.29"
-    ;;
-  sender)
-    COMMIT="8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2"
-    VERSION="0.5.0"
-    ;;
-  *) echo "Usage: $0 [baseline|sender]" >&2; exit 2 ;;
-esac
+if (( $# != 0 )); then
+  echo "Usage: $0" >&2
+  exit 2
+fi
+COMMIT="61fe62a3e1e6559f618f80734e89da8d0debde40"
 REPOSITORY="https://github.com/datavisionzero/pacanido.git"
 DEST=".cache/pacanido-src/${COMMIT}"
-IMAGE="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:${COMMIT:0:12}}"
+TAG="${COMMIT:0:12}${METASHARE_TEST_CLIENT_RUN:+-run-$METASHARE_TEST_CLIENT_RUN}"
+IMAGE="${METASHARE_TEST_PACANIDO_IMAGE:-metashare-test-pacanido:$TAG}"
 
-if docker image inspect "$IMAGE" >/dev/null 2>&1 \
-  && [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")" == "$COMMIT" ]]; then
+if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  if [[ "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")" != "$COMMIT" ]]; then
+    echo "Image $IMAGE does not identify the pinned pacanido commit $COMMIT. Choose a different test tag." >&2
+    exit 1
+  fi
   echo "$IMAGE"
   exit 0
 fi
@@ -44,7 +42,7 @@ fi
 
 docker build \
   --tag "$IMAGE" \
-  --build-arg "PACANIDO_VERSION=${VERSION}" \
+  --build-arg "PACANIDO_VERSION=dev-${COMMIT:0:12}" \
   --build-arg "PACANIDO_REVISION=${COMMIT}" \
   "$DEST" >&2
 echo "$IMAGE"

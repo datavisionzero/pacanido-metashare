@@ -9,7 +9,7 @@ This guide covers what a share supports, its limits, and how to connect pacanido
 | Item | Value |
 |---|---|
 | Protocol | Metadata Source API v1, contract **1.0.0-draft.9** |
-| Reference client | pacanido **0.5.0**, commit `8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2` |
+| Metadata Source reference | pacanido **0.5.0**, commit `8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2` |
 | `apiVersion` in discovery | `1` |
 | Contract | [Protocol guide](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/metadata-source-v1.md), [OpenAPI 3.1](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/metadata-source-v1.json) with its [shared schema](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/contracts/sidecar-v1.schema.json), and the [Signal fixture](vendor/pacanido-8ce9300a5d618ad9a75e8eccdd2ea29325dc25c2/examples/metadata-source/fixture.json) |
 
@@ -188,31 +188,13 @@ A temporary failure is never reported as a miss.
 
 ## Connect pacanido
 
+For a bound library or automatic observations, use a server build that accepts Contribution API `1.0.0-draft.4`. Server 0.5.0 supports draft 9 of Metadata Source and can use this share as a standalone source. Its Contribution client accepts only draft 3 and stable 1.x versions. Check both contracts before updating a bound library.
+
 1. In Metashare, open **API access** in the account menu and create a key with the **Read** permission. Copy the secret now. You can only see it once.
 2. In pacanido, open **Metadata sources → Add source → Connect an API source**. Enter the base URL `https://<your share>/api/` and the key. Leave the library selection empty and choose **Connect source**. This avoids starting Remote lookup before binding.
-3. In pacanido Server 0.5.0, choose **Libraries → your library → Settings → Metashare** and select the connection. Choose **Preview binding**. Check the share, account, profile, library and matching mode. When both operations are advertised, the preview selects local index matching with a 15-minute interval.
+3. In pacanido Server, choose **Libraries → your library → Settings → Metashare** and select the connection. Choose **Preview binding**. Check the share, account, profile, library and matching mode. When both operations are advertised, the preview selects local index matching with a 15-minute interval.
 4. Choose **Confirm binding**. Leave the server running. Files without a match keep their placeholders. A newly published version can match at the next update, even after the Editor is closed. Probable matches are marked until the index reports them as exact.
 
 An existing binding in Remote lookup mode keeps its settings. In the source, choose **Verify and refresh**, select **Local hash index** for the library and schedule the **Hash index** collection.
 
-**Remote lookup.** If the share or client lacks index mode, select Remote lookup. This sends OSHashes, including unknown ones, to the share. Configure a periodic recheck for unmatched files so a version published later can be found. A scan of 10,000 files takes about 100 full batches. When the allowance runs out, wait for the reset. If an administrator raises the limit sooner, refresh the source.
-
-### Earlier Remote lookup clients
-
-Observed with pacanido 0.1.0-rc.29 against a share by the client test suite. These are client behaviours, not share settings. Metashare decision record 0023 tracks them.
-
-pacanido does:
-
-- import custom-profile records once the same profile is installed, also a newer revision on a fresh installation;
-- connect a library on another profile to a Standard share and import the standard fields;
-- keep a `probable` match as a suggestion, and leave a video unchanged when its file is unknown;
-- wait out a used-up allowance without marking files failed or unknown.
-
-pacanido does not:
-
-- **Refresh videos it already imported.** Recheck skips them. To get corrections, look the video up again in pacanido.
-- **Protect local edits unless the video is locked.** Lock a video you edited locally before you look it up again; otherwise the lookup overwrites your edits. A locked video gets no notice of corrections.
-- **Keep a video whose file moved to another video on the share.** A new lookup replaces the local video's title and credits with the other video's.
-- **Recognize merged people.** The merged person's old local record stays.
-- **Show a studio with an owner or a category with a parent in the editor's live search.** That search fails with 502. Lookups import them with their owner and parent.
-- **Finish every large batch on its own.** After three attempts a deferred item can be marked failed. Run **Recheck** to process outstanding files.
+**Remote lookup.** If the share or client lacks index mode, select Remote lookup. This sends OSHashes, including unknown ones, to the share. Recheck unmatched files after more versions are published. A scan of 10,000 files takes about 100 full batches. When the allowance runs out, wait for the reset. If an administrator raises the limit sooner, refresh the source.
