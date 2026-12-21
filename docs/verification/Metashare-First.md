@@ -256,9 +256,9 @@ Repeating the searches on the [draft 4 client commits](../Implementation-Plan.md
 
 | Case | Commit | Evidence | Local | Nightly | Remaining work |
 |---|---|---|---|---|---|
-| MF3-01 | `51e51aa` | [Caller inventory](#caller-inventory) of both phase 2 contracts. Repeated the searches on the compatible client builds. | Passed 2026-12-21 | Pending | The caller review is manual. Route and schema checks run automatically. |
-| MF3-02 | Phase 3 tree | `ContributionContractTests`, `M4ContributionDiscoveryTests`, `M4EditorTests`, `M6PermissionSweepTests` and the [client checks](#transition-from-draft-3-to-draft-4). | Passed 2026-12-21 | Pending | Scheduled run |
-| MF3-03 | Phase 3 tree | `MF2IndexClientTests`, `M4ClientObservationTests`, `apiAccess.test.tsx` and `m4-api-access.spec.ts`. Checked [current guidance](#connection-guidance) in both matching modes. | Passed 2026-12-21 | Pending | Scheduled run |
+| MF3-01 | `c18d150` | [Caller inventory](#caller-inventory) of both phase 2 contracts at `51e51aa` and the retained operations in phase 3. Repeated the searches on the compatible client builds. | Passed 2026-12-21 | Pending | The caller review is manual. Route and schema checks run automatically. |
+| MF3-02 | `c18d150` | `ContributionContractTests`, `M4ContributionDiscoveryTests`, `M4EditorTests`, `M6PermissionSweepTests` and the [client checks](#transition-from-draft-3-to-draft-4). | Passed 2026-12-21 | Pending | Scheduled run |
+| MF3-03 | `c18d150` | `MF2IndexClientTests`, `M4ClientObservationTests`, `apiAccess.test.tsx` and `m4-api-access.spec.ts`. Checked [current guidance](#connection-guidance) in both matching modes. | Passed 2026-12-21 | Pending | Scheduled run |
 
 ### Transition from draft 3 to draft 4
 
@@ -324,3 +324,9 @@ The local Release test host used .NET 10.0.16 and PostgreSQL 18.7 in Docker with
 | Journal including indexes after the burst | 52.5 MiB |
 | Threshold change including rebuild | 5.0 s within the 30 s settings budget |
 | Comparison against the visibility query | 7.7 s, every item agreed |
+
+### Fresh clone and handoff
+
+A shallow clone of the pushed branch at [`c18d150`](https://github.com/datavisionzero/pacanido-metashare/commit/c18d1501c5787c08cabf259cbe2f574581606a9e) started without a cache or sibling checkout. All seven upstream checksums matched. The four vendored content files matched the downloaded originals and the license was present. A clean install of both npm projects, the fast checks, browser type check and production build passed. The local deployment archive and Compose file passed their checksums and matched the checkout after extraction.
+
+The unmodified conformance suite passed again. Running `scripts/extended-tests.sh client -- --filter "Case=MF3-02"` fetched `61fe62a` directly from upstream and passed the binding, profile upgrade and correction check. Git reported a clean checkout after the run. The server and Editor changes are on their respective main branches. No release, live deployment or manual nightly run was made. Scheduled coverage is pending. The next Metashare task is [MF-4.1](../Metashare-First-Plan.md#phase-4--documentation).
