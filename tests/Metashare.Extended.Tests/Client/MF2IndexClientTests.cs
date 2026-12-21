@@ -49,14 +49,30 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
         Assert.All(videos, v => AssertPublished(v!, "exact"));
         var requests = client.Requests;
         Assert.Equal([100, 100], requests.Where(r => r.SyncMode == "snapshot").Select(r => r.Items));
-        Assert.DoesNotContain(requests, r => r.IsLookup);
-        var batches = requests.Where(r => r.Path.StartsWith("/api/contributions/v1/records/", StringComparison.Ordinal)).ToArray();
-        Assert.All(batches, r => Assert.Equal("/api/contributions/v1/records/batch", r.Path));
-        var fetches = requests.Count(r => r.Path == "/api/v1/video");
-        Assert.Equal(0, fetches);
-        Assert.Equal([50, 50, 50, 50], batches.Select(r => r.Items));
-        Assert.All(batches, r => Assert.Equal(200, r.Status));
-        output.WriteLine($"First import of {count} matched files: {fetches} video fetches, {batches.Length} record batches ({batches.Sum(r => r.Items)} items), no lookups.");
+        AssertImportReads(requests, [50, 50, 50, 50]);
+    }
+
+    private void AssertImportReads(IReadOnlyList<SourceRequest> requests, int[] expectedBatchSizes)
+    {
+        Assert.DoesNotContain(requests, r => r.IsLookup || r.Path == "/api/v1/video");
+        // The binding worker can compare already adopted records while the index is still importing later batches.
+        var reads = requests.Where(r => r.Path.StartsWith("/api/contributions/v1/records/", StringComparison.Ordinal)).ToArray();
+        var batches = reads.Where(r => r.Path == "/api/contributions/v1/records/batch").ToArray();
+        Assert.Equal(expectedBatchSizes, batches.Select(r => r.Items));
+        Assert.All(reads, r =>
+        {
+            Assert.Equal(200, r.Status);
+            if (r.Path == "/api/contributions/v1/records/batch")
+            {
+                return;
+            }
+            Assert.Equal("/api/contributions/v1/records/changes", r.Path);
+            Assert.InRange(r.Items, 1, 50);
+            Assert.Equal(r.Items, r.Proofs);
+            Assert.True(r.AllUnchanged);
+        });
+        output.WriteLine($"First import of {batches.Sum(r => r.Items)} matched files: {batches.Length} record batches, " +
+            $"{reads.Length - batches.Length} unchanged comparisons, no video fetches or lookups.");
     }
 
     [Fact]
@@ -86,9 +102,9 @@ public sealed class MF2IndexClientTests(PostgresFixture postgres, ITestOutputHel
         const string export = "/api/contributions/v1/profile/export";
         Assert.Contains(client.Requests, r => r.Path == export && r.Status == 200);
 
-        // Bring a binding pass forward. An unchanged snapshot needs no download.
-        var unchanged = await CompareAsync();
-        Assert.DoesNotContain(unchanged, r => r.Path == "/api/contributions/v1/records/batch");
+        // Force a comparison so the import assertion covers this overlap even on a fast machine.
+        await CompareAsync();
+        AssertImportReads(client.Requests, [1]);
 
         // A catalog correction has no hash index delta. The binding worker must fetch the new document.
         definition["labels"]!["people.customString1"] = "Screen name";

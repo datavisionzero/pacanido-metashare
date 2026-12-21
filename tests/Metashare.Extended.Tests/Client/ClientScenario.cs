@@ -14,7 +14,7 @@ public sealed class ClientCollection
 }
 
 /// <summary>Count pages and batches without retaining request bodies, hashes, proofs or documents.</summary>
-public sealed record SourceRequest(string Path, int Status, int Items, int Proofs, string? SyncMode)
+public sealed record SourceRequest(string Path, int Status, int Items, int Proofs, string? SyncMode, bool AllUnchanged)
 {
     public bool IsLookup => Path is "/api/v1/lookup" or "/api/v1/lookup/batch";
 
@@ -86,12 +86,18 @@ public sealed class ClientShare : IAsyncDisposable
         }
         var items = 0;
         var proofs = 0;
+        var allUnchanged = false;
         string? mode = null;
         if (exchange.Path is "/api/contributions/v1/records/batch" or "/api/contributions/v1/records/changes")
         {
             var records = JsonNode.Parse(exchange.RequestBody)!["items"]!.AsArray();
             items = records.Count;
             proofs = records.OfType<JsonObject>().Count(record => record["readProof"] is not null);
+            if (exchange.Path == "/api/contributions/v1/records/changes" && exchange.Status == 200)
+            {
+                var results = JsonNode.Parse(exchange.ResponseBody)!["items"]!.AsArray();
+                allUnchanged = results.Count == items && results.All(row => row!.Str("status") == "unchanged");
+            }
         }
         else if (exchange.Path == "/api/v1/sync" && exchange.Status == 200)
         {
@@ -99,7 +105,7 @@ public sealed class ClientShare : IAsyncDisposable
             items = page["items"]!.AsArray().Count + page["deleted"]!.AsArray().Count;
             mode = page.Str("mode");
         }
-        _requests.Enqueue(new SourceRequest(exchange.Path, exchange.Status, items, proofs, mode));
+        _requests.Enqueue(new SourceRequest(exchange.Path, exchange.Status, items, proofs, mode, allUnchanged));
     }
 }
 
