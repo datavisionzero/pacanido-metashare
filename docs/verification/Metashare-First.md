@@ -337,11 +337,13 @@ The [installation](../Deployment.md#a-share-of-your-own) and [integration guide]
 
 ### Cases on the phase 4 tree
 
+The tested implementation is [`5c8a192`](https://github.com/datavisionzero/pacanido-metashare/commit/5c8a1926c45905c77961eaa579e244bdcf24fdf5).
+
 | Case | Commit | Evidence | Local | Nightly | Remaining work |
 |---|---|---|---|---|---|
-| MF4-01 | Phase 4 tree | `ApiDocumentationTests` and `ContributionContractTests` check the three guides, all 18 examples and both inline requests. `MF2IndexClientTests.A_community_video_waits_for_review_plays_during_an_outage_and_catches_up_on_retry` exercises Server `61fe62a`. [Both client builds](#checking-the-two-clients-together) ran against the same disposable share. | Passed 2026-12-21 | Pending | Scheduled run. The Mac check is optional. |
-| MF4-02 | Phase 4 tree | `tests/ops/guide.sh` executed both installation paths and compared all three guides over HTTPS with the source files. `apiAccess.test.tsx` and `m4-api-access.spec.ts` cover separate keys, local matching, Remote lookup, failed discovery and [the connection screens](#from-a-fresh-share-to-playback). | Passed 2026-12-21 | Pending | Scheduled run |
-| MF4-03 | Phase 4 tree | Compared the [changed vision sections](Reconciliation.md#reconciliation-by-vision-section) with the routes, UI, client sources and tests. `The_installation_commands_use_the_documented_clients_and_the_tested_server` checks the [compatibility section](../Implementation-Plan.md#pacanido-compatibility), README, guide and server build script. | Passed 2026-12-21 | Not nightly (review and fast) | None |
+| MF4-01 | `5c8a192` | `ApiDocumentationTests` and `ContributionContractTests` check the three guides, all 18 examples and both inline requests. `MF2IndexClientTests.A_community_video_waits_for_review_plays_during_an_outage_and_catches_up_on_retry` exercises Server `61fe62a`. [Both client builds](#checking-the-two-clients-together) ran against the same disposable share. | Passed 2026-12-21 | Pending | Scheduled run. The Mac check is optional. |
+| MF4-02 | `5c8a192` | `tests/ops/guide.sh` executed both installation paths and compared all three guides over HTTPS with the source files. `apiAccess.test.tsx` and `m4-api-access.spec.ts` cover separate keys, local matching, Remote lookup, failed discovery and [the connection screens](#from-a-fresh-share-to-playback). | Passed 2026-12-21 | Pending | Scheduled run |
+| MF4-03 | `5c8a192` | Compared the [changed vision sections](Reconciliation.md#reconciliation-by-vision-section) with the routes, UI, client sources and tests. `The_installation_commands_use_the_documented_clients_and_the_tested_server` checks the [compatibility section](../Implementation-Plan.md#pacanido-compatibility), README, guide and server build script. | Passed 2026-12-21 | Not nightly (review and fast) | None |
 
 ### From a fresh share to playback
 
@@ -367,7 +369,7 @@ Ran locally on 2026-12-21. Each extended suite uses `scripts/extended-tests.sh` 
 | Check | Result |
 |---|---|
 | `scripts/check.sh` | Locked restore, build, format, analyzers, lint and type checking passed. All 384 Core, 190 Server, 468 web and 31 CI script tests passed. |
-| `npm --prefix web run build` and `npm --prefix tests/e2e run typecheck` | Both passed. The 28 files in `web/dist/api-docs` matched `docs/api` byte for byte. Vite retained the warning about a chunk over 500 kB. |
+| `npm --prefix web run build` and `npm --prefix tests/e2e run typecheck` | Both passed. The 28 files in `web/dist/api-docs` matched `docs/api` byte for byte. Vite warned about the application and vendor chunks over 500 kB. |
 | `integration` | All 557 PostgreSQL integration tests passed. |
 | `e2e` | All 212 browser tests passed. The seven API access cases passed again after the final wording changes. |
 | `ops` | All 512 checks passed. The 259 guide checks passed again against the final copies of the three guides. Both proxies served the same bytes as the checkout. |
@@ -378,5 +380,9 @@ Ran locally on 2026-12-21. Each extended suite uses `scripts/extended-tests.sh` 
 | `reference-provider` | The optional check against the Bunny Storage test zone passed. |
 
 `scripts/ci/package-deploy.sh 0.1.0-rc.4 ghcr.io/datavisionzero/pacanido-metashare dist` resolved all four Compose combinations to the correct image. Both checksums verified and the extracted deployment files matched the checkout. This was a local packaging check.
+
+### Phase 4 clean checkout
+
+A shallow local clone of `5c8a192` started without a cache. `scripts/fetch-pacanido-refs.sh` verified all seven downloads. The four vendored content files matched the upstream copies and the license was present. A locked install of both npm projects, the fast suite, browser type check, production build and packaging checks passed. The unmodified conformance suite passed again. The focused MF4-01 test fetched the pinned server from its upstream repository, built it and passed with no sibling checkout required. Git reported a clean tree afterwards.
 
 No release, live deployment or manual nightly run was made. Scheduled verification of the extended tests is pending. All four phases are complete. [Direct moderation through the Contribution API](../Metashare-First-Plan.md#outside-this-plan) needs its own decision, change to the vision, key permission and contract.
