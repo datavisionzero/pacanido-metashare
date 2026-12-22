@@ -24,6 +24,7 @@ public sealed class M5SearchTests(PostgresFixture postgres)
             M2Scenario.Create("s", "studio", new { name = "Café Lumière" }),
             M2Scenario.Create("g1", "studio", new { name = "Anchor Northgate Films" }),
             M2Scenario.Create("g2", "studio", new { name = "Northgate" }),
+            M2Scenario.Create("episode", "video", new { title = "Series 585 - North-Shore" }),
             M2Scenario.Create("v", "video", new { title = "Harbor at Dawn", alternativeTitles = new[] { "Harbor Lights", "Morning Tide" } }),
             M2Scenario.Create("w", "video", new { title = "Quiet Fields" }));
 
@@ -46,6 +47,8 @@ public sealed class M5SearchTests(PostgresFixture postgres)
         Assert.Equal(("Jürgen Müller", "Jay Stonebridge"), (alias.Str("name"), alias.Str("matchedName")));
         var title = (await Search("videos", "morning tide")).Items.Single();
         Assert.Equal(("Harbor at Dawn", "Morning Tide"), (title.Str("title"), title.Str("matchedName")));
+        // Search still finds similar titles with different episode numbers.
+        Assert.Equal(ids["episode"], (await Search("videos", "Series 561 - North-Shore")).Items.Single().Str("id"));
         // Minor typos: a missing, a swapped, and a wrong letter.
         foreach (var (typo, collection, expected) in new[]
         {

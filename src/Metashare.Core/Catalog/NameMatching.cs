@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Metashare.Core.Catalog;
 
 /// <summary>How closely two names match, strongest first.</summary>
@@ -17,12 +19,11 @@ public enum NameMatchStrength
 public sealed record NameMatch(string Name, string MatchedName, NameMatchStrength Strength);
 
 /// <summary>
-/// The shared name matching rules for duplicate checks now and search later. They compare primary and alternative
-/// names and titles on both sides, ignore case, accents, and common umlaut spellings, and tolerate minor typos. The
-/// SQL side preselects candidates with the same <see cref="NameNormalizer.MatchKey"/> or trigram similarity, and
-/// these rules decide.
+/// Duplicate checks compare primary and alternative names on both sides after SQL preselection by
+/// <see cref="NameNormalizer.MatchKey"/> or trigram similarity. For videos, a difference in standalone
+/// numbers alone distinguishes titles even within the usual typo tolerance.
 /// </summary>
-public static class NameMatching
+public static partial class NameMatching
 {
     /// <summary>The edit distance tolerated for a key of this length: none up to 4 characters, 1 up to 8, then 2.</summary>
     public static int AllowedDistance(int length) => length switch
@@ -33,7 +34,7 @@ public static class NameMatching
     };
 
     /// <summary>How two single names match, or null when they do not.</summary>
-    public static NameMatchStrength? Compare(string a, string b)
+    public static NameMatchStrength? Compare(string a, string b, RecordType? duplicateType = null)
     {
         if (NameNormalizer.CaseKey(a) is { Length: > 0 } caseA && caseA == NameNormalizer.CaseKey(b))
         {
@@ -51,7 +52,38 @@ public static class NameMatching
         }
         // Typos are measured on the folded keys with and without the umlaut step, so a typo next to an "ae", "oe", or
         // "ue" is not counted twice.
-        return IsTypo(keyA, keyB) || IsTypo(NameNormalizer.Normalize(a), NameNormalizer.Normalize(b)) ? NameMatchStrength.Similar : null;
+        if (!IsTypo(keyA, keyB) && !IsTypo(NameNormalizer.Normalize(a), NameNormalizer.Normalize(b)))
+        {
+            return null;
+        }
+        return duplicateType == RecordType.Video && DifferOnlyInNumbers(keyA, keyB) ? null : NameMatchStrength.Similar;
+    }
+
+    [GeneratedRegex(@"(?<![\p{L}\p{M}\p{N}])(\d+)(?![\p{L}\p{M}\p{N}])")]
+    private static partial Regex StandaloneNumber();
+
+    private static bool DifferOnlyInNumbers(string a, string b)
+    {
+        // Split keeps the captured numbers at odd indexes, including when a title starts or ends with one.
+        var left = StandaloneNumber().Split(a);
+        var right = StandaloneNumber().Split(b);
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+        var differentNumber = false;
+        for (var i = 0; i < left.Length; i++)
+        {
+            if (i % 2 == 1)
+            {
+                differentNumber |= left[i].TrimStart('0') != right[i].TrimStart('0');
+            }
+            else if (left[i] != right[i])
+            {
+                return false;
+            }
+        }
+        return differentNumber;
     }
 
     private static bool IsTypo(string a, string b)
@@ -61,7 +93,7 @@ public static class NameMatching
     }
 
     /// <summary>The strongest match between any name of <paramref name="names"/> and any of <paramref name="candidates"/>, or null.</summary>
-    public static NameMatch? Best(IEnumerable<string> names, IEnumerable<string> candidates)
+    public static NameMatch? Best(IEnumerable<string> names, IEnumerable<string> candidates, RecordType? duplicateType = null)
     {
         NameMatch? best = null;
         var others = candidates.ToList();
@@ -69,7 +101,7 @@ public static class NameMatching
         {
             foreach (var candidate in others)
             {
-                if (Compare(name, candidate) is { } strength && (best is null || strength < best.Strength))
+                if (Compare(name, candidate, duplicateType) is { } strength && (best is null || strength < best.Strength))
                 {
                     best = new NameMatch(name, candidate, strength);
                     if (strength == NameMatchStrength.Exact)

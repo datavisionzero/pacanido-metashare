@@ -1325,7 +1325,7 @@ public sealed class ProposalEvaluator(
             string? proposedName = null;
             foreach (var candidate in publishedNames.Where(n => n.RecordType == type && n.RecordId != item.Ref).GroupBy(n => n.RecordId, StringComparer.Ordinal))
             {
-                if (NameMatching.Best(names, candidate.OrderBy(n => n.Position).Select(n => n.Name)) is { } match)
+                if (NameMatching.Best(names, candidate.OrderBy(n => n.Position).Select(n => n.Name), item.Type) is { } match)
                 {
                     var primary = candidate.OrderBy(n => n.Position).First().Name;
                     matches.Add(archivedIds.Contains(candidate.Key)
@@ -1337,7 +1337,7 @@ public sealed class ProposalEvaluator(
             }
             foreach (var candidate in pending.Where(p => p.Type == type).GroupBy(p => (p.Submission, p.Ref)))
             {
-                if (NameMatching.Best(names, candidate.Select(c => c.Name)) is { } match)
+                if (NameMatching.Best(names, candidate.Select(c => c.Name), item.Type) is { } match)
                 {
                     matches.Add(new DuplicateMatch(DuplicateKinds.Pending, Wire(match.Strength), NextStep: DuplicateKinds.RetryAfterReview, SubmissionId: candidate.Key.Submission));
                     proposedName ??= match.Name;
