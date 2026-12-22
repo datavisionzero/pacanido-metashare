@@ -29,8 +29,9 @@ public sealed class RecheckCostTests(PostgresFixture postgres, ITestOutputHelper
             while (submitted.Count < count)
             {
                 var i = submitted.Count;
+                // Vary an alphanumeric code so the titles still match. Standalone episode numbers distinguish videos.
                 submitted.Add(await (i % 2 == 0 ? world.Carla : world.Cleo).SubmitForReviewAsync(
-                    M2Scenario.Create("v", "video", new { title = $"Harbour lights at dawn {i:000}" }, "A different recording session.")));
+                    M2Scenario.Create("v", "video", new { title = $"Harbour lights at dawn T{i:000}" }, "A different recording session.")));
             }
         }
         using var statements = new StatementCounter(share.Database.Name);
