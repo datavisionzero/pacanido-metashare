@@ -11,6 +11,48 @@ public sealed class M4EditorTests(PostgresFixture postgres)
         (await client.PostAsync("records/" + path, new { items }, null)).Expect(HttpStatusCode.OK).Json["items"]!.AsArray();
 
     [Fact]
+    [Trait("Case", "M2-11")]
+    public async Task Different_episode_numbers_do_not_require_an_explanation_but_aliases_and_hashes_still_count()
+    {
+        await using var share = await TestShare.StartAsync(postgres);
+        var world = await M2World.CreateAsync(share);
+        const string title = "Series 561 - North-Shore";
+        const string alias = "Coastal Walk";
+        var holder = (await world.Admin.PublishDirectlyAsync(M2Scenario.Create("v", "video",
+            new { title = "Series 585 - North-Shore", alternativeTitles = new[] { alias } })))["v"];
+        var hash = HashScenario.Hash(4311);
+        await world.Carla.AddVersionAsync(holder, hash);
+        using var client = new ContributionClient(share, (await world.Cleo.CreateApiKeyAsync("Editor", "contribute")).Secret);
+
+        async Task<JsonNode> ValidateAsync(object document, params object[] versions) =>
+            (await client.PostAsync("proposals/validate", ApiItems.Proposal(ApiItems.Create("new-video", "video", document, versions)), null))
+                .Expect(HttpStatusCode.OK).Json;
+
+        var distinct = await ValidateAsync(new { title });
+        Assert.Empty(distinct["duplicates"]!.AsArray());
+        Assert.True(distinct["valid"]!.GetValue<bool>());
+
+        var duplicate = await ValidateAsync(new { title, alternativeTitles = new[] { alias } });
+        var flag = Assert.Single(duplicate["duplicates"]!.AsArray())!;
+        Assert.True(flag["explanationRequired"]!.GetValue<bool>());
+        Assert.Equal("explanation_required", Assert.Single(duplicate["errors"]!.AsArray())!.Str("code"));
+        var match = Assert.Single(flag["matches"]!.AsArray())!;
+        Assert.Equal((holder, alias, "exact"), (match.Str("recordId"), match.Str("matchedName"), match.Str("strength")));
+
+        var conflict = await ValidateAsync(new { title }, new { oshash = hash });
+        Assert.Empty(conflict["duplicates"]!.AsArray());
+        Assert.Equal("hash_conflict", Assert.Single(conflict["errors"]!.AsArray())!.Str("code"));
+
+        await world.Admin.ArchiveAsync(holder);
+        const string pending = "Series 562 - North-Shore";
+        await world.Carla.SubmitForReviewAsync(M2Scenario.Create("v", "video", new { title = pending }));
+        Assert.Empty((await ValidateAsync(new { title }))["duplicates"]!.AsArray());
+        var exact = await ValidateAsync(new { title = pending });
+        var pendingFlag = Assert.Single(exact["duplicates"]!.AsArray())!;
+        Assert.Equal("pending_submission", Assert.Single(pendingFlag["matches"]!.AsArray())!.Str("kind"));
+    }
+
+    [Fact]
     [Trait("Case", "M4-02")]
     public async Task Repeated_checks_leave_reports_notifications_and_work_untouched_until_an_explicit_report()
     {

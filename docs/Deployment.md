@@ -116,7 +116,7 @@ Choose one source for a **new** installation. Use a fresh directory, here `/opt/
 
 ### From this checkout
 
-This branch targets 0.1.0-rc.4. You can use its hash index and Contribution draft 4 before the candidate is published. With a clean checkout of this version, run the second block from the repository root. To fetch the development branch first, use a fresh directory.
+This branch targets 0.1.0-rc.5. With a clean checkout of this version, run the second block from the repository root. To fetch the development branch first, use a fresh directory.
 
 ```sh
 git clone --depth 1 https://github.com/datavisionzero/pacanido-metashare.git metashare-src &&
@@ -359,9 +359,9 @@ The block asks every 5 seconds while the server is starting (exit 4), for at mos
 | 1 | none | The container is not running, for example after a [failed migration](#when-a-step-fails) | `docker compose ps app` and `docker compose logs --tail 50 app` |
 
 ```json
-{"state":"starting","version":"0.1.0-rc.4"}
-{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.4"}
-{"state":"ready","setup":"complete","version":"0.1.0-rc.4"}
+{"state":"starting","version":"0.1.0-rc.5"}
+{"state":"awaiting_setup","setup":"pending","version":"0.1.0-rc.5"}
+{"state":"ready","setup":"complete","version":"0.1.0-rc.5"}
 ```
 
 **Health and readiness endpoints.** The server answers two unauthenticated endpoints, also through the proxy at the public address. Monitoring can use them.
@@ -899,7 +899,7 @@ The fresh volume needs no `--replace-existing`. `--keep-api-keys` keeps members'
 
 ## Building the image locally from a tag
 
-Choose a [published version](https://github.com/datavisionzero/pacanido-metashare/releases) and follow that version's guide. For example, to build rc.3 with Remote lookup and Contribution draft 3, run the following commands in a new directory. For local matching use the [checkout build](#from-this-checkout) until a compatible release is available.
+Choose a [published version](https://github.com/datavisionzero/pacanido-metashare/releases) and follow that version's guide. For example, to build rc.3 with Remote lookup and Contribution draft 3, run the following commands in a new directory. For local matching choose rc.4 or later.
 
 ```sh
 version=0.1.0-rc.3 &&
@@ -945,7 +945,7 @@ Three extended suites perform this guide in disposable Compose projects on a dev
 | `metashare.example.com`, `https://metashare.example.com` | `metashare.test` and `https://metashare.test:<test port>` |
 | `10.84.84.` (edge subnet) | A random private subnet per run |
 | `https://storage.example.com`, `example-region`, `metashare-images`, `/path/to/s3-access-key`, `/path/to/s3-secret-key` | An S3-compatible storage container (RustFS) on the edge network with a private bucket and throwaway keys |
-| `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.4` and the previous release image | The image built from the checkout and an image built from an earlier commit ([decision record 0030](decisions/0030-deployment-verification-upgrades-and-recovery.md) names the commits) |
+| `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.5` and the previous release image | The image built from the checkout and an image built from an earlier commit ([decision record 0030](decisions/0030-deployment-verification-upgrades-and-recovery.md) names the commits) |
 | `curl` | `curl` with the throwaway root certificate (`--cacert`) and `--resolve` to 127.0.0.1 |
 | `sudo install -d -m 0700 -o 1654 -g 1654 backups` | The same ownership and mode, set by a root container, so the suite needs no `sudo` |
 | `docker compose pull` | Pulls every image except the locally built application image |

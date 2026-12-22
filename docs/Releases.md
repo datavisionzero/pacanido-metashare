@@ -2,9 +2,15 @@
 
 How Metashare versions are published, how an operator selects one, and how maintainers start a release. The [deployment guide](Deployment.md) covers installation, updates, backups, and rollback; this page covers the release mechanics it relies on. The rules come from [Releases and updates](../Vision.md#releases-and-updates) in the vision. [Decision record 0029](decisions/0029-release-workflow-and-nightly-failure-issue.md) explains the implementation choices.
 
+## Video duplicate checks in 0.1.0-rc.5
+
+The web editor and Contribution API now accept separate episodes such as “Series 561” and “Series 585” without requiring a duplicate explanation just because the titles differ by two digits. This applies when only standalone numbers differ. Matching alternative titles and OSHash conflicts still count. Catalog search stays unchanged.
+
+The update from rc.4 keeps both API contracts, the database schema and PostgreSQL 18. [Create and verify a backup](Deployment.md#updates) before switching to `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.5` for `linux/amd64`.
+
 ## Contribution API changes in 0.1.0-rc.4
 
-The next candidate is prepared for `linux/amd64` with the image pin `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.4`. Check [published releases](https://github.com/datavisionzero/pacanido-metashare/releases) before selecting it. Preparing a candidate does not publish an image.
+[Release candidate 0.1.0-rc.4](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.4) introduced Contribution draft 4.
 
 **Update the clients first.** [Contribution draft 4](api/contribution-v1.md#release-notes) removes the Editor’s old library comparison. The [compatible server and Editor builds](Implementation-Plan.md#pacanido-compatibility) can connect to rc.3 while you update the clients. Server 0.5.0 can use the standalone index. It cannot bind a library or send observations to a draft 4 share. Keep installations that need these features on rc.3 until both clients support draft 4.
 
@@ -17,7 +23,7 @@ The next candidate is prepared for `linux/amd64` with the image pin `ghcr.io/dat
 - **Existing connections.** Remote lookup still works. [Bind the library or switch an existing connection](api/metadata-source.md#connect-pacanido) to use local matching. The default 15-minute interval costs at least 96 index requests a day per library. Each page and each single fetch counts as a request. Neither adds to the lookup hit rate.
 - **Database and recovery.** [Back up and verify](Deployment.md#updates) before upgrading from rc.3. PostgreSQL stays on major version 18. Startup applies `202612200100_hash_index_journal.sql` and `202612201832_hash_index_stale_writes.sql`, then builds the journal from visible versions before serving requests. Allow time and disk space for the initial build and 30 days of history. A restore or a change to the confirmation threshold invalidates saved positions. HTTP 410 tells libraries to take a new snapshot. To roll back, restore the previous backup with the previous image.
 
-## Previous candidate
+## Release candidate 0.1.0-rc.3
 
 **Release candidate [0.1.0-rc.3](https://github.com/datavisionzero/pacanido-metashare/releases/tag/v0.1.0-rc.3)** moves the Contribution API to [draft 3](#contribution-api-changes-in-010-rc3), the candidate for contract 1.0.0, and adds the published profile download, read proofs, and published studio logos. The image is `ghcr.io/datavisionzero/pacanido-metashare:0.1.0-rc.3` for `linux/amd64`. No stable release exists yet. The [M6 record](verification/M6.md#the-first-release-candidate-on-github) documents the first candidate.
 

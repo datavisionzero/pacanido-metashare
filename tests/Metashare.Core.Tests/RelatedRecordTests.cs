@@ -159,6 +159,40 @@ public sealed class NameMatchingTests
     public void Short_names_need_an_exact_spelling_and_different_names_do_not_match(string a, string b) =>
         Assert.Null(NameMatching.Compare(a, b));
 
+    [Theory]
+    [InlineData("Series 561 - North-Shore", "Series 585 - North-Shore")]
+    [InlineData("Series (9)", "Series (10)")]
+    [InlineData("1. Coastal Walk", "2. Coastal Walk")]
+    [InlineData("Café 2 Part 12", "CAFE  2 Part 21")]
+    public void Only_video_duplicates_distinguish_standalone_numbers(string a, string b)
+    {
+        Assert.Null(NameMatching.Compare(a, b, RecordType.Video));
+        Assert.Equal(NameMatchStrength.Similar, NameMatching.Compare(a, b));
+        foreach (var type in RecordTypes.All.Where(t => t != RecordType.Video))
+        {
+            Assert.Equal(NameMatchStrength.Similar, NameMatching.Compare(a, b, type));
+        }
+    }
+
+    [Theory]
+    [InlineData("Series 561", "series  561", NameMatchStrength.Exact)]
+    [InlineData("Café 561", "Cafe 561", NameMatchStrength.Normalized)]
+    [InlineData("Series 561", "Serise 561", NameMatchStrength.Similar)]
+    [InlineData("Series 561", "Serias 562", NameMatchStrength.Similar)]
+    [InlineData("Series 5", "Series 05", NameMatchStrength.Similar)]
+    [InlineData("Weekly Series 5", "Weekly Series", NameMatchStrength.Similar)]
+    [InlineData("Series E561", "Series E585", NameMatchStrength.Similar)]
+    [InlineData("Series 561A", "Series 585A", NameMatchStrength.Similar)]
+    public void Video_duplicates_keep_other_matches(string a, string b, NameMatchStrength expected) =>
+        Assert.Equal(expected, NameMatching.Compare(a, b, RecordType.Video));
+
+    [Fact]
+    public void A_number_difference_does_not_hide_a_similar_alternative_title()
+    {
+        var match = NameMatching.Best(["Series 561", "Coastal Walk"], ["Series 585", "Coastel Walk"], RecordType.Video);
+        Assert.Equal(new NameMatch("Coastal Walk", "Coastel Walk", NameMatchStrength.Similar), match);
+    }
+
     [Fact]
     public void Compares_primary_and_alternative_names_on_both_sides()
     {

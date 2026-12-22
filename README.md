@@ -14,7 +14,7 @@ Run a catalog for your own video library or for a community. Edit metadata in th
 
 ## Project status
 
-The [seven implementation milestones](docs/Implementation-Plan.md#progress) and [Metashare-first phases 1–4](docs/Metashare-First-Plan.md) have local verification records. This checkout targets **0.1.0-rc.4**, with Metadata Source `1.0.0-draft.9` and Contribution `1.0.0-draft.4`. Use the [checkout build](docs/Deployment.md#1-get-the-deployment-files) until that candidate is published.
+The [seven implementation milestones](docs/Implementation-Plan.md#progress) and [Metashare-first phases 1–4](docs/Metashare-First-Plan.md) have local verification records. This checkout targets **0.1.0-rc.5**, with Metadata Source `1.0.0-draft.9` and Contribution `1.0.0-draft.4`. See the [release notes](docs/Releases.md) for the video duplicate check and the [deployment guide](docs/Deployment.md#1-get-the-deployment-files) for installation.
 
 | Installation | Compatible clients |
 |---|---|
